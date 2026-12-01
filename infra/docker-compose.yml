@@ -1,6 +1,6 @@
-# Base de datos de DESARROLLO. Misma versión de PostgreSQL que suite-tarjeta.
+# Servicios de DESARROLLO. Nada de este archivo sirve para producción.
 #   docker compose -f infra/docker-compose.yml up -d
-# Usa el puerto 5433 para no chocar con una base local de suite-tarjeta en 5432.
+# Puertos elegidos para no chocar con suite-tarjeta: base 5433, Keycloak 8080, correo 8025.
 services:
   db:
     image: postgres:18.6
@@ -18,6 +18,27 @@ services:
       test: ["CMD-SHELL", "pg_isready -U postgres -d municipal"]
       interval: 5s
       retries: 10
+
+  # Proveedor de identidad único (OIDC). En desarrollo importa el dominio "rivadavia" con
+  # usuarios de prueba. En producción lo comparten suite-municipal y suite-tarjeta.
+  keycloak:
+    image: keycloak/keycloak:26.8.2
+    command: ["start-dev", "--import-realm", "--http-port=8080"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin_dev
+      KC_HOSTNAME: http://localhost:8080
+      TZ: America/Argentina/San_Juan
+    ports: ["8080:8080"]
+    volumes:
+      - ./keycloak:/opt/keycloak/data/import:ro
+    depends_on: [mailpit]
+
+  # Correo simulado: captura los correos de recuperación de contraseña.
+  # Bandeja: http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:v1.29.1
+    ports: ["8025:8025"]
 
 volumes:
   pgdata:

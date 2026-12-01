@@ -30,10 +30,20 @@ class Settings(BaseSettings):
     environment: Literal["dev", "test", "staging", "prod"] = "dev"
     debug: bool = False
 
-    # Municipio
-    municipio_nombre: str = "Rivadavia"
-    municipio_provincia: str = "San Juan"
+    # Municipio. El nombre y la provincia se administran desde Configuración (base de datos).
     municipio_timezone: str = "America/Argentina/San_Juan"
+
+    # Proveedor de identidad (OIDC). La API solo valida tokens; el login lo hace el frontend.
+    oidc_issuer: str = "http://localhost:8080/realms/rivadavia"
+    oidc_audience: str = "suite-municipal-api"
+    # Cliente cuyos roles habilitan el acceso a suite-municipal (resource_access.<cliente>.roles).
+    oidc_cliente_roles: str = "suite-municipal-web"
+    # Si queda vacío se usa <issuer>/protocol/openid-connect/certs (ruta de Keycloak).
+    oidc_jwks_url: str = ""
+
+    @property
+    def jwks_url(self) -> str:
+        return self.oidc_jwks_url or f"{self.oidc_issuer}/protocol/openid-connect/certs"
 
     # CORS
     cors_origins: list[str] = ["http://localhost:3000"]
