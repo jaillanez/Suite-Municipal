@@ -44,3 +44,27 @@ jobs:
         run: uv run alembic upgrade head && uv run alembic downgrade base && uv run alembic upgrade head
       - name: Pruebas
         run: uv run pytest --cov=municipal --cov-report=term-missing
+
+  web:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @municipal/web lint
+      - run: pnpm --filter @municipal/web typecheck
+      - run: pnpm --filter @municipal/web test
+      - name: Compilar
+        run: pnpm --filter @municipal/web build
+        env:
+          # Valores de compilación, no secretos: el build no se conecta a nada.
+          APP_URL: http://localhost:3000
+          API_URL: http://localhost:8000
+          OIDC_ISSUER: http://localhost:8080/realms/rivadavia
+          OIDC_CLIENT_ID: suite-municipal-web
+          OIDC_CLIENT_SECRET: solo-ci
+          SESSION_SECRET: solo-ci-no-es-un-secreto-real-0123456789

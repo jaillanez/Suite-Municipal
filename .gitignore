@@ -17,3 +17,5 @@ out/
 !.env.example
 # Sistema
 .DS_Store
+# Pruebas de punta a punta: capturas generadas
+apps/web/e2e/resultados/
