@@ -1,0 +1,23 @@
+# Base de datos de DESARROLLO. Misma versión de PostgreSQL que suite-tarjeta.
+#   docker compose -f infra/docker-compose.yml up -d
+# Usa el puerto 5433 para no chocar con una base local de suite-tarjeta en 5432.
+services:
+  db:
+    image: postgres:18.6
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres_dev
+      POSTGRES_DB: municipal
+      POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=es-AR"
+      TZ: America/Argentina/San_Juan
+    ports: ["5433:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./sql:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d municipal"]
+      interval: 5s
+      retries: 10
+
+volumes:
+  pgdata:

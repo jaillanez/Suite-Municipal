@@ -1,0 +1,65 @@
+"""Creación de la aplicación FastAPI."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Annotated
+
+from fastapi import Depends, FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from municipal.config import Settings, get_settings
+from municipal.shared.api.errores import registrar_manejadores
+from municipal.shared.infrastructure.database import cerrar_engine, get_session
+from municipal.shared.infrastructure.logging import configurar_logging
+
+SessionDep = Annotated[AsyncSession, Depends(get_session)]
+
+
+def crear_app(settings: Settings | None = None) -> FastAPI:
+    cfg = settings or get_settings()
+    configurar_logging(cfg.debug)
+
+    @asynccontextmanager
+    async def ciclo_de_vida(_: FastAPI) -> AsyncIterator[None]:
+        yield
+        await cerrar_engine()
+
+    app = FastAPI(
+        title=cfg.app_name,
+        version="0.1.0",
+        lifespan=ciclo_de_vida,
+        # La documentación interactiva de la API no se publica en producción.
+        docs_url=None if cfg.environment == "prod" else "/docs",
+        redoc_url=None,
+        openapi_url=None if cfg.environment == "prod" else "/openapi.json",
+    )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=cfg.cors_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    registrar_manejadores(app)
+
+    @app.get("/health", tags=["salud"])
+    async def salud() -> dict[str, str]:
+        return {"estado": "ok"}
+
+    @app.get("/health/db", tags=["salud"])
+    async def salud_db(session: SessionDep) -> dict[str, str]:
+        try:
+            await session.execute(text("SELECT 1"))
+        except SQLAlchemyError as exc:
+            raise HTTPException(503, "La base de datos no está disponible") from exc
+        return {"estado": "ok", "base_de_datos": "ok"}
+
+    return app
+
+
+app = crear_app()

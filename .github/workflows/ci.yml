@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: apps/api
+    services:
+      db:
+        image: postgres:18.6
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_ci
+          POSTGRES_DB: municipal
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d municipal"
+          --health-interval 5s --health-retries 10
+    env:
+      PGPASSWORD: postgres_ci
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - name: Crear roles de la base
+        run: psql -h localhost -p 5433 -U postgres -d municipal -f ../../infra/sql/00-roles.sql
+      - name: Instalar dependencias
+        run: uv sync --group dev --locked
+      - name: Lint y formato
+        run: uv run ruff check src tests && uv run ruff format --check src tests
+      - name: Tipos
+        run: uv run mypy src
+      - name: Migraciones (subir, bajar y volver a subir)
+        run: uv run alembic upgrade head && uv run alembic downgrade base && uv run alembic upgrade head
+      - name: Pruebas
+        run: uv run pytest --cov=municipal --cov-report=term-missing
