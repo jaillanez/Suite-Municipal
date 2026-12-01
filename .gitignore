@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+# Node
+node_modules/
+.next/
+out/
+# Entorno: nunca subir credenciales
+.env
+.env.*
+!.env.example
+# Sistema
+.DS_Store
