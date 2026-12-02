@@ -10,6 +10,7 @@ from sqlalchemy import create_engine
 from municipal.config import get_settings
 from municipal.modules.auditoria.infrastructure import models as _auditoria  # noqa: F401
 from municipal.modules.configuracion.infrastructure import models as _configuracion  # noqa: F401
+from municipal.modules.proveedores.infrastructure import models as _proveedores  # noqa: F401
 from municipal.shared.infrastructure.database import Base
 
 config = context.config

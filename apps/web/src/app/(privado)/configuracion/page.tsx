@@ -1,10 +1,11 @@
 import type { Metadata } from 'next';
 
-import { ErrorApi, llamarApi, type ParametroApi } from '@/lib/api';
+import { ErrorApi, llamarApi, type DocumentoRequeridoApi, type ParametroApi } from '@/lib/api';
 import { fechaHora } from '@/lib/fechas';
 import { sesionActual } from '@/lib/sesion-actual';
 
 import { EditarParametro } from './EditarParametro';
+import { FormularioDocumento } from './FormularioDocumento';
 
 export const metadata: Metadata = { title: 'Configuración' };
 
@@ -19,6 +20,15 @@ export default async function Configuracion() {
     parametros = await llamarApi<ParametroApi[]>('/api/v1/configuracion/parametros');
   } catch (e) {
     error = e instanceof ErrorApi ? e.message : 'No pudimos cargar la configuración.';
+  }
+
+  let documentos: DocumentoRequeridoApi[] = [];
+  let errorDocumentos: string | null = null;
+  try {
+    documentos = await llamarApi<DocumentoRequeridoApi[]>('/api/v1/proveedores/documentos-requeridos');
+  } catch (e) {
+    errorDocumentos =
+      e instanceof ErrorApi ? e.message : 'No pudimos cargar la documentación exigida a proveedores.';
   }
 
   return (
@@ -64,6 +74,50 @@ export default async function Configuracion() {
           </ul>
         </section>
       )}
+
+      <section aria-labelledby="t-documentos" className="mt-6 rounded-lg border border-borde bg-white">
+        <div className="flex flex-col gap-3 border-b border-borde px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 id="t-documentos" className="font-semibold">
+              Documentación exigida a proveedores
+            </h2>
+            <p className="text-sm text-suave">
+              Lo que el proveedor tiene que presentar para inscribirse en el registro.
+            </p>
+          </div>
+          {puedeConfigurar && !errorDocumentos && <FormularioDocumento />}
+        </div>
+        {errorDocumentos ? (
+          <p role="alert" className="px-4 py-4 text-error">
+            {errorDocumentos}
+          </p>
+        ) : documentos.length === 0 ? (
+          <p className="px-4 py-4 text-suave">
+            Todavía no se cargó ningún documento.
+            {puedeConfigurar ? ' Usá «Agregar documento» para armar la lista.' : ''}
+          </p>
+        ) : (
+          <ul className="divide-y divide-borde">
+            {documentos.map((d) => (
+              <li key={d.id} className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start sm:justify-between">
+                <div>
+                  <p className={`font-medium ${d.activo ? '' : 'text-suave line-through'}`}>{d.nombre}</p>
+                  {d.descripcion && <p className="mt-1 text-sm text-suave">{d.descripcion}</p>}
+                  <p className="mt-1 flex flex-wrap gap-2 text-xs">
+                    <span className="rounded bg-fondo px-2 py-0.5">{d.obligatorio ? 'Obligatorio' : 'Opcional'}</span>
+                    {d.exige_vencimiento && <span className="rounded bg-fondo px-2 py-0.5">Con vencimiento</span>}
+                    {!d.activo && <span className="rounded bg-fondo px-2 py-0.5">Ya no se pide</span>}
+                  </p>
+                  <p className="mt-1 text-xs text-suave">
+                    Última modificación: {fechaHora(d.actualizado_en)} por {d.actualizado_por}
+                  </p>
+                </div>
+                {puedeConfigurar && <FormularioDocumento documento={d} />}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }

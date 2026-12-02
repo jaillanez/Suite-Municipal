@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 
-import { ErrorApi, llamarApi, type ParametroApi } from '@/lib/api';
+import { ErrorApi, llamarApi, type DocumentoRequeridoApi, type ParametroApi } from '@/lib/api';
 
 export interface EstadoFormulario {
   ok: boolean;
@@ -28,5 +28,41 @@ export async function guardarParametro(
   } catch (error) {
     const mensaje = error instanceof ErrorApi ? error.message : 'No pudimos guardar el cambio.';
     return { ok: false, mensaje, valor };
+  }
+}
+
+export interface EstadoDocumento {
+  ok: boolean;
+  mensaje: string;
+}
+
+/** Crea (sin `id`) o modifica (con `id`) un documento exigido a los proveedores. */
+export async function guardarDocumentoRequerido(
+  _anterior: EstadoDocumento | null,
+  datos: FormData,
+): Promise<EstadoDocumento> {
+  const id = String(datos.get('id') ?? '');
+  const nombre = String(datos.get('nombre') ?? '').trim();
+  if (nombre.length < 3) {
+    return { ok: false, mensaje: 'El nombre del documento debe tener al menos 3 caracteres.' };
+  }
+  const cuerpo = {
+    nombre,
+    descripcion: String(datos.get('descripcion') ?? ''),
+    obligatorio: datos.get('obligatorio') === 'on',
+    exige_vencimiento: datos.get('exige_vencimiento') === 'on',
+    activo: id ? datos.get('activo') === 'on' : true,
+  };
+  try {
+    const ruta = '/api/v1/proveedores/documentos-requeridos';
+    const doc = await llamarApi<DocumentoRequeridoApi>(id ? `${ruta}/${encodeURIComponent(id)}` : ruta, {
+      method: id ? 'PUT' : 'POST',
+      body: JSON.stringify(cuerpo),
+    });
+    revalidatePath('/configuracion');
+    return { ok: true, mensaje: `Se guardó «${doc.nombre}».` };
+  } catch (error) {
+    const mensaje = error instanceof ErrorApi ? error.message : 'No pudimos guardar el documento.';
+    return { ok: false, mensaje };
   }
 }

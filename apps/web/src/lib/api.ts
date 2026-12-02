@@ -76,3 +76,14 @@ export interface MunicipioApi {
   municipio_nombre?: string;
   municipio_provincia?: string;
 }
+
+export interface DocumentoRequeridoApi {
+  id: string;
+  nombre: string;
+  descripcion: string;
+  obligatorio: boolean;
+  exige_vencimiento: boolean;
+  activo: boolean;
+  actualizado_en: string;
+  actualizado_por: string;
+}
