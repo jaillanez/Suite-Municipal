@@ -125,6 +125,9 @@ def _visibles(alcance: Alcance) -> ColumnElement[bool] | None:
     )
 
 
+condicion_visibles = _visibles
+
+
 async def _exigir_visible(
     session: AsyncSession, alcance: Alcance, id_expediente: uuid.UUID
 ) -> None:
@@ -637,6 +640,65 @@ def _nueva_actuacion(
     exp.cantidad_actuaciones += 1
     exp.actualizado_en = momento
     return fila
+
+
+# --- Para otros módulos (compras): mismas reglas, en la transacción de quien llama -----------
+
+
+async def exigir_visible(session: AsyncSession, alcance: Alcance, id_expediente: uuid.UUID) -> None:
+    """El usuario puede consultar el expediente (si no, «no existe»)."""
+    _exigir_participa(alcance)
+    await _expediente(session, id_expediente)
+    await _exigir_visible(session, alcance, id_expediente)
+
+
+async def tomar_en_oficina(
+    session: AsyncSession, alcance: Alcance, id_expediente: uuid.UUID
+) -> ExpedienteModel:
+    """Bloquea el expediente y exige que esté en una oficina del usuario (sin pase pendiente)."""
+    _exigir_participa(alcance)
+    exp = await _expediente(session, id_expediente, para_actualizar=True)
+    exigir_en_oficina(_situacion(exp, await _pase_pendiente(session, exp.id)), alcance.oficinas)
+    return exp
+
+
+async def donde_esta(
+    session: AsyncSession, alcance: Alcance, id_expediente: uuid.UUID
+) -> tuple[str, bool]:
+    """(oficina actual, si el usuario puede actuar en él ahora). Solo lectura, sin bloquear."""
+    exp = await _expediente(session, id_expediente)
+    try:
+        exigir_en_oficina(_situacion(exp, await _pase_pendiente(session, exp.id)), alcance.oficinas)
+    except ExpedienteInvalido, SinPermisoExpediente:
+        return exp.oficina_actual, False
+    return exp.oficina_actual, True
+
+
+def anotar(
+    session: AsyncSession, alcance: Alcance, exp: ExpedienteModel, contenido: str, fojas: int
+) -> ActuacionModel:
+    """Agrega una actuación generada por otro módulo (por ejemplo, el pedido confirmado o el
+    cuadro comparativo) al expediente ya tomado con `tomar_en_oficina`. No confirma la
+    transacción: lo hace quien llama, junto con sus propios cambios. Con 0 fojas no consume
+    folio (una constancia, como el archivo)."""
+    if fojas != 0:
+        validar_fojas(fojas)
+    act = _nueva_actuacion(
+        session, exp, alcance.actor, TipoActuacion.NOTA, exp.oficina_actual, contenido, fojas
+    )
+    _evento(
+        session,
+        alcance.actor,
+        "expedientes.actuacion",
+        "expediente",
+        str(exp.id),
+        {
+            "oficina": exp.oficina_actual,
+            "orden": act.orden,
+            "folios": [act.folio_desde, act.folio_hasta],
+        },
+    )
+    return act
 
 
 @dataclass(frozen=True, slots=True)
