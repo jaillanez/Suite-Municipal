@@ -62,3 +62,32 @@ def test_documento_limpia_espacios() -> None:
 def test_documento_invalido(nombre: str, descripcion: str) -> None:
     with pytest.raises(DocumentoInvalido):
         DatosDocumento.validar(nombre, descripcion, True, False, True)
+
+
+def test_pasos_de_revision() -> None:
+    from municipal.modules.proveedores.domain.inscripcion import (
+        DatosInvalidos,
+        TransicionInvalida,
+        validar_paso,
+    )
+    from municipal.modules.proveedores.domain.inscripcion import (
+        EstadoInscripcion as E,
+    )
+
+    assert validar_paso(E.PRESENTADA, E.INSCRIPTO, "") == ""
+    assert validar_paso(E.PRESENTADA, E.OBSERVADA, "  Falta firma  ") == "Falta firma"
+    with pytest.raises(DatosInvalidos):
+        validar_paso(E.PRESENTADA, E.RECHAZADA, "")
+    with pytest.raises(TransicionInvalida):
+        validar_paso(E.RECHAZADA, E.INSCRIPTO, "")
+    with pytest.raises(TransicionInvalida):
+        validar_paso(E.OBSERVADA, E.INSCRIPTO, "")  # primero tiene que corregir el proveedor
+
+
+def test_tipo_de_archivo_por_contenido() -> None:
+    from municipal.modules.proveedores.domain.inscripcion import tipo_por_contenido
+
+    assert tipo_por_contenido(b"%PDF-1.7 ...") == "application/pdf"
+    assert tipo_por_contenido(b"\xff\xd8\xff\xe0") == "image/jpeg"
+    assert tipo_por_contenido(b"\x89PNG\r\n\x1a\n...") == "image/png"
+    assert tipo_por_contenido(b"MZ\x90\x00") is None

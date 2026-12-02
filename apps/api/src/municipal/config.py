@@ -11,7 +11,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, PostgresDsn
+from pydantic import Field, PostgresDsn, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 API_ROOT = Path(__file__).resolve().parents[2]
@@ -60,6 +60,24 @@ class Settings(BaseSettings):
         )
     )
     database_pool_size: int = 5
+
+    # Frontend: base de los enlaces que se mandan por correo (seguimiento de proveedores).
+    web_url: str = "http://localhost:3000"
+
+    # Correo saliente. "desactivado" no manda nada (solo deja constancia en el log, sin el
+    # destinatario). En desarrollo se usa "smtp" contra Mailpit, que no entrega nada afuera.
+    # En producción se activa solo con autorización y credenciales por variables seguras.
+    correo_modo: Literal["smtp", "desactivado"] = "desactivado"
+    correo_remitente: str = "Municipalidad (desarrollo) <no-responder@rivadavia.test>"
+    smtp_host: str = "localhost"
+    smtp_port: int = 1025
+    smtp_usuario: str = ""
+    smtp_password: SecretStr = SecretStr("")
+    smtp_starttls: bool = False
+
+    # Registro de proveedores.
+    proveedores_enlace_dias: int = 60  # vigencia del enlace de seguimiento
+    proveedores_archivo_max_mb: int = 5  # tamaño máximo de cada papel adjunto
 
 
 @lru_cache
