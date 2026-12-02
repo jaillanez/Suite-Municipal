@@ -1,7 +1,7 @@
 export interface ItemMenu {
   ruta: string;
   etiqueta: string;
-  icono: 'inicio' | 'proveedores' | 'configuracion';
+  icono: 'inicio' | 'proveedores' | 'contabilidad' | 'configuracion';
   permiso: string;
 }
 
@@ -9,6 +9,7 @@ export interface ItemMenu {
 export const MENU: ItemMenu[] = [
   { ruta: '/inicio', etiqueta: 'Inicio', icono: 'inicio', permiso: 'ingresar' },
   { ruta: '/registro-proveedores', etiqueta: 'Proveedores', icono: 'proveedores', permiso: 'revisar_proveedores' },
+  { ruta: '/contabilidad', etiqueta: 'Contabilidad', icono: 'contabilidad', permiso: 'ingresar' },
   { ruta: '/configuracion', etiqueta: 'Configuración', icono: 'configuracion', permiso: 'ingresar' },
 ];
 

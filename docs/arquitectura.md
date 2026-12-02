@@ -55,7 +55,8 @@ que la operación auditada.
   `suite-municipal-api`, vencimiento) y toma los roles del cliente `suite-municipal-web`. Los roles de
   otras suites no dan acceso.
 - Roles y permisos (`modules/identidad/domain/actor.py`): `usuario` → ingresar; `administrador` →
-  ingresar y configurar; `registro_proveedores` → ingresar y revisar el registro de proveedores. La interfaz oculta lo que no corresponde, pero el control real es de la API.
+  ingresar y configurar; `registro_proveedores` → ingresar y revisar el registro de proveedores; `contabilidad` → ingresar y
+  mantener el plan de cuentas y los clasificadores (consultarlos solo requiere ingresar). La interfaz oculta lo que no corresponde, pero el control real es de la API.
 
 
 ## Registro de proveedores
@@ -74,3 +75,29 @@ que la operación auditada.
   (sin destinatario).
 - Los estados y pasos son una propuesta de esta etapa, aceptada para avanzar; se ajustan cuando el
   municipio confirme su circuito.
+
+
+## Contabilidad: plan de cuentas y clasificadores
+
+- Esquema `contabilidad`: `sector`, `objeto_gasto`, `partida` y `cuenta`. La app lee, crea y
+  modifica; no borra (se da de baja).
+- **Fuente de los datos cargados**: suite-tarjeta, rama `produccion`
+  (`migrations/data/contable_ejecucion_2025_2026.csv`, presupuesto y ejecución oficiales 2025/2026):
+  151 partidas de gastos con su asignación directa/compartida y sector, los 6 objetos del gasto y
+  los 9 sectores. Copia en `migrations/data/partidas_gasto_2025_2026.csv` (sin importes: la
+  ejecución histórica se trae con presupuesto).
+- Estructura del código de partida, tal como aparece en esos datos: 11 dígitos, 1 = recursos,
+  2 = gastos, los primeros 5 dígitos del gasto = objeto del gasto. La base lo controla con
+  restricciones `CHECK`. Los nombres de los niveles intermedios no están en la fuente y no se
+  inventaron. suite-tarjeta muestra el código de dos formas distintas; acá se usa `2-01-01-01-01-01`
+  (coincide con el agrupamiento por objeto del gasto) y se aceptan ambas al escribirlo.
+- **Recursos**: suite-tarjeta solo tiene algunos códigos agrupados por fuente, sin denominación
+  oficial; no se cargaron. Se agregan desde la pantalla.
+- En suite-tarjeta, «plan de cuentas» es la lista de partidas (`importar_partidas`, doc
+  `estado-modulo-contable.md`); acá se muestra con ese nombre.
+- **Cuentas patrimoniales** (tabla `cuenta`, para los asientos futuros): no existen en suite-tarjeta
+  (revisadas todas las ramas en GitHub y la copia local). Quedan vacías; se carga a mano o se importa
+  de un CSV (todo o nada, superiores primero, detecta repetidas, círculos y cuentas debajo de una
+  imputable). Código y cuenta superior no se cambian después de crear la cuenta.
+- Búsqueda de partidas sin distinguir tildes: se filtra en Python (son cientos de filas) para no
+  depender de la extensión `unaccent`.

@@ -75,3 +75,12 @@ def test_sesion_devuelve_permisos() -> None:
     cuerpo = respuesta.json()
     assert cuerpo["permisos"] == ["ingresar"]
     assert cuerpo["nombre"] == "Persona De Prueba"
+
+
+def test_rol_contabilidad_administra_contabilidad_y_nada_mas() -> None:
+    contador = Actor("4", "C", "c@x.test", frozenset({Rol.CONTABILIDAD}))
+    assert contador.puede(Permiso.INGRESAR)
+    assert contador.puede(Permiso.ADMINISTRAR_CONTABILIDAD)
+    assert not contador.puede(Permiso.CONFIGURAR)
+    admin = Actor("1", "A", "a@x.test", frozenset({Rol.ADMINISTRADOR}))
+    assert not admin.puede(Permiso.ADMINISTRAR_CONTABILIDAD)

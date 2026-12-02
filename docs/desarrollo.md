@@ -31,9 +31,10 @@ Solo existen en el realm de desarrollo. Datos ficticios, dominio `rivadavia.test
 
 | Usuario | Contraseña | Roles en suite-municipal |
 | --- | --- | --- |
-| `admin.prueba` | `Prueba-Admin-2026` | administrador, usuario, registro_proveedores |
+| `admin.prueba` | `Prueba-Admin-2026` | administrador, usuario, registro_proveedores, contabilidad |
 | `usuario.prueba` | `Prueba-Usuario-2026` | usuario |
 | `revisor.prueba` | `Prueba-Revisor-2026` | usuario, registro_proveedores |
+| `contador.prueba` | `Prueba-Contador-2026` | usuario, contabilidad |
 | `sin.acceso` | `Prueba-SinAcceso-2026` | ninguno (ve "Sin acceso") |
 
 Tras 5 intentos fallidos Keycloak bloquea el usuario por unos minutos. Para desbloquearlo:
@@ -131,6 +132,19 @@ node apps/web/e2e/proveedores.cjs
 Configura un papel y un rubro de prueba, inscribe un proveedor desde el formulario público con un
 PDF, lee el enlace en Mailpit, observa, corrige, inscribe, prueba permisos y la vista en celular, y
 al final desactiva el papel y el rubro de prueba.
+
+Y contabilidad:
+
+```bash
+node apps/web/e2e/contabilidad.cjs
+```
+
+Recorre partidas (búsqueda y filtros), objetos del gasto y sectores, importación de cuentas patrimoniales
+(planilla con error y correcta), alta y baja de cuentas, modo consulta y vista en celular. Borra las
+cuentas `PRUEBA-E2E` al terminar con `docker compose exec db psql`.
+
+Si el realm de Keycloak ya estaba importado antes de esta etapa, falta el usuario `contador.prueba` y
+el rol `contabilidad`: volver a importarlo (ver arriba).
 
 `recorrido.cjs` recorre en un navegador real: página pública, protección del área privada, mostrar/ocultar
 contraseña, ingreso de cada usuario de prueba, edición de la configuración (administrador), modo
