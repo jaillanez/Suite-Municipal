@@ -82,6 +82,42 @@ cotizar**.
 
 El motivo lo lee el proveedor. Todo queda registrado con el usuario y la fecha.
 
+## Contabilidad
+
+Menú **Contabilidad**. Cualquier usuario puede consultar; para agregar, modificar o importar hace
+falta el rol **Contabilidad**. Nada se borra: lo que ya no se usa se da de baja (queda tachado y se
+puede volver a activar). Cada cambio queda registrado con el usuario y la fecha.
+
+### Partidas presupuestarias
+
+- Están cargadas las **151 partidas de gastos** del presupuesto y la ejecución oficiales 2025/2026
+  (las mismas que usa suite-tarjeta).
+- El código tiene 11 dígitos y se muestra como `2-01-02-01-01-02`. Las de gastos empiezan con 2 y
+  las de recursos con 1. Los primeros 5 dígitos de un gasto indican su **objeto del gasto**.
+- Una partida de gastos es **directa** (de un solo sector) o **compartida** (la usan varios).
+- Se puede buscar por código o descripción (sin importar tildes) y filtrar por tipo, objeto del
+  gasto y sector, incluidas «Solo compartidas» y «Directas sin sector».
+- **Agregar partida** / **Modificar**: el código no se cambia después de crearla.
+
+### Objetos del gasto y sectores
+
+- Objetos del gasto: Personal, Bienes y Servicios, Transferencias, Mantenimiento, Trabajos
+  Públicos y Bienes de Capital.
+- Sectores: Intendencia, Gobierno, Hacienda, Obras, Servicios, Acción Social, Concejo Deliberante,
+  Juzgado de Faltas Municipal y Asesoría General Municipal.
+- No se puede dar de baja un sector o un objeto que tiene partidas activas.
+
+### Plan de cuentas
+
+- Empieza vacío: el plan lo define el municipio.
+- **Importar planilla**: guardar la planilla como CSV con los títulos
+  `Código;Nombre;Código padre;Imputable`. «Código padre» es la cuenta de arriba (vacío en las de
+  primer nivel); «Imputable» es sí o no. Primero se **revisa** la planilla; si hay un solo error se
+  muestra la fila y no se importa nada. Si está bien, **Importar N cuentas**.
+- **Agregar cuenta**: elegir la cuenta superior, el código, el nombre y si recibe movimientos
+  (imputable). Una cuenta imputable no puede tener cuentas debajo.
+- Para dar de baja una cuenta, primero hay que dar de baja las que tiene debajo.
+
 ## Salir
 
 Botón **Salir**, arriba a la derecha. Cierra la sesión en este sistema y en el ingreso único.

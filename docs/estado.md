@@ -1,6 +1,6 @@
 # Estado de lo implementado
 
-Actualizado: 01/12/2026 (registro de proveedores: 02/12/2026).
+Actualizado: 01/12/2026 (registro de proveedores y contabilidad: 02/12/2026).
 
 | Pieza | Estado |
 | --- | --- |
@@ -30,4 +30,9 @@ Actualizado: 01/12/2026 (registro de proveedores: 02/12/2026).
 | Correo saliente (SMTP) | Implementado; en desarrollo va a Mailpit. **Envío real pendiente de autorización y SMTP del municipio** |
 | Límite de envíos del formulario público (anti-abuso) | Pendiente antes de producción |
 | Lista real de papeles y rubros del municipio | Pendiente: la carga el municipio desde Configuración |
+| Contabilidad: partidas presupuestarias, objetos del gasto y sectores, con datos reales de suite-tarjeta | Implementado y probado contra PostgreSQL y de punta a punta |
+| Contabilidad: plan de cuentas (árbol, cuentas imputables, importación CSV) | Implementado y probado. **Las cuentas reales las define el municipio** |
+| Partidas de recursos | Estructura lista; sin datos (suite-tarjeta no tiene sus denominaciones) |
+| Clasificadores económico, por finalidad y función, y por fuente de financiamiento | No están en suite-tarjeta; pendiente de definir con Hacienda |
+| Asientos, libro diario y mayor | Pendiente (siguiente parte de contabilidad) |
 | Módulos funcionales siguientes | Pendientes, según el orden de etapas |

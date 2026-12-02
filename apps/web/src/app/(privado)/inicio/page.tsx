@@ -1,4 +1,4 @@
-import { CheckCircle2, CircleAlert, Settings, Store } from 'lucide-react';
+import { BookOpen, CheckCircle2, CircleAlert, Settings, Store } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
@@ -11,12 +11,13 @@ const NOMBRE_ROL: Record<string, string> = {
   administrador: 'Administrador',
   usuario: 'Usuario',
   registro_proveedores: 'Registro de proveedores',
+  contabilidad: 'Contabilidad',
 };
 
 const PROXIMAS_ETAPAS = [
   'Presupuesto',
   'Compras y contrataciones',
-  'Contabilidad',
+  'Contabilidad: asientos, libro diario y mayor',
   'Tesorería: órdenes de pago, bancos, caja y conciliaciones',
   'Flota y habilitaciones',
 ];
@@ -91,10 +92,19 @@ export default async function Inicio() {
           </h2>
           <Link
             href="/configuracion"
-            className="mt-3 inline-flex items-center gap-2 rounded-md border border-borde px-3 py-2 text-sm hover:bg-fondo"
+            className="mt-3 flex w-fit items-center gap-2 rounded-md border border-borde px-3 py-2 text-sm hover:bg-fondo"
           >
             <Settings aria-hidden className="size-4" />
             {puedeConfigurar ? 'Administrar configuración' : 'Ver configuración'}
+          </Link>
+          <Link
+            href="/contabilidad"
+            className="mt-2 flex w-fit items-center gap-2 rounded-md border border-borde px-3 py-2 text-sm hover:bg-fondo"
+          >
+            <BookOpen aria-hidden className="size-4" />
+            {sesion.permisos.includes('administrar_contabilidad')
+              ? 'Administrar plan de cuentas y clasificadores'
+              : 'Consultar plan de cuentas y clasificadores'}
           </Link>
         </section>
 
