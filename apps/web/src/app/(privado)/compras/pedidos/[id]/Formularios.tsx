@@ -1,0 +1,443 @@
+'use client';
+
+import { CLASE_CAMPO } from '@/components/Modal';
+import {
+  cantidadLegible,
+  columna,
+  precioLegible,
+  precioParaCampo,
+  type ArticuloApi,
+  type ItemPedidoApi,
+  type PedidoApi,
+  type PresupuestoApi,
+  type ProveedorBreveApi,
+} from '@/lib/compras';
+import type { OficinaApi } from '@/lib/expedientes';
+
+import { Accion } from '../../../presupuesto/Accion';
+import {
+  actualizarItem,
+  actualizarPedido,
+  adjudicar,
+  agregarItem,
+  asignarArticulo,
+  cargarPresupuesto,
+  confirmarPedido,
+  corregirPresupuesto,
+  quitarItem,
+  quitarPresupuesto,
+  reabrir,
+} from '../../acciones';
+
+const ETIQUETA = 'mt-4 block text-sm font-medium';
+
+function CamposItem({ item, prefijo }: { item?: ItemPedidoApi; prefijo: string }) {
+  return (
+    <>
+      <label htmlFor={`${prefijo}-desc`} className={ETIQUETA}>
+        Qué se pide
+      </label>
+      <input
+        id={`${prefijo}-desc`}
+        name="descripcion"
+        required
+        minLength={3}
+        maxLength={300}
+        defaultValue={item?.descripcion}
+        placeholder="Por ejemplo: Azúcar"
+        className={CLASE_CAMPO}
+      />
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label htmlFor={`${prefijo}-cant`} className={ETIQUETA}>
+            Cantidad
+          </label>
+          <input
+            id={`${prefijo}-cant`}
+            name="cantidad"
+            inputMode="decimal"
+            required
+            defaultValue={item ? cantidadLegible(item.cantidad) : ''}
+            className={CLASE_CAMPO}
+          />
+        </div>
+        <div>
+          <label htmlFor={`${prefijo}-unidad`} className={ETIQUETA}>
+            Unidad de medida
+          </label>
+          <input
+            id={`${prefijo}-unidad`}
+            name="unidad"
+            required
+            maxLength={40}
+            defaultValue={item?.unidad}
+            placeholder="Kilogramo, Unidad, Pote de 10 kg…"
+            className={CLASE_CAMPO}
+          />
+        </div>
+      </div>
+    </>
+  );
+}
+
+// --- La oficina que pide -----------------------------------------------------------------------
+
+export function EditarPedido({ pedido, oficinas }: { pedido: PedidoApi; oficinas: OficinaApi[] }) {
+  return (
+    <Accion
+      accion={actualizarPedido}
+      ocultos={{ pedido: pedido.id }}
+      texto="Editar datos"
+      titulo={`Datos del pedido n.º ${pedido.numero}/${pedido.anio}`}
+      textoConfirmar="Guardar"
+    >
+      <label htmlFor="p-destino" className={ETIQUETA}>
+        Destino (para quién es lo que se compra)
+      </label>
+      <select id="p-destino" name="oficina_destino" defaultValue={pedido.oficina_destino} className={CLASE_CAMPO}>
+        {oficinas
+          .filter((o) => o.activa)
+          .map((o) => (
+            <option key={o.codigo} value={o.codigo}>
+              {o.nombre}
+            </option>
+          ))}
+      </select>
+      <label htmlFor="p-obs" className={ETIQUETA}>
+        Observaciones <span className="font-normal text-suave">(opcional)</span>
+      </label>
+      <textarea
+        id="p-obs"
+        name="observaciones"
+        maxLength={2000}
+        rows={3}
+        defaultValue={pedido.observaciones}
+        className={CLASE_CAMPO}
+      />
+    </Accion>
+  );
+}
+
+export function AgregarItem({ pedido }: { pedido: PedidoApi }) {
+  return (
+    <Accion
+      accion={agregarItem}
+      ocultos={{ pedido: pedido.id }}
+      texto="Agregar artículo"
+      titulo="Agregar artículo al pedido"
+      textoConfirmar="Agregar"
+      variante="principal"
+    >
+      <CamposItem prefijo="n" />
+    </Accion>
+  );
+}
+
+export function EditarItem({ pedido, item }: { pedido: PedidoApi; item: ItemPedidoApi }) {
+  return (
+    <Accion
+      accion={actualizarItem}
+      ocultos={{ pedido: pedido.id, item: item.id }}
+      texto="Editar"
+      accesible={item.descripcion}
+      titulo={`Editar el artículo ${item.orden}`}
+      textoConfirmar="Guardar"
+    >
+      <CamposItem prefijo={`e${item.orden}`} item={item} />
+    </Accion>
+  );
+}
+
+export function QuitarItem({ pedido, item }: { pedido: PedidoApi; item: ItemPedidoApi }) {
+  return (
+    <Accion
+      accion={quitarItem}
+      ocultos={{ pedido: pedido.id, item: item.id }}
+      texto="Quitar"
+      accesible={item.descripcion}
+      titulo={`Quitar «${item.descripcion}» del pedido`}
+      descripcion="El pedido todavía está en preparación: se puede quitar."
+      textoConfirmar="Quitar"
+      variante="peligro"
+    />
+  );
+}
+
+export function ConfirmarPedido({ pedido, proximaFoja }: { pedido: PedidoApi; proximaFoja: number }) {
+  return (
+    <Accion
+      accion={confirmarPedido}
+      ocultos={{ pedido: pedido.id }}
+      texto="Confirmar pedido"
+      titulo={`Confirmar el pedido n.º ${pedido.numero}/${pedido.anio}`}
+      descripcion={`El pedido se agrega al expediente como actuación desde la foja ${proximaFoja} y ya no se puede cambiar. Después dale pase a quien corresponda (por ejemplo, Intendencia).`}
+      textoConfirmar="Confirmar"
+      variante="exito"
+    >
+      <label htmlFor="c-fojas" className={ETIQUETA}>
+        Fojas que ocupa
+      </label>
+      <input
+        id="c-fojas"
+        name="fojas"
+        inputMode="numeric"
+        pattern="\d{1,3}"
+        required
+        defaultValue="1"
+        className={`${CLASE_CAMPO} max-w-32`}
+      />
+    </Accion>
+  );
+}
+
+// --- Compras -----------------------------------------------------------------------------------
+
+export function AsignarArticulo({
+  pedido,
+  item,
+  articulos,
+}: {
+  pedido: PedidoApi;
+  item: ItemPedidoApi;
+  articulos: ArticuloApi[];
+}) {
+  return (
+    <Accion
+      accion={asignarArticulo}
+      ocultos={{ pedido: pedido.id, item: item.id }}
+      texto={item.articulo ? 'Cambiar código' : 'Asignar código'}
+      accesible={item.descripcion}
+      titulo={`Código de «${item.descripcion}»`}
+      descripcion="Elegí el artículo del catálogo de Compras. Si no está, agregalo en Compras → Artículos."
+      textoConfirmar="Guardar"
+    >
+      <label htmlFor={`a-${item.id}`} className={ETIQUETA}>
+        Artículo
+      </label>
+      <select id={`a-${item.id}`} name="articulo" defaultValue={item.articulo?.id ?? ''} className={CLASE_CAMPO}>
+        <option value="">Sin código</option>
+        {articulos.map((a) => (
+          <option key={a.id} value={a.id}>
+            {a.codigo} · {a.descripcion} ({a.unidad})
+          </option>
+        ))}
+      </select>
+    </Accion>
+  );
+}
+
+function CamposPrecios({ pedido, presupuesto }: { pedido: PedidoApi; presupuesto?: PresupuestoApi }) {
+  return (
+    <fieldset className="mt-4">
+      <legend className="text-sm font-medium">Precio unitario de cada artículo</legend>
+      <p className="text-xs text-suave">Dejá vacío lo que el proveedor no cotizó. Hasta 4 decimales.</p>
+      <div className="mt-2 space-y-2">
+        {pedido.items.map((i) => (
+          <div key={i.id} className="grid items-center gap-1 sm:grid-cols-[1fr_12rem] sm:gap-3">
+            <label htmlFor={`pr-${presupuesto?.id ?? 'n'}-${i.id}`} className="text-sm">
+              {i.orden}. {i.descripcion}{' '}
+              <span className="text-suave">
+                ({cantidadLegible(i.cantidad)} {i.unidad})
+              </span>
+            </label>
+            <input
+              id={`pr-${presupuesto?.id ?? 'n'}-${i.id}`}
+              name={`precio_${i.id}`}
+              inputMode="decimal"
+              defaultValue={precioParaCampo(presupuesto?.precios[i.id])}
+              placeholder="$"
+              className="w-full rounded-md border border-borde px-3 py-2 text-right"
+            />
+          </div>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+export function CargarPresupuesto({
+  pedido,
+  proveedores,
+  hoy,
+  maximo,
+}: {
+  pedido: PedidoApi;
+  proveedores: ProveedorBreveApi[];
+  hoy: string;
+  maximo: number;
+}) {
+  const usados = new Set(pedido.presupuestos.map((p) => p.proveedor_id));
+  const disponibles = proveedores.filter((p) => !usados.has(p.id));
+  const lleno = pedido.presupuestos.length >= maximo;
+  return (
+    <Accion
+      accion={cargarPresupuesto}
+      ocultos={{ pedido: pedido.id }}
+      texto="Cargar presupuesto"
+      titulo="Cargar presupuesto"
+      descripcion={
+        lleno
+          ? `El cuadro ya tiene ${maximo} presupuestos, el máximo configurado.`
+          : 'Solo pueden cotizar proveedores inscriptos en el registro de proveedores.'
+      }
+      textoConfirmar="Cargar"
+      variante="principal"
+      ancho="44rem"
+    >
+      <label htmlFor="pp-prov" className={ETIQUETA}>
+        Proveedor
+      </label>
+      <select id="pp-prov" name="proveedor" required defaultValue="" className={CLASE_CAMPO}>
+        <option value="" disabled>
+          {disponibles.length ? 'Elegí un proveedor inscripto' : 'No hay proveedores inscriptos disponibles'}
+        </option>
+        {disponibles.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.razon_social}
+            {p.nombre_fantasia ? ` (${p.nombre_fantasia})` : ''}
+          </option>
+        ))}
+      </select>
+      <label htmlFor="pp-fecha" className={ETIQUETA}>
+        Fecha del presupuesto
+      </label>
+      <input id="pp-fecha" name="fecha" type="date" required max={hoy} defaultValue={hoy} className={`${CLASE_CAMPO} max-w-48`} />
+      <CamposPrecios pedido={pedido} />
+    </Accion>
+  );
+}
+
+export function CorregirPresupuesto({
+  pedido,
+  presupuesto,
+  hoy,
+}: {
+  pedido: PedidoApi;
+  presupuesto: PresupuestoApi;
+  hoy: string;
+}) {
+  return (
+    <Accion
+      accion={corregirPresupuesto}
+      ocultos={{ pedido: pedido.id, presupuesto: presupuesto.id }}
+      texto="Corregir"
+      accesible={presupuesto.proveedor_nombre}
+      titulo={`Corregir ${columna(presupuesto.columna)}: ${presupuesto.proveedor_nombre}`}
+      textoConfirmar="Guardar"
+      ancho="44rem"
+    >
+      <label htmlFor={`pf-${presupuesto.id}`} className={ETIQUETA}>
+        Fecha del presupuesto
+      </label>
+      <input
+        id={`pf-${presupuesto.id}`}
+        name="fecha"
+        type="date"
+        required
+        max={hoy}
+        defaultValue={presupuesto.fecha}
+        className={`${CLASE_CAMPO} max-w-48`}
+      />
+      <CamposPrecios pedido={pedido} presupuesto={presupuesto} />
+    </Accion>
+  );
+}
+
+export function QuitarPresupuesto({ pedido, presupuesto }: { pedido: PedidoApi; presupuesto: PresupuestoApi }) {
+  return (
+    <Accion
+      accion={quitarPresupuesto}
+      ocultos={{ pedido: pedido.id, presupuesto: presupuesto.id }}
+      texto="Quitar"
+      accesible={presupuesto.proveedor_nombre}
+      titulo={`Quitar ${columna(presupuesto.columna)}: ${presupuesto.proveedor_nombre}`}
+      descripcion="Se borran sus precios del cuadro comparativo. Queda registrado en la auditoría."
+      textoConfirmar="Quitar"
+      variante="peligro"
+    />
+  );
+}
+
+export function Adjudicar({ pedido, proximaFoja }: { pedido: PedidoApi; proximaFoja: number }) {
+  const porId = new Map(pedido.presupuestos.map((p) => [p.id, p]));
+  return (
+    <Accion
+      accion={adjudicar}
+      ocultos={{ pedido: pedido.id }}
+      texto="Adjudicar"
+      titulo={`Adjudicar el pedido n.º ${pedido.numero}/${pedido.anio}`}
+      descripcion={`Cada artículo va al menor precio. Si elegís otro presupuesto, escribí el motivo. El cuadro comparativo se agrega al expediente desde la foja ${proximaFoja}.`}
+      textoConfirmar="Adjudicar"
+      variante="exito"
+      ancho="48rem"
+    >
+      <div className="mt-4 space-y-4">
+        {pedido.items.map((i) => {
+          const ofertas = pedido.presupuestos.filter((p) => i.id in p.precios);
+          const menor = i.con_menor_precio.map((id) => porId.get(id)).filter((p) => p !== undefined);
+          return (
+            <fieldset key={i.id} className="rounded-md border border-borde p-3">
+              <legend className="px-1 text-sm font-medium">
+                {i.orden}. {i.descripcion} ({cantidadLegible(i.cantidad)} {i.unidad})
+              </legend>
+              {ofertas.length === 0 ? (
+                <p className="text-sm text-error">Ningún presupuesto cotizó este artículo.</p>
+              ) : (
+                <>
+                  <label htmlFor={`el-${i.id}`} className="block text-sm">
+                    Adjudicar a
+                  </label>
+                  <select id={`el-${i.id}`} name={`eleccion_${i.id}`} defaultValue="" className={CLASE_CAMPO}>
+                    <option value="">
+                      Menor precio: {menor.map((p) => `${columna(p.columna)} ${p.proveedor_nombre}`).join(' o ')} (
+                      {precioLegible(i.menor_precio)})
+                    </option>
+                    {ofertas
+                      .filter((p) => !i.con_menor_precio.includes(p.id))
+                      .map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {columna(p.columna)} {p.proveedor_nombre} ({precioLegible(p.precios[i.id])})
+                        </option>
+                      ))}
+                  </select>
+                  <label htmlFor={`mo-${i.id}`} className="mt-2 block text-sm">
+                    Motivo <span className="text-suave">(solo si no es el menor precio)</span>
+                  </label>
+                  <input id={`mo-${i.id}`} name={`motivo_${i.id}`} maxLength={1000} className={CLASE_CAMPO} />
+                </>
+              )}
+            </fieldset>
+          );
+        })}
+      </div>
+      <label htmlFor="ad-fojas" className={ETIQUETA}>
+        Fojas que ocupa el cuadro
+      </label>
+      <input
+        id="ad-fojas"
+        name="fojas"
+        inputMode="numeric"
+        pattern="\d{1,3}"
+        required
+        defaultValue="1"
+        className={`${CLASE_CAMPO} max-w-32`}
+      />
+    </Accion>
+  );
+}
+
+export function Reabrir({ pedido }: { pedido: PedidoApi }) {
+  return (
+    <Accion
+      accion={reabrir}
+      ocultos={{ pedido: pedido.id }}
+      texto="Reabrir cuadro"
+      titulo="Reabrir el cuadro comparativo"
+      descripcion="Para corregir un precio o la adjudicación mientras Compras tiene el expediente. Queda constancia en el expediente con el motivo."
+      observacion="obligatoria"
+      etiquetaObservacion="Motivo"
+      textoConfirmar="Reabrir"
+      variante="peligro"
+    />
+  );
+}

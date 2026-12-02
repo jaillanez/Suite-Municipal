@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useId, useState } from 'react';
+import { startTransition, useActionState, useId, useRef, useState } from 'react';
 
 import { CLASE_BOTON_PRINCIPAL, CLASE_BOTON_SECUNDARIO, CLASE_CAMPO, Modal } from '@/components/Modal';
 import type { EstadoAccion } from '@/lib/presupuesto';
@@ -32,6 +32,7 @@ export function Accion({
   variante = 'secundario',
   children,
   accesible,
+  ancho,
 }: {
   accion: AccionServidor;
   ocultos: Record<string, string>;
@@ -45,12 +46,16 @@ export function Accion({
   children?: React.ReactNode;
   /** Texto extra para lectores de pantalla, por ejemplo qué registro afecta. */
   accesible?: string;
+  /** Ancho de la ventana (por ejemplo, '48rem' para formularios con tablas). */
+  ancho?: string;
 }) {
   const [abierto, setAbierto] = useState(false);
   const avisar = useAviso();
+  const formulario = useRef<HTMLFormElement>(null);
   const [estado, ejecutar, enviando] = useActionState<EstadoAccion | null, FormData>(async (anterior, datos) => {
     const r = await accion(anterior, datos);
     if (r.ok) {
+      formulario.current?.reset();
       setAbierto(false);
       avisar(r.mensaje);
     }
@@ -64,8 +69,16 @@ export function Accion({
         {texto}
         {accesible && <span className="sr-only"> {accesible}</span>}
       </button>
-      <Modal abierto={abierto} alCerrar={() => setAbierto(false)} idTitulo={`t-${id}`} titulo={titulo}>
-        <form action={ejecutar}>
+      <Modal abierto={abierto} alCerrar={() => setAbierto(false)} idTitulo={`t-${id}`} titulo={titulo} ancho={ancho}>
+        {/* Se envía a mano (no con `action`) para que, si hay un error, no se borre lo que se escribió. */}
+        <form
+          ref={formulario}
+          onSubmit={(e) => {
+            e.preventDefault();
+            const datos = new FormData(e.currentTarget);
+            startTransition(() => ejecutar(datos));
+          }}
+        >
           {Object.entries(ocultos).map(([k, v]) => (
             <input key={k} type="hidden" name={k} value={v} />
           ))}

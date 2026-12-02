@@ -9,6 +9,7 @@ import { folios, nombreOficina, tamanoLegible, type DetalleExpedienteApi, type P
 import { accesoExpedientes, parametro, type Parametros } from '../datos';
 import { EstadoEtiqueta } from '../Lista';
 import { AccionesExpediente } from './Acciones';
+import { ArmarPedido } from './Pedido';
 
 export const metadata: Metadata = { title: 'Expediente' };
 
@@ -50,6 +51,10 @@ export default async function Expediente({
   const { expediente: e, pase_pendiente: pendiente } = detalle;
   const of = (codigo: string) => nombreOficina(acceso.oficinas, codigo);
   const pasePorActuacion = new Map<string, PaseApi>(detalle.pases.map((x) => [x.actuacion_id, x]));
+  // Pedido de compra del expediente (etapa 7). Si falla la consulta, la sección no se muestra.
+  const pedidoId = await llamarApi<{ pedido_id: string | null }>(`/api/v1/compras/expedientes/${e.id}`)
+    .then((r) => r.pedido_id)
+    .catch(() => undefined);
 
   return (
     <div className="space-y-6">
@@ -115,6 +120,34 @@ export default async function Expediente({
           />
         </div>
       </section>
+
+      {pedidoId !== undefined && (pedidoId || detalle.acciones.actuar) && (
+        <section
+          aria-labelledby="t-pedido-compra"
+          className="flex flex-col gap-2 rounded-lg border border-borde bg-white p-4 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div>
+            <h2 id="t-pedido-compra" className="font-semibold">
+              Pedido de compra
+            </h2>
+            <p className="text-sm text-suave">
+              {pedidoId
+                ? 'Artículos pedidos, presupuestos y cuadro comparativo.'
+                : 'Si este expediente es una compra, armá acá el pedido con los artículos y cantidades.'}
+            </p>
+          </div>
+          {pedidoId ? (
+            <Link
+              href={`/compras/pedidos/${pedidoId}`}
+              className="self-start rounded-md border border-borde px-3 py-1.5 text-sm hover:bg-fondo sm:self-center"
+            >
+              Ver pedido
+            </Link>
+          ) : (
+            <ArmarPedido expediente={e.id} oficinaActual={e.oficina_actual} oficinas={acceso.oficinas} />
+          )}
+        </section>
+      )}
 
       <section aria-labelledby="t-actuaciones">
         <h2 id="t-actuaciones" className="mb-2 font-semibold">

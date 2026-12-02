@@ -1,7 +1,7 @@
 export interface ItemMenu {
   ruta: string;
   etiqueta: string;
-  icono: 'inicio' | 'expedientes' | 'proveedores' | 'contabilidad' | 'presupuesto' | 'configuracion';
+  icono: 'inicio' | 'expedientes' | 'compras' | 'proveedores' | 'contabilidad' | 'presupuesto' | 'configuracion';
   permiso: string;
 }
 
@@ -10,6 +10,8 @@ export const MENU: ItemMenu[] = [
   { ruta: '/inicio', etiqueta: 'Inicio', icono: 'inicio', permiso: 'ingresar' },
   // Lo ven todos: adentro se explica si la persona no integra ninguna oficina.
   { ruta: '/expedientes', etiqueta: 'Expedientes', icono: 'expedientes', permiso: 'ingresar' },
+  // Lo ven todos: los pedidos se arman desde el expediente de cada oficina.
+  { ruta: '/compras', etiqueta: 'Compras', icono: 'compras', permiso: 'ingresar' },
   { ruta: '/registro-proveedores', etiqueta: 'Proveedores', icono: 'proveedores', permiso: 'revisar_proveedores' },
   { ruta: '/contabilidad', etiqueta: 'Contabilidad', icono: 'contabilidad', permiso: 'ingresar' },
   // Lo ven todos: adentro se explica si la persona no participa (Hacienda habilita a cada sector).

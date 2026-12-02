@@ -65,7 +65,7 @@ def upgrade() -> None:
 
     op.create_table(
         "numerador",
-        sa.Column("anio", sa.Integer(), nullable=False),
+        sa.Column("anio", sa.Integer(), autoincrement=False, nullable=False),
         sa.Column("ultimo", sa.Integer(), nullable=False),
         sa.PrimaryKeyConstraint("anio", name=op.f("pk_numerador")),
         sa.CheckConstraint("ultimo >= 0", name=op.f("ck_numerador_ultimo_positivo")),

@@ -1,6 +1,6 @@
 # Estado de lo implementado
 
-Actualizado: 01/12/2026 (registro de proveedores, contabilidad, presupuesto y expedientes: 02/12/2026).
+Actualizado: 01/12/2026 (registro de proveedores, contabilidad, presupuesto, expedientes y compras: 02/12/2026).
 
 | Pieza | Estado |
 | --- | --- |
@@ -46,4 +46,10 @@ Actualizado: 01/12/2026 (registro de proveedores, contabilidad, presupuesto y ex
 | Expedientes: visibilidad por oficina; Mesa de Entradas y administradores consultan todos (el administrador solo lectura) | Implementado y probado contra PostgreSQL y de punta a punta |
 | Expedientes: lista real de oficinas | Las 10 oficinas del expediente 8192-D-2026, confirmadas el 02/12/2026; Mesa de Entradas agrega las que falten |
 | Expedientes: numeración propia (reemplazar el sistema de escritorio), consulta por oficinas que no lo tienen, firma digital | Pendiente de decisión |
-| Módulos funcionales siguientes | Pendientes, según el orden de etapas (sigue pedido y cotización) |
+| Compras: pedido de la oficina en su expediente, con número propio correlativo por año, artículos y cantidades | Implementado y probado contra PostgreSQL y de punta a punta |
+| Compras: catálogo de artículos con código, cargado por Compras; oficina de Compras y máximo de presupuestos configurables | Implementado y probado contra PostgreSQL y de punta a punta |
+| Compras: presupuestos de proveedores inscriptos, cuadro comparativo con el menor precio por artículo | Implementado y probado contra PostgreSQL y de punta a punta |
+| Compras: adjudicación por artículo (otro que el menor precio exige motivo), cuadro al expediente, reapertura con motivo | Implementado y probado contra PostgreSQL y de punta a punta |
+| Compras: lista real de artículos con códigos | Pendiente: la puede cargar Compras desde la app o pasarla el municipio |
+| Compras: montos de compra directa / concurso / licitación y mínimo de presupuestos (norma 3322/2022) | Pendiente: falta el texto de la norma; hoy no se controla |
+| Módulos funcionales siguientes | Pendientes, según el orden de etapas (sigue imputación preventiva, intervenciones y decreto) |
