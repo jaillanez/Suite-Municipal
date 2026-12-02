@@ -88,7 +88,10 @@ Menú **Contabilidad**. Cualquier usuario puede consultar; para agregar, modific
 falta el rol **Contabilidad**. Nada se borra: lo que ya no se usa se da de baja (queda tachado y se
 puede volver a activar). Cada cambio queda registrado con el usuario y la fecha.
 
-### Partidas presupuestarias
+### Plan de cuentas
+
+Es el mismo plan de cuentas de suite-tarjeta: la lista de partidas del presupuesto.
+
 
 - Están cargadas las **151 partidas de gastos** del presupuesto y la ejecución oficiales 2025/2026
   (las mismas que usa suite-tarjeta).
@@ -107,9 +110,10 @@ puede volver a activar). Cada cambio queda registrado con el usuario y la fecha.
   Juzgado de Faltas Municipal y Asesoría General Municipal.
 - No se puede dar de baja un sector o un objeto que tiene partidas activas.
 
-### Plan de cuentas
+### Cuentas patrimoniales
 
-- Empieza vacío: el plan lo define el municipio.
+- Cuentas de activo, pasivo y patrimonio para los asientos de partida doble (siguiente etapa).
+  No están en suite-tarjeta: empiezan vacías y no hace falta cargarlas todavía.
 - **Importar planilla**: guardar la planilla como CSV con los títulos
   `Código;Nombre;Código padre;Imputable`. «Código padre» es la cuenta de arriba (vacío en las de
   primer nivel); «Imputable» es sí o no. Primero se **revisa** la planilla; si hay un solo error se

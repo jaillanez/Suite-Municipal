@@ -30,7 +30,7 @@ export function ImportarCuentas() {
         abierto={abierto}
         alCerrar={() => setAbierto(false)}
         idTitulo="titulo-importar"
-        titulo="Importar plan de cuentas"
+        titulo="Importar cuentas patrimoniales"
         ancho="40rem"
       >
         <Contenido key={apertura} alCerrar={() => setAbierto(false)} />

@@ -139,7 +139,7 @@ Y contabilidad:
 node apps/web/e2e/contabilidad.cjs
 ```
 
-Recorre partidas (búsqueda y filtros), objetos del gasto y sectores, importación del plan de cuentas
+Recorre partidas (búsqueda y filtros), objetos del gasto y sectores, importación de cuentas patrimoniales
 (planilla con error y correcta), alta y baja de cuentas, modo consulta y vista en celular. Borra las
 cuentas `PRUEBA-E2E` al terminar con `docker compose exec db psql`.
 

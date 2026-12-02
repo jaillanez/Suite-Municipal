@@ -8,7 +8,7 @@ import { sesionActual } from '@/lib/sesion-actual';
 import { FormularioCuenta } from './FormularioCuenta';
 import { ImportarCuentas } from './ImportarCuentas';
 
-export const metadata: Metadata = { title: 'Plan de cuentas' };
+export const metadata: Metadata = { title: 'Cuentas patrimoniales' };
 
 export default async function PlanDeCuentas() {
   const resultado = await sesionActual();
@@ -20,7 +20,7 @@ export default async function PlanDeCuentas() {
   try {
     cuentas = await llamarApi<CuentaApi[]>('/api/v1/contabilidad/cuentas');
   } catch (e) {
-    error = e instanceof ErrorApi ? e.message : 'No pudimos cargar el plan de cuentas.';
+    error = e instanceof ErrorApi ? e.message : 'No pudimos cargar las cuentas patrimoniales.';
   }
   const imputables = cuentas.filter((c) => c.imputable && c.activo).length;
 
@@ -29,10 +29,11 @@ export default async function PlanDeCuentas() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h2 id="t-plan" className="text-lg font-semibold">
-            Plan de cuentas
+            Cuentas patrimoniales
           </h2>
           <p className="text-sm text-suave">
-            Cuentas contables del municipio. Las imputables reciben movimientos; las demás solo agrupan.
+            Cuentas de activo, pasivo y patrimonio para los asientos de partida doble (siguiente etapa). No están en
+            suite-tarjeta. Las imputables reciben movimientos; las demás solo agrupan.
           </p>
         </div>
         {puedeEditar && !error && (
@@ -51,7 +52,7 @@ export default async function PlanDeCuentas() {
         <div className="mt-5 rounded-lg border border-borde bg-white p-4">
           <p className="font-medium">Todavía no hay cuentas cargadas.</p>
           <p className="mt-1 text-sm text-suave">
-            El plan de cuentas lo define el municipio.{' '}
+            No hace falta cargarlas todavía: se usan cuando se habiliten los asientos.{' '}
             {puedeEditar
               ? 'Podés importarlo desde una planilla CSV o agregar las cuentas una por una.'
               : 'Lo carga el área de contabilidad.'}

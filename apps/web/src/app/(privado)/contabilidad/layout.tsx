@@ -5,7 +5,7 @@ export default function LayoutContabilidad({ children }: { children: React.React
     <div className="mx-auto max-w-5xl">
       <h1 className="text-2xl font-semibold">Contabilidad</h1>
       <p className="mt-1 text-suave">
-        Plan de cuentas y clasificadores presupuestarios. Son la base de presupuesto, tesorería, bancos y caja.
+        Plan de cuentas (partidas del presupuesto) y clasificadores. Son la base de presupuesto, tesorería, bancos y caja.
       </p>
       <Pestanas />
       <div className="mt-5">{children}</div>

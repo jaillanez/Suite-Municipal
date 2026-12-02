@@ -8,7 +8,7 @@ import { sesionActual } from '@/lib/sesion-actual';
 
 import { FormularioPartida } from './FormularioPartida';
 
-export const metadata: Metadata = { title: 'Partidas presupuestarias' };
+export const metadata: Metadata = { title: 'Plan de cuentas' };
 
 type Parametros = Record<string, string | string[] | undefined>;
 
@@ -52,11 +52,11 @@ export default async function Partidas({ searchParams }: { searchParams: Promise
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h2 id="t-partidas" className="text-lg font-semibold">
-            Partidas presupuestarias
+            Plan de cuentas
           </h2>
           <p className="text-sm text-suave">
-            Las partidas de gastos se cargaron del presupuesto y la ejecución oficiales 2025/2026. Las directas son
-            de un solo sector; las compartidas las usan varios.
+            Es el plan de cuentas de suite-tarjeta: las partidas del presupuesto y la ejecución oficiales 2025/2026.
+            Las directas son de un solo sector; las compartidas las usan varios.
           </p>
         </div>
         {puedeEditar && !error && <FormularioPartida sectores={sectores} />}

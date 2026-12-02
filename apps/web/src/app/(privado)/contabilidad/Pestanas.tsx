@@ -4,9 +4,9 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
 const PESTANAS = [
-  { ruta: '/contabilidad/partidas', etiqueta: 'Partidas presupuestarias' },
+  { ruta: '/contabilidad/partidas', etiqueta: 'Plan de cuentas' },
   { ruta: '/contabilidad/clasificadores', etiqueta: 'Objetos del gasto y sectores' },
-  { ruta: '/contabilidad/plan-de-cuentas', etiqueta: 'Plan de cuentas' },
+  { ruta: '/contabilidad/cuentas-patrimoniales', etiqueta: 'Cuentas patrimoniales' },
 ];
 
 export function Pestanas() {

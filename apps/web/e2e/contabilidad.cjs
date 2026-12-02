@@ -1,4 +1,4 @@
-/* Prueba de punta a punta de contabilidad (plan de cuentas y clasificadores), en un navegador real.
+/* Prueba de punta a punta de contabilidad (plan de cuentas, clasificadores y cuentas patrimoniales), en un navegador real.
  *
  * Requiere los servicios de desarrollo (infra/docker-compose.yml), la API en :8000 y el frontend en
  * :3000. Usa Playwright (ver docs/desarrollo.md).
@@ -6,7 +6,7 @@
  *   node apps/web/e2e/contabilidad.cjs
  *
  * Recorre: menú, partidas cargadas desde suite-tarjeta con filtros, objetos del gasto y sectores,
- * importación del plan de cuentas (planilla con error y planilla correcta), alta y baja de una
+ * importación de cuentas patrimoniales (planilla con error y planilla correcta), alta y baja de una
  * cuenta, modo consulta para un usuario sin el rol de contabilidad, y vista en celular.
  * Las cuentas de prueba usan el prefijo PRUEBA-E2E y se borran al terminar (con psql dentro del
  * contenedor de la base de desarrollo). Nunca apuntar a producción.
@@ -74,6 +74,7 @@ async function main() {
     await ingresar(p, 'contador.prueba', 'Prueba-Contador-2026');
     await p.getByRole('navigation', { name: 'Menú principal' }).getByRole('link', { name: 'Contabilidad' }).click();
     await p.waitForURL(`${WEB}/contabilidad/partidas`);
+    await p.getByRole('heading', { name: 'Plan de cuentas', level: 2 }).waitFor();
     await p.getByText(/^\d+ partidas$/).waitFor();
     const total = Number((await p.getByText(/^\d+ partidas$/).textContent()).split(' ')[0]);
     assert.ok(total >= 151, `deben verse las 151 partidas de suite-tarjeta (hay ${total})`);
@@ -110,14 +111,14 @@ async function main() {
     await p.screenshot({ path: path.join(CAPTURAS, 'contabilidad-clasificadores.png'), fullPage: true });
     ok('Se ven los 6 objetos del gasto y los sectores');
 
-    // --- Plan de cuentas: importación ---
-    await p.getByRole('link', { name: 'Plan de cuentas' }).click();
-    await p.getByRole('heading', { name: 'Plan de cuentas', level: 2 }).waitFor();
+    // --- Cuentas patrimoniales: importación ---
+    await p.getByRole('link', { name: 'Cuentas patrimoniales' }).click();
+    await p.getByRole('heading', { name: 'Cuentas patrimoniales', level: 2 }).waitFor();
     const archivo = path.join(os.tmpdir(), `plan-${base}.csv`);
     const malo = `Código;Nombre;Código padre;Imputable\n${base};PRUEBA-E2E Activo;;no\n${base}.1;PRUEBA-E2E Caja;${base}.9;sí\n`;
     fs.writeFileSync(archivo, malo);
     await p.getByRole('button', { name: 'Importar planilla' }).click();
-    const dialogo = p.getByRole('dialog', { name: 'Importar plan de cuentas' });
+    const dialogo = p.getByRole('dialog', { name: 'Importar cuentas patrimoniales' });
     await dialogo.getByLabel('Archivo CSV').setInputFiles(archivo);
     await dialogo.getByRole('button', { name: 'Revisar planilla' }).click();
     await dialogo.getByText('No se importó ninguna cuenta').waitFor();
@@ -173,7 +174,7 @@ async function main() {
     const ctxU = await navegador.newContext({ locale: 'es-AR' });
     const u = await ctxU.newPage();
     await ingresar(u, 'usuario.prueba', 'Prueba-Usuario-2026');
-    await u.goto(`${WEB}/contabilidad/plan-de-cuentas`);
+    await u.goto(`${WEB}/contabilidad/cuentas-patrimoniales`);
     await u.getByText('PRUEBA-E2E Caja').waitFor();
     assert.equal(await u.getByRole('button', { name: 'Agregar cuenta' }).count(), 0);
     assert.equal(await u.getByRole('button', { name: 'Importar planilla' }).count(), 0);

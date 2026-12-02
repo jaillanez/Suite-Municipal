@@ -93,7 +93,10 @@ que la operación auditada.
   (coincide con el agrupamiento por objeto del gasto) y se aceptan ambas al escribirlo.
 - **Recursos**: suite-tarjeta solo tiene algunos códigos agrupados por fuente, sin denominación
   oficial; no se cargaron. Se agregan desde la pantalla.
-- **Plan de cuentas contable**: no existe en suite-tarjeta. Queda vacío; se carga a mano o se importa
+- En suite-tarjeta, «plan de cuentas» es la lista de partidas (`importar_partidas`, doc
+  `estado-modulo-contable.md`); acá se muestra con ese nombre.
+- **Cuentas patrimoniales** (tabla `cuenta`, para los asientos futuros): no existen en suite-tarjeta
+  (revisadas todas las ramas en GitHub y la copia local). Quedan vacías; se carga a mano o se importa
   de un CSV (todo o nada, superiores primero, detecta repetidas, círculos y cuentas debajo de una
   imputable). Código y cuenta superior no se cambian después de crear la cuenta.
 - Búsqueda de partidas sin distinguir tildes: se filtra en Python (son cientos de filas) para no
