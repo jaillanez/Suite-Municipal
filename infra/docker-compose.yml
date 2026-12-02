@@ -34,11 +34,11 @@ services:
       - ./keycloak:/opt/keycloak/data/import:ro
     depends_on: [mailpit]
 
-  # Correo simulado: captura los correos de recuperación de contraseña.
-  # Bandeja: http://localhost:8025
+  # Correo simulado: captura los correos de Keycloak (recuperación de contraseña) y de la API
+  # (registro de proveedores). No entrega nada afuera. Bandeja: http://localhost:8025
   mailpit:
     image: axllent/mailpit:v1.29.1
-    ports: ["8025:8025"]
+    ports: ["8025:8025", "1025:1025"]
 
 volumes:
   pgdata:

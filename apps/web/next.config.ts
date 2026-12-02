@@ -3,6 +3,8 @@ import type { NextConfig } from 'next';
 const nextConfig: NextConfig = {
   output: 'standalone',
   poweredByHeader: false,
+  // El formulario público de proveedores adjunta papeles (hasta 5 MB cada uno, varios por envío).
+  experimental: { serverActions: { bodySizeLimit: '40mb' } },
   async headers() {
     return [
       {

@@ -16,7 +16,7 @@ docker compose -f infra/docker-compose.yml up -d
 | --- | --- | --- |
 | PostgreSQL 18.6 | 5433 | Base `municipal` (5433 para no chocar con suite-tarjeta en 5432) |
 | Keycloak | 8080 | Proveedor de identidad. Consola: `http://localhost:8080/admin` (admin / admin_dev, solo desarrollo) |
-| Mailpit | 8025 (web), 1025 (SMTP) | Recibe los correos que manda Keycloak; no envía nada afuera |
+| Mailpit | 8025 (web), 1025 (SMTP) | Recibe los correos de Keycloak y de la API; no envía nada afuera |
 
 PostgreSQL crea los roles `municipal_migrator` (dueño del esquema, lo usa Alembic) y `municipal_app` (lo usa la API, sin
 permisos de DDL). Las contraseñas de `infra/sql/00-roles.sql` son solo para desarrollo.
@@ -31,8 +31,9 @@ Solo existen en el realm de desarrollo. Datos ficticios, dominio `rivadavia.test
 
 | Usuario | Contraseña | Roles en suite-municipal |
 | --- | --- | --- |
-| `admin.prueba` | `Prueba-Admin-2026` | administrador, usuario |
+| `admin.prueba` | `Prueba-Admin-2026` | administrador, usuario, registro_proveedores |
 | `usuario.prueba` | `Prueba-Usuario-2026` | usuario |
+| `revisor.prueba` | `Prueba-Revisor-2026` | usuario, registro_proveedores |
 | `sin.acceso` | `Prueba-SinAcceso-2026` | ninguno (ve "Sin acceso") |
 
 Tras 5 intentos fallidos Keycloak bloquea el usuario por unos minutos. Para desbloquearlo:
@@ -49,6 +50,19 @@ las 3 anteriores. Keycloak la guarda con hash; nunca se ve ni se registra en tex
 
 En producción se configura el SMTP real del realm (servidor, usuario y contraseña) desde la consola
 de Keycloak o por variables del despliegue, nunca en este repositorio.
+
+### Correos del registro de proveedores
+
+La API manda los avisos a los proveedores (enlace de seguimiento, observaciones, inscripción) por
+SMTP. En desarrollo, con `MUNICIPAL_CORREO_MODO=smtp` y el puerto 1025, llegan a **Mailpit**
+(`http://localhost:8025`) y no salen a ningún lado. Con `MUNICIPAL_CORREO_MODO=desactivado` (valor
+por defecto) no se manda nada y solo queda una línea en el log, sin el destinatario. Para probar el
+recorrido: cargar al menos un rubro en Configuración, presentar el formulario en
+`http://localhost:3000/proveedores`, abrir el correo en Mailpit y seguir el enlace.
+
+En producción el envío real se activa **solo con autorización**, con el SMTP del municipio por
+variables seguras (`MUNICIPAL_SMTP_HOST`, `_PORT`, `_USUARIO`, `_PASSWORD`, `_STARTTLS`,
+`MUNICIPAL_CORREO_REMITENTE`).
 
 ## Backend
 
@@ -108,7 +122,17 @@ Con los servicios, la API (`:8000`) y el frontend (`:3000`) levantados:
 node apps/web/e2e/recorrido.cjs
 ```
 
-Recorre en un navegador real: página pública, protección del área privada, mostrar/ocultar
+Y el registro de proveedores (necesita la API con `MUNICIPAL_CORREO_MODO=smtp`):
+
+```bash
+node apps/web/e2e/proveedores.cjs
+```
+
+Configura un papel y un rubro de prueba, inscribe un proveedor desde el formulario público con un
+PDF, lee el enlace en Mailpit, observa, corrige, inscribe, prueba permisos y la vista en celular, y
+al final desactiva el papel y el rubro de prueba.
+
+`recorrido.cjs` recorre en un navegador real: página pública, protección del área privada, mostrar/ocultar
 contraseña, ingreso de cada usuario de prueba, edición de la configuración (administrador), modo
 lectura (usuario), pantalla "Sin acceso", salida, y la recuperación de contraseña completa leyendo
 el correo en Mailpit (pide el enlace, verifica que la respuesta no revela si el correo existe, cambia
@@ -134,6 +158,12 @@ Todas llevan el prefijo `MUNICIPAL_`. Ver `apps/api/.env.example`.
 | `MUNICIPAL_OIDC_AUDIENCE` | Audiencia que tienen que traer los tokens (`suite-municipal-api`) |
 | `MUNICIPAL_OIDC_CLIENTE_ROLES` | Cliente de Keycloak cuyos roles dan acceso a suite-municipal |
 | `MUNICIPAL_OIDC_JWKS_URL` | Opcional: dirección de las claves públicas, si no es la de Keycloak |
+| `MUNICIPAL_WEB_URL` | URL pública del frontend; arma los enlaces que se mandan por correo |
+| `MUNICIPAL_CORREO_MODO` | `smtp` o `desactivado` (por defecto) |
+| `MUNICIPAL_CORREO_REMITENTE` | Remitente de los correos |
+| `MUNICIPAL_SMTP_HOST` / `_PORT` / `_USUARIO` / `_PASSWORD` / `_STARTTLS` | Servidor de correo. En desarrollo, Mailpit (`localhost:1025`) |
+| `MUNICIPAL_PROVEEDORES_ENLACE_DIAS` | Vigencia del enlace de seguimiento del proveedor (60) |
+| `MUNICIPAL_PROVEEDORES_ARCHIVO_MAX_MB` | Tamaño máximo de cada papel adjunto (5) |
 
 ## Migraciones
 

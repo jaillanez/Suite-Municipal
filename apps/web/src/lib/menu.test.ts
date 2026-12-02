@@ -8,6 +8,14 @@ describe('menuPara', () => {
     expect(menuPara(['ingresar']).map((i) => i.ruta)).toEqual(['/inicio', '/configuracion']);
   });
 
+  it('muestra Proveedores solo a quien revisa el registro', () => {
+    expect(menuPara(['ingresar', 'revisar_proveedores']).map((i) => i.ruta)).toEqual([
+      '/inicio',
+      '/registro-proveedores',
+      '/configuracion',
+    ]);
+  });
+
   it('no muestra nada sin permisos', () => {
     expect(menuPara([])).toEqual([]);
   });

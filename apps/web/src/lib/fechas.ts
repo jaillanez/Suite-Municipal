@@ -16,3 +16,10 @@ export function fechaHora(iso: string): string {
   const p = (tipo: string) => partes.find((x) => x.type === tipo)?.value ?? '';
   return `${p('day')}/${p('month')}/${p('year')} ${p('hour')}:${p('minute')}`;
 }
+
+/** Fecha calendario `aaaa-mm-dd` (sin hora) → dd/mm/aaaa, sin pasar por zonas horarias. */
+export function fechaCalendario(iso: string | null): string {
+  if (!iso) return '';
+  const [a, m, d] = iso.split('-');
+  return a && m && d ? `${d}/${m}/${a}` : '';
+}

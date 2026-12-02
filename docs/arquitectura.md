@@ -55,5 +55,22 @@ que la operación auditada.
   `suite-municipal-api`, vencimiento) y toma los roles del cliente `suite-municipal-web`. Los roles de
   otras suites no dan acceso.
 - Roles y permisos (`modules/identidad/domain/actor.py`): `usuario` → ingresar; `administrador` →
-  ingresar y configurar. La interfaz oculta lo que no corresponde, pero el control real es de la API.
+  ingresar y configurar; `registro_proveedores` → ingresar y revisar el registro de proveedores. La interfaz oculta lo que no corresponde, pero el control real es de la API.
 
+
+## Registro de proveedores
+
+- Esquema `proveedores`: `documento_requerido` y `rubro` (configurables), `proveedor` (un CUIT, una
+  fila), `proveedor_rubro` y `archivo` (papeles en la base, `bytea`; al reemplazar uno, el anterior
+  queda como no vigente). La app no tiene permiso de `DELETE` salvo en `proveedor_rubro`.
+- El proveedor **no tiene cuenta** (decisión del municipio, 02/12/2026). Presenta un formulario
+  público y sigue el trámite con un enlace personal: se guarda solo el hash SHA-256 del token, vence
+  y se reemplaza con cada correo.
+- Presentar un CUIT ya registrado no cambia nada y avisa al correo registrado; la respuesta es la
+  misma, para no revelar qué CUIT están inscriptos.
+- Los papeles se validan por contenido (PDF, JPG, PNG), tamaño y vencimiento. Viajan en base64 desde
+  el servidor de Next para no sumar dependencias para `multipart`.
+- Los correos se mandan después del commit; si fallan, el trámite queda igual y el error va al log
+  (sin destinatario).
+- Los estados y pasos son una propuesta de esta etapa, aceptada para avanzar; se ajustan cuando el
+  municipio confirme su circuito.

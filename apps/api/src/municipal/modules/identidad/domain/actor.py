@@ -13,17 +13,21 @@ from enum import StrEnum
 class Rol(StrEnum):
     ADMINISTRADOR = "administrador"
     USUARIO = "usuario"
+    REVISOR_PROVEEDORES = "registro_proveedores"
 
 
 class Permiso(StrEnum):
     INGRESAR = "ingresar"
     CONFIGURAR = "configurar"
+    REVISAR_PROVEEDORES = "revisar_proveedores"
 
 
 # Matriz de permisos por rol. Es la única fuente: la usan la API y el menú del frontend.
 PERMISOS_POR_ROL: dict[Rol, frozenset[Permiso]] = {
     Rol.USUARIO: frozenset({Permiso.INGRESAR}),
     Rol.ADMINISTRADOR: frozenset({Permiso.INGRESAR, Permiso.CONFIGURAR}),
+    # Revisa las inscripciones del registro de proveedores: inscribe, observa, rechaza, suspende.
+    Rol.REVISOR_PROVEEDORES: frozenset({Permiso.INGRESAR, Permiso.REVISAR_PROVEEDORES}),
 }
 
 

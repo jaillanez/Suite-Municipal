@@ -1,6 +1,6 @@
 # Estado de lo implementado
 
-Actualizado: 01/12/2026.
+Actualizado: 01/12/2026 (registro de proveedores: 02/12/2026).
 
 | Pieza | Estado |
 | --- | --- |
@@ -22,4 +22,12 @@ Actualizado: 01/12/2026.
 | Cierre de sesión (local y del proveedor de identidad) | Implementado y probado |
 | Base de pruebas separada de la de desarrollo | Pendiente |
 | Pantalla de ingreso con la identidad visual del municipio (tema de Keycloak) | Pendiente; hoy usa el tema estándar en castellano |
-| Módulos funcionales | Pendientes, según el orden de etapas |
+| Registro de proveedores: papeles exigidos y rubros configurables por administradores | Implementado y probado contra PostgreSQL |
+| Registro de proveedores: formulario público sin cuenta, con papeles adjuntos (PDF/JPG/PNG) | Implementado y probado contra PostgreSQL |
+| Registro de proveedores: seguimiento y corrección con enlace personal por correo | Implementado y probado contra PostgreSQL |
+| Registro de proveedores: bandeja de revisión (inscribir, observar, rechazar, suspender), con auditoría | Implementado y probado contra PostgreSQL |
+| Regla «solo un proveedor inscripto puede venderle al municipio» | Implementada (`esta_habilitado`); la van a usar compras y tesorería |
+| Correo saliente (SMTP) | Implementado; en desarrollo va a Mailpit. **Envío real pendiente de autorización y SMTP del municipio** |
+| Límite de envíos del formulario público (anti-abuso) | Pendiente antes de producción |
+| Lista real de papeles y rubros del municipio | Pendiente: la carga el municipio desde Configuración |
+| Módulos funcionales siguientes | Pendientes, según el orden de etapas |
