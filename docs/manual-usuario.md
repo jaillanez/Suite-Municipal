@@ -38,6 +38,50 @@ persona de la última modificación.
 - Cada cambio queda registrado con el usuario, la fecha, el valor anterior y el nuevo.
 - Los demás usuarios ven los datos sin poder cambiarlos.
 
+## Configuración: papeles y rubros de proveedores
+
+En **Configuración** hay dos listas más, que arma el municipio:
+
+- **Documentación exigida a proveedores**: los papeles que se piden para inscribirse. Para cada uno
+  se indica si es obligatorio y si tiene fecha de vencimiento (en ese caso el proveedor la tiene que
+  informar y no se acepta un papel vencido). Un papel no se borra: se desmarca «Se sigue pidiendo».
+- **Rubros de proveedores**: lo que el proveedor puede marcar al inscribirse. **Sin rubros cargados
+  el formulario público no se abre.** Un rubro no se borra: se desmarca para dejar de ofrecerlo.
+
+Solo los administradores pueden agregar o modificar. Cada cambio queda registrado.
+
+## Registro de proveedores
+
+Sin la inscripción aprobada, un proveedor **no puede venderle al municipio ni ser invitado a
+cotizar**.
+
+### Cómo se inscribe un proveedor (público, sin cuenta)
+
+1. En la página pública, **Inscribirme como proveedor** (dirección `/proveedores`).
+2. Completa sus datos (CUIT, razón social, domicilio fiscal, contacto, condición frente al IVA,
+   Ingresos Brutos), marca sus rubros y adjunta los papeles (PDF, JPG o PNG, hasta 5 MB cada uno).
+3. Al enviar recibe un correo con un **enlace personal** para seguir el trámite. El enlace vence a
+   los 60 días y cada correo nuevo trae uno nuevo (el anterior deja de servir).
+4. Si alguien vuelve a presentar el mismo CUIT, no se cambia nada: el aviso va al correo que ya
+   estaba registrado.
+
+### Cómo se revisa (personal con el rol «Registro de proveedores»)
+
+1. Menú **Proveedores**. La bandeja abre en **Para revisar**; se puede filtrar por estado y buscar por
+   razón social, nombre de fantasía o CUIT. El **Inicio** muestra los totales.
+2. Abrir un proveedor: se ven sus datos, sus rubros y sus papeles (clic en el archivo para abrirlo).
+3. Elegir el paso. Cada uno pide confirmación y le avisa al proveedor por correo:
+
+| Estado actual | Pasos posibles |
+| --- | --- |
+| Presentada | **Inscribir**, **Observar** (con motivo), **Rechazar** (con motivo) |
+| Observada | **Rechazar** (con motivo). Para seguir, el proveedor corrige con su enlace y vuelve a «Presentada» |
+| Inscripto | **Suspender** (con motivo) |
+| Suspendido | **Inscribir** |
+| Rechazada | El proveedor puede presentar una solicitud nueva |
+
+El motivo lo lee el proveedor. Todo queda registrado con el usuario y la fecha.
+
 ## Salir
 
 Botón **Salir**, arriba a la derecha. Cierra la sesión en este sistema y en el ingreso único.

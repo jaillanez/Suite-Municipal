@@ -87,3 +87,91 @@ export interface DocumentoRequeridoApi {
   actualizado_en: string;
   actualizado_por: string;
 }
+
+export interface RubroApi {
+  id: string;
+  nombre: string;
+}
+
+export interface RubroConfigApi extends RubroApi {
+  activo: boolean;
+  actualizado_en: string;
+  actualizado_por: string;
+}
+
+export interface RequisitosProveedorApi {
+  documentos: {
+    id: string;
+    nombre: string;
+    descripcion: string;
+    obligatorio: boolean;
+    exige_vencimiento: boolean;
+  }[];
+  rubros: RubroApi[];
+  condiciones_iva: { valor: string; etiqueta: string }[];
+  archivo_max_mb: number;
+  tipos_archivo: string[];
+}
+
+export type EstadoProveedor = 'presentada' | 'observada' | 'inscripto' | 'rechazada' | 'suspendido';
+
+export interface DatosProveedorApi {
+  cuit: string;
+  cuit_formateado: string;
+  tipo_persona: 'humana' | 'juridica';
+  razon_social: string;
+  nombre_fantasia: string;
+  domicilio_fiscal: string;
+  localidad: string;
+  provincia: string;
+  codigo_postal: string;
+  telefono: string;
+  email: string;
+  condicion_iva: string;
+  condicion_iva_etiqueta: string;
+  ingresos_brutos: string;
+}
+
+export interface ArchivoProveedorApi {
+  id: string;
+  documento_id: string;
+  documento: string;
+  nombre_archivo: string;
+  tipo: string;
+  tamano: number;
+  vencimiento: string | null;
+  subido_en: string;
+}
+
+export interface SeguimientoProveedorApi {
+  estado: EstadoProveedor;
+  estado_etiqueta: string;
+  motivo: string;
+  puede_corregir: boolean;
+  presentada_en: string;
+  actualizado_en: string;
+  datos: DatosProveedorApi;
+  rubros: RubroApi[];
+  archivos: ArchivoProveedorApi[];
+}
+
+export interface ProveedorDetalleApi extends SeguimientoProveedorApi {
+  id: string;
+  pasos: { estado: EstadoProveedor; etiqueta: string; requiere_motivo: boolean }[];
+}
+
+export interface ProveedorResumenApi {
+  id: string;
+  cuit_formateado: string;
+  razon_social: string;
+  nombre_fantasia: string;
+  estado: EstadoProveedor;
+  estado_etiqueta: string;
+  presentada_en: string;
+  actualizado_en: string;
+}
+
+export interface ListadoProveedoresApi {
+  proveedores: ProveedorResumenApi[];
+  totales: Record<EstadoProveedor, number>;
+}

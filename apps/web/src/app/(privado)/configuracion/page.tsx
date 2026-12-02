@@ -1,11 +1,12 @@
 import type { Metadata } from 'next';
 
-import { ErrorApi, llamarApi, type DocumentoRequeridoApi, type ParametroApi } from '@/lib/api';
+import { ErrorApi, llamarApi, type DocumentoRequeridoApi, type ParametroApi, type RubroConfigApi } from '@/lib/api';
 import { fechaHora } from '@/lib/fechas';
 import { sesionActual } from '@/lib/sesion-actual';
 
 import { EditarParametro } from './EditarParametro';
 import { FormularioDocumento } from './FormularioDocumento';
+import { FormularioRubro } from './FormularioRubro';
 
 export const metadata: Metadata = { title: 'Configuración' };
 
@@ -29,6 +30,14 @@ export default async function Configuracion() {
   } catch (e) {
     errorDocumentos =
       e instanceof ErrorApi ? e.message : 'No pudimos cargar la documentación exigida a proveedores.';
+  }
+
+  let rubros: RubroConfigApi[] = [];
+  let errorRubros: string | null = null;
+  try {
+    rubros = await llamarApi<RubroConfigApi[]>('/api/v1/proveedores/rubros');
+  } catch (e) {
+    errorRubros = e instanceof ErrorApi ? e.message : 'No pudimos cargar los rubros de proveedores.';
   }
 
   return (
@@ -113,6 +122,44 @@ export default async function Configuracion() {
                   </p>
                 </div>
                 {puedeConfigurar && <FormularioDocumento documento={d} />}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section aria-labelledby="t-rubros" className="mt-6 rounded-lg border border-borde bg-white">
+        <div className="flex flex-col gap-3 border-b border-borde px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 id="t-rubros" className="font-semibold">
+              Rubros de proveedores
+            </h2>
+            <p className="text-sm text-suave">
+              Lo que el proveedor puede elegir al inscribirse. Sin rubros cargados, el formulario público no se abre.
+            </p>
+          </div>
+          {puedeConfigurar && !errorRubros && <FormularioRubro />}
+        </div>
+        {errorRubros ? (
+          <p role="alert" className="px-4 py-4 text-error">
+            {errorRubros}
+          </p>
+        ) : rubros.length === 0 ? (
+          <p className="px-4 py-4 text-suave">
+            Todavía no se cargó ningún rubro.{puedeConfigurar ? ' Usá «Agregar rubro» para armar la lista.' : ''}
+          </p>
+        ) : (
+          <ul className="divide-y divide-borde">
+            {rubros.map((r) => (
+              <li key={r.id} className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p className={`font-medium ${r.activo ? '' : 'text-suave line-through'}`}>{r.nombre}</p>
+                  <p className="text-xs text-suave">
+                    {r.activo ? '' : 'Ya no se ofrece · '}Última modificación: {fechaHora(r.actualizado_en)} por{' '}
+                    {r.actualizado_por}
+                  </p>
+                </div>
+                {puedeConfigurar && <FormularioRubro rubro={r} />}
               </li>
             ))}
           </ul>

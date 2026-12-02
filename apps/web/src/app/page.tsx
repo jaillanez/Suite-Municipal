@@ -64,12 +64,32 @@ export default async function PaginaPublica({
           Ingresar con mi usuario
         </a>
 
+        <section
+          aria-labelledby="t-proveedores"
+          className="mt-10 rounded-lg border border-marca-100 bg-marca-50 p-5"
+        >
+          <h2 id="t-proveedores" className="text-lg font-semibold text-marca-900">
+            ¿Querés venderle al municipio?
+          </h2>
+          <p className="mt-1 text-sm">
+            Inscribite en el registro de proveedores. Es un formulario en línea, sin crear cuenta: seguís el trámite
+            con un enlace que te llega por correo.
+          </p>
+          <a
+            href="/proveedores"
+            className="mt-3 inline-flex items-center gap-2 rounded-md bg-marca-600 px-4 py-2 text-sm font-medium text-white hover:bg-marca-700"
+          >
+            <ClipboardList aria-hidden className="size-4" />
+            Inscribirme como proveedor
+          </a>
+        </section>
+
         <section aria-labelledby="areas" className="mt-12">
           <h2 id="areas" className="text-lg font-semibold">
             Áreas que va a cubrir el sistema
           </h2>
           <p className="mt-1 text-sm text-suave">
-            Se incorporan por etapas. Por ahora el sistema tiene el ingreso y la configuración general.
+            Se incorporan por etapas. Por ahora el sistema tiene el ingreso, la configuración general y el registro de proveedores.
           </p>
           <ul className="mt-4 grid gap-4 sm:grid-cols-2">
             {AREAS.map(({ icono: Icono, titulo, texto }) => (

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 
-import { ErrorApi, llamarApi, type DocumentoRequeridoApi, type ParametroApi } from '@/lib/api';
+import { ErrorApi, llamarApi, type DocumentoRequeridoApi, type ParametroApi, type RubroConfigApi } from '@/lib/api';
 
 export interface EstadoFormulario {
   ok: boolean;
@@ -64,5 +64,23 @@ export async function guardarDocumentoRequerido(
   } catch (error) {
     const mensaje = error instanceof ErrorApi ? error.message : 'No pudimos guardar el documento.';
     return { ok: false, mensaje };
+  }
+}
+
+/** Crea (sin `id`) o modifica (con `id`) un rubro del registro de proveedores. */
+export async function guardarRubro(_anterior: EstadoDocumento | null, datos: FormData): Promise<EstadoDocumento> {
+  const id = String(datos.get('id') ?? '');
+  const nombre = String(datos.get('nombre') ?? '').trim();
+  if (nombre.length < 3) return { ok: false, mensaje: 'El nombre del rubro debe tener al menos 3 caracteres.' };
+  try {
+    const ruta = '/api/v1/proveedores/rubros';
+    const r = await llamarApi<RubroConfigApi>(id ? `${ruta}/${encodeURIComponent(id)}` : ruta, {
+      method: id ? 'PUT' : 'POST',
+      body: JSON.stringify({ nombre, activo: id ? datos.get('activo') === 'on' : true }),
+    });
+    revalidatePath('/configuracion');
+    return { ok: true, mensaje: `Se guardó el rubro «${r.nombre}».` };
+  } catch (error) {
+    return { ok: false, mensaje: error instanceof ErrorApi ? error.message : 'No pudimos guardar el rubro.' };
   }
 }

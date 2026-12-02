@@ -67,7 +67,8 @@
     "client": {
       "suite-municipal-web": [
         { "name": "administrador", "description": "Administra la configuración de suite-municipal" },
-        { "name": "usuario", "description": "Accede a suite-municipal" }
+        { "name": "usuario", "description": "Accede a suite-municipal" },
+        { "name": "registro_proveedores", "description": "Revisa las inscripciones del registro de proveedores" }
       ]
     }
   },
@@ -80,7 +81,7 @@
       "lastName": "De Prueba",
       "enabled": true,
       "credentials": [{ "type": "password", "value": "Prueba-Admin-2026", "temporary": false }],
-      "clientRoles": { "suite-municipal-web": ["administrador", "usuario"] }
+      "clientRoles": { "suite-municipal-web": ["administrador", "usuario", "registro_proveedores"] }
     },
     {
       "username": "usuario.prueba",
@@ -91,6 +92,16 @@
       "enabled": true,
       "credentials": [{ "type": "password", "value": "Prueba-Usuario-2026", "temporary": false }],
       "clientRoles": { "suite-municipal-web": ["usuario"] }
+    },
+    {
+      "username": "revisor.prueba",
+      "email": "revisor.prueba@rivadavia.test",
+      "emailVerified": true,
+      "firstName": "Revisora",
+      "lastName": "De Prueba",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "Prueba-Revisor-2026", "temporary": false }],
+      "clientRoles": { "suite-municipal-web": ["usuario", "registro_proveedores"] }
     },
     {
       "username": "sin.acceso",
