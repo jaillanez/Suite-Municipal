@@ -157,7 +157,10 @@ responsable de un sector. Los demás ven el aviso «Todavía no participás».
 ## Expedientes
 
 Menú **Expedientes**. Lo usa Mesa de Entradas (rol **Expedientes**) y las personas que Mesa de
-Entradas sumó a una oficina. Los demás ven el aviso «Todavía no integrás ninguna oficina».
+Entradas sumó a una oficina. Cada oficina ve solo los expedientes que pasaron por ella. Mesa de
+Entradas y los administradores ven todos: el administrador, desde **Buscar**, consulta cualquier
+expediente y su estado, pero no puede actuar. Los demás ven el aviso «Todavía no integrás ninguna
+oficina».
 
 ### Mesa de Entradas
 
@@ -180,6 +183,41 @@ Entradas sumó a una oficina. Los demás ven el aviso «Todavía no integrás ni
   no lo recibieron, **Anular pase** con el motivo.
 - **Archivar**: con un motivo, cuando el trámite terminó.
 - **Buscar**: por número (por ejemplo 8192-D-2026) o por palabras del asunto, y por estado u oficina.
+
+## Compras
+
+Menú **Compras**. Muestra los pedidos de compra de los expedientes que pasaron por tu oficina.
+
+### La oficina que pide
+
+1. Abrí el expediente (en **Expedientes**) y, en la sección **Pedido de compra**, tocá
+   **Armar pedido**. Elegí el destino (para quién es lo que se compra). El sistema le da un número
+   (por ejemplo, Pedido n.º 12/2026).
+2. **Agregar artículo**: qué se pide, la cantidad (con coma para decimales, por ejemplo 2,5) y la
+   unidad de medida. Se pueden editar o quitar mientras el pedido está en preparación.
+3. **Confirmar pedido**: indicá cuántas fojas ocupa. El pedido queda en el expediente como actuación
+   y ya no se puede cambiar.
+4. Dale pase al expediente a quien corresponda (por ejemplo, Intendencia) y que siga hasta Compras.
+
+### Compras
+
+Cuando el expediente llega a la oficina de Compras y lo recibe, en el pedido aparecen las acciones:
+
+- **Asignar código**: elegí el artículo del catálogo para cada renglón. El catálogo se arma en la
+  pestaña **Artículos** (código, descripción y unidad).
+- **Cargar presupuesto**: proveedor (solo los inscriptos en el registro de proveedores), fecha y el
+  precio unitario de cada artículo. Lo que el proveedor no cotizó se deja vacío. **Corregir** y
+  **Quitar** sirven para arreglar un presupuesto ya cargado.
+- El **cuadro comparativo** marca en verde el menor precio de cada artículo y muestra el total de
+  cada presupuesto.
+- **Adjudicar**: cada artículo va al menor precio; si elegís otro presupuesto, escribí el motivo.
+  Indicá las fojas: el cuadro con el total por proveedor queda en el expediente.
+- **Reabrir cuadro**: para corregir después de adjudicar, con un motivo que queda en el expediente.
+
+### Administradores
+
+En **Compras → Configuración** se elige cuál es la oficina de Compras y cuántos presupuestos como
+máximo lleva un cuadro comparativo (de 1 a 12).
 
 ## Salir
 

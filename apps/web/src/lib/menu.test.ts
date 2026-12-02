@@ -8,6 +8,7 @@ describe('menuPara', () => {
     expect(menuPara(['ingresar']).map((i) => i.ruta)).toEqual([
       '/inicio',
       '/expedientes',
+      '/compras',
       '/contabilidad',
       '/presupuesto',
       '/configuracion',
@@ -18,6 +19,7 @@ describe('menuPara', () => {
     expect(menuPara(['ingresar', 'revisar_proveedores']).map((i) => i.ruta)).toEqual([
       '/inicio',
       '/expedientes',
+      '/compras',
       '/registro-proveedores',
       '/contabilidad',
       '/presupuesto',

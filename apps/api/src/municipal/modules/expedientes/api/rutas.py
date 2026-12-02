@@ -89,6 +89,7 @@ def _oficina(f: OficinaModel) -> OficinaOut:
 
 class AccesoOut(BaseModel):
     gestiona: bool
+    consulta_todo: bool
     participa: bool
     mis_oficinas: list[OficinaOut]
     oficinas: list[OficinaOut]  # todas (las inactivas, para mostrar nombres en el historial)
@@ -104,6 +105,7 @@ async def acceso(alcance: AlcanceDep, session: SessionDep) -> AccesoOut:
     todas = await servicio.listar_oficinas(session)
     return AccesoOut(
         gestiona=alcance.gestiona,
+        consulta_todo=alcance.consulta_todo,
         participa=alcance.participa,
         mis_oficinas=[_oficina(o) for o in todas if o.codigo in alcance.oficinas],
         oficinas=[_oficina(o) for o in todas] if alcance.participa else [],

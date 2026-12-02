@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 
 import { ErrorApi, llamarApi } from '@/lib/api';
 import type { BandejaApi } from '@/lib/expedientes';
@@ -33,7 +34,14 @@ export default async function Bandeja() {
         <p className="text-sm text-suave">
           {acceso.mis_oficinas.length > 0
             ? `Tus oficinas: ${acceso.mis_oficinas.map((o) => o.nombre).join(', ')}.`
-            : 'No integrás ninguna oficina: podés registrar carátulas y consultar, pero no actuar.'}
+            : acceso.gestiona
+              ? 'No integrás ninguna oficina: podés registrar carátulas y consultar, pero no actuar.'
+              : 'No integrás ninguna oficina: como administrador consultás todos los expedientes y su estado, sin actuar.'}{' '}
+          {acceso.consulta_todo && (
+            <Link href="/expedientes/buscar" className="text-marca-700 underline">
+              Ver todos los expedientes
+            </Link>
+          )}
         </p>
         {acceso.gestiona && <Caratular oficinas={acceso.oficinas} hoy={hoySanJuan()} />}
       </div>

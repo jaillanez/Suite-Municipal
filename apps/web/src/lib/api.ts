@@ -51,6 +51,7 @@ export async function llamarApi<T>(ruta: string, init: RequestInit = {}, conSesi
     }
     throw new ErrorApi(respuesta.status, mensaje, codigo);
   }
+  if (respuesta.status === 204) return undefined as T; // sin contenido (por ejemplo, al quitar)
   return (await respuesta.json()) as T;
 }
 

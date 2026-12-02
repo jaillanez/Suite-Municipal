@@ -55,7 +55,7 @@ que la operación auditada.
   `suite-municipal-api`, vencimiento) y toma los roles del cliente `suite-municipal-web`. Los roles de
   otras suites no dan acceso.
 - Roles y permisos (`modules/identidad/domain/actor.py`): `usuario` → ingresar; `administrador` →
-  ingresar y configurar; `registro_proveedores` → ingresar y revisar el registro de proveedores; `contabilidad` → ingresar y
+  ingresar, configurar y consultar todos los expedientes; `registro_proveedores` → ingresar y revisar el registro de proveedores; `contabilidad` → ingresar y
   mantener el plan de cuentas y los clasificadores (consultarlos solo requiere ingresar); `presupuesto` →
   ingresar y actuar como Hacienda en la preparación del presupuesto; `expedientes` → ingresar y actuar como
   Mesa de Entradas (carátulas, oficinas e integrantes, desarchivo). La interfaz oculta lo que no corresponde, pero el control real es de la API.
@@ -156,9 +156,41 @@ Etapa 6 del circuito del expediente de compra. Código en `modules/expedientes`;
   sumo un pase pendiente, por índice único). Un pase equivocado lo anula la oficina que lo dio o Mesa
   de Entradas, con motivo; la providencia queda con su foja. Desarchiva solo Mesa de Entradas. Cada
   acción bloquea el expediente (`FOR UPDATE`) y queda en `auditoria.evento`.
-- **Quién ve qué**: Mesa de Entradas ve y busca todos; cada integrante ve los que pasaron por sus
-  oficinas. Quien no integra ninguna oficina no participa.
+- **Quién ve qué** (confirmado por el municipio el 02/12/2026): Mesa de Entradas y los
+  administradores (rol `administrador`, permiso `consultar_expedientes`) ven y buscan todos, con su
+  estado; el administrador solo consulta, no actúa. Cada integrante ve los que pasaron por sus
+  oficinas (iniciadora, actual, o un pase desde o hacia ella); un expediente ajeno responde «no
+  existe». Quien no integra ninguna oficina ni tiene esos roles no participa.
 - **Oficinas iniciales**: las 10 que aparecen en el expediente 8192-D-2026 (Intendencia, Secretaría de
   Gobierno, Secretaría de Hacienda, Dirección de Compras, Oficina de Suministro, Contaduría,
   Auditoría Municipal, Asesoría Letrada, Tesorería Municipal y Dirección de Educación, Empleo y
   Juventud). Mesa de Entradas las corrige y agrega las que falten.
+
+## Compras: pedido, presupuestos y cuadro comparativo
+
+Etapa 7 del circuito del expediente de compra. Código en `modules/compras`; pantallas en
+`app/(privado)/compras` y la sección «Pedido de compra» del expediente.
+
+- Esquema `compras`: `configuracion` (una fila: oficina de Compras y máximo de presupuestos por
+  cuadro, por defecto `COMP` y 6), `articulo` (catálogo con código único), `numerador` (último
+  número de pedido por año), `pedido` (uno por expediente), `pedido_item`, `presupuesto` (con una
+  copia del CUIT y el nombre del proveedor al cargarlo) y `precio` (presupuesto × ítem).
+- **Número de pedido**: lo da suite-municipal, correlativo por año, con el numerador bloqueado
+  (`FOR UPDATE`) para que dos pedidos simultáneos no repitan número.
+- **Estados**: `borrador` → `confirmado` → `adjudicado`; reabrir vuelve a `confirmado`. Arma y
+  confirma el pedido la oficina que tiene el expediente; al confirmar se agrega como actuación
+  foliada («Pedido n.º X/AAAA. Se solicita: …»). Cotiza, adjudica y reabre solo la oficina de
+  Compras configurada, y solo mientras el expediente está en esa oficina (recibido).
+- **Montos**: cantidades `NUMERIC(14,3)`, precio unitario `NUMERIC(18,4)` (como el cuadro real) e
+  importe de cada línea redondeado a centavos (mitad hacia arriba). Se aceptan números con coma
+  decimal y puntos de miles («1.800,50»).
+- **Reglas**: solo cotizan proveedores inscriptos (se vuelve a controlar al adjudicar); un proveedor
+  una vez por pedido; fecha del presupuesto no futura. Cada ítem se adjudica al menor precio salvo
+  que se elija otro presupuesto con motivo (mínimo 10 caracteres). Al adjudicar, el cuadro con el
+  total por proveedor se agrega al expediente; reabrir exige motivo y deja una constancia sin fojas.
+- **Quién ve qué**: los pedidos siguen la visibilidad del expediente (cada oficina, los que pasaron
+  por ella; Mesa de Entradas y administradores, todos, el administrador sin actuar). La
+  configuración la cambian los administradores; el catálogo de artículos, Compras o un
+  administrador.
+- Pendiente de la norma 3322/2022: montos por tipo de compra y mínimo de presupuestos.
+

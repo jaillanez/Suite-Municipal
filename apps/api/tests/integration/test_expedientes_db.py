@@ -45,6 +45,10 @@ def _beto() -> dict[str, str]:  # integra PRBB
     return _token(["usuario"], "beto-prueba", "beto@prueba.test")
 
 
+def _admin() -> dict[str, str]:  # administrador, no integra ninguna oficina
+    return _token(["administrador"], "admin-prueba", "admin@prueba.test")
+
+
 def _ajeno() -> dict[str, str]:
     return _token(["usuario"], "ajeno-prueba", "ajeno@prueba.test")
 
@@ -199,8 +203,44 @@ def test_caratula(cliente: TestClient) -> None:
     assert [
         x["id"] for x in cliente.get(API, params={"q": "99991-zzz"}, headers=_ana()).json()
     ] == [e["id"]]
-    encontrados = cliente.get(API, params={"q": "insumos ficticios"}, headers=_beto()).json()
-    assert e["id"] in [x["id"] for x in encontrados]
+    # La oficina B todavía no lo tuvo: no lo encuentra ni lo abre. Mesa y el administrador sí.
+    assert cliente.get(API, params={"q": "99991-zzz"}, headers=_beto()).json() == []
+    assert cliente.get(f"{API}/{e['id']}", headers=_beto()).status_code == 404
+    for quien in (_mesa(), _admin()):
+        encontrados = cliente.get(API, params={"q": "insumos ficticios"}, headers=quien).json()
+        assert e["id"] in [x["id"] for x in encontrados]
+
+
+def test_administrador_consulta_todo_sin_actuar(cliente: TestClient) -> None:
+    _oficinas_e_integrantes(cliente)
+    e = _caratular(cliente)
+    url = f"{API}/{e['id']}"
+    acceso = cliente.get(f"{API}/acceso", headers=_admin()).json()
+    assert (acceso["participa"], acceso["consulta_todo"], acceso["gestiona"]) == (
+        True,
+        True,
+        False,
+    )
+    d = cliente.get(url, headers=_admin()).json()
+    assert d["expediente"]["identificacion"] == "99991-ZZZ-2026"
+    assert not any(d["acciones"].values())
+    nota = {"texto": "PRUEBA-No puede", "fojas": 1, "archivos": []}
+    assert cliente.post(f"{url}/actuaciones", json=nota, headers=_admin()).status_code == 403
+    pase = {"hacia_oficina": "PRBB", "texto": "PRUEBA-No puede dar pase."}
+    assert cliente.post(f"{url}/pases", json=pase, headers=_admin()).status_code == 403
+    assert (
+        cliente.post(f"{url}/archivar", json={"motivo": "PRUEBA"}, headers=_admin()).status_code
+        == 403
+    )
+    caratula = {
+        "numero": 99992,
+        "letra": "ZZZ",
+        "anio": 2026,
+        "asunto": "PRUEBA-No puede caratular",
+        "fecha_caratula": "2026-10-20",
+        "oficina_iniciadora": "PRBA",
+    }
+    assert cliente.post(API, json=caratula, headers=_admin()).status_code == 403
 
 
 def test_circuito_completo(cliente: TestClient) -> None:
@@ -229,7 +269,9 @@ def test_circuito_completo(cliente: TestClient) -> None:
     assert (act["folio_desde"], act["folio_hasta"]) == (3, 5)  # ya traía 2 fojas en papel
     assert act["autor_nombre"] == "PRUEBA ana-prueba"
     adj = act["adjuntos"][0]
-    r = cliente.get(f"{url}/adjuntos/{adj['id']}", headers=_beto())
+    # La oficina B no lo tuvo todavía: no ve el archivo.
+    assert cliente.get(f"{url}/adjuntos/{adj['id']}", headers=_beto()).status_code == 404
+    r = cliente.get(f"{url}/adjuntos/{adj['id']}", headers=_ana())
     assert r.content == PDF
     assert r.headers["content-type"] == "application/pdf"
 

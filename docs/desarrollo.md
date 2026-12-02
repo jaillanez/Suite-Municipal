@@ -179,6 +179,22 @@ usuario sin oficina y la vista en celular. Se niega a correr si ya existen esas 
 con letra ZZZ, y al terminar los borra. Necesita los usuarios `mesa.prueba` y `compras.prueba` y el rol
 `expedientes`: si el realm se importó antes, volver a importarlo.
 
+Y compras:
+
+```bash
+node apps/web/e2e/compras.cjs
+```
+
+Prepara por SQL las oficinas de prueba `PRBA` («PRUEBA-E2E Secretaría», con `contador.prueba`) y
+`PRBB` («PRUEBA-E2E Compras», con `compras.prueba`) y cuatro proveedores ficticios `PRUEBA-E2E`
+(CUIT inventados; tres inscriptos y uno sin inscribir). El administrador pone `PRBB` como oficina de
+Compras con 3 presupuestos; Mesa de Entradas carátula 99902-ZZZ; la Secretaría arma el pedido, lo
+confirma y da el pase; Compras recibe, agrega el artículo `ZZ-E2E-01`, carga tres presupuestos,
+corrige uno, adjudica un artículo a otro que el menor precio con motivo, reabre y vuelve a adjudicar.
+Controla importes del cuadro, la foliatura en la base, quién ve qué y la vista en celular. Se niega a
+correr si ya hay datos de prueba y al terminar los borra y deja la configuración de compras y el
+número de pedido del año como estaban.
+
 `recorrido.cjs` recorre en un navegador real: página pública, protección del área privada, mostrar/ocultar
 contraseña, ingreso de cada usuario de prueba, edición de la configuración (administrador), modo
 lectura (usuario), pantalla "Sin acceso", salida, y la recuperación de contraseña completa leyendo

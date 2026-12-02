@@ -1,6 +1,6 @@
 'use client';
 
-import { BookOpen, Calculator, FolderOpen, House, Menu, Settings, Store, X } from 'lucide-react';
+import { BookOpen, Calculator, FolderOpen, House, Menu, Settings, ShoppingCart, Store, X } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState } from 'react';
@@ -10,6 +10,7 @@ import type { ItemMenu } from '@/lib/menu';
 const ICONOS = {
   inicio: House,
   expedientes: FolderOpen,
+  compras: ShoppingCart,
   proveedores: Store,
   contabilidad: BookOpen,
   presupuesto: Calculator,
