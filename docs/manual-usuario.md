@@ -157,7 +157,10 @@ responsable de un sector. Los demás ven el aviso «Todavía no participás».
 ## Expedientes
 
 Menú **Expedientes**. Lo usa Mesa de Entradas (rol **Expedientes**) y las personas que Mesa de
-Entradas sumó a una oficina. Los demás ven el aviso «Todavía no integrás ninguna oficina».
+Entradas sumó a una oficina. Cada oficina ve solo los expedientes que pasaron por ella. Mesa de
+Entradas y los administradores ven todos: el administrador, desde **Buscar**, consulta cualquier
+expediente y su estado, pero no puede actuar. Los demás ven el aviso «Todavía no integrás ninguna
+oficina».
 
 ### Mesa de Entradas
 

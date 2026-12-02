@@ -26,12 +26,17 @@ class Permiso(StrEnum):
     ADMINISTRAR_CONTABILIDAD = "administrar_contabilidad"
     ADMINISTRAR_PRESUPUESTO = "administrar_presupuesto"
     ADMINISTRAR_EXPEDIENTES = "administrar_expedientes"
+    CONSULTAR_EXPEDIENTES = "consultar_expedientes"
 
 
 # Matriz de permisos por rol. Es la única fuente: la usan la API y el menú del frontend.
 PERMISOS_POR_ROL: dict[Rol, frozenset[Permiso]] = {
     Rol.USUARIO: frozenset({Permiso.INGRESAR}),
-    Rol.ADMINISTRADOR: frozenset({Permiso.INGRESAR, Permiso.CONFIGURAR}),
+    # El administrador además consulta todos los expedientes y su estado (solo lectura: no
+    # actúa, no da pases ni registra carátulas si no integra la oficina o Mesa de Entradas).
+    Rol.ADMINISTRADOR: frozenset(
+        {Permiso.INGRESAR, Permiso.CONFIGURAR, Permiso.CONSULTAR_EXPEDIENTES}
+    ),
     # Revisa las inscripciones del registro de proveedores: inscribe, observa, rechaza, suspende.
     Rol.REVISOR_PROVEEDORES: frozenset({Permiso.INGRESAR, Permiso.REVISAR_PROVEEDORES}),
     # Mantiene el plan de cuentas y los clasificadores presupuestarios. Consultarlos solo
@@ -44,7 +49,9 @@ PERMISOS_POR_ROL: dict[Rol, frozenset[Permiso]] = {
     # Mesa de Entradas en expedientes: registra carátulas, administra oficinas e integrantes y
     # desarchiva. Actuar sobre un expediente (actuaciones, pases, recibir) no depende de este
     # rol sino de integrar la oficina que lo tiene, lo que se carga en la aplicación.
-    Rol.EXPEDIENTES: frozenset({Permiso.INGRESAR, Permiso.ADMINISTRAR_EXPEDIENTES}),
+    Rol.EXPEDIENTES: frozenset(
+        {Permiso.INGRESAR, Permiso.ADMINISTRAR_EXPEDIENTES, Permiso.CONSULTAR_EXPEDIENTES}
+    ),
 }
 
 

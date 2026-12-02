@@ -8,7 +8,8 @@
  *
  * Recorre el circuito con datos ficticios: Mesa de Entradas crea dos oficinas de prueba
  * («PRUEBA-E2E Compras» y «PRUEBA-E2E Contaduría»), suma a una persona en cada una y registra la
- * carátula 99901-ZZZ-2026; Compras agrega el pedido con un PDF, da un pase equivocado, lo anula y
+ * carátula 99901-ZZZ-2026; otra oficina todavía no lo ve y el administrador lo consulta sin
+ * actuar; Compras agrega el pedido con un PDF, da un pase equivocado, lo anula y
  * da el pase correcto; Contaduría lo recibe y lo archiva; Mesa de Entradas lo busca y lo
  * desarchiva. También prueba que un usuario sin oficina no participa y la vista en celular.
  *
@@ -169,7 +170,27 @@ async function main() {
     ok(`registra la carátula ${IDENT} con 2 fojas en papel; queda en Compras`);
     assert.equal(await mesa.getByRole('button', { name: 'Agregar actuación' }).count(), 0, 'Mesa no actúa por Compras');
 
-    // --- Compras agrega el pedido con un PDF ---
+    // --- Visibilidad: otra oficina no lo ve; el administrador sí, sin actuar ---
+    const conta = await nueva();
+    await ingresar(conta, 'contador.prueba', 'Prueba-Contador-2026');
+    await conta.goto(urlExpediente);
+    assert.equal(
+      await conta.getByRole('heading', { name: `Expediente ${IDENT}` }).count(),
+      0,
+      'Contaduría no ve un expediente que todavía no pasó por su oficina',
+    );
+    const admin = await nueva();
+    await ingresar(admin, 'admin.prueba', 'Prueba-Admin-2026');
+    await admin.goto(`${WEB}/expedientes/buscar`);
+    await admin.getByLabel('Número o asunto').fill(IDENT);
+    await admin.getByRole('button', { name: 'Buscar' }).click();
+    await admin.getByRole('link', { name: new RegExp(`Expediente ${IDENT}`) }).click();
+    await admin.getByRole('heading', { name: `Expediente ${IDENT}` }).waitFor();
+    for (const boton of ['Agregar actuación', 'Dar pase', 'Archivar', 'Recibir expediente']) {
+      assert.equal(await admin.getByRole('button', { name: boton }).count(), 0, `el administrador no ve «${boton}»`);
+    }
+    ok('Contaduría no lo ve todavía; el administrador lo consulta sin poder actuar');
+
     const compras = await nueva();
     await ingresar(compras, 'compras.prueba', 'Prueba-Compras-2026');
     assert.equal(
@@ -227,8 +248,6 @@ async function main() {
     ok('da el pase correcto a Contaduría (fs. 7) y lo ve en «Enviados, sin recibir»');
 
     // --- Contaduría recibe y archiva ---
-    const conta = await nueva();
-    await ingresar(conta, 'contador.prueba', 'Prueba-Contador-2026');
     await abrirDesdeBandeja(conta, /Para recibir/);
     assert.equal(await conta.getByRole('button', { name: 'Agregar actuación' }).count(), 0, 'sin recibir no actúa');
     await conta.getByRole('button', { name: 'Recibir expediente' }).click();

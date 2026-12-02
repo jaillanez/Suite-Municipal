@@ -78,10 +78,11 @@ class Alcance:
     actor: Actor
     gestiona: bool  # Mesa de Entradas
     oficinas: frozenset[str] = field(default_factory=frozenset)
+    consulta_todo: bool = False  # Mesa de Entradas y administradores: ven todos (solo lectura)
 
     @property
     def participa(self) -> bool:
-        return self.gestiona or bool(self.oficinas)
+        return self.gestiona or self.consulta_todo or bool(self.oficinas)
 
 
 async def alcance_de(session: AsyncSession, actor: Actor) -> Alcance:
@@ -100,7 +101,42 @@ async def alcance_de(session: AsyncSession, actor: Actor) -> Alcance:
             )
         )
         oficinas = frozenset((await session.execute(consulta)).scalars().all())
-    return Alcance(actor, gestiona, oficinas)
+    return Alcance(actor, gestiona, oficinas, actor.puede(Permiso.CONSULTAR_EXPEDIENTES))
+
+
+def _visibles(alcance: Alcance) -> ColumnElement[bool] | None:
+    """Expedientes que ve el usuario: todos (Mesa de Entradas, administradores) o los que pasaron
+    por alguna de sus oficinas (iniciadora, actual, o un pase desde o hacia ella). None = todos."""
+    if alcance.consulta_todo:
+        return None
+    oficinas = list(alcance.oficinas)
+    por_pase = (
+        select(PaseModel.id)
+        .where(
+            PaseModel.expediente_id == ExpedienteModel.id,
+            or_(PaseModel.desde_oficina.in_(oficinas), PaseModel.hacia_oficina.in_(oficinas)),
+        )
+        .exists()
+    )
+    return or_(
+        ExpedienteModel.oficina_iniciadora.in_(oficinas),
+        ExpedienteModel.oficina_actual.in_(oficinas),
+        por_pase,
+    )
+
+
+async def _exigir_visible(
+    session: AsyncSession, alcance: Alcance, id_expediente: uuid.UUID
+) -> None:
+    condicion = _visibles(alcance)
+    if condicion is None:
+        return
+    visible = await session.execute(
+        select(ExpedienteModel.id).where(ExpedienteModel.id == id_expediente, condicion)
+    )
+    if visible.first() is None:
+        # Mismo mensaje que si no existiera: no revela qué expedientes hay.
+        raise NoExiste("El expediente no existe o no pasó por tu oficina.")
 
 
 def _exigir_participa(alcance: Alcance) -> None:
@@ -403,6 +439,9 @@ async def buscar(
 ) -> list[ExpedienteModel]:
     _exigir_participa(alcance)
     sentencia = select(ExpedienteModel)
+    condicion = _visibles(alcance)
+    if condicion is not None:
+        sentencia = sentencia.where(condicion)
     q = texto(consulta)[:100]
     if q:
         ident = interpretar_identificacion(q)
@@ -506,6 +545,7 @@ async def _pase_pendiente(session: AsyncSession, id_expediente: uuid.UUID) -> Pa
 
 async def detalle(session: AsyncSession, alcance: Alcance, id_expediente: uuid.UUID) -> Detalle:
     _exigir_participa(alcance)
+    await _exigir_visible(session, alcance, id_expediente)
     exp = await _expediente(session, id_expediente)
     actuaciones = list(
         (
@@ -542,6 +582,7 @@ async def adjunto(
     session: AsyncSession, alcance: Alcance, id_expediente: uuid.UUID, id_adjunto: uuid.UUID
 ) -> AdjuntoModel:
     _exigir_participa(alcance)
+    await _exigir_visible(session, alcance, id_expediente)
     fila = (
         await session.execute(
             select(AdjuntoModel).where(

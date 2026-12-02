@@ -55,7 +55,7 @@ que la operación auditada.
   `suite-municipal-api`, vencimiento) y toma los roles del cliente `suite-municipal-web`. Los roles de
   otras suites no dan acceso.
 - Roles y permisos (`modules/identidad/domain/actor.py`): `usuario` → ingresar; `administrador` →
-  ingresar y configurar; `registro_proveedores` → ingresar y revisar el registro de proveedores; `contabilidad` → ingresar y
+  ingresar, configurar y consultar todos los expedientes; `registro_proveedores` → ingresar y revisar el registro de proveedores; `contabilidad` → ingresar y
   mantener el plan de cuentas y los clasificadores (consultarlos solo requiere ingresar); `presupuesto` →
   ingresar y actuar como Hacienda en la preparación del presupuesto; `expedientes` → ingresar y actuar como
   Mesa de Entradas (carátulas, oficinas e integrantes, desarchivo). La interfaz oculta lo que no corresponde, pero el control real es de la API.
@@ -156,8 +156,11 @@ Etapa 6 del circuito del expediente de compra. Código en `modules/expedientes`;
   sumo un pase pendiente, por índice único). Un pase equivocado lo anula la oficina que lo dio o Mesa
   de Entradas, con motivo; la providencia queda con su foja. Desarchiva solo Mesa de Entradas. Cada
   acción bloquea el expediente (`FOR UPDATE`) y queda en `auditoria.evento`.
-- **Quién ve qué**: Mesa de Entradas ve y busca todos; cada integrante ve los que pasaron por sus
-  oficinas. Quien no integra ninguna oficina no participa.
+- **Quién ve qué** (confirmado por el municipio el 02/12/2026): Mesa de Entradas y los
+  administradores (rol `administrador`, permiso `consultar_expedientes`) ven y buscan todos, con su
+  estado; el administrador solo consulta, no actúa. Cada integrante ve los que pasaron por sus
+  oficinas (iniciadora, actual, o un pase desde o hacia ella); un expediente ajeno responde «no
+  existe». Quien no integra ninguna oficina ni tiene esos roles no participa.
 - **Oficinas iniciales**: las 10 que aparecen en el expediente 8192-D-2026 (Intendencia, Secretaría de
   Gobierno, Secretaría de Hacienda, Dirección de Compras, Oficina de Suministro, Contaduría,
   Auditoría Municipal, Asesoría Letrada, Tesorería Municipal y Dirección de Educación, Empleo y

@@ -12,6 +12,8 @@ export interface OficinaApi {
 
 export interface AccesoExpedientesApi {
   gestiona: boolean;
+  /** Mesa de Entradas y administradores: ven todos los expedientes (solo lectura). */
+  consulta_todo: boolean;
   participa: boolean;
   mis_oficinas: OficinaApi[];
   oficinas: OficinaApi[];
