@@ -15,6 +15,7 @@ class Rol(StrEnum):
     USUARIO = "usuario"
     REVISOR_PROVEEDORES = "registro_proveedores"
     CONTABILIDAD = "contabilidad"
+    PRESUPUESTO = "presupuesto"
 
 
 class Permiso(StrEnum):
@@ -22,6 +23,7 @@ class Permiso(StrEnum):
     CONFIGURAR = "configurar"
     REVISAR_PROVEEDORES = "revisar_proveedores"
     ADMINISTRAR_CONTABILIDAD = "administrar_contabilidad"
+    ADMINISTRAR_PRESUPUESTO = "administrar_presupuesto"
 
 
 # Matriz de permisos por rol. Es la única fuente: la usan la API y el menú del frontend.
@@ -33,6 +35,10 @@ PERMISOS_POR_ROL: dict[Rol, frozenset[Permiso]] = {
     # Mantiene el plan de cuentas y los clasificadores presupuestarios. Consultarlos solo
     # requiere ingresar.
     Rol.CONTABILIDAD: frozenset({Permiso.INGRESAR, Permiso.ADMINISTRAR_CONTABILIDAD}),
+    # Hacienda en la preparación del presupuesto: abre y cierra el ejercicio, revisa necesidades
+    # y proyecciones de todos los sectores y administra responsables y catálogos. Los
+    # responsables de sector no necesitan este rol: se habilitan desde la aplicación.
+    Rol.PRESUPUESTO: frozenset({Permiso.INGRESAR, Permiso.ADMINISTRAR_PRESUPUESTO}),
 }
 
 
@@ -42,6 +48,9 @@ class Actor:
     nombre: str
     email: str
     roles: frozenset[Rol]
+    # El proveedor de identidad confirmó que el correo es de la persona. Hace falta para
+    # reconocerla por su correo (por ejemplo, como responsable de un sector en el presupuesto).
+    email_verificado: bool = False
 
     @property
     def permisos(self) -> frozenset[Permiso]:

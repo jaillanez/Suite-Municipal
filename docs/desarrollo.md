@@ -31,10 +31,12 @@ Solo existen en el realm de desarrollo. Datos ficticios, dominio `rivadavia.test
 
 | Usuario | Contraseña | Roles en suite-municipal |
 | --- | --- | --- |
-| `admin.prueba` | `Prueba-Admin-2026` | administrador, usuario, registro_proveedores, contabilidad |
+| `admin.prueba` | `Prueba-Admin-2026` | administrador, usuario, registro_proveedores, contabilidad, presupuesto |
 | `usuario.prueba` | `Prueba-Usuario-2026` | usuario |
 | `revisor.prueba` | `Prueba-Revisor-2026` | usuario, registro_proveedores |
 | `contador.prueba` | `Prueba-Contador-2026` | usuario, contabilidad |
+| `hacienda.prueba` | `Prueba-Hacienda-2026` | usuario, presupuesto (Hacienda) |
+| `sector.prueba` | `Prueba-Sector-2026` | usuario (se lo habilita como responsable de un sector desde Presupuesto → Configuración) |
 | `sin.acceso` | `Prueba-SinAcceso-2026` | ninguno (ve "Sin acceso") |
 
 Tras 5 intentos fallidos Keycloak bloquea el usuario por unos minutos. Para desbloquearlo:
@@ -145,6 +147,21 @@ cuentas `PRUEBA-E2E` al terminar con `docker compose exec db psql`.
 
 Si el realm de Keycloak ya estaba importado antes de esta etapa, falta el usuario `contador.prueba` y
 el rol `contabilidad`: volver a importarlo (ver arriba).
+
+Y preparación del presupuesto:
+
+```bash
+node apps/web/e2e/presupuesto.cjs
+```
+
+Hacienda abre el ejercicio 2027 de prueba y habilita a `sector.prueba` en Servicios; el sector carga
+una necesidad, Hacienda la devuelve, el sector corrige y reenvía, Hacienda la aprueba; el sector
+carga un monto propio y envía su proyección; Hacienda la aprueba, revisa el consolidado, cierra,
+ve la versión guardada y reabre. También prueba un usuario sin sector y la vista en celular. Se
+niega a correr si ya hay algún ejercicio cargado y al terminar borra el ejercicio 2027 de prueba
+(con `docker compose exec db psql`, o con `psql` directo si se define `E2E_DB_URL`). Necesita los
+usuarios `hacienda.prueba` y `sector.prueba` y el rol `presupuesto`: si el realm se importó antes,
+volver a importarlo.
 
 `recorrido.cjs` recorre en un navegador real: página pública, protección del área privada, mostrar/ocultar
 contraseña, ingreso de cada usuario de prueba, edición de la configuración (administrador), modo

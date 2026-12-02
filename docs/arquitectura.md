@@ -56,7 +56,8 @@ que la operación auditada.
   otras suites no dan acceso.
 - Roles y permisos (`modules/identidad/domain/actor.py`): `usuario` → ingresar; `administrador` →
   ingresar y configurar; `registro_proveedores` → ingresar y revisar el registro de proveedores; `contabilidad` → ingresar y
-  mantener el plan de cuentas y los clasificadores (consultarlos solo requiere ingresar). La interfaz oculta lo que no corresponde, pero el control real es de la API.
+  mantener el plan de cuentas y los clasificadores (consultarlos solo requiere ingresar); `presupuesto` →
+  ingresar y actuar como Hacienda en la preparación del presupuesto. La interfaz oculta lo que no corresponde, pero el control real es de la API.
 
 
 ## Registro de proveedores
@@ -101,3 +102,34 @@ que la operación auditada.
   imputable). Código y cuenta superior no se cambian después de crear la cuenta.
 - Búsqueda de partidas sin distinguir tildes: se filtra en Python (son cientos de filas) para no
   depender de la extensión `unaccent`.
+
+
+## Preparación del presupuesto
+
+Llevado desde suite-tarjeta (módulo de preparación del presupuesto), adaptado y sin copiar
+pantallas. Código en `modules/presupuesto`; pantallas en `app/(privado)/presupuesto`.
+
+- Esquema `presupuesto`: `ejecucion_historica`, `partida_sector` (sectores de cada partida
+  compartida), `responsable`, `catalogo` (tipos, rubros, unidades y frecuencias), `ejercicio`,
+  `necesidad`, `proyeccion_sector`, `proyeccion_linea` y `cierre`. En `cierre` la app solo puede leer
+  y agregar (cada cierre es una versión guardada con su consolidado en JSON).
+- **Datos cargados**: crédito vigente y ejecución 2025/2026 de las 151 partidas, del mismo archivo
+  oficial de suite-tarjeta (`migrations/data/ejecucion_gastos_2025_2026.csv`; vigente 2026 total
+  $ 36.475.747.610,00). Catálogos iniciales iguales a los de suite-tarjeta.
+- **Quién es quién**: Hacienda = rol `presupuesto` de Keycloak. El responsable de un sector se
+  habilita en la app con su correo (una persona, un sector). El correo solo cuenta si Keycloak lo
+  marca como verificado (`email_verified`), para que nadie pueda hacerse pasar por responsable
+  cambiando su correo.
+- **Circuito**: Hacienda abre el ejercicio con una pauta (%). El sector carga necesidades
+  (borrador → enviada → aprobada con partida, o devuelta con motivo). Cada sector tiene una
+  proyección por partida: en las directas la base sugerida es el crédito vigente del año anterior
+  más la pauta; en las compartidas no hay sugerido (la historia está consolidada) y el sector carga
+  un monto propio justificado. A la base se suman las necesidades aprobadas. Al enviar, las bases
+  quedan fijas. Hacienda aprueba o devuelve, ve el consolidado (por partida, sector y objeto del
+  gasto), cierra (no se puede con proyecciones o necesidades sin revisar) y puede reabrir con
+  motivo. Todo pasa por `auditoria.evento`.
+- **Diferencias con suite-tarjeta, a propósito o pendientes**: aprobación en un solo nivel
+  (suite-tarjeta tiene secretario y Hacienda); las compartidas arrancan habilitadas para los seis
+  sectores del Ejecutivo y se cambian en Configuración. Todavía no están: tijera, simulación,
+  ingresos y equilibrio, seguimiento de la ejecución, exportar a planilla o PDF, renglones y datos de
+  obra, invitaciones y avisos.

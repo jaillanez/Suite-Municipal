@@ -57,4 +57,5 @@ class VerificadorToken:
             nombre=str(nombre),
             email=str(datos.get("email", "")),
             roles=roles_conocidos(roles if isinstance(roles, list) else []),
+            email_verificado=datos.get("email_verified") is True,
         )

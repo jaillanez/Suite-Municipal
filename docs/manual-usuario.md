@@ -122,6 +122,38 @@ Es el mismo plan de cuentas de suite-tarjeta: la lista de partidas del presupues
   (imputable). Una cuenta imputable no puede tener cuentas debajo.
 - Para dar de baja una cuenta, primero hay que dar de baja las que tiene debajo.
 
+## Presupuesto
+
+Menú **Presupuesto**. Sirve para preparar el anteproyecto del año siguiente entre los sectores y
+Hacienda. Lo ve quien tiene el rol **Presupuesto** (Hacienda) o quien Hacienda habilitó como
+responsable de un sector. Los demás ven el aviso «Todavía no participás».
+
+### Hacienda: preparar el ejercicio
+
+1. **Configuración** → **Abrir ejercicio**: el año y la **pauta** (porcentaje de aumento general).
+   Solo puede haber un ejercicio en preparación.
+2. **Responsables**: agregar a cada responsable con su nombre, su correo (el mismo con el que
+   ingresa) y su sector.
+3. Opcional: revisar los **catálogos** (tipos, rubros, unidades, frecuencias) y qué sectores usan
+   cada partida **compartida**.
+
+### Sector: necesidades y proyección
+
+- **Necesidades**: **Nueva necesidad** con descripción, cantidad, unidad, frecuencia y precio; el
+  total se calcula solo. Se guarda como borrador y se **envía a Hacienda** con una fundamentación.
+  Si Hacienda la devuelve, se ve su motivo, se corrige y se vuelve a enviar.
+- **Proyección**: una fila por cada partida del sector. La base es el crédito vigente del año
+  anterior más la pauta (en las compartidas hay que poner un monto propio con su justificación). Se
+  le suman las necesidades aprobadas. **Enviar a Hacienda** deja las bases fijas.
+
+### Hacienda: revisar y cerrar
+
+- Desde **Resumen** se ve cada sector: **Revisar necesidades** (aprobar eligiendo la partida, o
+  devolver con el motivo) y **Revisar proyección** (aprobar o devolver).
+- **Consolidado y cierre**: totales por partida, por sector y por objeto del gasto, y las
+  partidas que nadie usa. **Cerrar** guarda una versión; mientras está cerrado nadie puede
+  modificar. **Reabrir** pide un motivo y la versión anterior queda guardada.
+
 ## Salir
 
 Botón **Salir**, arriba a la derecha. Cierra la sesión en este sistema y en el ingreso único.

@@ -12,10 +12,10 @@ const NOMBRE_ROL: Record<string, string> = {
   usuario: 'Usuario',
   registro_proveedores: 'Registro de proveedores',
   contabilidad: 'Contabilidad',
+  presupuesto: 'Presupuesto (Hacienda)',
 };
 
 const PROXIMAS_ETAPAS = [
-  'Presupuesto',
   'Compras y contrataciones',
   'Contabilidad: asientos, libro diario y mayor',
   'Tesorería: órdenes de pago, bancos, caja y conciliaciones',

@@ -1,6 +1,6 @@
 # Estado de lo implementado
 
-Actualizado: 01/12/2026 (registro de proveedores y contabilidad: 02/12/2026).
+Actualizado: 01/12/2026 (registro de proveedores, contabilidad y presupuesto: 02/12/2026).
 
 | Pieza | Estado |
 | --- | --- |
@@ -35,4 +35,9 @@ Actualizado: 01/12/2026 (registro de proveedores y contabilidad: 02/12/2026).
 | Partidas de recursos | Estructura lista; sin datos (suite-tarjeta no tiene sus denominaciones) |
 | Clasificadores económico, por finalidad y función, y por fuente de financiamiento | No están en suite-tarjeta; pendiente de definir con Hacienda |
 | Asientos, libro diario y mayor | Pendiente (siguiente parte de contabilidad) |
+| Presupuesto: ejercicio y pauta, responsables por sector, catálogos y sectores de las compartidas | Implementado y probado contra PostgreSQL y de punta a punta |
+| Presupuesto: necesidades de los sectores (cargar, enviar, aprobar con partida, devolver, anular) | Implementado y probado contra PostgreSQL y de punta a punta |
+| Presupuesto: proyección por sector con base histórica 2026 real, pauta o monto propio | Implementado y probado contra PostgreSQL y de punta a punta |
+| Presupuesto: consolidado, cierre con versión guardada y reapertura con motivo | Implementado y probado contra PostgreSQL y de punta a punta |
+| Presupuesto: aprobación en dos niveles (secretario), tijera, simulación, ingresos, seguimiento, exportar | Pendiente (existen en suite-tarjeta) |
 | Módulos funcionales siguientes | Pendientes, según el orden de etapas |
