@@ -7,7 +7,7 @@ import { ErrorApi, llamarApi, type ProveedorDetalleApi } from '@/lib/api';
 import { fechaHora } from '@/lib/fechas';
 import { sesionActual } from '@/lib/sesion-actual';
 
-import { CambiarEstado } from './CambiarEstado';
+import { AccionesRevision } from './CambiarEstado';
 
 export const metadata: Metadata = { title: 'Proveedor' };
 
@@ -52,21 +52,15 @@ export default async function DetalleProveedor({ params }: { params: Promise<{ i
             Presentada el {fechaHora(p.presentada_en)}. Último cambio: {fechaHora(p.actualizado_en)}.
           </p>
 
-          {p.pasos.length > 0 && (
-            <section aria-labelledby="t-acciones" className="mt-5 rounded-lg border border-borde bg-white p-4">
+          <section aria-labelledby="t-acciones" className="mt-5 rounded-lg border border-borde bg-white p-4">
               <h2 id="t-acciones" className="font-semibold">
                 Revisión
               </h2>
               <p className="mt-1 text-sm text-suave">
                 Cada paso le avisa al proveedor por correo y queda registrado con tu usuario.
               </p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                {p.pasos.map((paso) => (
-                  <CambiarEstado key={paso.estado} proveedorId={p.id} paso={paso} />
-                ))}
-              </div>
-            </section>
-          )}
+              <AccionesRevision proveedorId={p.id} pasos={p.pasos} />
+          </section>
 
           <DatosProveedor datos={p.datos} rubros={p.rubros} />
 

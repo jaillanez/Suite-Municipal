@@ -105,7 +105,10 @@ def test_administrador_crea_modifica_y_desactiva_con_auditoria(cliente: TestClie
 def test_nombre_repetido_sin_importar_mayusculas(cliente: TestClient) -> None:
     admin = _auth(["administrador", "usuario"])
     nombre = _nombre()
-    assert cliente.post(RUTA, json=_cuerpo(nombre), headers=admin).status_code == 201
+    creado = cliente.post(
+        RUTA, json=_cuerpo(nombre, obligatorio=False, activo=False), headers=admin
+    )
+    assert creado.status_code == 201
     r = cliente.post(RUTA, json=_cuerpo(nombre.upper()), headers=admin)
     assert r.status_code == 409
     assert r.json()["mensaje"] == "Ya existe un documento con ese nombre."

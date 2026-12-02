@@ -122,7 +122,17 @@ Con los servicios, la API (`:8000`) y el frontend (`:3000`) levantados:
 node apps/web/e2e/recorrido.cjs
 ```
 
-Recorre en un navegador real: página pública, protección del área privada, mostrar/ocultar
+Y el registro de proveedores (necesita la API con `MUNICIPAL_CORREO_MODO=smtp`):
+
+```bash
+node apps/web/e2e/proveedores.cjs
+```
+
+Configura un papel y un rubro de prueba, inscribe un proveedor desde el formulario público con un
+PDF, lee el enlace en Mailpit, observa, corrige, inscribe, prueba permisos y la vista en celular, y
+al final desactiva el papel y el rubro de prueba.
+
+`recorrido.cjs` recorre en un navegador real: página pública, protección del área privada, mostrar/ocultar
 contraseña, ingreso de cada usuario de prueba, edición de la configuración (administrador), modo
 lectura (usuario), pantalla "Sin acceso", salida, y la recuperación de contraseña completa leyendo
 el correo en Mailpit (pide el enlace, verifica que la respuesta no revela si el correo existe, cambia

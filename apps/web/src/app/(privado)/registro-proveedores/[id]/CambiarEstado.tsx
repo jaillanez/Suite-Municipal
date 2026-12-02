@@ -30,17 +30,47 @@ const BOTON: Record<EstadoProveedor, { texto: string; clase: string; ayuda: stri
   presentada: { texto: 'Volver a revisión', clase: 'border border-borde bg-white', ayuda: '' },
 };
 
+type Paso = { estado: EstadoProveedor; etiqueta: string; requiere_motivo: boolean };
+
 interface Props {
   proveedorId: string;
-  paso: { estado: EstadoProveedor; etiqueta: string; requiere_motivo: boolean };
+  paso: Paso;
+  alTerminar: (mensaje: string) => void;
 }
 
-export function CambiarEstado({ proveedorId, paso }: Props) {
+/** Botones de revisión. El aviso de éxito vive acá para que no desaparezca cuando, al cambiar el
+ * estado, cambian los botones disponibles. */
+export function AccionesRevision({ proveedorId, pasos }: { proveedorId: string; pasos: Paso[] }) {
+  const [aviso, setAviso] = useState<string | null>(null);
+  return (
+    <>
+      {aviso && (
+        <p role="status" className="mt-3 text-sm text-exito">
+          {aviso}
+        </p>
+      )}
+      {pasos.length > 0 ? (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {pasos.map((paso) => (
+            <CambiarEstado key={paso.estado} proveedorId={proveedorId} paso={paso} alTerminar={setAviso} />
+          ))}
+        </div>
+      ) : (
+        <p className="mt-3 text-sm text-suave">No hay pasos de revisión para este estado.</p>
+      )}
+    </>
+  );
+}
+
+function CambiarEstado({ proveedorId, paso, alTerminar }: Props) {
   const dialogo = useRef<HTMLDialogElement>(null);
   const [abierto, setAbierto] = useState(false);
   const [estado, accion, guardando] = useActionState<EstadoCambio | null, FormData>(async (anterior, datos) => {
     const r = await cambiarEstadoProveedor(anterior, datos);
-    if (r.ok) setAbierto(false);
+    if (r.ok) {
+      setAbierto(false);
+      alTerminar(r.mensaje);
+    }
     return r;
   }, null);
 
@@ -56,11 +86,6 @@ export function CambiarEstado({ proveedorId, paso }: Props) {
       <button type="button" onClick={() => setAbierto(true)} className={`rounded-md px-4 py-2 text-sm font-medium ${b.clase}`}>
         {b.texto}
       </button>
-      {estado?.ok && (
-        <p role="status" className="w-full text-sm text-exito">
-          {estado.mensaje}
-        </p>
-      )}
       <dialog
         ref={dialogo}
         onClose={() => setAbierto(false)}

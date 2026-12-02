@@ -82,8 +82,9 @@ def _cuit() -> str:
 
 
 @pytest.fixture
-def config_prueba(cliente: TestClient) -> dict[str, str]:
-    """Crea un papel obligatorio con vencimiento y un rubro, de prueba."""
+def config_prueba(cliente: TestClient) -> Iterator[dict[str, str]]:
+    """Crea un papel obligatorio con vencimiento y un rubro, de prueba, y al final los desactiva
+    (la app no borra): así no quedan pedidos en el formulario de la base de desarrollo."""
     sufijo = uuid.uuid4().hex[:8]
     doc = cliente.post(
         f"{INTERNO}/documentos-requeridos",
@@ -100,7 +101,22 @@ def config_prueba(cliente: TestClient) -> dict[str, str]:
         f"{INTERNO}/rubros", json={"nombre": f"PRUEBA-{sufijo} rubro"}, headers=_auth(ADMIN)
     )
     assert rubro.status_code == 201, rubro.text
-    return {"documento": doc.json()["id"], "rubro": rubro.json()["id"]}
+    yield {"documento": doc.json()["id"], "rubro": rubro.json()["id"]}
+    d = doc.json()
+    cliente.put(
+        f"{INTERNO}/documentos-requeridos/{d['id']}",
+        json={
+            **{k: d[k] for k in ("nombre", "descripcion", "obligatorio")},
+            "exige_vencimiento": True,
+            "activo": False,
+        },
+        headers=_auth(ADMIN),
+    )
+    cliente.put(
+        f"{INTERNO}/rubros/{rubro.json()['id']}",
+        json={"nombre": rubro.json()["nombre"], "activo": False},
+        headers=_auth(ADMIN),
+    )
 
 
 def _archivos(cliente: TestClient, contenido: bytes = PDF) -> list[dict[str, Any]]:

@@ -1,7 +1,6 @@
 'use client';
 
 import { CheckCircle2, FileUp, Send } from 'lucide-react';
-import { useRouter } from 'next/navigation';
 import { useState, useTransition, type FormEvent } from 'react';
 
 import type { ArchivoProveedorApi, DatosProveedorApi, RequisitosProveedorApi } from '@/lib/api';
@@ -62,7 +61,6 @@ function Grupo({ titulo, children }: { titulo: string; children: React.ReactNode
 }
 
 export function FormularioInscripcion({ requisitos, token, inicial, rubrosIniciales, presentados }: Props) {
-  const router = useRouter();
   const [estado, setEstado] = useState<EstadoEnvio | null>(null);
   const [enviando, iniciar] = useTransition();
   const correccion = Boolean(token);
@@ -86,18 +84,16 @@ export function FormularioInscripcion({ requisitos, token, inicial, rubrosInicia
     iniciar(async () => {
       const resultado = await enviarInscripcion(token ?? null, datos);
       setEstado(resultado);
-      if (resultado.ok) {
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-        if (correccion) router.refresh();
-      }
+      // Al corregir, este enlace deja de servir (llega uno nuevo por correo): no se recarga.
+      if (resultado.ok) window.scrollTo({ top: 0, behavior: 'smooth' });
     });
   }
 
-  if (estado?.ok && !correccion) {
+  if (estado?.ok) {
     return (
       <div role="status" className="rounded-lg border border-borde bg-white p-6">
         <CheckCircle2 aria-hidden className="size-8 text-exito" />
-        <h2 className="mt-3 text-xl font-semibold">Solicitud enviada</h2>
+        <h2 className="mt-3 text-xl font-semibold">{correccion ? 'Corrección enviada' : 'Solicitud enviada'}</h2>
         <p className="mt-2 text-suave">{estado.mensaje}</p>
       </div>
     );
