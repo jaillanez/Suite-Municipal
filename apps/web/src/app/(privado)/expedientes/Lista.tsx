@@ -1,0 +1,75 @@
+import Link from 'next/link';
+
+import { fechaCalendario, fechaHora } from '@/lib/fechas';
+import { nombreOficina, type ExpedienteResumenApi, type OficinaApi, type PaseApi } from '@/lib/expedientes';
+
+const COLOR_ESTADO: Record<string, string> = {
+  en_oficina: 'border-marca-600/30 bg-marca-50 text-marca-700',
+  en_pase: 'border-amber-300 bg-amber-50 text-amber-800',
+  archivado: 'border-borde bg-fondo text-suave',
+};
+
+export function EstadoEtiqueta({ estado, etiqueta }: { estado: string; etiqueta: string }) {
+  return (
+    <span className={`inline-block rounded-full border px-2 py-0.5 text-xs font-medium ${COLOR_ESTADO[estado] ?? ''}`}>
+      {etiqueta}
+    </span>
+  );
+}
+
+/** Lista de expedientes; con `pase`, muestra de dónde viene o a dónde va. */
+export function ListaExpedientes({
+  filas,
+  oficinas,
+  vacio,
+  sentido,
+}: {
+  filas: { expediente: ExpedienteResumenApi; pase?: PaseApi }[];
+  oficinas: OficinaApi[];
+  vacio: string;
+  sentido?: 'desde' | 'hacia';
+}) {
+  if (filas.length === 0) {
+    return <p className="rounded-md border border-borde bg-white p-4 text-sm text-suave">{vacio}</p>;
+  }
+  return (
+    <ul className="divide-y divide-borde rounded-lg border border-borde bg-white">
+      {filas.map(({ expediente: e, pase }) => (
+        <li key={e.id}>
+          <Link
+            href={`/expedientes/${e.id}`}
+            className="flex flex-col gap-1 px-4 py-3 hover:bg-fondo sm:flex-row sm:items-center sm:justify-between"
+          >
+            <span className="min-w-0">
+              <span className="block font-medium">Expediente {e.identificacion}</span>
+              <span className="block text-sm">{e.asunto}</span>
+              <span className="block text-xs text-suave">
+                Iniciador: {nombreOficina(oficinas, e.oficina_iniciadora)} · Carátula {fechaCalendario(e.fecha_caratula)}
+                {' · '}
+                {e.ultimo_folio} {e.ultimo_folio === 1 ? 'foja' : 'fojas'}
+              </span>
+            </span>
+            <span className="flex shrink-0 flex-col items-start gap-1 sm:items-end">
+              <EstadoEtiqueta estado={e.estado} etiqueta={e.estado_etiqueta} />
+              {pase && sentido === 'desde' && (
+                <span className="text-xs text-suave">
+                  De {nombreOficina(oficinas, pase.desde_oficina)} · {fechaHora(pase.enviado_en)}
+                </span>
+              )}
+              {pase && sentido === 'hacia' && (
+                <span className="text-xs text-suave">
+                  A {nombreOficina(oficinas, pase.hacia_oficina)} · {fechaHora(pase.enviado_en)}
+                </span>
+              )}
+              {!pase && (
+                <span className="text-xs text-suave">
+                  En {nombreOficina(oficinas, e.oficina_actual)} · {fechaHora(e.actualizado_en)}
+                </span>
+              )}
+            </span>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}

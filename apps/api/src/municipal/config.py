@@ -79,6 +79,9 @@ class Settings(BaseSettings):
     proveedores_enlace_dias: int = 60  # vigencia del enlace de seguimiento
     proveedores_archivo_max_mb: int = 5  # tamaño máximo de cada papel adjunto
 
+    # Expedientes.
+    expedientes_archivo_max_mb: int = 10  # tamaño máximo de cada archivo adjunto a una actuación
+
 
 @lru_cache
 def get_settings() -> Settings:

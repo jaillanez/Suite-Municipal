@@ -1,0 +1,169 @@
+'use client';
+
+import { CLASE_CAMPO } from '@/components/Modal';
+import type { DetalleExpedienteApi, OficinaApi } from '@/lib/expedientes';
+
+import { Accion } from '../../presupuesto/Accion';
+import { agregarActuacion, anularPase, archivar, darPase, desarchivar, recibir } from '../acciones';
+
+interface Props {
+  detalle: DetalleExpedienteApi;
+  oficinas: OficinaApi[];
+  limites: { maxArchivos: number; maxMb: number; totalMb: number; tipos: string[] };
+}
+
+/** Botones del expediente. Solo se muestran los que la API dice que corresponden; la API vuelve a
+ * controlar cada acción. */
+export function AccionesExpediente({ detalle, oficinas, limites }: Props) {
+  const { expediente: e, acciones, pase_pendiente: pase } = detalle;
+  const ocultos = { id: e.id };
+  const destinos = oficinas.filter((o) => o.activa && o.codigo !== e.oficina_actual);
+  const proximo = e.ultimo_folio + 1;
+  const hay = acciones.actuar || acciones.recibir || acciones.anular_pase || acciones.desarchivar;
+  if (!hay) return null;
+
+  return (
+    <div className="flex flex-wrap gap-2">
+      {acciones.recibir && pase && (
+        <Accion
+          accion={recibir}
+          ocultos={{ ...ocultos, pase: pase.id }}
+          texto="Recibir expediente"
+          titulo={`Recibir el expediente ${e.identificacion}`}
+          descripcion="Confirmás que el expediente llegó a tu oficina. Desde ese momento tu oficina puede actuar."
+          textoConfirmar="Confirmar recepción"
+          variante="exito"
+        />
+      )}
+      {acciones.actuar && (
+        <>
+          <Accion
+            accion={agregarActuacion}
+            ocultos={ocultos}
+            texto="Agregar actuación"
+            titulo="Agregar actuación"
+            descripcion={`Una nota, informe, dictamen o documento. Empieza en la foja ${proximo}.`}
+            textoConfirmar="Agregar"
+            variante="principal"
+          >
+            <label htmlFor="a-texto" className="mt-4 block text-sm font-medium">
+              Texto
+            </label>
+            <textarea id="a-texto" name="texto" required minLength={3} maxLength={4000} rows={6} className={CLASE_CAMPO} />
+            <label htmlFor="a-fojas" className="mt-4 block text-sm font-medium">
+              Fojas que ocupa
+            </label>
+            <input
+              id="a-fojas"
+              name="fojas"
+              inputMode="numeric"
+              pattern="\d{1,3}"
+              required
+              defaultValue="1"
+              className={`${CLASE_CAMPO} max-w-32`}
+            />
+            <label htmlFor="a-archivos" className="mt-4 block text-sm font-medium">
+              Archivos <span className="font-normal text-suave">(opcional)</span>
+            </label>
+            <input
+              id="a-archivos"
+              name="archivos"
+              type="file"
+              multiple
+              accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+              aria-describedby="a-archivos-ayuda"
+              className="mt-1 block w-full text-sm"
+            />
+            <p id="a-archivos-ayuda" className="mt-1 text-xs text-suave">
+              {limites.tipos.join(', ')}. Hasta {limites.maxArchivos} archivos de {limites.maxMb} MB cada uno y{' '}
+              {limites.totalMb} MB entre todos. Una vez agregada, la actuación no se puede modificar.
+            </p>
+          </Accion>
+          <Accion
+            accion={darPase}
+            ocultos={ocultos}
+            texto="Dar pase"
+            titulo="Dar pase a otra oficina"
+            descripcion={`La providencia de pase empieza en la foja ${proximo}. El expediente queda en pase hasta que la oficina de destino lo reciba.`}
+            textoConfirmar="Dar pase"
+          >
+            <label htmlFor="p-destino" className="mt-4 block text-sm font-medium">
+              Pasar a
+            </label>
+            <select id="p-destino" name="hacia_oficina" required defaultValue="" className={CLASE_CAMPO}>
+              <option value="" disabled>
+                Elegí una oficina
+              </option>
+              {destinos.map((o) => (
+                <option key={o.codigo} value={o.codigo}>
+                  {o.nombre}
+                </option>
+              ))}
+            </select>
+            <label htmlFor="p-texto" className="mt-4 block text-sm font-medium">
+              Providencia
+            </label>
+            <textarea
+              id="p-texto"
+              name="texto"
+              required
+              minLength={5}
+              maxLength={4000}
+              rows={4}
+              placeholder="Por ejemplo: Pasen las presentes actuaciones a Contaduría para su imputación."
+              className={CLASE_CAMPO}
+            />
+            <label htmlFor="p-fojas" className="mt-4 block text-sm font-medium">
+              Fojas que ocupa
+            </label>
+            <input
+              id="p-fojas"
+              name="fojas"
+              inputMode="numeric"
+              pattern="\d{1,3}"
+              required
+              defaultValue="1"
+              className={`${CLASE_CAMPO} max-w-32`}
+            />
+          </Accion>
+          <Accion
+            accion={archivar}
+            ocultos={ocultos}
+            texto="Archivar"
+            titulo={`Archivar el expediente ${e.identificacion}`}
+            descripcion="El expediente deja de estar en trámite. Solo Mesa de Entradas puede desarchivarlo."
+            observacion="obligatoria"
+            etiquetaObservacion="Motivo"
+            textoConfirmar="Archivar"
+            variante="peligro"
+          />
+        </>
+      )}
+      {acciones.anular_pase && pase && (
+        <Accion
+          accion={anularPase}
+          ocultos={{ ...ocultos, pase: pase.id }}
+          texto="Anular pase"
+          titulo="Anular el pase pendiente"
+          descripcion="Para un pase equivocado que nadie recibió. El expediente vuelve a la oficina que lo pasó; la providencia queda en el expediente con su foja."
+          observacion="obligatoria"
+          etiquetaObservacion="Motivo"
+          textoConfirmar="Anular pase"
+          variante="peligro"
+        />
+      )}
+      {acciones.desarchivar && (
+        <Accion
+          accion={desarchivar}
+          ocultos={ocultos}
+          texto="Desarchivar"
+          titulo={`Desarchivar el expediente ${e.identificacion}`}
+          descripcion="El expediente vuelve a la última oficina que lo tuvo."
+          observacion="obligatoria"
+          etiquetaObservacion="Motivo"
+          textoConfirmar="Desarchivar"
+        />
+      )}
+    </div>
+  );
+}

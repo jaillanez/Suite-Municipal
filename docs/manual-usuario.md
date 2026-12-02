@@ -154,6 +154,33 @@ responsable de un sector. Los demás ven el aviso «Todavía no participás».
   partidas que nadie usa. **Cerrar** guarda una versión; mientras está cerrado nadie puede
   modificar. **Reabrir** pide un motivo y la versión anterior queda guardada.
 
+## Expedientes
+
+Menú **Expedientes**. Lo usa Mesa de Entradas (rol **Expedientes**) y las personas que Mesa de
+Entradas sumó a una oficina. Los demás ven el aviso «Todavía no integrás ninguna oficina».
+
+### Mesa de Entradas
+
+- **Oficinas e integrantes**: agregar o editar oficinas (código corto y nombre) y sumar a cada
+  persona con su nombre y el correo con el que ingresa. Una oficina que tiene expedientes en
+  trámite o pases sin recibir no se puede desactivar.
+- **Registrar carátula** (en **Mi bandeja**): número, letra y año como los da el sistema actual de
+  Mesa de Entradas, fecha, oficina iniciadora y asunto. Si el expediente ya tiene hojas en papel, se
+  escriben en **Fojas que ya tiene en papel**. El expediente queda en la oficina iniciadora.
+- **Desarchivar**: solo Mesa de Entradas, con un motivo. Vuelve a la última oficina que lo tuvo.
+
+### Cada oficina
+
+- **Mi bandeja**: **Para recibir** (pases que llegaron), **En mi oficina** y **Enviados, sin recibir**.
+- Al abrir un expediente se ve la carátula, dónde está y todas sus actuaciones con sus fojas.
+- **Agregar actuación**: el texto, cuántas fojas ocupa y, si hace falta, archivos PDF, JPG o PNG.
+  Una vez agregada no se puede cambiar.
+- **Dar pase**: elegir la oficina y escribir la providencia. El expediente queda en pase hasta que
+  la otra oficina toque **Recibir expediente**. Si el pase fue a la oficina equivocada y todavía
+  no lo recibieron, **Anular pase** con el motivo.
+- **Archivar**: con un motivo, cuando el trámite terminó.
+- **Buscar**: por número (por ejemplo 8192-D-2026) o por palabras del asunto, y por estado u oficina.
+
 ## Salir
 
 Botón **Salir**, arriba a la derecha. Cierra la sesión en este sistema y en el ingreso único.

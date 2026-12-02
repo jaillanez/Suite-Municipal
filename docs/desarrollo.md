@@ -31,12 +31,14 @@ Solo existen en el realm de desarrollo. Datos ficticios, dominio `rivadavia.test
 
 | Usuario | Contraseña | Roles en suite-municipal |
 | --- | --- | --- |
-| `admin.prueba` | `Prueba-Admin-2026` | administrador, usuario, registro_proveedores, contabilidad, presupuesto |
+| `admin.prueba` | `Prueba-Admin-2026` | administrador, usuario, registro_proveedores, contabilidad, presupuesto, expedientes |
 | `usuario.prueba` | `Prueba-Usuario-2026` | usuario |
 | `revisor.prueba` | `Prueba-Revisor-2026` | usuario, registro_proveedores |
 | `contador.prueba` | `Prueba-Contador-2026` | usuario, contabilidad |
 | `hacienda.prueba` | `Prueba-Hacienda-2026` | usuario, presupuesto (Hacienda) |
 | `sector.prueba` | `Prueba-Sector-2026` | usuario (se lo habilita como responsable de un sector desde Presupuesto → Configuración) |
+| `mesa.prueba` | `Prueba-Mesa-2026` | usuario, expedientes (Mesa de Entradas) |
+| `compras.prueba` | `Prueba-Compras-2026` | usuario (Mesa de Entradas lo suma a una oficina desde Expedientes → Oficinas e integrantes) |
 | `sin.acceso` | `Prueba-SinAcceso-2026` | ninguno (ve "Sin acceso") |
 
 Tras 5 intentos fallidos Keycloak bloquea el usuario por unos minutos. Para desbloquearlo:
@@ -163,6 +165,20 @@ niega a correr si ya hay algún ejercicio cargado y al terminar borra el ejercic
 usuarios `hacienda.prueba` y `sector.prueba` y el rol `presupuesto`: si el realm se importó antes,
 volver a importarlo.
 
+Y expedientes:
+
+```bash
+node apps/web/e2e/expedientes.cjs
+```
+
+Mesa de Entradas crea las oficinas de prueba `PRBA` y `PRBB`, suma a `compras.prueba` y a
+`contador.prueba`, y registra la carátula 99901-ZZZ (año actual) con 2 fojas en papel; Compras agrega
+el pedido con un PDF (fs. 3 a 5), da un pase equivocado, lo anula y da el pase a Contaduría;
+Contaduría lo recibe y lo archiva; Mesa de Entradas lo busca y lo desarchiva. Prueba también un
+usuario sin oficina y la vista en celular. Se niega a correr si ya existen esas oficinas o expedientes
+con letra ZZZ, y al terminar los borra. Necesita los usuarios `mesa.prueba` y `compras.prueba` y el rol
+`expedientes`: si el realm se importó antes, volver a importarlo.
+
 `recorrido.cjs` recorre en un navegador real: página pública, protección del área privada, mostrar/ocultar
 contraseña, ingreso de cada usuario de prueba, edición de la configuración (administrador), modo
 lectura (usuario), pantalla "Sin acceso", salida, y la recuperación de contraseña completa leyendo
@@ -195,6 +211,7 @@ Todas llevan el prefijo `MUNICIPAL_`. Ver `apps/api/.env.example`.
 | `MUNICIPAL_SMTP_HOST` / `_PORT` / `_USUARIO` / `_PASSWORD` / `_STARTTLS` | Servidor de correo. En desarrollo, Mailpit (`localhost:1025`) |
 | `MUNICIPAL_PROVEEDORES_ENLACE_DIAS` | Vigencia del enlace de seguimiento del proveedor (60) |
 | `MUNICIPAL_PROVEEDORES_ARCHIVO_MAX_MB` | Tamaño máximo de cada papel adjunto (5) |
+| `MUNICIPAL_EXPEDIENTES_ARCHIVO_MAX_MB` | Tamaño máximo de cada archivo de una actuación (10). Hasta 10 archivos y 30 MB por actuación |
 
 ## Migraciones
 

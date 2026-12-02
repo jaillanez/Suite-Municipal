@@ -1,0 +1,115 @@
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime
+
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, LargeBinary, String, Text
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import Mapped, deferred, mapped_column
+
+from municipal.shared.infrastructure.database import Base
+
+ESQUEMA = "expedientes"
+TS = DateTime(timezone=True)
+
+
+class OficinaModel(Base):
+    __tablename__ = "oficina"
+    __table_args__ = {"schema": ESQUEMA}
+
+    codigo: Mapped[str] = mapped_column(String(12), primary_key=True)
+    nombre: Mapped[str] = mapped_column(String(120))
+    activa: Mapped[bool] = mapped_column(Boolean)
+    actualizado_en: Mapped[datetime] = mapped_column(TS)
+    actualizado_por: Mapped[str] = mapped_column(String(120))
+
+
+class IntegranteModel(Base):
+    __tablename__ = "integrante"
+    __table_args__ = {"schema": ESQUEMA}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    oficina_codigo: Mapped[str] = mapped_column(String(12), ForeignKey(f"{ESQUEMA}.oficina.codigo"))
+    email: Mapped[str] = mapped_column(String(254))
+    nombre: Mapped[str] = mapped_column(String(160))
+    activo: Mapped[bool] = mapped_column(Boolean)
+    actualizado_en: Mapped[datetime] = mapped_column(TS)
+    actualizado_por: Mapped[str] = mapped_column(String(120))
+
+
+class ExpedienteModel(Base):
+    __tablename__ = "expediente"
+    __table_args__ = {"schema": ESQUEMA}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    numero: Mapped[int] = mapped_column(Integer)
+    letra: Mapped[str] = mapped_column(String(3))
+    anio: Mapped[int] = mapped_column(Integer)
+    asunto: Mapped[str] = mapped_column(String(500))
+    fecha_caratula: Mapped[date] = mapped_column(Date)
+    oficina_iniciadora: Mapped[str] = mapped_column(String(12))
+    oficina_actual: Mapped[str] = mapped_column(String(12))
+    estado: Mapped[str] = mapped_column(String(12))
+    fojas_iniciales: Mapped[int] = mapped_column(Integer)
+    ultimo_folio: Mapped[int] = mapped_column(Integer)
+    cantidad_actuaciones: Mapped[int] = mapped_column(Integer)
+    creado_en: Mapped[datetime] = mapped_column(TS)
+    creado_por: Mapped[str] = mapped_column(String(120))
+    actualizado_en: Mapped[datetime] = mapped_column(TS)
+
+
+class ActuacionModel(Base):
+    __tablename__ = "actuacion"
+    __table_args__ = {"schema": ESQUEMA}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    expediente_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.expediente.id")
+    )
+    orden: Mapped[int] = mapped_column(Integer)
+    tipo: Mapped[str] = mapped_column(String(12))
+    oficina_codigo: Mapped[str] = mapped_column(String(12))
+    texto: Mapped[str] = mapped_column(Text)
+    fojas: Mapped[int] = mapped_column(Integer)
+    folio_desde: Mapped[int | None] = mapped_column(Integer)
+    folio_hasta: Mapped[int | None] = mapped_column(Integer)
+    autor_id: Mapped[str] = mapped_column(String(80))
+    autor_nombre: Mapped[str] = mapped_column(String(120))
+    creada_en: Mapped[datetime] = mapped_column(TS)
+
+
+class AdjuntoModel(Base):
+    __tablename__ = "adjunto"
+    __table_args__ = {"schema": ESQUEMA}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    actuacion_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.actuacion.id")
+    )
+    expediente_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    nombre_archivo: Mapped[str] = mapped_column(String(150))
+    tipo: Mapped[str] = mapped_column(String(40))
+    tamano: Mapped[int] = mapped_column(Integer)
+    # El contenido no se trae al listar: solo al descargar.
+    contenido: Mapped[bytes] = deferred(mapped_column(LargeBinary))
+    subido_en: Mapped[datetime] = mapped_column(TS)
+
+
+class PaseModel(Base):
+    __tablename__ = "pase"
+    __table_args__ = {"schema": ESQUEMA}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    expediente_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.expediente.id")
+    )
+    actuacion_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    desde_oficina: Mapped[str] = mapped_column(String(12))
+    hacia_oficina: Mapped[str] = mapped_column(String(12))
+    enviado_en: Mapped[datetime] = mapped_column(TS)
+    enviado_por: Mapped[str] = mapped_column(String(120))
+    recibido_en: Mapped[datetime | None] = mapped_column(TS)
+    recibido_por: Mapped[str | None] = mapped_column(String(120))
+    anulado_en: Mapped[datetime | None] = mapped_column(TS)
+    anulado_por: Mapped[str | None] = mapped_column(String(120))
+    motivo_anulacion: Mapped[str] = mapped_column(Text)

@@ -1,13 +1,20 @@
 'use client';
 
-import { BookOpen, Calculator, House, Menu, Settings, Store, X } from 'lucide-react';
+import { BookOpen, Calculator, FolderOpen, House, Menu, Settings, Store, X } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState } from 'react';
 
 import type { ItemMenu } from '@/lib/menu';
 
-const ICONOS = { inicio: House, proveedores: Store, contabilidad: BookOpen, presupuesto: Calculator, configuracion: Settings } as const;
+const ICONOS = {
+  inicio: House,
+  expedientes: FolderOpen,
+  proveedores: Store,
+  contabilidad: BookOpen,
+  presupuesto: Calculator,
+  configuracion: Settings,
+} as const;
 
 function Enlaces({ items, alElegir }: { items: ItemMenu[]; alElegir?: () => void }) {
   const ruta = usePathname();
