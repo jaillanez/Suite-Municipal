@@ -14,12 +14,14 @@ class Rol(StrEnum):
     ADMINISTRADOR = "administrador"
     USUARIO = "usuario"
     REVISOR_PROVEEDORES = "registro_proveedores"
+    CONTABILIDAD = "contabilidad"
 
 
 class Permiso(StrEnum):
     INGRESAR = "ingresar"
     CONFIGURAR = "configurar"
     REVISAR_PROVEEDORES = "revisar_proveedores"
+    ADMINISTRAR_CONTABILIDAD = "administrar_contabilidad"
 
 
 # Matriz de permisos por rol. Es la única fuente: la usan la API y el menú del frontend.
@@ -28,6 +30,9 @@ PERMISOS_POR_ROL: dict[Rol, frozenset[Permiso]] = {
     Rol.ADMINISTRADOR: frozenset({Permiso.INGRESAR, Permiso.CONFIGURAR}),
     # Revisa las inscripciones del registro de proveedores: inscribe, observa, rechaza, suspende.
     Rol.REVISOR_PROVEEDORES: frozenset({Permiso.INGRESAR, Permiso.REVISAR_PROVEEDORES}),
+    # Mantiene el plan de cuentas y los clasificadores presupuestarios. Consultarlos solo
+    # requiere ingresar.
+    Rol.CONTABILIDAD: frozenset({Permiso.INGRESAR, Permiso.ADMINISTRAR_CONTABILIDAD}),
 }
 
 
