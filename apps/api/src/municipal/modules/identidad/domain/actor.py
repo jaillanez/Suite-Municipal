@@ -16,6 +16,7 @@ class Rol(StrEnum):
     REVISOR_PROVEEDORES = "registro_proveedores"
     CONTABILIDAD = "contabilidad"
     PRESUPUESTO = "presupuesto"
+    EXPEDIENTES = "expedientes"
 
 
 class Permiso(StrEnum):
@@ -24,6 +25,7 @@ class Permiso(StrEnum):
     REVISAR_PROVEEDORES = "revisar_proveedores"
     ADMINISTRAR_CONTABILIDAD = "administrar_contabilidad"
     ADMINISTRAR_PRESUPUESTO = "administrar_presupuesto"
+    ADMINISTRAR_EXPEDIENTES = "administrar_expedientes"
 
 
 # Matriz de permisos por rol. Es la única fuente: la usan la API y el menú del frontend.
@@ -39,6 +41,10 @@ PERMISOS_POR_ROL: dict[Rol, frozenset[Permiso]] = {
     # y proyecciones de todos los sectores y administra responsables y catálogos. Los
     # responsables de sector no necesitan este rol: se habilitan desde la aplicación.
     Rol.PRESUPUESTO: frozenset({Permiso.INGRESAR, Permiso.ADMINISTRAR_PRESUPUESTO}),
+    # Mesa de Entradas en expedientes: registra carátulas, administra oficinas e integrantes y
+    # desarchiva. Actuar sobre un expediente (actuaciones, pases, recibir) no depende de este
+    # rol sino de integrar la oficina que lo tiene, lo que se carga en la aplicación.
+    Rol.EXPEDIENTES: frozenset({Permiso.INGRESAR, Permiso.ADMINISTRAR_EXPEDIENTES}),
 }
 
 

@@ -1,0 +1,339 @@
+"""Expedientes contra PostgreSQL real: carátula, actuaciones foliadas, pases, archivo y permisos.
+
+Datos de prueba identificables y separados de los reales: oficinas «PRBA/PRBB/PRBC» con nombre
+«PRUEBA-…», expedientes con letra «ZZZ», integrantes «@prueba.test». Se borran al terminar con el
+rol dueño del esquema (la API no puede borrar). Los eventos de auditoría no se borran nunca.
+"""
+
+from __future__ import annotations
+
+import base64
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
+from sqlalchemy.exc import ProgrammingError
+
+from municipal.config import Settings, get_settings
+from municipal.main import crear_app
+from municipal.modules.identidad.api.deps import get_verificador
+from tests.tokens import emitir, verificador_de_prueba
+
+pytestmark = pytest.mark.integration
+CFG: Settings = get_settings()
+API = "/api/v1/expedientes"
+CONFIG = "/api/v1/expedientes-config"
+PDF = b"%PDF-1.7\n% nota de prueba\n"
+
+
+def _token(roles: list[str], sub: str, email: str, verificado: bool = True) -> dict[str, str]:
+    t = emitir(CFG, roles, sub=sub, email=email, email_verified=verificado, name=f"PRUEBA {sub}")
+    return {"Authorization": f"Bearer {t}"}
+
+
+def _mesa() -> dict[str, str]:
+    return _token(["expedientes"], "mesa-prueba", "mesa@prueba.test")
+
+
+def _ana() -> dict[str, str]:  # integra PRBA
+    return _token(["usuario"], "ana-prueba", "ANA@prueba.test")
+
+
+def _beto() -> dict[str, str]:  # integra PRBB
+    return _token(["usuario"], "beto-prueba", "beto@prueba.test")
+
+
+def _ajeno() -> dict[str, str]:
+    return _token(["usuario"], "ajeno-prueba", "ajeno@prueba.test")
+
+
+def _sql(sentencias: list[tuple[str, dict[str, Any]]]) -> None:
+    engine = create_engine(str(CFG.database_migrator_url))
+    with engine.begin() as c:
+        for s, p in sentencias:
+            c.execute(text(s), p)
+    engine.dispose()
+
+
+def _limpiar() -> None:
+    sub = "SELECT id FROM expedientes.expediente WHERE letra = 'ZZZ'"
+    _sql(
+        [
+            (f"DELETE FROM expedientes.pase WHERE expediente_id IN ({sub})", {}),
+            (f"DELETE FROM expedientes.adjunto WHERE expediente_id IN ({sub})", {}),
+            (f"DELETE FROM expedientes.actuacion WHERE expediente_id IN ({sub})", {}),
+            ("DELETE FROM expedientes.expediente WHERE letra = 'ZZZ'", {}),
+            ("DELETE FROM expedientes.integrante WHERE email LIKE '%@prueba.test'", {}),
+            ("DELETE FROM expedientes.oficina WHERE codigo LIKE 'PRB%'", {}),
+        ]
+    )
+
+
+def _eventos(accion: str) -> int:
+    engine = create_engine(str(CFG.database_url))
+    with engine.connect() as c:
+        n = c.execute(
+            text("SELECT count(*) FROM auditoria.evento WHERE accion = :a"), {"a": accion}
+        ).scalar_one()
+    engine.dispose()
+    return int(n)
+
+
+@pytest.fixture
+def cliente() -> Iterator[TestClient]:
+    _limpiar()
+    app = crear_app(CFG)
+    app.dependency_overrides[get_verificador] = lambda: verificador_de_prueba(CFG)
+    with TestClient(app) as c:
+        yield c
+    _limpiar()
+
+
+def _oficinas_e_integrantes(c: TestClient) -> None:
+    for codigo, nombre in [("PRBA", "PRUEBA-Oficina A"), ("PRBB", "PRUEBA-Oficina B")]:
+        r = c.post(f"{CONFIG}/oficinas", json={"codigo": codigo, "nombre": nombre}, headers=_mesa())
+        assert r.status_code == 201, r.text
+    for oficina, email, nombre in [
+        ("PRBA", "ana@prueba.test", "PRUEBA Ana"),
+        ("PRBB", "beto@prueba.test", "PRUEBA Beto"),
+    ]:
+        r = c.post(
+            f"{CONFIG}/integrantes",
+            json={"oficina_codigo": oficina, "email": email, "nombre": nombre},
+            headers=_mesa(),
+        )
+        assert r.status_code == 201, r.text
+
+
+def _caratular(c: TestClient, numero: int = 99991, **cambios: Any) -> dict[str, Any]:
+    datos = {
+        "numero": numero,
+        "letra": "zzz",
+        "anio": 2026,
+        "asunto": "PRUEBA-Solicita compra de insumos ficticios",
+        "fecha_caratula": "2026-10-20",
+        "oficina_iniciadora": "PRBA",
+        "fojas_iniciales": 2,
+    }
+    datos.update(cambios)
+    r = c.post(API, json=datos, headers=_mesa())
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def test_quien_no_integra_una_oficina_no_entra(cliente: TestClient) -> None:
+    r = cliente.get(f"{API}/acceso", headers=_ajeno())
+    assert r.status_code == 200
+    assert r.json()["participa"] is False
+    assert r.json()["oficinas"] == []
+    assert cliente.get(f"{API}/bandeja", headers=_ajeno()).status_code == 403
+    assert cliente.get(API, headers=_ajeno()).status_code == 403
+    r = cliente.get(f"{API}/bandeja/resumen", headers=_ajeno())
+    assert r.json() == {"participa": False, "en_mi_oficina": 0, "para_recibir": 0}
+
+
+def test_correo_sin_verificar_no_da_acceso(cliente: TestClient) -> None:
+    _oficinas_e_integrantes(cliente)
+    h = _token(["usuario"], "otra", "ana@prueba.test", verificado=False)
+    assert cliente.get(f"{API}/acceso", headers=h).json()["participa"] is False
+
+
+def test_oficinas_las_administra_mesa_de_entradas(cliente: TestClient) -> None:
+    r = cliente.post(
+        f"{CONFIG}/oficinas", json={"codigo": "PRBC", "nombre": "PRUEBA-C"}, headers=_ana()
+    )
+    assert r.status_code == 403
+    _oficinas_e_integrantes(cliente)
+    r = cliente.post(
+        f"{CONFIG}/oficinas", json={"codigo": "prba", "nombre": "Otra"}, headers=_mesa()
+    )
+    assert r.status_code == 409
+    r = cliente.post(
+        f"{CONFIG}/integrantes",
+        json={"oficina_codigo": "PRBA", "email": "ANA@prueba.test", "nombre": "PRUEBA Ana"},
+        headers=_mesa(),
+    )
+    assert r.status_code == 409
+    nombres = [o["codigo"] for o in cliente.get(f"{CONFIG}/oficinas", headers=_mesa()).json()]
+    assert {"PRBA", "PRBB", "CONT", "AUD"} <= set(nombres)
+    assert cliente.get(f"{CONFIG}/integrantes", headers=_ana()).status_code == 403
+
+
+def test_caratula(cliente: TestClient) -> None:
+    _oficinas_e_integrantes(cliente)
+    r = cliente.post(
+        API,
+        json={
+            "numero": 99990,
+            "letra": "ZZZ",
+            "anio": 2026,
+            "asunto": "PRUEBA-No puede",
+            "fecha_caratula": "2026-10-20",
+            "oficina_iniciadora": "PRBA",
+        },
+        headers=_ana(),
+    )
+    assert r.status_code == 403
+    e = _caratular(cliente)
+    assert e["identificacion"] == "99991-ZZZ-2026"
+    assert e["estado"] == "en_oficina"
+    assert e["oficina_actual"] == "PRBA"
+    assert e["ultimo_folio"] == 2
+    r = cliente.post(
+        API,
+        json={
+            "numero": 99991,
+            "letra": "ZZZ",
+            "anio": 2026,
+            "asunto": "PRUEBA-Repetido",
+            "fecha_caratula": "2026-10-20",
+            "oficina_iniciadora": "PRBA",
+        },
+        headers=_mesa(),
+    )
+    assert r.status_code == 409
+    assert "ya está registrado" in r.json()["mensaje"]
+    # Búsqueda por número y por asunto.
+    assert [
+        x["id"] for x in cliente.get(API, params={"q": "99991-zzz"}, headers=_ana()).json()
+    ] == [e["id"]]
+    encontrados = cliente.get(API, params={"q": "insumos ficticios"}, headers=_beto()).json()
+    assert e["id"] in [x["id"] for x in encontrados]
+
+
+def test_circuito_completo(cliente: TestClient) -> None:
+    _oficinas_e_integrantes(cliente)
+    e = _caratular(cliente)
+    url = f"{API}/{e['id']}"
+    antes = _eventos("expedientes.pase")
+
+    # Solo la oficina que lo tiene agrega actuaciones.
+    nota = {
+        "texto": "PRUEBA-Pedido de insumos",
+        "fojas": 3,
+        "archivos": [
+            {"nombre_archivo": "pedido.pdf", "contenido_base64": base64.b64encode(PDF).decode()}
+        ],
+    }
+    assert cliente.post(f"{url}/actuaciones", json=nota, headers=_beto()).status_code == 403
+    falso = {**nota, "archivos": [{"nombre_archivo": "x.pdf", "contenido_base64": "TVogZXhl"}]}
+    r = cliente.post(f"{url}/actuaciones", json=falso, headers=_ana())
+    assert r.status_code == 422
+    assert "PDF, JPG o PNG" in r.json()["mensaje"]
+    r = cliente.post(f"{url}/actuaciones", json=nota, headers=_ana())
+    assert r.status_code == 201, r.text
+    d = r.json()
+    act = d["actuaciones"][0]
+    assert (act["folio_desde"], act["folio_hasta"]) == (3, 5)  # ya traía 2 fojas en papel
+    assert act["autor_nombre"] == "PRUEBA ana-prueba"
+    adj = act["adjuntos"][0]
+    r = cliente.get(f"{url}/adjuntos/{adj['id']}", headers=_beto())
+    assert r.content == PDF
+    assert r.headers["content-type"] == "application/pdf"
+
+    # Pase a la oficina B.
+    pase = {"hacia_oficina": "PRBB", "texto": "Pasen a la Oficina B a sus efectos."}
+    assert cliente.post(f"{url}/pases", json=pase, headers=_beto()).status_code == 403
+    r = cliente.post(f"{url}/pases", json={**pase, "hacia_oficina": "PRBA"}, headers=_ana())
+    assert r.status_code == 422
+    r = cliente.post(f"{url}/pases", json=pase, headers=_ana())
+    assert r.status_code == 201, r.text
+    d = r.json()
+    assert d["expediente"]["estado"] == "en_pase"
+    assert d["actuaciones"][-1]["folio_desde"] == 6
+    assert d["acciones"] == {
+        "actuar": False,
+        "recibir": False,
+        "anular_pase": True,
+        "desarchivar": False,
+    }
+    # En pase nadie agrega actuaciones; el destino lo ve para recibir.
+    assert cliente.post(f"{url}/actuaciones", json=nota, headers=_ana()).status_code == 422
+    b = cliente.get(f"{API}/bandeja", headers=_beto()).json()
+    assert [x["expediente"]["id"] for x in b["para_recibir"]] == [e["id"]]
+    assert [
+        x["expediente"]["id"]
+        for x in cliente.get(f"{API}/bandeja", headers=_ana()).json()["enviados"]
+    ] == [e["id"]]
+    assert cliente.get(f"{API}/bandeja/resumen", headers=_beto()).json()["para_recibir"] == 1
+
+    # La oficina que lo pasó lo anula (destino equivocado): vuelve, la foja queda.
+    pase_id = d["pase_pendiente"]["id"]
+    r = cliente.post(f"{url}/pases/{pase_id}/anular", json={"motivo": "x"}, headers=_ana())
+    assert r.status_code == 422
+    r = cliente.post(
+        f"{url}/pases/{pase_id}/anular", json={"motivo": "Oficina equivocada"}, headers=_beto()
+    )
+    assert r.status_code == 403
+    r = cliente.post(
+        f"{url}/pases/{pase_id}/anular", json={"motivo": "Oficina equivocada"}, headers=_ana()
+    )
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["expediente"]["estado"] == "en_oficina"
+    assert d["expediente"]["oficina_actual"] == "PRBA"
+    assert d["expediente"]["ultimo_folio"] == 6
+
+    # Nuevo pase y recepción.
+    d = cliente.post(f"{url}/pases", json=pase, headers=_ana()).json()
+    assert d["actuaciones"][-1]["folio_desde"] == 7
+    pase_id = d["pase_pendiente"]["id"]
+    assert cliente.post(f"{url}/pases/{pase_id}/recibir", headers=_ana()).status_code == 403
+    r = cliente.post(f"{url}/pases/{pase_id}/recibir", headers=_beto())
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["expediente"]["oficina_actual"] == "PRBB"
+    assert d["pase_pendiente"] is None
+    assert d["acciones"]["actuar"] is True
+    assert cliente.post(f"{url}/pases/{pase_id}/recibir", headers=_beto()).status_code == 422
+    assert _eventos("expedientes.pase") == antes + 2
+
+    # Archivar no consume folio; solo Mesa de Entradas desarchiva.
+    r = cliente.post(f"{url}/archivar", json={"motivo": "Cumplido, archívese"}, headers=_beto())
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["expediente"]["estado"] == "archivado"
+    assert d["actuaciones"][-1]["folio_desde"] is None
+    assert d["expediente"]["ultimo_folio"] == 7
+    assert cliente.post(f"{url}/actuaciones", json=nota, headers=_beto()).status_code == 422
+    motivo = {"motivo": "Se reabre para agregar el recibo"}
+    assert cliente.post(f"{url}/desarchivar", json=motivo, headers=_beto()).status_code == 403
+    r = cliente.post(f"{url}/desarchivar", json=motivo, headers=_mesa())
+    assert r.status_code == 200
+    assert r.json()["expediente"]["estado"] == "en_oficina"
+    assert [a["orden"] for a in r.json()["actuaciones"]] == [1, 2, 3, 4, 5]
+
+
+def test_no_se_desactiva_una_oficina_con_expedientes(cliente: TestClient) -> None:
+    _oficinas_e_integrantes(cliente)
+    _caratular(cliente)
+    r = cliente.put(
+        f"{CONFIG}/oficinas/PRBA",
+        json={"nombre": "PRUEBA-Oficina A", "activa": False},
+        headers=_mesa(),
+    )
+    assert r.status_code == 422
+    r = cliente.put(
+        f"{CONFIG}/oficinas/PRBB",
+        json={"nombre": "PRUEBA-Oficina B", "activa": False},
+        headers=_mesa(),
+    )
+    assert r.status_code == 200
+    # Integrar una oficina inactiva no da acceso a nada.
+    assert cliente.get(f"{API}/acceso", headers=_beto()).json()["mis_oficinas"] == []
+
+
+def test_las_fojas_no_se_modifican_desde_la_api(cliente: TestClient) -> None:
+    _oficinas_e_integrantes(cliente)
+    e = _caratular(cliente)
+    cliente.post(
+        f"{API}/{e['id']}/actuaciones", json={"texto": "PRUEBA-Foja", "fojas": 1}, headers=_ana()
+    )
+    engine = create_engine(str(CFG.database_url))
+    with pytest.raises(ProgrammingError), engine.begin() as c:
+        c.execute(text("UPDATE expedientes.actuacion SET texto = 'cambiado'"))
+    with pytest.raises(ProgrammingError), engine.begin() as c:
+        c.execute(text("DELETE FROM expedientes.expediente WHERE letra = 'ZZZ'"))
+    engine.dispose()

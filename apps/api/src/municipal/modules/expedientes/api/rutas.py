@@ -1,0 +1,605 @@
+"""API de expedientes: bandeja por oficina, carátula, actuaciones foliadas, pases y archivo.
+
+Los permisos se controlan en la capa de aplicación (``servicio``); acá solo se traducen sus errores.
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import uuid
+from datetime import date, datetime
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from municipal.config import get_settings
+from municipal.modules.expedientes.application import servicio
+from municipal.modules.expedientes.application.servicio import Alcance, NoExiste, Repetido
+from municipal.modules.expedientes.domain.reglas import (
+    ETIQUETA_ACTUACION,
+    ETIQUETA_ESTADO,
+    MAX_ADJUNTOS,
+    TIPOS_ADJUNTO,
+    EstadoExpediente,
+    ExpedienteInvalido,
+    SinPermisoExpediente,
+    TipoActuacion,
+    identificacion,
+)
+from municipal.modules.expedientes.infrastructure.models import (
+    ActuacionModel,
+    AdjuntoModel,
+    ExpedienteModel,
+    IntegranteModel,
+    OficinaModel,
+    PaseModel,
+)
+from municipal.modules.identidad.api.deps import ActorDep
+from municipal.shared.domain.tiempo import hoy_local
+from municipal.shared.infrastructure.database import get_session
+
+router = APIRouter(prefix="/api/v1/expedientes", tags=["expedientes"])
+
+SessionDep = Annotated[AsyncSession, Depends(get_session)]
+MAX_BASE64 = 16 * 1024 * 1024  # por archivo, antes de decodificar
+
+
+async def _alcance(actor: ActorDep, session: SessionDep) -> Alcance:
+    return await servicio.alcance_de(session, actor)
+
+
+AlcanceDep = Annotated[Alcance, Depends(_alcance)]
+ERRORES = (NoExiste, SinPermisoExpediente, ExpedienteInvalido)
+
+
+def _error(exc: Exception) -> HTTPException:
+    if isinstance(exc, NoExiste):
+        return HTTPException(404, str(exc))
+    if isinstance(exc, SinPermisoExpediente):
+        return HTTPException(403, str(exc))
+    if isinstance(exc, Repetido):
+        return HTTPException(409, str(exc))
+    return HTTPException(422, str(exc))
+
+
+# --- Esquemas ----------------------------------------------------------------------------------
+
+
+class OficinaOut(BaseModel):
+    codigo: str
+    nombre: str
+    activa: bool
+    actualizado_en: datetime
+    actualizado_por: str
+
+
+def _oficina(f: OficinaModel) -> OficinaOut:
+    return OficinaOut(
+        codigo=f.codigo,
+        nombre=f.nombre,
+        activa=f.activa,
+        actualizado_en=f.actualizado_en,
+        actualizado_por=f.actualizado_por,
+    )
+
+
+class AccesoOut(BaseModel):
+    gestiona: bool
+    participa: bool
+    mis_oficinas: list[OficinaOut]
+    oficinas: list[OficinaOut]  # activas, para elegir destino o iniciadora
+    archivo_max_mb: int
+    max_adjuntos: int
+    tipos_archivo: list[str]
+
+
+@router.get("/acceso", response_model=AccesoOut)
+async def acceso(alcance: AlcanceDep, session: SessionDep) -> AccesoOut:
+    """Qué ve el usuario. Responde también a quien no participa, para explicarle por qué."""
+    activas = await servicio.listar_oficinas(session, solo_activas=True)
+    return AccesoOut(
+        gestiona=alcance.gestiona,
+        participa=alcance.participa,
+        mis_oficinas=[_oficina(o) for o in activas if o.codigo in alcance.oficinas],
+        oficinas=[_oficina(o) for o in activas] if alcance.participa else [],
+        archivo_max_mb=get_settings().expedientes_archivo_max_mb,
+        max_adjuntos=MAX_ADJUNTOS,
+        tipos_archivo=sorted(TIPOS_ADJUNTO.values()),
+    )
+
+
+class ExpedienteResumen(BaseModel):
+    id: uuid.UUID
+    identificacion: str
+    numero: int
+    letra: str
+    anio: int
+    asunto: str
+    fecha_caratula: date
+    oficina_iniciadora: str
+    oficina_actual: str
+    estado: str
+    estado_etiqueta: str
+    ultimo_folio: int
+    actualizado_en: datetime
+
+
+def _resumen(e: ExpedienteModel) -> ExpedienteResumen:
+    return ExpedienteResumen(
+        id=e.id,
+        identificacion=identificacion(e.numero, e.letra, e.anio),
+        numero=e.numero,
+        letra=e.letra,
+        anio=e.anio,
+        asunto=e.asunto,
+        fecha_caratula=e.fecha_caratula,
+        oficina_iniciadora=e.oficina_iniciadora,
+        oficina_actual=e.oficina_actual,
+        estado=e.estado,
+        estado_etiqueta=ETIQUETA_ESTADO[EstadoExpediente(e.estado)],
+        ultimo_folio=e.ultimo_folio,
+        actualizado_en=e.actualizado_en,
+    )
+
+
+class PaseOut(BaseModel):
+    id: uuid.UUID
+    actuacion_id: uuid.UUID
+    desde_oficina: str
+    hacia_oficina: str
+    enviado_en: datetime
+    enviado_por: str
+    recibido_en: datetime | None
+    recibido_por: str | None
+    anulado_en: datetime | None
+    anulado_por: str | None
+    motivo_anulacion: str
+
+
+def _pase(p: PaseModel) -> PaseOut:
+    return PaseOut(
+        id=p.id,
+        actuacion_id=p.actuacion_id,
+        desde_oficina=p.desde_oficina,
+        hacia_oficina=p.hacia_oficina,
+        enviado_en=p.enviado_en,
+        enviado_por=p.enviado_por,
+        recibido_en=p.recibido_en,
+        recibido_por=p.recibido_por,
+        anulado_en=p.anulado_en,
+        anulado_por=p.anulado_por,
+        motivo_anulacion=p.motivo_anulacion,
+    )
+
+
+class ConPase(BaseModel):
+    expediente: ExpedienteResumen
+    pase: PaseOut
+
+
+class BandejaOut(BaseModel):
+    en_mi_oficina: list[ExpedienteResumen]
+    para_recibir: list[ConPase]
+    enviados: list[ConPase]
+
+
+@router.get("/bandeja", response_model=BandejaOut)
+async def bandeja(alcance: AlcanceDep, session: SessionDep) -> BandejaOut:
+    try:
+        b = await servicio.bandeja(session, alcance)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return BandejaOut(
+        en_mi_oficina=[_resumen(e) for e in b.en_mi_oficina],
+        para_recibir=[ConPase(expediente=_resumen(e), pase=_pase(p)) for e, p in b.para_recibir],
+        enviados=[ConPase(expediente=_resumen(e), pase=_pase(p)) for e, p in b.enviados],
+    )
+
+
+class ResumenBandejaOut(BaseModel):
+    participa: bool
+    en_mi_oficina: int
+    para_recibir: int
+
+
+@router.get("/bandeja/resumen", response_model=ResumenBandejaOut)
+async def resumen_bandeja(alcance: AlcanceDep, session: SessionDep) -> ResumenBandejaOut:
+    """Para el tablero de inicio. Responde también a quien no participa."""
+    cuentas = await servicio.contar_bandeja(session, alcance)
+    return ResumenBandejaOut(participa=alcance.participa, **cuentas)
+
+
+@router.get("", response_model=list[ExpedienteResumen])
+async def buscar(
+    alcance: AlcanceDep,
+    session: SessionDep,
+    q: Annotated[str, Query(max_length=100)] = "",
+    estado: Annotated[str, Query(max_length=12)] = "",
+    oficina: Annotated[str, Query(max_length=12)] = "",
+) -> list[ExpedienteResumen]:
+    try:
+        filas = await servicio.buscar(session, alcance, consulta=q, estado=estado, oficina=oficina)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return [_resumen(e) for e in filas]
+
+
+class CaratulaIn(BaseModel):
+    numero: int
+    letra: str = Field(max_length=10)
+    anio: int
+    asunto: str = Field(max_length=1000)
+    fecha_caratula: date
+    oficina_iniciadora: str = Field(max_length=12)
+    fojas_iniciales: int = 0
+
+
+@router.post("", response_model=ExpedienteResumen, status_code=201)
+async def caratular(
+    cuerpo: CaratulaIn, alcance: AlcanceDep, session: SessionDep
+) -> ExpedienteResumen:
+    try:
+        fila = await servicio.caratular(
+            session,
+            alcance,
+            numero=cuerpo.numero,
+            letra=cuerpo.letra,
+            anio=cuerpo.anio,
+            asunto=cuerpo.asunto,
+            fecha=cuerpo.fecha_caratula,
+            fojas_iniciales=cuerpo.fojas_iniciales,
+            oficina_iniciadora=cuerpo.oficina_iniciadora,
+            hoy=hoy_local(get_settings().municipio_timezone),
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return _resumen(fila)
+
+
+class AdjuntoOut(BaseModel):
+    id: uuid.UUID
+    nombre_archivo: str
+    tipo: str
+    tamano: int
+
+
+class ActuacionOut(BaseModel):
+    id: uuid.UUID
+    orden: int
+    tipo: str
+    tipo_etiqueta: str
+    oficina_codigo: str
+    texto: str
+    fojas: int
+    folio_desde: int | None
+    folio_hasta: int | None
+    autor_nombre: str
+    creada_en: datetime
+    adjuntos: list[AdjuntoOut]
+
+
+def _actuacion(a: ActuacionModel, adjuntos: list[AdjuntoModel]) -> ActuacionOut:
+    return ActuacionOut(
+        id=a.id,
+        orden=a.orden,
+        tipo=a.tipo,
+        tipo_etiqueta=ETIQUETA_ACTUACION[TipoActuacion(a.tipo)],
+        oficina_codigo=a.oficina_codigo,
+        texto=a.texto,
+        fojas=a.fojas,
+        folio_desde=a.folio_desde,
+        folio_hasta=a.folio_hasta,
+        autor_nombre=a.autor_nombre,
+        creada_en=a.creada_en,
+        adjuntos=[
+            AdjuntoOut(id=x.id, nombre_archivo=x.nombre_archivo, tipo=x.tipo, tamano=x.tamano)
+            for x in adjuntos
+        ],
+    )
+
+
+class AccionesOut(BaseModel):
+    """Qué botones corresponden a este usuario. La API vuelve a controlar cada acción."""
+
+    actuar: bool
+    recibir: bool
+    anular_pase: bool
+    desarchivar: bool
+
+
+class DetalleOut(BaseModel):
+    expediente: ExpedienteResumen
+    fojas_iniciales: int
+    creado_por: str
+    creado_en: datetime
+    actuaciones: list[ActuacionOut]
+    pases: list[PaseOut]
+    pase_pendiente: PaseOut | None
+    acciones: AccionesOut
+
+
+def _detalle(d: servicio.Detalle, alcance: Alcance) -> DetalleOut:
+    e = d.expediente
+    pendiente = d.pase_pendiente
+    return DetalleOut(
+        expediente=_resumen(e),
+        fojas_iniciales=e.fojas_iniciales,
+        creado_por=e.creado_por,
+        creado_en=e.creado_en,
+        actuaciones=[_actuacion(a, d.adjuntos.get(a.id, [])) for a in d.actuaciones],
+        pases=[_pase(p) for p in d.pases],
+        pase_pendiente=_pase(pendiente) if pendiente else None,
+        acciones=AccionesOut(
+            actuar=e.estado == EstadoExpediente.EN_OFICINA and e.oficina_actual in alcance.oficinas,
+            recibir=pendiente is not None and pendiente.hacia_oficina in alcance.oficinas,
+            anular_pase=pendiente is not None
+            and (alcance.gestiona or pendiente.desde_oficina in alcance.oficinas),
+            desarchivar=e.estado == EstadoExpediente.ARCHIVADO and alcance.gestiona,
+        ),
+    )
+
+
+async def _respuesta_detalle(
+    session: AsyncSession, alcance: Alcance, id_expediente: uuid.UUID
+) -> DetalleOut:
+    return _detalle(await servicio.detalle(session, alcance, id_expediente), alcance)
+
+
+@router.get("/{id_expediente}", response_model=DetalleOut)
+async def ver(id_expediente: uuid.UUID, alcance: AlcanceDep, session: SessionDep) -> DetalleOut:
+    try:
+        return await _respuesta_detalle(session, alcance, id_expediente)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+
+
+class ArchivoIn(BaseModel):
+    nombre_archivo: str = Field(max_length=300)
+    contenido_base64: str = Field(max_length=MAX_BASE64)
+
+
+class ActuacionIn(BaseModel):
+    texto: str = Field(max_length=8000)
+    fojas: int = 1
+    archivos: list[ArchivoIn] = Field(default_factory=list, max_length=MAX_ADJUNTOS)
+
+
+@router.post("/{id_expediente}/actuaciones", response_model=DetalleOut, status_code=201)
+async def agregar_actuacion(
+    id_expediente: uuid.UUID, cuerpo: ActuacionIn, alcance: AlcanceDep, session: SessionDep
+) -> DetalleOut:
+    archivos: list[servicio.ArchivoRecibido] = []
+    for a in cuerpo.archivos:
+        try:
+            contenido = base64.b64decode(a.contenido_base64, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise HTTPException(422, f"{a.nombre_archivo[:150]}: el archivo llegó dañado.") from exc
+        archivos.append(servicio.ArchivoRecibido(a.nombre_archivo, contenido))
+    try:
+        await servicio.agregar_actuacion(
+            session,
+            alcance,
+            id_expediente,
+            contenido=cuerpo.texto,
+            fojas=cuerpo.fojas,
+            archivos=archivos,
+            tamano_maximo=get_settings().expedientes_archivo_max_mb * 1024 * 1024,
+        )
+        return await _respuesta_detalle(session, alcance, id_expediente)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+
+
+class PaseIn(BaseModel):
+    hacia_oficina: str = Field(max_length=12)
+    texto: str = Field(max_length=8000)
+    fojas: int = 1
+
+
+@router.post("/{id_expediente}/pases", response_model=DetalleOut, status_code=201)
+async def dar_pase(
+    id_expediente: uuid.UUID, cuerpo: PaseIn, alcance: AlcanceDep, session: SessionDep
+) -> DetalleOut:
+    try:
+        await servicio.dar_pase(
+            session,
+            alcance,
+            id_expediente,
+            destino=cuerpo.hacia_oficina,
+            contenido=cuerpo.texto,
+            fojas=cuerpo.fojas,
+        )
+        return await _respuesta_detalle(session, alcance, id_expediente)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+
+
+@router.post("/{id_expediente}/pases/{id_pase}/recibir", response_model=DetalleOut)
+async def recibir(
+    id_expediente: uuid.UUID, id_pase: uuid.UUID, alcance: AlcanceDep, session: SessionDep
+) -> DetalleOut:
+    try:
+        await servicio.recibir(session, alcance, id_expediente, id_pase)
+        return await _respuesta_detalle(session, alcance, id_expediente)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+
+
+class MotivoIn(BaseModel):
+    motivo: str = Field(max_length=2000)
+
+
+@router.post("/{id_expediente}/pases/{id_pase}/anular", response_model=DetalleOut)
+async def anular_pase(
+    id_expediente: uuid.UUID,
+    id_pase: uuid.UUID,
+    cuerpo: MotivoIn,
+    alcance: AlcanceDep,
+    session: SessionDep,
+) -> DetalleOut:
+    try:
+        await servicio.anular_pase(session, alcance, id_expediente, id_pase, cuerpo.motivo)
+        return await _respuesta_detalle(session, alcance, id_expediente)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+
+
+@router.post("/{id_expediente}/archivar", response_model=DetalleOut)
+async def archivar(
+    id_expediente: uuid.UUID, cuerpo: MotivoIn, alcance: AlcanceDep, session: SessionDep
+) -> DetalleOut:
+    try:
+        await servicio.archivar(session, alcance, id_expediente, cuerpo.motivo)
+        return await _respuesta_detalle(session, alcance, id_expediente)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+
+
+@router.post("/{id_expediente}/desarchivar", response_model=DetalleOut)
+async def desarchivar(
+    id_expediente: uuid.UUID, cuerpo: MotivoIn, alcance: AlcanceDep, session: SessionDep
+) -> DetalleOut:
+    try:
+        await servicio.desarchivar(session, alcance, id_expediente, cuerpo.motivo)
+        return await _respuesta_detalle(session, alcance, id_expediente)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+
+
+@router.get("/{id_expediente}/adjuntos/{id_adjunto}")
+async def descargar(
+    id_expediente: uuid.UUID, id_adjunto: uuid.UUID, alcance: AlcanceDep, session: SessionDep
+) -> Response:
+    try:
+        fila = await servicio.adjunto(session, alcance, id_expediente, id_adjunto)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    # Solo ASCII en el encabezado; el nombre completo se ve en la pantalla.
+    nombre = fila.nombre_archivo.encode("ascii", "ignore").decode().replace('"', "") or "archivo"
+    return Response(
+        content=fila.contenido,
+        media_type=fila.tipo,
+        headers={
+            "Content-Disposition": f'inline; filename="{nombre}"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+# --- Configuración: oficinas e integrantes (Mesa de Entradas) ----------------------------------
+
+config_router = APIRouter(prefix="/api/v1/expedientes-config", tags=["expedientes"])
+
+
+class OficinaIn(BaseModel):
+    codigo: str = Field(max_length=20)
+    nombre: str = Field(max_length=200)
+
+
+class OficinaCambio(BaseModel):
+    nombre: str = Field(max_length=200)
+    activa: bool
+
+
+@config_router.get("/oficinas", response_model=list[OficinaOut])
+async def oficinas(alcance: AlcanceDep, session: SessionDep) -> list[OficinaOut]:
+    if not alcance.gestiona:
+        raise HTTPException(403, "Solo Mesa de Entradas puede administrar las oficinas.")
+    return [_oficina(o) for o in await servicio.listar_oficinas(session)]
+
+
+@config_router.post("/oficinas", response_model=OficinaOut, status_code=201)
+async def crear_oficina(cuerpo: OficinaIn, alcance: AlcanceDep, session: SessionDep) -> OficinaOut:
+    try:
+        return _oficina(
+            await servicio.crear_oficina(session, alcance, cuerpo.codigo, cuerpo.nombre)
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+
+
+@config_router.put("/oficinas/{codigo}", response_model=OficinaOut)
+async def actualizar_oficina(
+    codigo: str, cuerpo: OficinaCambio, alcance: AlcanceDep, session: SessionDep
+) -> OficinaOut:
+    try:
+        return _oficina(
+            await servicio.actualizar_oficina(
+                session, alcance, codigo, cuerpo.nombre, cuerpo.activa
+            )
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+
+
+class IntegranteOut(BaseModel):
+    id: uuid.UUID
+    oficina_codigo: str
+    email: str
+    nombre: str
+    activo: bool
+    actualizado_en: datetime
+    actualizado_por: str
+
+
+def _integrante(f: IntegranteModel) -> IntegranteOut:
+    return IntegranteOut(
+        id=f.id,
+        oficina_codigo=f.oficina_codigo,
+        email=f.email,
+        nombre=f.nombre,
+        activo=f.activo,
+        actualizado_en=f.actualizado_en,
+        actualizado_por=f.actualizado_por,
+    )
+
+
+class IntegranteIn(BaseModel):
+    oficina_codigo: str = Field(max_length=12)
+    email: str = Field(max_length=300)
+    nombre: str = Field(max_length=300)
+
+
+class IntegranteCambio(BaseModel):
+    nombre: str = Field(max_length=300)
+    activo: bool
+
+
+@config_router.get("/integrantes", response_model=list[IntegranteOut])
+async def integrantes(alcance: AlcanceDep, session: SessionDep) -> list[IntegranteOut]:
+    try:
+        return [_integrante(f) for f in await servicio.listar_integrantes(session, alcance)]
+    except ERRORES as exc:
+        raise _error(exc) from exc
+
+
+@config_router.post("/integrantes", response_model=IntegranteOut, status_code=201)
+async def agregar_integrante(
+    cuerpo: IntegranteIn, alcance: AlcanceDep, session: SessionDep
+) -> IntegranteOut:
+    try:
+        return _integrante(
+            await servicio.agregar_integrante(
+                session, alcance, cuerpo.oficina_codigo, cuerpo.email, cuerpo.nombre
+            )
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+
+
+@config_router.put("/integrantes/{id_integrante}", response_model=IntegranteOut)
+async def actualizar_integrante(
+    id_integrante: uuid.UUID, cuerpo: IntegranteCambio, alcance: AlcanceDep, session: SessionDep
+) -> IntegranteOut:
+    try:
+        return _integrante(
+            await servicio.actualizar_integrante(
+                session, alcance, id_integrante, cuerpo.nombre, cuerpo.activo
+            )
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
