@@ -37,7 +37,9 @@ def _hacienda() -> dict[str, str]:
 
 
 def _sector() -> dict[str, str]:
-    token = emitir(CFG, ["usuario"], sub="sector-prueba", email=SECTOR_EMAIL.upper())
+    token = emitir(
+        CFG, ["usuario"], sub="sector-prueba", email=SECTOR_EMAIL.upper(), email_verified=True
+    )
     return {"Authorization": f"Bearer {token}"}
 
 
@@ -168,6 +170,18 @@ def _necesidad(**cambios: Any) -> dict[str, Any]:
     }
     datos.update(cambios)
     return datos
+
+
+def test_correo_sin_verificar_no_da_acceso(cliente: TestClient) -> None:
+    h = _hacienda()
+    cliente.post(
+        f"{API}/responsables",
+        json={"email": SECTOR_EMAIL, "nombre": "PRUEBA Responsable", "sector_codigo": "PRB"},
+        headers=h,
+    )
+    token = emitir(CFG, ["usuario"], sub="otra-persona", email=SECTOR_EMAIL, email_verified=False)
+    r = cliente.get(f"{API}/acceso", headers={"Authorization": f"Bearer {token}"})
+    assert r.json()["sectores"] == []
 
 
 def test_quien_no_participa_no_entra(cliente: TestClient) -> None:

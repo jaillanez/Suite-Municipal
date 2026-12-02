@@ -69,7 +69,8 @@
         { "name": "administrador", "description": "Administra la configuración de suite-municipal" },
         { "name": "usuario", "description": "Accede a suite-municipal" },
         { "name": "registro_proveedores", "description": "Revisa las inscripciones del registro de proveedores" },
-        { "name": "contabilidad", "description": "Mantiene el plan de cuentas y los clasificadores presupuestarios" }
+        { "name": "contabilidad", "description": "Mantiene el plan de cuentas y los clasificadores presupuestarios" },
+        { "name": "presupuesto", "description": "Hacienda en la preparación del presupuesto: abre, revisa, consolida y cierra" }
       ]
     }
   },
@@ -82,7 +83,7 @@
       "lastName": "De Prueba",
       "enabled": true,
       "credentials": [{ "type": "password", "value": "Prueba-Admin-2026", "temporary": false }],
-      "clientRoles": { "suite-municipal-web": ["administrador", "usuario", "registro_proveedores", "contabilidad"] }
+      "clientRoles": { "suite-municipal-web": ["administrador", "usuario", "registro_proveedores", "contabilidad", "presupuesto"] }
     },
     {
       "username": "usuario.prueba",
@@ -113,6 +114,26 @@
       "enabled": true,
       "credentials": [{ "type": "password", "value": "Prueba-Contador-2026", "temporary": false }],
       "clientRoles": { "suite-municipal-web": ["usuario", "contabilidad"] }
+    },
+    {
+      "username": "hacienda.prueba",
+      "email": "hacienda.prueba@rivadavia.test",
+      "emailVerified": true,
+      "firstName": "Hacienda",
+      "lastName": "De Prueba",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "Prueba-Hacienda-2026", "temporary": false }],
+      "clientRoles": { "suite-municipal-web": ["usuario", "presupuesto"] }
+    },
+    {
+      "username": "sector.prueba",
+      "email": "sector.prueba@rivadavia.test",
+      "emailVerified": true,
+      "firstName": "Responsable",
+      "lastName": "De Sector",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "Prueba-Sector-2026", "temporary": false }],
+      "clientRoles": { "suite-municipal-web": ["usuario"] }
     },
     {
       "username": "sin.acceso",

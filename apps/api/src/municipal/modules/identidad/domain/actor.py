@@ -48,6 +48,9 @@ class Actor:
     nombre: str
     email: str
     roles: frozenset[Rol]
+    # El proveedor de identidad confirmó que el correo es de la persona. Hace falta para
+    # reconocerla por su correo (por ejemplo, como responsable de un sector en el presupuesto).
+    email_verificado: bool = False
 
     @property
     def permisos(self) -> frozenset[Permiso]:

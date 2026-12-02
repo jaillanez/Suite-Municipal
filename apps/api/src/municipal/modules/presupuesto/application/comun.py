@@ -55,7 +55,8 @@ class Alcance:
 
 async def alcance_de(session: AsyncSession, actor: Actor) -> Alcance:
     hacienda = actor.puede(Permiso.ADMINISTRAR_PRESUPUESTO)
-    email = actor.email.strip().lower()
+    # Solo se reconoce a la persona por un correo que el proveedor de identidad verificó.
+    email = actor.email.strip().lower() if actor.email_verificado else ""
     sectores: frozenset[str] = frozenset()
     if email:
         consulta = (

@@ -84,3 +84,10 @@ def test_rol_contabilidad_administra_contabilidad_y_nada_mas() -> None:
     assert not contador.puede(Permiso.CONFIGURAR)
     admin = Actor("1", "A", "a@x.test", frozenset({Rol.ADMINISTRADOR}))
     assert not admin.puede(Permiso.ADMINISTRAR_CONTABILIDAD)
+
+
+def test_correo_verificado_solo_si_el_proveedor_lo_confirma() -> None:
+    v = verificador_de_prueba(CFG)
+    assert v.verificar(emitir(CFG, ["usuario"], email_verified=True)).email_verificado is True
+    assert v.verificar(emitir(CFG, ["usuario"])).email_verificado is False
+    assert v.verificar(emitir(CFG, ["usuario"], email_verified="true")).email_verificado is False
