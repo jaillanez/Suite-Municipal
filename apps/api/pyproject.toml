@@ -12,6 +12,8 @@ dependencies = [
     "pydantic-settings==2.15.0",
     "alembic==1.19.1",
     "httpx==0.28.1",
+    "pyjwt[crypto]==2.13.0",
+    "cryptography==50.0.1",
 ]
 
 [dependency-groups]

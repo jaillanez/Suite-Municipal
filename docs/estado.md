@@ -12,8 +12,14 @@ Actualizado: 01/12/2026.
 | Fechas en hora de San Juan, formato dd/mm/aaaa | Implementado y probado |
 | Auditoría de solo agregado (`auditoria.evento`) | Implementado y probado contra PostgreSQL |
 | Migraciones Alembic con roles separados | Implementado; subida y bajada probadas |
-| CI en GitHub Actions | Configurado |
-| Login con proveedor de identidad (OIDC), usuarios y roles | Pendiente (próxima etapa) |
-| Frontend Next.js: landing pública, área privada, menú, dashboard | Pendiente (próxima etapa) |
-| Recuperación de contraseña | Pendiente; la resuelve el proveedor de identidad |
+| CI en GitHub Actions (API y frontend) | Configurado |
+| Keycloak de desarrollo: realm `rivadavia`, roles, usuarios de prueba, política de contraseñas | Implementado |
+| API: validación de tokens OIDC (firma, emisor, audiencia, vencimiento) y permisos por rol | Implementado y probado (unitarias y punta a punta con Keycloak real) |
+| Configuración del municipio (nombre, provincia) editable por administradores, con auditoría | Implementado y probado contra PostgreSQL y de punta a punta |
+| Frontend Next.js: página pública, login único, menú, dashboard, configuración, "Sin acceso" | Implementado y probado de punta a punta (escritorio y celular) |
+| Mostrar/ocultar contraseña | Lo da la pantalla de Keycloak; probado |
+| Recuperación de contraseña por correo (enlace de un solo uso, 30 min) | Keycloak; probado de punta a punta con Mailpit. Falta SMTP real para producción |
+| Cierre de sesión (local y del proveedor de identidad) | Implementado y probado |
+| Base de pruebas separada de la de desarrollo | Pendiente |
+| Pantalla de ingreso con la identidad visual del municipio (tema de Keycloak) | Pendiente; hoy usa el tema estándar en castellano |
 | Módulos funcionales | Pendientes, según el orden de etapas |

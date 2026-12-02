@@ -1,0 +1,78 @@
+import 'server-only';
+import { cookies } from 'next/headers';
+
+import { config } from './config';
+import { COOKIE_SESION, abrirSesion } from './sesion';
+
+export class ErrorApi extends Error {
+  constructor(
+    public readonly estado: number,
+    mensaje: string,
+    public readonly codigoError?: string,
+  ) {
+    super(mensaje);
+  }
+}
+
+const MENSAJE_SIN_CONEXION =
+  'No pudimos comunicarnos con el sistema. Intentá de nuevo en unos minutos.';
+
+async function tokenActual(): Promise<string | null> {
+  const almacen = await cookies();
+  const sesion = await abrirSesion(almacen.get(COOKIE_SESION)?.value, config.sessionSecret);
+  return sesion?.accessToken ?? null;
+}
+
+/** Llama a la API desde el servidor de Next con el token de la sesión. */
+export async function llamarApi<T>(ruta: string, init: RequestInit = {}, conSesion = true): Promise<T> {
+  const encabezados = new Headers(init.headers);
+  encabezados.set('Accept', 'application/json');
+  if (init.body) encabezados.set('Content-Type', 'application/json');
+  if (conSesion) {
+    const token = await tokenActual();
+    if (!token) throw new ErrorApi(401, 'Tu sesión venció. Ingresá de nuevo.');
+    encabezados.set('Authorization', `Bearer ${token}`);
+  }
+  let respuesta: Response;
+  try {
+    respuesta = await fetch(`${config.apiUrl}${ruta}`, { ...init, headers: encabezados, cache: 'no-store' });
+  } catch {
+    throw new ErrorApi(503, MENSAJE_SIN_CONEXION);
+  }
+  if (!respuesta.ok) {
+    let mensaje = MENSAJE_SIN_CONEXION;
+    let codigo: string | undefined;
+    try {
+      const cuerpo = (await respuesta.json()) as { mensaje?: string; codigo_error?: string };
+      mensaje = cuerpo.mensaje ?? mensaje;
+      codigo = cuerpo.codigo_error;
+    } catch {
+      // Respuesta sin JSON: se usa el mensaje genérico.
+    }
+    throw new ErrorApi(respuesta.status, mensaje, codigo);
+  }
+  return (await respuesta.json()) as T;
+}
+
+export interface SesionApi {
+  id: string;
+  nombre: string;
+  email: string;
+  roles: string[];
+  permisos: string[];
+}
+
+export interface ParametroApi {
+  clave: string;
+  etiqueta: string;
+  ayuda: string;
+  largo_maximo: number;
+  valor: string;
+  actualizado_en: string;
+  actualizado_por: string;
+}
+
+export interface MunicipioApi {
+  municipio_nombre?: string;
+  municipio_provincia?: string;
+}

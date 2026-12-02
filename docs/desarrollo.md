@@ -3,19 +3,52 @@
 ## Requisitos
 
 - [uv](https://docs.astral.sh/uv/) (instala Python 3.14 automáticamente).
-- Docker, o un PostgreSQL local.
+- Node.js 22 o superior y pnpm 10 (`corepack enable` lo activa con la versión de `package.json`).
+- Docker.
 
-## Base de datos
+## Servicios de desarrollo
 
 ```bash
 docker compose -f infra/docker-compose.yml up -d
 ```
 
-Levanta PostgreSQL 18.6 en el puerto **5433** (para no chocar con suite-tarjeta en 5432) y crea los
-roles `municipal_migrator` (dueño del esquema, lo usa Alembic) y `municipal_app` (lo usa la API, sin
+| Servicio | Puerto | Para qué |
+| --- | --- | --- |
+| PostgreSQL 18.6 | 5433 | Base `municipal` (5433 para no chocar con suite-tarjeta en 5432) |
+| Keycloak | 8080 | Proveedor de identidad. Consola: `http://localhost:8080/admin` (admin / admin_dev, solo desarrollo) |
+| Mailpit | 8025 (web), 1025 (SMTP) | Recibe los correos que manda Keycloak; no envía nada afuera |
+
+PostgreSQL crea los roles `municipal_migrator` (dueño del esquema, lo usa Alembic) y `municipal_app` (lo usa la API, sin
 permisos de DDL). Las contraseñas de `infra/sql/00-roles.sql` son solo para desarrollo.
 
-Sin Docker: crear la base `municipal` y ejecutar `infra/sql/00-roles.sql` como superusuario.
+Keycloak importa el realm `rivadavia` desde `infra/keycloak/realm-rivadavia.json` la primera vez
+que arranca. Para volver a importarlo: `docker compose -f infra/docker-compose.yml rm -sf keycloak`
+y levantarlo de nuevo.
+
+### Usuarios de prueba
+
+Solo existen en el realm de desarrollo. Datos ficticios, dominio `rivadavia.test`.
+
+| Usuario | Contraseña | Roles en suite-municipal |
+| --- | --- | --- |
+| `admin.prueba` | `Prueba-Admin-2026` | administrador, usuario |
+| `usuario.prueba` | `Prueba-Usuario-2026` | usuario |
+| `sin.acceso` | `Prueba-SinAcceso-2026` | ninguno (ve "Sin acceso") |
+
+Tras 5 intentos fallidos Keycloak bloquea el usuario por unos minutos. Para desbloquearlo:
+consola de Keycloak → realm `rivadavia` → Users → el usuario → desbloquear.
+
+### Correo de recuperación de contraseña
+
+La recuperación la hace Keycloak: en la pantalla de ingreso, "¿Has olvidado tu contraseña?", se
+escribe el usuario o el correo y Keycloak responde siempre el mismo mensaje (no revela si la cuenta
+existe). El correo llega a **Mailpit**: abrir `http://localhost:8025`, abrir el mensaje y seguir el
+enlace. El enlace es de un solo uso y vence a los 30 minutos (`actionTokenGeneratedByUserLifespan` del realm). La nueva
+contraseña tiene que cumplir la política: 10 caracteres o más, distinta del usuario, del correo y de
+las 3 anteriores. Keycloak la guarda con hash; nunca se ve ni se registra en texto plano.
+
+En producción se configura el SMTP real del realm (servidor, usuario y contraseña) desde la consola
+de Keycloak o por variables del despliegue, nunca en este repositorio.
 
 ## Backend
 
@@ -30,6 +63,26 @@ uv run uvicorn municipal.main:app --reload
 - Salud: `GET http://localhost:8000/health` y `GET http://localhost:8000/health/db`.
 - Documentación de la API: `http://localhost:8000/docs` (no se publica en producción).
 
+## Frontend
+
+```bash
+pnpm install                       # desde la raíz del repositorio
+cp apps/web/.env.example apps/web/.env.local   # completar SESSION_SECRET (openssl rand -base64 48)
+pnpm --filter @municipal/web dev   # http://localhost:3000
+```
+
+El frontend es Next.js. El navegador nunca recibe los tokens: el servidor de Next hace el login con
+Keycloak (código + PKCE), guarda los tokens en una cookie cifrada y `httpOnly`, y llama a la API con
+ellos. La API vuelve a validar cada token y aplica los permisos.
+
+| Variable (`apps/web/.env.local`) | Para qué |
+| --- | --- |
+| `APP_URL` | URL pública del frontend (arma la dirección de retorno del login) |
+| `API_URL` | URL de la API, vista desde el servidor de Next |
+| `OIDC_ISSUER` | Realm de Keycloak |
+| `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | Cliente `suite-municipal-web`. El secreto del realm de desarrollo no sirve en producción |
+| `SESSION_SECRET` | Clave para cifrar la cookie de sesión (32 caracteres o más, al azar) |
+
 ## Pruebas y controles
 
 ```bash
@@ -37,7 +90,33 @@ cd apps/api
 uv run ruff check src tests && uv run ruff format --check src tests
 uv run mypy src
 uv run pytest            # las pruebas de integración necesitan la base con las migraciones
+
+pnpm --filter @municipal/web lint
+pnpm --filter @municipal/web typecheck
+pnpm --filter @municipal/web test
+pnpm --filter @municipal/web build
 ```
+
+Las pruebas de integración de la API escriben en la base configurada en `MUNICIPAL_DATABASE_URL`
+(dejan los valores como estaban). Pendiente: una base `municipal_test` separada de la de desarrollo.
+
+### Prueba de punta a punta
+
+Con los servicios, la API (`:8000`) y el frontend (`:3000`) levantados:
+
+```bash
+node apps/web/e2e/recorrido.cjs
+```
+
+Recorre en un navegador real: página pública, protección del área privada, mostrar/ocultar
+contraseña, ingreso de cada usuario de prueba, edición de la configuración (administrador), modo
+lectura (usuario), pantalla "Sin acceso", salida, y la recuperación de contraseña completa leyendo
+el correo en Mailpit (pide el enlace, verifica que la respuesta no revela si el correo existe, cambia
+la contraseña, comprueba que el enlace no se puede reusar). Crea un usuario descartable para la
+recuperación y lo borra al terminar. Solo acepta direcciones `localhost`. Usa Playwright, que no es
+dependencia del proyecto: instalarlo aparte (`npx playwright@1 install chromium` y
+`NODE_PATH` apuntando a esa instalación) o correrlo donde ya esté disponible. Las capturas quedan en
+`apps/web/e2e/resultados/` (no se suben al repositorio).
 
 ## Variables de entorno
 
@@ -51,6 +130,10 @@ Todas llevan el prefijo `MUNICIPAL_`. Ver `apps/api/.env.example`.
 | `MUNICIPAL_DATABASE_MIGRATOR_URL` | Conexión de Alembic (rol `municipal_migrator`) |
 | `MUNICIPAL_CORS_ORIGINS` | Orígenes del frontend permitidos, en formato JSON |
 | `MUNICIPAL_MUNICIPIO_TIMEZONE` | Zona horaria del municipio |
+| `MUNICIPAL_OIDC_ISSUER` | Realm del proveedor de identidad; la API valida que los tokens vengan de ahí |
+| `MUNICIPAL_OIDC_AUDIENCE` | Audiencia que tienen que traer los tokens (`suite-municipal-api`) |
+| `MUNICIPAL_OIDC_CLIENTE_ROLES` | Cliente de Keycloak cuyos roles dan acceso a suite-municipal |
+| `MUNICIPAL_OIDC_JWKS_URL` | Opcional: dirección de las claves públicas, si no es la de Keycloak |
 
 ## Migraciones
 
