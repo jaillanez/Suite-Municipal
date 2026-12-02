@@ -27,6 +27,7 @@ from municipal.modules.expedientes.domain.reglas import (
     LARGO_MOTIVO,
     LARGO_TEXTO,
     MAX_ADJUNTOS,
+    MAX_TOTAL_ADJUNTOS,
     EstadoExpediente,
     ExpedienteInvalido,
     SinPermisoExpediente,
@@ -620,6 +621,9 @@ async def agregar_actuacion(
     validar_fojas(fojas)
     if len(archivos) > MAX_ADJUNTOS:
         raise ExpedienteInvalido(f"Se pueden adjuntar hasta {MAX_ADJUNTOS} archivos por actuación.")
+    if sum(len(a.contenido) for a in archivos) > MAX_TOTAL_ADJUNTOS:
+        mb = MAX_TOTAL_ADJUNTOS // (1024 * 1024)
+        raise ExpedienteInvalido(f"Entre todos los archivos no pueden superar {mb} MB.")
     validados = [validar_adjunto(a.nombre_archivo, a.contenido, tamano_maximo) for a in archivos]
     act = _nueva_actuacion(
         session, exp, alcance.actor, TipoActuacion.NOTA, exp.oficina_actual, cuerpo, fojas

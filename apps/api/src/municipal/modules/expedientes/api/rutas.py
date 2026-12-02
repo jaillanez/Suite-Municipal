@@ -22,6 +22,7 @@ from municipal.modules.expedientes.domain.reglas import (
     ETIQUETA_ACTUACION,
     ETIQUETA_ESTADO,
     MAX_ADJUNTOS,
+    MAX_TOTAL_ADJUNTOS,
     TIPOS_ADJUNTO,
     EstadoExpediente,
     ExpedienteInvalido,
@@ -90,23 +91,25 @@ class AccesoOut(BaseModel):
     gestiona: bool
     participa: bool
     mis_oficinas: list[OficinaOut]
-    oficinas: list[OficinaOut]  # activas, para elegir destino o iniciadora
+    oficinas: list[OficinaOut]  # todas (las inactivas, para mostrar nombres en el historial)
     archivo_max_mb: int
     max_adjuntos: int
+    total_max_mb: int
     tipos_archivo: list[str]
 
 
 @router.get("/acceso", response_model=AccesoOut)
 async def acceso(alcance: AlcanceDep, session: SessionDep) -> AccesoOut:
     """Qué ve el usuario. Responde también a quien no participa, para explicarle por qué."""
-    activas = await servicio.listar_oficinas(session, solo_activas=True)
+    todas = await servicio.listar_oficinas(session)
     return AccesoOut(
         gestiona=alcance.gestiona,
         participa=alcance.participa,
-        mis_oficinas=[_oficina(o) for o in activas if o.codigo in alcance.oficinas],
-        oficinas=[_oficina(o) for o in activas] if alcance.participa else [],
+        mis_oficinas=[_oficina(o) for o in todas if o.codigo in alcance.oficinas],
+        oficinas=[_oficina(o) for o in todas] if alcance.participa else [],
         archivo_max_mb=get_settings().expedientes_archivo_max_mb,
         max_adjuntos=MAX_ADJUNTOS,
+        total_max_mb=MAX_TOTAL_ADJUNTOS // (1024 * 1024),
         tipos_archivo=sorted(TIPOS_ADJUNTO.values()),
     )
 

@@ -1,0 +1,186 @@
+'use server';
+
+import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
+
+import { ErrorApi, llamarApi } from '@/lib/api';
+import {
+  archivosDesdeFormulario,
+  leerFojas,
+  type AccesoExpedientesApi,
+  type ExpedienteResumenApi,
+} from '@/lib/expedientes';
+import type { EstadoAccion } from '@/lib/presupuesto';
+
+const API = '/api/v1/expedientes';
+const CONFIG = '/api/v1/expedientes-config';
+
+function texto(datos: FormData, campo: string): string {
+  return String(datos.get(campo) ?? '').trim();
+}
+
+function fallo(error: unknown, generico: string): EstadoAccion {
+  return { ok: false, mensaje: error instanceof ErrorApi ? error.message : generico };
+}
+
+async function ejecutar(ruta: string, init: RequestInit, exito: string, generico: string): Promise<EstadoAccion> {
+  try {
+    await llamarApi(ruta, init);
+    revalidatePath('/expedientes', 'layout');
+    return { ok: true, mensaje: exito };
+  } catch (e) {
+    return fallo(e, generico);
+  }
+}
+
+const post = (cuerpo: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(cuerpo) });
+const put = (cuerpo: unknown): RequestInit => ({ method: 'PUT', body: JSON.stringify(cuerpo) });
+const id = (datos: FormData) => encodeURIComponent(texto(datos, 'id'));
+
+// --- Carátula ---------------------------------------------------------------------------------
+
+export async function caratular(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const numero = Number(texto(datos, 'numero'));
+  const anio = Number(texto(datos, 'anio'));
+  const fojas = leerFojas(texto(datos, 'fojas_iniciales') || '0', 0);
+  if (!Number.isInteger(numero) || numero < 1) return { ok: false, mensaje: 'Escribí el número del expediente.' };
+  if (!Number.isInteger(anio)) return { ok: false, mensaje: 'Escribí el año del expediente.' };
+  if (fojas === null) return { ok: false, mensaje: 'Las fojas que ya tiene en papel van de 0 a 500.' };
+  let creado: ExpedienteResumenApi;
+  try {
+    creado = await llamarApi<ExpedienteResumenApi>(
+      API,
+      post({
+        numero,
+        letra: texto(datos, 'letra'),
+        anio,
+        asunto: texto(datos, 'asunto'),
+        fecha_caratula: texto(datos, 'fecha_caratula'),
+        oficina_iniciadora: texto(datos, 'oficina_iniciadora'),
+        fojas_iniciales: fojas,
+      }),
+    );
+  } catch (e) {
+    return fallo(e, 'No pudimos registrar la carátula.');
+  }
+  revalidatePath('/expedientes', 'layout');
+  redirect(`/expedientes/${creado.id}?aviso=caratulado`);
+}
+
+// --- Actuaciones, pases y archivo -------------------------------------------------------------
+
+export async function agregarActuacion(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const fojas = leerFojas(texto(datos, 'fojas'));
+  if (fojas === null) return { ok: false, mensaje: 'Las fojas de una actuación van de 1 a 500.' };
+  let acceso: AccesoExpedientesApi;
+  try {
+    acceso = await llamarApi<AccesoExpedientesApi>(`${API}/acceso`);
+  } catch (e) {
+    return fallo(e, 'No pudimos guardar la actuación.');
+  }
+  const archivos = await archivosDesdeFormulario(datos, {
+    maxArchivos: acceso.max_adjuntos,
+    maxMb: acceso.archivo_max_mb,
+    totalMb: acceso.total_max_mb,
+  });
+  if (!archivos.ok) return archivos;
+  return ejecutar(
+    `${API}/${id(datos)}/actuaciones`,
+    post({ texto: texto(datos, 'texto'), fojas, archivos: archivos.archivos }),
+    'Se agregó la actuación al expediente.',
+    'No pudimos guardar la actuación.',
+  );
+}
+
+export async function darPase(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const fojas = leerFojas(texto(datos, 'fojas'));
+  if (fojas === null) return { ok: false, mensaje: 'Las fojas de la providencia van de 1 a 500.' };
+  const destino = texto(datos, 'hacia_oficina');
+  if (!destino) return { ok: false, mensaje: 'Elegí la oficina de destino.' };
+  return ejecutar(
+    `${API}/${id(datos)}/pases`,
+    post({ hacia_oficina: destino, texto: texto(datos, 'texto'), fojas }),
+    'Se dio el pase. La oficina de destino tiene que recibirlo.',
+    'No pudimos dar el pase.',
+  );
+}
+
+export async function recibir(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${API}/${id(datos)}/pases/${encodeURIComponent(texto(datos, 'pase'))}/recibir`,
+    { method: 'POST' },
+    'Recibiste el expediente: ya está en tu oficina.',
+    'No pudimos registrar la recepción.',
+  );
+}
+
+export async function anularPase(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${API}/${id(datos)}/pases/${encodeURIComponent(texto(datos, 'pase'))}/anular`,
+    post({ motivo: texto(datos, 'observacion') }),
+    'Se anuló el pase: el expediente volvió a la oficina que lo había pasado.',
+    'No pudimos anular el pase.',
+  );
+}
+
+export async function archivar(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${API}/${id(datos)}/archivar`,
+    post({ motivo: texto(datos, 'observacion') }),
+    'El expediente quedó archivado.',
+    'No pudimos archivar el expediente.',
+  );
+}
+
+export async function desarchivar(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${API}/${id(datos)}/desarchivar`,
+    post({ motivo: texto(datos, 'observacion') }),
+    'El expediente se desarchivó y volvió a su oficina.',
+    'No pudimos desarchivar el expediente.',
+  );
+}
+
+// --- Oficinas e integrantes (Mesa de Entradas) ------------------------------------------------
+
+export async function crearOficina(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${CONFIG}/oficinas`,
+    post({ codigo: texto(datos, 'codigo'), nombre: texto(datos, 'nombre') }),
+    'Se agregó la oficina.',
+    'No pudimos agregar la oficina.',
+  );
+}
+
+export async function actualizarOficina(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const activa = texto(datos, 'activa') === 'si';
+  return ejecutar(
+    `${CONFIG}/oficinas/${encodeURIComponent(texto(datos, 'codigo'))}`,
+    put({ nombre: texto(datos, 'nombre'), activa }),
+    activa ? 'Se guardó la oficina.' : 'La oficina quedó desactivada.',
+    'No pudimos guardar la oficina.',
+  );
+}
+
+export async function agregarIntegrante(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${CONFIG}/integrantes`,
+    post({
+      oficina_codigo: texto(datos, 'oficina_codigo'),
+      email: texto(datos, 'email'),
+      nombre: texto(datos, 'nombre'),
+    }),
+    'Se agregó a la persona a la oficina.',
+    'No pudimos agregar a la persona.',
+  );
+}
+
+export async function actualizarIntegrante(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const activo = texto(datos, 'activo') === 'si';
+  return ejecutar(
+    `${CONFIG}/integrantes/${id(datos)}`,
+    put({ nombre: texto(datos, 'nombre'), activo }),
+    activo ? 'Se guardaron los datos.' : 'La persona dejó de integrar la oficina.',
+    'No pudimos guardar los datos.',
+  );
+}

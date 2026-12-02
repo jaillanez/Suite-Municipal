@@ -70,7 +70,8 @@
         { "name": "usuario", "description": "Accede a suite-municipal" },
         { "name": "registro_proveedores", "description": "Revisa las inscripciones del registro de proveedores" },
         { "name": "contabilidad", "description": "Mantiene el plan de cuentas y los clasificadores presupuestarios" },
-        { "name": "presupuesto", "description": "Hacienda en la preparación del presupuesto: abre, revisa, consolida y cierra" }
+        { "name": "presupuesto", "description": "Hacienda en la preparación del presupuesto: abre, revisa, consolida y cierra" },
+        { "name": "expedientes", "description": "Mesa de Entradas: registra carátulas de expedientes y administra oficinas e integrantes" }
       ]
     }
   },
@@ -83,7 +84,7 @@
       "lastName": "De Prueba",
       "enabled": true,
       "credentials": [{ "type": "password", "value": "Prueba-Admin-2026", "temporary": false }],
-      "clientRoles": { "suite-municipal-web": ["administrador", "usuario", "registro_proveedores", "contabilidad", "presupuesto"] }
+      "clientRoles": { "suite-municipal-web": ["administrador", "usuario", "registro_proveedores", "contabilidad", "presupuesto", "expedientes"] }
     },
     {
       "username": "usuario.prueba",
@@ -133,6 +134,26 @@
       "lastName": "De Sector",
       "enabled": true,
       "credentials": [{ "type": "password", "value": "Prueba-Sector-2026", "temporary": false }],
+      "clientRoles": { "suite-municipal-web": ["usuario"] }
+    },
+    {
+      "username": "mesa.prueba",
+      "email": "mesa.prueba@rivadavia.test",
+      "emailVerified": true,
+      "firstName": "Mesa de Entradas",
+      "lastName": "De Prueba",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "Prueba-Mesa-2026", "temporary": false }],
+      "clientRoles": { "suite-municipal-web": ["usuario", "expedientes"] }
+    },
+    {
+      "username": "compras.prueba",
+      "email": "compras.prueba@rivadavia.test",
+      "emailVerified": true,
+      "firstName": "Compras",
+      "lastName": "De Prueba",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "Prueba-Compras-2026", "temporary": false }],
       "clientRoles": { "suite-municipal-web": ["usuario"] }
     },
     {

@@ -1,13 +1,15 @@
 export interface ItemMenu {
   ruta: string;
   etiqueta: string;
-  icono: 'inicio' | 'proveedores' | 'contabilidad' | 'presupuesto' | 'configuracion';
+  icono: 'inicio' | 'expedientes' | 'proveedores' | 'contabilidad' | 'presupuesto' | 'configuracion';
   permiso: string;
 }
 
 /** Secciones del área privada. Solo se listan las que funcionan. */
 export const MENU: ItemMenu[] = [
   { ruta: '/inicio', etiqueta: 'Inicio', icono: 'inicio', permiso: 'ingresar' },
+  // Lo ven todos: adentro se explica si la persona no integra ninguna oficina.
+  { ruta: '/expedientes', etiqueta: 'Expedientes', icono: 'expedientes', permiso: 'ingresar' },
   { ruta: '/registro-proveedores', etiqueta: 'Proveedores', icono: 'proveedores', permiso: 'revisar_proveedores' },
   { ruta: '/contabilidad', etiqueta: 'Contabilidad', icono: 'contabilidad', permiso: 'ingresar' },
   // Lo ven todos: adentro se explica si la persona no participa (Hacienda habilita a cada sector).

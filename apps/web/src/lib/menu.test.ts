@@ -5,12 +5,19 @@ import { menuPara } from './menu';
 
 describe('menuPara', () => {
   it('muestra las secciones a quien puede ingresar', () => {
-    expect(menuPara(['ingresar']).map((i) => i.ruta)).toEqual(['/inicio', '/contabilidad', '/presupuesto', '/configuracion']);
+    expect(menuPara(['ingresar']).map((i) => i.ruta)).toEqual([
+      '/inicio',
+      '/expedientes',
+      '/contabilidad',
+      '/presupuesto',
+      '/configuracion',
+    ]);
   });
 
   it('muestra Proveedores solo a quien revisa el registro', () => {
     expect(menuPara(['ingresar', 'revisar_proveedores']).map((i) => i.ruta)).toEqual([
       '/inicio',
+      '/expedientes',
       '/registro-proveedores',
       '/contabilidad',
       '/presupuesto',

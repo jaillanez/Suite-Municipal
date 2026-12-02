@@ -1,8 +1,9 @@
-import { BookOpen, CheckCircle2, CircleAlert, Settings, Store } from 'lucide-react';
+import { BookOpen, CheckCircle2, CircleAlert, FolderOpen, Settings, Store } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { llamarApi, type ListadoProveedoresApi } from '@/lib/api';
+import type { ResumenBandejaApi } from '@/lib/expedientes';
 import { sesionActual } from '@/lib/sesion-actual';
 
 export const metadata: Metadata = { title: 'Inicio' };
@@ -13,12 +14,16 @@ const NOMBRE_ROL: Record<string, string> = {
   registro_proveedores: 'Registro de proveedores',
   contabilidad: 'Contabilidad',
   presupuesto: 'Presupuesto (Hacienda)',
+  expedientes: 'Expedientes (Mesa de Entradas)',
 };
 
+// Orden acordado con el municipio el 02/12/2026: el circuito de compra va antes de tesorería.
 const PROXIMAS_ETAPAS = [
-  'Compras y contrataciones',
-  'Contabilidad: asientos, libro diario y mayor',
+  'Compras: pedido, cotizaciones y cuadro comparativo',
+  'Compras: imputación preventiva, intervenciones y decreto',
+  'Compras: recepción, facturas y compromiso',
   'Tesorería: órdenes de pago, bancos, caja y conciliaciones',
+  'Contabilidad: asientos, libro diario y mayor',
   'Flota y habilitaciones',
 ];
 
@@ -31,6 +36,14 @@ async function estadoSistema(): Promise<boolean> {
   }
 }
 
+async function resumenExpedientes(): Promise<ResumenBandejaApi | null> {
+  try {
+    return await llamarApi<ResumenBandejaApi>('/api/v1/expedientes/bandeja/resumen');
+  } catch {
+    return null;
+  }
+}
+
 async function totalesProveedores(): Promise<ListadoProveedoresApi['totales'] | null> {
   try {
     return (await llamarApi<ListadoProveedoresApi>('/api/v1/proveedores?estado=presentada')).totales;
@@ -40,7 +53,11 @@ async function totalesProveedores(): Promise<ListadoProveedoresApi['totales'] | 
 }
 
 export default async function Inicio() {
-  const [resultado, sistemaOk] = await Promise.all([sesionActual(), estadoSistema()]);
+  const [resultado, sistemaOk, expedientes] = await Promise.all([
+    sesionActual(),
+    estadoSistema(),
+    resumenExpedientes(),
+  ]);
   if (resultado.tipo !== 'ok') return null;
   const { sesion } = resultado;
   const puedeConfigurar = sesion.permisos.includes('configurar');
@@ -107,6 +124,31 @@ export default async function Inicio() {
               : 'Consultar plan de cuentas y clasificadores'}
           </Link>
         </section>
+
+        {expedientes?.participa && (
+          <section className="rounded-lg border border-borde bg-white p-4" aria-labelledby="t-expedientes">
+            <h2 id="t-expedientes" className="font-semibold">
+              Expedientes
+            </h2>
+            <dl className="mt-3 grid grid-cols-2 gap-2 text-center">
+              <div className="rounded-md bg-fondo p-2">
+                <dt className="text-xs text-suave">Para recibir</dt>
+                <dd className="text-xl font-semibold">{expedientes.para_recibir}</dd>
+              </div>
+              <div className="rounded-md bg-fondo p-2">
+                <dt className="text-xs text-suave">En mi oficina</dt>
+                <dd className="text-xl font-semibold">{expedientes.en_mi_oficina}</dd>
+              </div>
+            </dl>
+            <Link
+              href="/expedientes"
+              className="mt-3 inline-flex items-center gap-2 rounded-md border border-borde px-3 py-2 text-sm hover:bg-fondo"
+            >
+              <FolderOpen aria-hidden className="size-4" />
+              Ir a mi bandeja
+            </Link>
+          </section>
+        )}
 
         {revisaProveedores && (
           <section className="rounded-lg border border-borde bg-white p-4" aria-labelledby="t-proveedores">

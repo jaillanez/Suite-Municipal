@@ -57,7 +57,8 @@ que la operación auditada.
 - Roles y permisos (`modules/identidad/domain/actor.py`): `usuario` → ingresar; `administrador` →
   ingresar y configurar; `registro_proveedores` → ingresar y revisar el registro de proveedores; `contabilidad` → ingresar y
   mantener el plan de cuentas y los clasificadores (consultarlos solo requiere ingresar); `presupuesto` →
-  ingresar y actuar como Hacienda en la preparación del presupuesto. La interfaz oculta lo que no corresponde, pero el control real es de la API.
+  ingresar y actuar como Hacienda en la preparación del presupuesto; `expedientes` → ingresar y actuar como
+  Mesa de Entradas (carátulas, oficinas e integrantes, desarchivo). La interfaz oculta lo que no corresponde, pero el control real es de la API.
 
 
 ## Registro de proveedores
@@ -133,3 +134,31 @@ pantallas. Código en `modules/presupuesto`; pantallas en `app/(privado)/presupu
   sectores del Ejecutivo y se cambian en Configuración. Todavía no están: tijera, simulación,
   ingresos y equilibrio, seguimiento de la ejecución, exportar a planilla o PDF, renglones y datos de
   obra, invitaciones y avisos.
+
+## Expedientes y pases
+
+Etapa 6 del circuito del expediente de compra. Código en `modules/expedientes`; pantallas en
+`app/(privado)/expedientes`.
+
+- Esquema `expedientes`: `oficina` (código y nombre), `integrante` (correo de la persona y su
+  oficina; una persona puede estar en varias), `expediente`, `actuacion`, `adjunto` y `pase`. En
+  `actuacion` y `adjunto` la app solo puede leer y agregar: lo que entra al expediente no se modifica
+  ni se borra (lo controla la base, no solo la API).
+- **Número**: lo sigue dando Mesa de Entradas con su sistema actual; acá se registra (número, letra,
+  año, único). Un expediente que ya viene en papel se registra con sus fojas, y la foliatura sigue
+  desde ahí.
+- **Quién es quién**: Mesa de Entradas = rol `expedientes` de Keycloak. El resto actúa por su oficina:
+  Mesa de Entradas suma a cada persona con su correo, que solo cuenta si Keycloak lo marca como
+  verificado (igual que los responsables del presupuesto).
+- **Circuito**: solo la oficina que tiene el expediente agrega actuaciones (con PDF/JPG/PNG, el tipo
+  se controla por el contenido del archivo), da pase o archiva. Cada actuación toma folios
+  consecutivos. El pase deja el expediente «en pase» hasta que la oficina de destino lo recibe (a lo
+  sumo un pase pendiente, por índice único). Un pase equivocado lo anula la oficina que lo dio o Mesa
+  de Entradas, con motivo; la providencia queda con su foja. Desarchiva solo Mesa de Entradas. Cada
+  acción bloquea el expediente (`FOR UPDATE`) y queda en `auditoria.evento`.
+- **Quién ve qué**: Mesa de Entradas ve y busca todos; cada integrante ve los que pasaron por sus
+  oficinas. Quien no integra ninguna oficina no participa.
+- **Oficinas iniciales**: las 10 que aparecen en el expediente 8192-D-2026 (Intendencia, Secretaría de
+  Gobierno, Secretaría de Hacienda, Dirección de Compras, Oficina de Suministro, Contaduría,
+  Auditoría Municipal, Asesoría Letrada, Tesorería Municipal y Dirección de Educación, Empleo y
+  Juventud). Mesa de Entradas las corrige y agrega las que falten.

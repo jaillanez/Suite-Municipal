@@ -1,6 +1,6 @@
 # Estado de lo implementado
 
-Actualizado: 01/12/2026 (registro de proveedores, contabilidad y presupuesto: 02/12/2026).
+Actualizado: 01/12/2026 (registro de proveedores, contabilidad, presupuesto y expedientes: 02/12/2026).
 
 | Pieza | Estado |
 | --- | --- |
@@ -40,4 +40,9 @@ Actualizado: 01/12/2026 (registro de proveedores, contabilidad y presupuesto: 02
 | Presupuesto: proyección por sector con base histórica 2026 real, pauta o monto propio | Implementado y probado contra PostgreSQL y de punta a punta |
 | Presupuesto: consolidado, cierre con versión guardada y reapertura con motivo | Implementado y probado contra PostgreSQL y de punta a punta |
 | Presupuesto: aprobación en dos niveles (secretario), tijera, simulación, ingresos, seguimiento, exportar | Pendiente (existen en suite-tarjeta) |
-| Módulos funcionales siguientes | Pendientes, según el orden de etapas |
+| Expedientes: carátula con el número que da Mesa de Entradas, oficinas e integrantes por correo | Implementado y probado contra PostgreSQL y de punta a punta |
+| Expedientes: actuaciones foliadas con adjuntos PDF/JPG/PNG (no se modifican ni se borran) | Implementado y probado contra PostgreSQL y de punta a punta |
+| Expedientes: pase, recepción, anulación de pase con motivo, archivo y desarchivo; bandeja y búsqueda | Implementado y probado contra PostgreSQL y de punta a punta |
+| Expedientes: lista real de oficinas e integrantes | Cargadas de entrada las 10 oficinas que aparecen en el expediente 8192-D-2026; **a confirmar por Mesa de Entradas** |
+| Expedientes: numeración propia (reemplazar el sistema de escritorio), consulta por oficinas que no lo tienen, firma digital | Pendiente de decisión |
+| Módulos funcionales siguientes | Pendientes, según el orden de etapas (sigue pedido y cotización) |

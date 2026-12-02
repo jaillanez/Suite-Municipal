@@ -1,0 +1,177 @@
+/** Tipos de la API de expedientes y funciones puras (se prueban sin servidor). */
+
+export type EstadoExpediente = 'en_oficina' | 'en_pase' | 'archivado';
+
+export interface OficinaApi {
+  codigo: string;
+  nombre: string;
+  activa: boolean;
+  actualizado_en: string;
+  actualizado_por: string;
+}
+
+export interface AccesoExpedientesApi {
+  gestiona: boolean;
+  participa: boolean;
+  mis_oficinas: OficinaApi[];
+  oficinas: OficinaApi[];
+  archivo_max_mb: number;
+  max_adjuntos: number;
+  total_max_mb: number;
+  tipos_archivo: string[];
+}
+
+export interface ExpedienteResumenApi {
+  id: string;
+  identificacion: string;
+  numero: number;
+  letra: string;
+  anio: number;
+  asunto: string;
+  fecha_caratula: string;
+  oficina_iniciadora: string;
+  oficina_actual: string;
+  estado: EstadoExpediente;
+  estado_etiqueta: string;
+  ultimo_folio: number;
+  actualizado_en: string;
+}
+
+export interface PaseApi {
+  id: string;
+  actuacion_id: string;
+  desde_oficina: string;
+  hacia_oficina: string;
+  enviado_en: string;
+  enviado_por: string;
+  recibido_en: string | null;
+  recibido_por: string | null;
+  anulado_en: string | null;
+  anulado_por: string | null;
+  motivo_anulacion: string;
+}
+
+export interface BandejaApi {
+  en_mi_oficina: ExpedienteResumenApi[];
+  para_recibir: { expediente: ExpedienteResumenApi; pase: PaseApi }[];
+  enviados: { expediente: ExpedienteResumenApi; pase: PaseApi }[];
+}
+
+export interface ResumenBandejaApi {
+  participa: boolean;
+  en_mi_oficina: number;
+  para_recibir: number;
+}
+
+export interface AdjuntoApi {
+  id: string;
+  nombre_archivo: string;
+  tipo: string;
+  tamano: number;
+}
+
+export interface ActuacionApi {
+  id: string;
+  orden: number;
+  tipo: 'nota' | 'pase' | 'archivo' | 'desarchivo';
+  tipo_etiqueta: string;
+  oficina_codigo: string;
+  texto: string;
+  fojas: number;
+  folio_desde: number | null;
+  folio_hasta: number | null;
+  autor_nombre: string;
+  creada_en: string;
+  adjuntos: AdjuntoApi[];
+}
+
+export interface DetalleExpedienteApi {
+  expediente: ExpedienteResumenApi;
+  fojas_iniciales: number;
+  creado_por: string;
+  creado_en: string;
+  actuaciones: ActuacionApi[];
+  pases: PaseApi[];
+  pase_pendiente: PaseApi | null;
+  acciones: { actuar: boolean; recibir: boolean; anular_pase: boolean; desarchivar: boolean };
+}
+
+export interface IntegranteApi {
+  id: string;
+  oficina_codigo: string;
+  email: string;
+  nombre: string;
+  activo: boolean;
+  actualizado_en: string;
+  actualizado_por: string;
+}
+
+/** «fs. 3» o «fs. 3 a 5»; vacío si la actuación no ocupa fojas (archivo, desarchivo). */
+export function folios(desde: number | null, hasta: number | null): string {
+  if (desde === null || hasta === null) return '';
+  return desde === hasta ? `fs. ${desde}` : `fs. ${desde} a ${hasta}`;
+}
+
+/** Nombre de la oficina por su código; si no está en la lista, el código. */
+export function nombreOficina(oficinas: { codigo: string; nombre: string }[], codigo: string): string {
+  return oficinas.find((o) => o.codigo === codigo)?.nombre ?? codigo;
+}
+
+/** 1536 → «1,5 KB». */
+export function tamanoLegible(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb.toLocaleString('es-AR', { maximumFractionDigits: 1 })} KB`;
+  return `${(kb / 1024).toLocaleString('es-AR', { maximumFractionDigits: 1 })} MB`;
+}
+
+type Archivo = { name: string; size: number; arrayBuffer(): Promise<ArrayBuffer> };
+
+function esArchivo(valor: unknown): valor is Archivo {
+  return typeof valor === 'object' && valor !== null && 'arrayBuffer' in valor && 'size' in valor;
+}
+
+export interface ArchivoCuerpo {
+  nombre_archivo: string;
+  contenido_base64: string;
+}
+
+/**
+ * Archivos elegidos en el formulario (campo `archivos`) → lista para la API, en base64.
+ * Controla cantidad y tamaño antes de enviar; la API vuelve a controlar todo.
+ */
+export async function archivosDesdeFormulario(
+  datos: FormData,
+  limites: { maxArchivos: number; maxMb: number; totalMb: number },
+): Promise<{ ok: true; archivos: ArchivoCuerpo[] } | { ok: false; mensaje: string }> {
+  const elegidos = datos.getAll('archivos').filter((v): v is Archivo & File => esArchivo(v) && v.size > 0);
+  if (elegidos.length > limites.maxArchivos) {
+    return { ok: false, mensaje: `Se pueden adjuntar hasta ${limites.maxArchivos} archivos por actuación.` };
+  }
+  let total = 0;
+  for (const a of elegidos) {
+    if (a.size > limites.maxMb * 1024 * 1024) {
+      return { ok: false, mensaje: `${a.name}: el archivo supera ${limites.maxMb} MB.` };
+    }
+    total += a.size;
+  }
+  if (total > limites.totalMb * 1024 * 1024) {
+    return { ok: false, mensaje: `Entre todos los archivos no pueden superar ${limites.totalMb} MB.` };
+  }
+  const archivos: ArchivoCuerpo[] = [];
+  for (const a of elegidos) {
+    archivos.push({
+      nombre_archivo: a.name,
+      contenido_base64: Buffer.from(await a.arrayBuffer()).toString('base64'),
+    });
+  }
+  return { ok: true, archivos };
+}
+
+/** Fojas escritas por la persona: entero de 1 a 500, o null. */
+export function leerFojas(valor: string, minimo = 1): number | null {
+  const limpio = valor.trim();
+  if (!/^\d{1,4}$/.test(limpio)) return null;
+  const n = Number(limpio);
+  return n >= minimo && n <= 500 ? n : null;
+}

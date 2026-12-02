@@ -53,6 +53,8 @@ LARGO_MOTIVO = 1000
 MAX_FOJAS_ACTUACION = 500
 MAX_FOJAS_INICIALES = 5000
 MAX_ADJUNTOS = 10
+# Entre todos los adjuntos de una actuación (lo que acepta el frontend en un envío).
+MAX_TOTAL_ADJUNTOS = 30 * 1024 * 1024
 _LETRA = re.compile(r"^[A-ZÑ]{1,3}$")
 _CODIGO_OFICINA = re.compile(r"^[A-Z0-9]{2,12}$")
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
