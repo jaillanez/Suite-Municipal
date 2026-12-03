@@ -919,6 +919,20 @@ async def reabrir(
     exp = await _tomar_para_compras(session, alcance, pedido)
     exigir_estado(pedido.estado, EstadoPedido.ADJUDICADO, accion="reabrir el cuadro")
     m = validar_motivo(motivo)
+    # Con una preventiva vigente el importe ya está afectado en el presupuesto: primero la anula
+    # Contaduría. Se importa acá porque el módulo de gasto depende de compras.
+    from municipal.modules.gasto.infrastructure.models import PreventivaModel
+
+    vigente = await session.scalar(
+        select(func.count())
+        .select_from(PreventivaModel)
+        .where(PreventivaModel.pedido_id == pedido.id, PreventivaModel.anulada.is_(False))
+    )
+    if vigente:
+        raise CompraInvalida(
+            "El pedido ya tiene imputación preventiva: para reabrir el cuadro, Contaduría tiene "
+            "que anularla primero."
+        )
     for i in await _items(session, pedido.id):
         i.presupuesto_adjudicado_id = None
         i.motivo_adjudicacion = ""
@@ -1001,6 +1015,49 @@ async def detalle(session: AsyncSession, alcance: Alcance, id_pedido: uuid.UUID)
         and oficina == pedido.oficina_solicitante
         and pedido.estado == EstadoPedido.BORRADOR,
         puede_cotizar=actua and oficina == cfg.oficina_compras,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class TotalProveedor:
+    proveedor_id: uuid.UUID
+    nombre: str
+    total: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class Adjudicacion:
+    """Lo adjudicado en el cuadro comparativo: lo usa la autorización del gasto."""
+
+    pedido: PedidoModel
+    por_proveedor: list[TotalProveedor]
+    total: Decimal
+
+
+async def adjudicacion(
+    session: AsyncSession, id_pedido: uuid.UUID, para_actualizar: bool = False
+) -> Adjudicacion:
+    """Totales por proveedor del pedido, en el orden de las columnas. Sin controles de acceso:
+    quien llama ya los hizo."""
+    pedido = await _pedido(session, id_pedido, para_actualizar=para_actualizar)
+    items = await _items(session, pedido.id)
+    presupuestos = await _presupuestos(session, pedido.id)
+    precios = await _precios(session, [p.id for p in presupuestos])
+    totales: dict[uuid.UUID, Decimal] = {}
+    for i in items:
+        if i.presupuesto_adjudicado_id is not None:
+            clave = (i.presupuesto_adjudicado_id, i.id)
+            if clave in precios:
+                totales[i.presupuesto_adjudicado_id] = totales.get(
+                    i.presupuesto_adjudicado_id, Decimal("0.00")
+                ) + importe_linea(i.cantidad, precios[clave])
+    por_proveedor = [
+        TotalProveedor(p.proveedor_id, p.proveedor_nombre, totales[p.id])
+        for p in presupuestos
+        if p.id in totales
+    ]
+    return Adjudicacion(
+        pedido, por_proveedor, sum((t.total for t in por_proveedor), Decimal("0.00"))
     )
 
 
