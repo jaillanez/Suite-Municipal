@@ -1,4 +1,5 @@
-"""API de la autorización del gasto: preventiva, factibilidad, intervención, dictamen y decreto.
+"""API de la autorización del gasto (preventiva, factibilidad, intervención, dictamen y decreto) y
+de lo que sigue: remito, facturas y compromiso de gastos.
 
 Los permisos se controlan en `servicio`; acá solo se traducen sus errores. Los importes viajan
 como texto decimal (nunca float).
@@ -20,8 +21,9 @@ from municipal.modules.contabilidad.domain.clasificadores import formatear_codig
 from municipal.modules.expedientes.application import servicio as expedientes
 from municipal.modules.expedientes.application.servicio import Alcance
 from municipal.modules.expedientes.domain.reglas import identificacion
-from municipal.modules.gasto.application import servicio
+from municipal.modules.gasto.application import recepcion, servicio
 from municipal.modules.gasto.application.servicio import NoExiste, Repetido, SinPermisoGasto
+from municipal.modules.gasto.domain.recepcion import ETIQUETA_ETAPA, Etapa, comprobante
 from municipal.modules.gasto.domain.reglas import (
     ETIQUETA_PASO,
     ETIQUETA_RESULTADO,
@@ -71,6 +73,7 @@ class AccesoOut(BaseModel):
     oficina_auditoria: str
     oficina_legal: str
     oficina_intendencia: str
+    oficina_suministro: str
     es_contaduria: bool
     es_auditoria: bool
     configura: bool
@@ -88,6 +91,7 @@ async def acceso(alcance: AlcanceDep, session: SessionDep) -> AccesoOut:
         oficina_auditoria=c.oficina_auditoria,
         oficina_legal=c.oficina_legal,
         oficina_intendencia=c.oficina_intendencia,
+        oficina_suministro=c.oficina_suministro,
         es_contaduria=a.es_contaduria,
         es_auditoria=a.es_auditoria,
         configura=a.configura,
@@ -100,6 +104,7 @@ class ConfiguracionIn(BaseModel):
     oficina_auditoria: str = Field(max_length=12)
     oficina_legal: str = Field(max_length=12)
     oficina_intendencia: str = Field(max_length=12)
+    oficina_suministro: str = Field(max_length=12)
 
 
 @router.put("/configuracion", response_model=AccesoOut)
@@ -158,6 +163,7 @@ class NumeracionOut(BaseModel):
     anio: int
     preventiva: int  # próximo número
     intervencion: int
+    compromiso: int
 
 
 class NumeracionIn(BaseModel):
@@ -175,6 +181,7 @@ async def numeracion(
         anio=a,
         preventiva=await servicio.proximo_numero(session, "preventiva", a),
         intervencion=await servicio.proximo_numero(session, "intervencion", a),
+        compromiso=await servicio.proximo_numero(session, "compromiso", a),
     )
 
 
@@ -311,6 +318,135 @@ class AccionesOut(BaseModel):
     decreto: bool
 
 
+class RemitoOut(BaseModel):
+    id: uuid.UUID
+    numero: str
+    fecha: date
+    observaciones: str
+    creado_por: str
+    anulado: bool
+    motivo_anulacion: str
+    anulado_por: str | None
+    proveedor_nombre: str
+
+
+class FacturaOut(BaseModel):
+    id: uuid.UUID
+    comprobante: str
+    tipo: str
+    punto_venta: int
+    numero: int
+    fecha: date
+    importe: Decimal
+    cae: str
+    creada_por: str
+    anulada: bool
+    motivo_anulacion: str
+    anulada_por: str | None
+    proveedor_nombre: str
+
+
+class FilaProveedorOut(BaseModel):
+    proveedor_id: uuid.UUID
+    nombre: str
+    total: Decimal
+    remito: RemitoOut | None
+    factura: FacturaOut | None
+
+
+class LineaCompromisoOut(BaseModel):
+    proveedor_nombre: str
+    importe: Decimal
+
+
+class CompromisoOut(BaseModel):
+    numero: int
+    anio: int
+    fecha: date
+    importe: Decimal
+    creado_por: str
+    lineas: list[LineaCompromisoOut]
+
+
+class AccionesEjecucionOut(BaseModel):
+    remito: bool
+    anular_remito: bool
+    factura: bool
+    anular_factura: bool
+    compromiso: bool
+
+
+class EjecucionOut(BaseModel):
+    etapa: str | None
+    etapa_etiqueta: str | None
+    proveedores: list[FilaProveedorOut]
+    remitos_anulados: list[RemitoOut]
+    facturas_anuladas: list[FacturaOut]
+    compromiso: CompromisoOut | None
+    acciones: AccionesEjecucionOut
+
+
+def _remito(r: object) -> RemitoOut:
+    return RemitoOut.model_validate(r, from_attributes=True)
+
+
+def _factura(f: object) -> FacturaOut:
+    from municipal.modules.gasto.infrastructure.models import FacturaModel
+
+    assert isinstance(f, FacturaModel)
+    return FacturaOut(
+        id=f.id,
+        comprobante=comprobante(f.tipo, f.punto_venta, f.numero),
+        tipo=f.tipo,
+        punto_venta=f.punto_venta,
+        numero=f.numero,
+        fecha=f.fecha,
+        importe=f.importe,
+        cae=f.cae,
+        creada_por=f.creada_por,
+        anulada=f.anulada,
+        motivo_anulacion=f.motivo_anulacion,
+        anulada_por=f.anulada_por,
+        proveedor_nombre=f.proveedor_nombre,
+    )
+
+
+def _ejecucion(x: recepcion.Ejecucion) -> EjecucionOut:
+    c = x.compromiso
+    return EjecucionOut(
+        etapa=x.etapa.value if x.etapa else None,
+        etapa_etiqueta=ETIQUETA_ETAPA[x.etapa] if x.etapa else None,
+        proveedores=[
+            FilaProveedorOut(
+                proveedor_id=f.adjudicado.proveedor_id,
+                nombre=f.adjudicado.nombre,
+                total=f.adjudicado.total,
+                remito=_remito(f.remito) if f.remito else None,
+                factura=_factura(f.factura) if f.factura else None,
+            )
+            for f in x.proveedores
+        ],
+        remitos_anulados=[_remito(r) for r in x.remitos_anulados],
+        facturas_anuladas=[_factura(f) for f in x.facturas_anuladas],
+        compromiso=CompromisoOut(
+            numero=c.numero,
+            anio=c.anio,
+            fecha=c.fecha,
+            importe=c.importe,
+            creado_por=c.creado_por,
+            lineas=[
+                LineaCompromisoOut(proveedor_nombre=linea.proveedor_nombre, importe=linea.importe)
+                for linea in x.lineas_compromiso
+            ],
+        )
+        if c
+        else None,
+        acciones=AccionesEjecucionOut(
+            **{k: getattr(x.acciones, k) for k in AccionesEjecucionOut.model_fields}
+        ),
+    )
+
+
 class EstadoOut(BaseModel):
     pedido_id: uuid.UUID
     pedido: str
@@ -329,6 +465,7 @@ class EstadoOut(BaseModel):
     dictamenes: list[DictamenOut]
     decreto: DecretoOut | None
     acciones: AccionesOut
+    ejecucion: EjecucionOut
 
 
 def _preventiva(p: PreventivaModel, lineas: list[LineaOut]) -> PreventivaOut:
@@ -353,6 +490,7 @@ def _preventiva(p: PreventivaModel, lineas: list[LineaOut]) -> PreventivaOut:
 async def estado(id_pedido: uuid.UUID, alcance: AlcanceDep, session: SessionDep) -> EstadoOut:
     try:
         e = await servicio.estado(session, alcance, id_pedido)
+        x = await recepcion.ejecucion(session, alcance, e)
     except ERRORES as exc:
         raise _error(exc) from exc
     exp = e.expediente
@@ -412,6 +550,7 @@ async def estado(id_pedido: uuid.UUID, alcance: AlcanceDep, session: SessionDep)
         if e.decreto
         else None,
         acciones=AccionesOut(**{k: getattr(e.acciones, k) for k in AccionesOut.model_fields}),
+        ejecucion=_ejecucion(x),
     )
 
 
@@ -546,6 +685,113 @@ async def decreto(
     return await estado(id_pedido, alcance, session)
 
 
+class RemitoIn(BaseModel):
+    proveedor_id: uuid.UUID
+    numero: str = Field(max_length=60)
+    fecha: date
+    observaciones: str = Field(default="", max_length=4000)
+    fojas: int
+
+
+class FacturaIn(BaseModel):
+    proveedor_id: uuid.UUID
+    tipo: str = Field(max_length=2)
+    punto_venta: int
+    numero: int
+    fecha: date
+    importe: str = Field(max_length=40)
+    cae: str = Field(default="", max_length=30)
+    fojas: int
+
+
+@router.post("/pedidos/{id_pedido}/remitos", response_model=EstadoOut)
+async def remito(
+    id_pedido: uuid.UUID, cuerpo: RemitoIn, alcance: AlcanceDep, session: SessionDep
+) -> EstadoOut:
+    try:
+        await recepcion.registrar_remito(
+            session,
+            alcance,
+            id_pedido,
+            id_proveedor=cuerpo.proveedor_id,
+            numero=cuerpo.numero,
+            fecha=cuerpo.fecha,
+            observaciones=cuerpo.observaciones,
+            fojas=cuerpo.fojas,
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return await estado(id_pedido, alcance, session)
+
+
+@router.post("/pedidos/{id_pedido}/remitos/{id_remito}/anular", response_model=EstadoOut)
+async def anular_remito(
+    id_pedido: uuid.UUID,
+    id_remito: uuid.UUID,
+    cuerpo: MotivoIn,
+    alcance: AlcanceDep,
+    session: SessionDep,
+) -> EstadoOut:
+    try:
+        await recepcion.anular_remito(
+            session, alcance, id_pedido, id_remito=id_remito, motivo=cuerpo.motivo
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return await estado(id_pedido, alcance, session)
+
+
+@router.post("/pedidos/{id_pedido}/facturas", response_model=EstadoOut)
+async def factura(
+    id_pedido: uuid.UUID, cuerpo: FacturaIn, alcance: AlcanceDep, session: SessionDep
+) -> EstadoOut:
+    try:
+        await recepcion.registrar_factura(
+            session,
+            alcance,
+            id_pedido,
+            id_proveedor=cuerpo.proveedor_id,
+            tipo=cuerpo.tipo,
+            punto_venta=cuerpo.punto_venta,
+            numero=cuerpo.numero,
+            fecha=cuerpo.fecha,
+            importe=cuerpo.importe,
+            cae=cuerpo.cae,
+            fojas=cuerpo.fojas,
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return await estado(id_pedido, alcance, session)
+
+
+@router.post("/pedidos/{id_pedido}/facturas/{id_factura}/anular", response_model=EstadoOut)
+async def anular_factura(
+    id_pedido: uuid.UUID,
+    id_factura: uuid.UUID,
+    cuerpo: MotivoIn,
+    alcance: AlcanceDep,
+    session: SessionDep,
+) -> EstadoOut:
+    try:
+        await recepcion.anular_factura(
+            session, alcance, id_pedido, id_factura=id_factura, motivo=cuerpo.motivo
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return await estado(id_pedido, alcance, session)
+
+
+@router.post("/pedidos/{id_pedido}/compromiso", response_model=EstadoOut)
+async def compromiso(
+    id_pedido: uuid.UUID, cuerpo: FojasIn, alcance: AlcanceDep, session: SessionDep
+) -> EstadoOut:
+    try:
+        await recepcion.emitir_compromiso(session, alcance, id_pedido, fojas=cuerpo.fojas)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return await estado(id_pedido, alcance, session)
+
+
 # --- Listado -----------------------------------------------------------------------------------
 
 
@@ -560,6 +806,7 @@ class FilaOut(BaseModel):
     anulada: bool
     paso: str
     paso_etiqueta: str
+    etapa: str | None
 
 
 @router.get("/preventivas", response_model=list[FilaOut])
@@ -570,6 +817,10 @@ async def preventivas(
         filas = await servicio.listar_preventivas(session, alcance, anio=anio or _anio_actual())
     except ERRORES as exc:
         raise _error(exc) from exc
+    etapas: dict[uuid.UUID, Etapa] = {}
+    for f in filas:
+        if f.paso.value == "autorizado" and not f.preventiva.anulada:
+            etapas[f.preventiva.id] = await recepcion.etapa_de(session, f.preventiva)
     return [
         FilaOut(
             pedido_id=f.preventiva.pedido_id,
@@ -581,7 +832,12 @@ async def preventivas(
             importe=f.preventiva.importe,
             anulada=f.preventiva.anulada,
             paso=f.paso.value,
-            paso_etiqueta="Anulada" if f.preventiva.anulada else ETIQUETA_PASO[f.paso],
+            paso_etiqueta="Anulada"
+            if f.preventiva.anulada
+            else ETIQUETA_ETAPA[etapas[f.preventiva.id]]
+            if f.preventiva.id in etapas
+            else ETIQUETA_PASO[f.paso],
+            etapa=etapas[f.preventiva.id].value if f.preventiva.id in etapas else None,
         )
         for f in filas
     ]
