@@ -16,9 +16,9 @@ import {
   registrarDecreto,
 } from './acciones';
 
-const ETIQUETA = 'mt-4 block text-sm font-medium';
+export const ETIQUETA = 'mt-4 block text-sm font-medium';
 
-function Fojas({
+export function Fojas({
   id,
   minimo = 1,
   inicial = '1',

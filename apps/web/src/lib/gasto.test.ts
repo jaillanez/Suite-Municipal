@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { centavos, estadoPaso, importeParaCampo } from './gasto';
+import { centavos, estadoEtapa, estadoPaso, importeParaCampo } from './gasto';
 
 describe('gasto', () => {
   it('lee importes en formato argentino como centavos', () => {
@@ -19,6 +19,13 @@ describe('gasto', () => {
     expect(estadoPaso('intervencion', 'intervencion')).toBe('actual');
     expect(estadoPaso('decreto', 'intervencion')).toBe('pendiente');
     expect(estadoPaso('decreto', 'autorizado')).toBe('hecho');
+  });
+
+  it('ubica las etapas después del decreto', () => {
+    expect(estadoEtapa('recepcion', 'facturas')).toBe('hecho');
+    expect(estadoEtapa('facturas', 'facturas')).toBe('actual');
+    expect(estadoEtapa('compromiso', 'facturas')).toBe('pendiente');
+    expect(estadoEtapa('compromiso', 'comprometido')).toBe('hecho');
   });
 
   it('precarga importes con coma', () => {

@@ -10,6 +10,7 @@ export interface AccesoGastoApi {
   oficina_auditoria: string;
   oficina_legal: string;
   oficina_intendencia: string;
+  oficina_suministro: string;
   es_contaduria: boolean;
   es_auditoria: boolean;
   configura: boolean;
@@ -25,6 +26,7 @@ export interface NumeracionApi {
   anio: number;
   preventiva: number;
   intervencion: number;
+  compromiso: number;
 }
 
 export interface SaldoApi {
@@ -86,6 +88,67 @@ export interface DecretoApi {
   creado_por: string;
 }
 
+export type EtapaGasto = 'recepcion' | 'facturas' | 'compromiso' | 'comprometido';
+
+export interface RemitoApi {
+  id: string;
+  numero: string;
+  fecha: string;
+  observaciones: string;
+  creado_por: string;
+  anulado: boolean;
+  motivo_anulacion: string;
+  anulado_por: string | null;
+  proveedor_nombre: string;
+}
+
+export interface FacturaApi {
+  id: string;
+  comprobante: string;
+  tipo: 'A' | 'B' | 'C';
+  punto_venta: number;
+  numero: number;
+  fecha: string;
+  importe: string;
+  cae: string;
+  creada_por: string;
+  anulada: boolean;
+  motivo_anulacion: string;
+  anulada_por: string | null;
+  proveedor_nombre: string;
+}
+
+export interface FilaProveedorApi {
+  proveedor_id: string;
+  nombre: string;
+  total: string;
+  remito: RemitoApi | null;
+  factura: FacturaApi | null;
+}
+
+export interface EjecucionApi {
+  etapa: EtapaGasto | null;
+  etapa_etiqueta: string | null;
+  proveedores: FilaProveedorApi[];
+  remitos_anulados: RemitoApi[];
+  facturas_anuladas: FacturaApi[];
+  compromiso: {
+    numero: number;
+    anio: number;
+    fecha: string;
+    importe: string;
+    creado_por: string;
+    lineas: { proveedor_nombre: string; importe: string }[];
+  } | null;
+  acciones: {
+    remito: boolean;
+    anular_remito: boolean;
+    factura: boolean;
+    anular_factura: boolean;
+    compromiso: boolean;
+  };
+}
+
 export interface EstadoGastoApi {
   pedido_id: string;
   pedido: string;
@@ -111,6 +174,7 @@ export interface EstadoGastoApi {
     dictamen: boolean;
     decreto: boolean;
   };
+  ejecucion: EjecucionApi;
 }
 
 export interface FilaPreventivaApi {
@@ -124,6 +188,7 @@ export interface FilaPreventivaApi {
   anulada: boolean;
   paso: PasoGasto;
   paso_etiqueta: string;
+  etapa: EtapaGasto | null;
 }
 
 /** Los cinco pasos, en orden, con la oficina que los hace (para la línea de tiempo). */
@@ -189,7 +254,13 @@ export const RESULTADOS: {
 
 /** Qué oficina hace cada paso (configuración). */
 export const PASOS_OFICINA: {
-  campo: 'oficina_contaduria' | 'oficina_hacienda' | 'oficina_auditoria' | 'oficina_legal' | 'oficina_intendencia';
+  campo:
+    | 'oficina_contaduria'
+    | 'oficina_hacienda'
+    | 'oficina_auditoria'
+    | 'oficina_legal'
+    | 'oficina_intendencia'
+    | 'oficina_suministro';
   etiqueta: string;
 }[] = [
   {
@@ -206,4 +277,23 @@ export const PASOS_OFICINA: {
   },
   { campo: 'oficina_legal', etiqueta: 'Dictamen (Asesoría Letrada)' },
   { campo: 'oficina_intendencia', etiqueta: 'Decreto (Intendencia)' },
+  { campo: 'oficina_suministro', etiqueta: 'Remito conformado (Suministro)' },
 ];
+
+/** Después del decreto: qué oficina hace cada paso (Compras sale de la configuración de compras). */
+export const PASOS_EJECUCION: { etapa: Exclude<EtapaGasto, 'comprometido'>; titulo: string }[] = [
+  { etapa: 'recepcion', titulo: 'Remito conformado' },
+  { etapa: 'facturas', titulo: 'Facturas' },
+  { etapa: 'compromiso', titulo: 'Compromiso de gastos' },
+];
+
+const ORDEN_EJECUCION: EtapaGasto[] = ['recepcion', 'facturas', 'compromiso', 'comprometido'];
+
+export function estadoEtapa(etapa: EtapaGasto, actual: EtapaGasto): 'hecho' | 'actual' | 'pendiente' {
+  const a = ORDEN_EJECUCION.indexOf(actual);
+  const p = ORDEN_EJECUCION.indexOf(etapa);
+  if (p < a) return 'hecho';
+  return p === a ? 'actual' : 'pendiente';
+}
+
+export const TIPOS_FACTURA = ['A', 'B', 'C'] as const;

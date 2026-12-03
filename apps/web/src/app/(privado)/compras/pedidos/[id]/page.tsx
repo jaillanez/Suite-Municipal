@@ -16,6 +16,7 @@ import { fechaCalendario, fechaHora } from '@/lib/fechas';
 import type { AccesoGastoApi, EstadoGastoApi, FormaApi, NumeracionApi, SaldoApi } from '@/lib/gasto';
 import { pesos } from '@/lib/presupuesto';
 
+import { Ejecucion } from '../../../gasto/Ejecucion';
 import { Tramite } from '../../../gasto/Tramite';
 import { accesoCompras, oficinas } from '../../datos';
 import {
@@ -90,7 +91,7 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
   let gasto: { estado: EstadoGastoApi; acceso: AccesoGastoApi } | null = null;
   let formas: FormaApi[] = [];
   let saldos: SaldoApi[] = [];
-  let numeros = { preventiva: 0, intervencion: 0 };
+  let numeros = { preventiva: 0, intervencion: 0, compromiso: 0 };
   if (pedido.estado === 'adjudicado') {
     try {
       const [estadoGasto, accesoGasto] = await Promise.all([
@@ -99,7 +100,7 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
       ]);
       gasto = { estado: estadoGasto, acceso: accesoGasto };
       const a = estadoGasto.acciones;
-      if (a.preventiva || a.intervencion) {
+      if (a.preventiva || a.intervencion || estadoGasto.ejecucion.acciones.compromiso) {
         [formas, saldos, numeros] = await Promise.all([
           a.preventiva ? llamarApi<FormaApi[]>('/api/v1/gasto/formas?activas=true') : Promise.resolve([]),
           a.preventiva ? llamarApi<SaldoApi[]>('/api/v1/gasto/saldos') : Promise.resolve([]),
@@ -343,6 +344,17 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
             No pudimos cargar la autorización del gasto. Probá de nuevo en unos minutos.
           </p>
         ))}
+
+      {gasto && (
+        <Ejecucion
+          estado={gasto.estado}
+          acceso={gasto.acceso}
+          oficinas={todas}
+          oficinaCompras={acceso.oficina_compras}
+          numeroCompromiso={numeros.compromiso}
+          hoy={hoy}
+        />
+      )}
 
       <Link href="/compras" className="inline-block text-sm text-marca-700 underline">
         Volver a los pedidos

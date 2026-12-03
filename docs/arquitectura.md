@@ -218,6 +218,24 @@ Etapa 8 del circuito del expediente de compra. Código en `modules/gasto`; panta
   El número de decreto lo escribe Intendencia (lo da el registro de decretos).
 - **Anulación**: Contaduría anula con motivo antes del decreto; libera el saldo y deja una
   constancia sin fojas. Compras no puede reabrir un cuadro con preventiva vigente.
-- Pendiente: qué es la «Cuenta 617301-0032» de la preventiva real y los montos de la norma
-  3322/2022.
+- Pendiente: los montos de la norma 3322/2022. La «Cuenta 617301-0032 RIVADAVIA CAPACITA» de la
+  preventiva real es el código de la partida en el sistema contable actual: no se registra aparte.
+
+## Gasto: recepción, facturas y compromiso
+
+Etapa 9, después del decreto. Código en `modules/gasto` (`domain/recepcion.py`,
+`application/recepcion.py`); pantalla: sección «Recepción y compromiso» del pedido.
+
+- Tablas nuevas en `gasto`: `remito` y `factura` (una vigente por proveedor adjudicado; se anulan
+  con motivo, no se borran), `compromiso` (uno por preventiva, numeración propia por año) y
+  `compromiso_linea` (lo imputado por factura). `configuracion.oficina_suministro` (por defecto
+  `SUM`). Migración `0010_recepcion`.
+- **Quién**: Suministro agrega el remito conformado de cada proveedor; la oficina de Compras (la de
+  la configuración de compras) agrega la factura; Contaduría emite el compromiso. Siempre con el
+  expediente recibido en su oficina, y cada paso queda como actuación foliada.
+- **Reglas**: la factura necesita el remito del proveedor y su importe tiene que ser lo que el
+  decreto autoriza para ese proveedor; una misma factura (proveedor, tipo, punto de venta y número)
+  no se usa dos veces; CAE de 14 dígitos o vacío. El compromiso pide remito y factura de todos los
+  proveedores y que las facturas sumen la preventiva. Con el compromiso no se anulan más remitos ni
+  facturas y el expediente queda listo para la orden de pago (etapa 10).
 

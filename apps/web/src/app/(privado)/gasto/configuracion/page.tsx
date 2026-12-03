@@ -33,7 +33,8 @@ export default async function Configuracion() {
           Numeración {acceso.anio}
         </h2>
         <p className="mt-1 text-sm text-suave">
-          Contaduría y Auditoría pueden seguir la numeración que usan hoy (por ejemplo, la preventiva 3007).
+          Contaduría y Auditoría pueden seguir la numeración que usan hoy (por ejemplo, la preventiva 3007 o el
+          compromiso 3300).
         </p>
         {numeracion ? (
           <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
@@ -53,6 +54,15 @@ export default async function Configuracion() {
               </div>
               {(acceso.es_auditoria || acceso.configura) && (
                 <EditarNumero tipo="intervencion" anio={acceso.anio} proximo={numeracion.intervencion} />
+              )}
+            </div>
+            <div className="flex items-center justify-between gap-2 rounded-md border border-borde p-3">
+              <div>
+                <dt className="text-suave">Próximo compromiso de gastos</dt>
+                <dd className="text-lg font-medium">n.º {numeracion.compromiso}</dd>
+              </div>
+              {(acceso.es_contaduria || acceso.configura) && (
+                <EditarNumero tipo="compromiso" anio={acceso.anio} proximo={numeracion.compromiso} />
               )}
             </div>
           </dl>
