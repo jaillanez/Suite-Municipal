@@ -19,7 +19,6 @@ const NOMBRE_ROL: Record<string, string> = {
 
 // Orden acordado con el municipio el 02/12/2026: el circuito de compra va antes de tesorería.
 const PROXIMAS_ETAPAS = [
-  'Compras: imputación preventiva, intervenciones y decreto',
   'Compras: recepción, facturas y compromiso',
   'Tesorería: órdenes de pago, bancos, caja y conciliaciones',
   'Contabilidad: asientos, libro diario y mayor',

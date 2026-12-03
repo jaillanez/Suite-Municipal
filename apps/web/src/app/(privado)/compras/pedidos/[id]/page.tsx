@@ -13,8 +13,10 @@ import {
 } from '@/lib/compras';
 import { nombreOficina, type DetalleExpedienteApi } from '@/lib/expedientes';
 import { fechaCalendario, fechaHora } from '@/lib/fechas';
+import type { AccesoGastoApi, EstadoGastoApi, FormaApi, NumeracionApi, SaldoApi } from '@/lib/gasto';
 import { pesos } from '@/lib/presupuesto';
 
+import { Tramite } from '../../../gasto/Tramite';
 import { accesoCompras, oficinas } from '../../datos';
 import {
   Adjudicar,
@@ -33,7 +35,9 @@ import {
 export const metadata: Metadata = { title: 'Pedido de compra' };
 
 function hoySanJuan(): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/San_Juan' }).format(new Date());
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Argentina/San_Juan',
+  }).format(new Date());
 }
 
 export default async function Pedido({ params }: { params: Promise<{ id: string }> }) {
@@ -81,6 +85,31 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
     ]);
   }
   const hoy = hoySanJuan();
+
+  // Autorización del gasto (etapa 8): solo con el cuadro adjudicado.
+  let gasto: { estado: EstadoGastoApi; acceso: AccesoGastoApi } | null = null;
+  let formas: FormaApi[] = [];
+  let saldos: SaldoApi[] = [];
+  let numeros = { preventiva: 0, intervencion: 0 };
+  if (pedido.estado === 'adjudicado') {
+    try {
+      const [estadoGasto, accesoGasto] = await Promise.all([
+        llamarApi<EstadoGastoApi>(`/api/v1/gasto/pedidos/${encodeURIComponent(pedido.id)}`),
+        llamarApi<AccesoGastoApi>('/api/v1/gasto/acceso'),
+      ]);
+      gasto = { estado: estadoGasto, acceso: accesoGasto };
+      const a = estadoGasto.acciones;
+      if (a.preventiva || a.intervencion) {
+        [formas, saldos, numeros] = await Promise.all([
+          a.preventiva ? llamarApi<FormaApi[]>('/api/v1/gasto/formas?activas=true') : Promise.resolve([]),
+          a.preventiva ? llamarApi<SaldoApi[]>('/api/v1/gasto/saldos') : Promise.resolve([]),
+          llamarApi<NumeracionApi>('/api/v1/gasto/numeracion'),
+        ]);
+      }
+    } catch {
+      gasto = null; // si falla, el cuadro se sigue viendo; la sección avisa abajo
+    }
+  }
   const conPresupuestos = pedido.presupuestos.length > 0;
   const adjudicado = pedido.estado === 'adjudicado';
 
@@ -200,7 +229,9 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
                         </span>
                       )}
                       {i.motivo_adjudicacion && (
-                        <span className="block text-xs text-amber-900">No es el menor precio: {i.motivo_adjudicacion}</span>
+                        <span className="block text-xs text-amber-900">
+                          No es el menor precio: {i.motivo_adjudicacion}
+                        </span>
                       )}
                     </td>
                     <td className="px-3 py-2 text-right whitespace-nowrap">
@@ -295,6 +326,23 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
           )}
         </section>
       )}
+
+      {pedido.estado === 'adjudicado' &&
+        (gasto ? (
+          <Tramite
+            estado={gasto.estado}
+            acceso={gasto.acceso}
+            oficinas={todas}
+            formas={formas}
+            saldos={saldos}
+            numeros={numeros}
+            hoy={hoy}
+          />
+        ) : (
+          <p role="alert" className="rounded-md border border-borde bg-white p-4 text-error">
+            No pudimos cargar la autorización del gasto. Probá de nuevo en unos minutos.
+          </p>
+        ))}
 
       <Link href="/compras" className="inline-block text-sm text-marca-700 underline">
         Volver a los pedidos

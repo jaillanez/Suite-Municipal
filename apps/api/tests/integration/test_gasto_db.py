@@ -1,0 +1,476 @@
+"""Autorización del gasto contra PostgreSQL real: preventiva con saldo, factibilidad, intervención
+de Auditoría, dictamen de Asesoría Letrada y decreto.
+
+Datos de prueba identificables y separados de los reales: oficina «PRBA» (pide), integrantes
+`@prueba.test` en las oficinas del circuito, expedientes con letra «ZZZ», proveedor
+«PRUEBA-Gasto …» y la partida ficticia 29999999901 con crédito vigente de prueba. Se borran al
+terminar con el rol dueño del esquema; los números del año vuelven al último usado. Los eventos
+de auditoría no se borran nunca.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
+
+from municipal.config import Settings, get_settings
+from municipal.main import crear_app
+from municipal.modules.identidad.api.deps import get_verificador
+from municipal.shared.domain.tiempo import hoy_local
+from tests.tokens import emitir, verificador_de_prueba
+
+pytestmark = pytest.mark.integration
+CFG: Settings = get_settings()
+EXP = "/api/v1/expedientes"
+CONFIG = "/api/v1/expedientes-config"
+COMPRAS = "/api/v1/compras"
+API = "/api/v1/gasto"
+HOY = hoy_local(CFG.municipio_timezone)
+ANIO = HOY.year
+PARTIDA = "29999999901"
+PARTIDA_SIN_CREDITO = "29999999902"
+
+OFICINAS = {
+    "pide": "PRBA",
+    "compras": "COMP",
+    "conta": "CONT",
+    "hacienda": "SHAC",
+    "auditor": "AUD",
+    "legal": "LEG",
+    "intendencia": "INT",
+}
+
+
+def _token(roles: list[str], sub: str, email: str) -> dict[str, str]:
+    t = emitir(CFG, roles, sub=sub, email=email, email_verified=True, name=f"PRUEBA {sub}")
+    return {"Authorization": f"Bearer {t}"}
+
+
+def _de(quien: str) -> dict[str, str]:
+    return _token(["usuario"], f"{quien}-prueba", f"{quien}@prueba.test")
+
+
+def _mesa() -> dict[str, str]:
+    return _token(["expedientes"], "mesa-prueba", "mesa@prueba.test")
+
+
+def _admin() -> dict[str, str]:
+    return _token(["administrador"], "admin-prueba", "admin@prueba.test")
+
+
+def _sql(sentencias: list[tuple[str, dict[str, Any]]]) -> list[Any]:
+    engine = create_engine(str(CFG.database_migrator_url))
+    salida: list[Any] = []
+    with engine.begin() as c:
+        for s, p in sentencias:
+            r = c.execute(text(s), p)
+            salida.append(r.fetchall() if r.returns_rows else None)
+    engine.dispose()
+    return salida
+
+
+def _limpiar() -> None:
+    exp = "SELECT id FROM expedientes.expediente WHERE letra = 'ZZZ'"
+    ped = f"SELECT id FROM compras.pedido WHERE expediente_id IN ({exp})"
+    prev = f"SELECT id FROM gasto.preventiva WHERE pedido_id IN ({ped})"
+    pres = f"SELECT id FROM compras.presupuesto WHERE pedido_id IN ({ped})"
+    partidas = {"a": PARTIDA, "b": PARTIDA_SIN_CREDITO}
+    _sql(
+        [
+            (f"DELETE FROM gasto.decreto WHERE preventiva_id IN ({prev})", {}),
+            (f"DELETE FROM gasto.dictamen WHERE preventiva_id IN ({prev})", {}),
+            (f"DELETE FROM gasto.intervencion WHERE preventiva_id IN ({prev})", {}),
+            (f"DELETE FROM gasto.preventiva_linea WHERE preventiva_id IN ({prev})", {}),
+            (f"DELETE FROM gasto.preventiva WHERE pedido_id IN ({ped})", {}),
+            (
+                "UPDATE gasto.numerador n SET ultimo = COALESCE(CASE n.tipo "
+                "WHEN 'preventiva' THEN (SELECT max(numero) FROM gasto.preventiva p "
+                "WHERE p.anio = n.anio) "
+                "ELSE (SELECT max(numero) FROM gasto.intervencion i WHERE i.anio = n.anio) END, 0)",
+                {},
+            ),
+            ("DELETE FROM gasto.afectado_previo WHERE partida_codigo IN (:a, :b)", partidas),
+            (
+                "UPDATE gasto.configuracion SET oficina_contaduria = 'CONT', "
+                "oficina_hacienda = 'SHAC', oficina_auditoria = 'AUD', oficina_legal = 'LEG', "
+                "oficina_intendencia = 'INT'",
+                {},
+            ),
+            ("DELETE FROM gasto.forma_contratacion WHERE nombre LIKE 'PRUEBA-%'", {}),
+            (f"DELETE FROM compras.precio WHERE presupuesto_id IN ({pres})", {}),
+            (
+                f"UPDATE compras.pedido_item SET presupuesto_adjudicado_id = NULL "
+                f"WHERE pedido_id IN ({ped})",
+                {},
+            ),
+            (f"DELETE FROM compras.presupuesto WHERE pedido_id IN ({ped})", {}),
+            (f"DELETE FROM compras.pedido_item WHERE pedido_id IN ({ped})", {}),
+            (f"DELETE FROM compras.pedido WHERE expediente_id IN ({exp})", {}),
+            (
+                "UPDATE compras.numerador n SET ultimo = COALESCE("
+                "(SELECT max(numero) FROM compras.pedido p WHERE p.anio = n.anio), 0)",
+                {},
+            ),
+            ("DELETE FROM proveedores.proveedor WHERE razon_social LIKE 'PRUEBA-Gasto%'", {}),
+            (
+                "DELETE FROM presupuesto.ejecucion_historica WHERE partida_codigo IN (:a, :b)",
+                partidas,
+            ),
+            ("DELETE FROM contabilidad.partida WHERE codigo IN (:a, :b)", partidas),
+            (f"DELETE FROM expedientes.pase WHERE expediente_id IN ({exp})", {}),
+            (f"DELETE FROM expedientes.adjunto WHERE expediente_id IN ({exp})", {}),
+            (f"DELETE FROM expedientes.actuacion WHERE expediente_id IN ({exp})", {}),
+            ("DELETE FROM expedientes.expediente WHERE letra = 'ZZZ'", {}),
+            ("DELETE FROM expedientes.integrante WHERE email LIKE '%@prueba.test'", {}),
+            ("DELETE FROM expedientes.oficina WHERE codigo LIKE 'PRB%'", {}),
+        ]
+    )
+
+
+def _datos_base() -> str:
+    """Partidas ficticias (una con crédito vigente de $ 100.000) y un proveedor inscripto."""
+    ahora = datetime.now(UTC)
+    pid = str(uuid.uuid4())
+    sentencias: list[tuple[str, dict[str, Any]]] = [
+        (
+            "INSERT INTO contabilidad.partida (codigo, descripcion, tipo, activo, origen, "
+            "actualizado_en, actualizado_por) "
+            "VALUES (:c, :d, 'gasto', true, 'PRUEBA', :t, 'PRUEBA')",
+            {"c": codigo, "d": f"PRUEBA-Gasto partida {codigo[-1]}", "t": ahora},
+        )
+        for codigo in (PARTIDA, PARTIDA_SIN_CREDITO)
+    ]
+    sentencias += [
+        (
+            "INSERT INTO presupuesto.ejecucion_historica (partida_codigo, anio, credito_inicial, "
+            "credito_vigente, devengado, pagado, origen) VALUES (:c, :a, 100000, 100000, 0, 0, "
+            "'PRUEBA')",
+            {"c": PARTIDA, "a": ANIO},
+        ),
+        (
+            "INSERT INTO proveedores.proveedor (id, cuit, razon_social, nombre_fantasia, "
+            "domicilio_fiscal, localidad, provincia, codigo_postal, telefono, email, "
+            "condicion_iva, ingresos_brutos, estado, motivo_estado, presentada_en, "
+            "actualizado_en, enlace_hash, enlace_vence_en) VALUES (:id, '30999999991', "
+            "'PRUEBA-Gasto Proveedor', '', 'Calle Ficticia 1', 'Rivadavia', 'San Juan', '5400', "
+            "'000', 'gasto@prueba.test', 'responsable_inscripto', '000', 'inscripto', '', :t, :t, "
+            ":hash, :vence)",
+            {
+                "id": pid,
+                "t": ahora,
+                "hash": uuid.uuid4().hex + uuid.uuid4().hex,
+                "vence": ahora + timedelta(days=1),
+            },
+        ),
+    ]
+    _sql(sentencias)
+    return pid
+
+
+@pytest.fixture
+def cliente() -> Iterator[TestClient]:
+    _limpiar()
+    app = crear_app(CFG)
+    app.dependency_overrides[get_verificador] = lambda: verificador_de_prueba(CFG)
+    with TestClient(app) as c:
+        yield c
+    _limpiar()
+
+
+def _pase(c: TestClient, exp_id: str, desde: str, hacia: str) -> None:
+    r = c.post(
+        f"{EXP}/{exp_id}/pases",
+        json={"hacia_oficina": OFICINAS[hacia], "texto": "PRUEBA-Pasen a sus efectos.", "fojas": 1},
+        headers=_de(desde),
+    )
+    assert r.status_code == 201, r.text
+    pase = r.json()["pase_pendiente"]["id"]
+    r = c.post(f"{EXP}/{exp_id}/pases/{pase}/recibir", headers=_de(hacia))
+    assert r.status_code == 200, r.text
+
+
+def _pedido_adjudicado(c: TestClient, numero: int) -> tuple[str, str]:
+    """Expediente ZZZ con un pedido de 50 × $ 1.000 adjudicado y el expediente en Contaduría."""
+    proveedor = _datos_base() if numero == 99971 else None
+    if proveedor is None:
+        proveedor = _sql([("SELECT id FROM proveedores.proveedor WHERE cuit = '30999999991'", {})])[
+            0
+        ][0][0]
+    if numero == 99971:
+        r = c.post(
+            f"{CONFIG}/oficinas", json={"codigo": "PRBA", "nombre": "PRUEBA-Pide"}, headers=_mesa()
+        )
+        assert r.status_code == 201, r.text
+        for quien, oficina in OFICINAS.items():
+            r = c.post(
+                f"{CONFIG}/integrantes",
+                json={
+                    "oficina_codigo": oficina,
+                    "email": f"{quien}@prueba.test",
+                    "nombre": f"PRUEBA {quien}",
+                },
+                headers=_mesa(),
+            )
+            assert r.status_code == 201, r.text
+    r = c.post(
+        EXP,
+        json={
+            "numero": numero,
+            "letra": "ZZZ",
+            "anio": ANIO,
+            "asunto": "PRUEBA-Compra de insumos ficticios",
+            "fecha_caratula": f"{ANIO}-01-02",
+            "oficina_iniciadora": "PRBA",
+        },
+        headers=_mesa(),
+    )
+    assert r.status_code == 201, r.text
+    exp_id = r.json()["id"]
+    r = c.post(
+        f"{COMPRAS}/pedidos",
+        json={"expediente_id": exp_id, "oficina_destino": "PRBA"},
+        headers=_de("pide"),
+    )
+    assert r.status_code == 201, r.text
+    url = f"{COMPRAS}/pedidos/{r.json()['id']}"
+    r = c.post(
+        f"{url}/items",
+        json={"descripcion": "Azúcar", "cantidad": "50", "unidad": "Kilogramo"},
+        headers=_de("pide"),
+    )
+    item = r.json()["items"][0]["id"]
+    assert c.post(f"{url}/confirmar", json={"fojas": 1}, headers=_de("pide")).status_code == 200
+    _pase(c, exp_id, "pide", "compras")
+    r = c.post(
+        f"{url}/presupuestos",
+        json={"proveedor_id": str(proveedor), "fecha": f"{ANIO}-01-03", "precios": {item: "1000"}},
+        headers=_de("compras"),
+    )
+    assert r.status_code == 201, r.text
+    r = c.post(f"{url}/adjudicar", json={"elecciones": {}, "fojas": 1}, headers=_de("compras"))
+    assert r.status_code == 200 and r.json()["total_adjudicado"] == "50000.00", r.text
+    _pase(c, exp_id, "compras", "conta")
+    return exp_id, url.rsplit("/", 1)[1]
+
+
+def _forma(c: TestClient) -> str:
+    formas = c.get(f"{API}/formas?activas=true", headers=_de("conta")).json()
+    return next(f["id"] for f in formas if f["nombre"] == "Compra Directa General")
+
+
+def test_circuito_preventiva_a_decreto(cliente: TestClient) -> None:
+    exp_id, pedido = _pedido_adjudicado(cliente, 99971)
+    url = f"{API}/pedidos/{pedido}"
+    forma = _forma(cliente)
+    linea = [{"partida": PARTIDA, "importe": "50.000,00"}]
+
+    e = cliente.get(url, headers=_de("conta")).json()
+    assert e["paso"] == "preventiva" and e["acciones"]["preventiva"] is True
+    assert e["total_adjudicado"] == "50000.00"
+    assert e["proveedores"] == [{"nombre": "PRUEBA-Gasto Proveedor", "total": "50000.00"}]
+    # Otra oficina no hace la preventiva; Hacienda tampoco la factibilidad antes de tiempo.
+    cuerpo = {"forma_id": forma, "lineas": linea, "fojas": 1}
+    assert cliente.post(f"{url}/preventiva", json=cuerpo, headers=_de("auditor")).status_code == 403
+    assert cliente.post(f"{url}/factibilidad", json={}, headers=_de("hacienda")).status_code == 403
+
+    # Saldo = crédito vigente − lo afectado antes − preventivas. Lo afectado lo carga Contaduría.
+    afectado = f"{API}/saldos/{PARTIDA}/afectado"
+    assert (
+        cliente.put(afectado, json={"anio": ANIO, "importe": "1"}, headers=_de("pide")).status_code
+        == 403
+    )
+    r = cliente.put(afectado, json={"anio": ANIO, "importe": "60.000"}, headers=_de("conta"))
+    assert r.status_code == 200 and r.json()["saldo"] == "40000.00", r.text
+    r = cliente.post(f"{url}/preventiva", json=cuerpo, headers=_de("conta"))
+    assert r.status_code == 422 and "saldo suficiente" in r.json()["mensaje"]
+    r = cliente.put(afectado, json={"anio": ANIO, "importe": "30.000,00"}, headers=_de("conta"))
+    assert r.json()["saldo"] == "70000.00"
+
+    # Los importes tienen que sumar lo adjudicado y la partida tener crédito cargado.
+    mal = {**cuerpo, "lineas": [{"partida": PARTIDA, "importe": "49.999,99"}]}
+    r = cliente.post(f"{url}/preventiva", json=mal, headers=_de("conta"))
+    assert r.status_code == 422 and "tienen que coincidir" in r.json()["mensaje"]
+    sin_credito = {**cuerpo, "lineas": [{"partida": PARTIDA_SIN_CREDITO, "importe": "50000"}]}
+    r = cliente.post(f"{url}/preventiva", json=sin_credito, headers=_de("conta"))
+    assert r.status_code == 422 and "crédito vigente" in r.json()["mensaje"]
+
+    # Contaduría sigue la numeración que trae (por ejemplo, desde la 3007).
+    previo = cliente.get(f"{API}/numeracion?anio={ANIO}", headers=_de("conta")).json()
+    proximo = max(previo["preventiva"], 3007)
+    r = cliente.put(
+        f"{API}/numeracion",
+        json={"tipo": "preventiva", "anio": ANIO, "proximo": proximo},
+        headers=_de("conta"),
+    )
+    assert r.status_code == 200 and r.json()["preventiva"] == proximo, r.text
+    r = cliente.put(
+        f"{API}/numeracion",
+        json={"tipo": "intervencion", "anio": ANIO, "proximo": 7301},
+        headers=_de("conta"),
+    )
+    assert r.status_code == 403  # la de intervenciones la fija Auditoría
+
+    assert (
+        cliente.post(
+            f"{url}/preventiva", json={**cuerpo, "fojas": 0}, headers=_de("conta")
+        ).status_code
+        == 422
+    )
+    r = cliente.post(f"{url}/preventiva", json=cuerpo, headers=_de("conta"))
+    assert r.status_code == 200, r.text
+    e = r.json()
+    assert e["preventiva"]["numero"] == proximo and e["paso"] == "factibilidad"
+    assert e["preventiva"]["lineas"][0]["saldo_previo"] == "70000.00"
+    saldo = next(
+        s
+        for s in cliente.get(f"{API}/saldos", headers=_de("conta")).json()
+        if s["partida"] == PARTIDA
+    )
+    assert (saldo["preventivas"], saldo["saldo"]) == ("50000.00", "20000.00")
+    act = cliente.get(f"{EXP}/{exp_id}", headers=_de("conta")).json()["actuaciones"][-1]
+    assert f"imputación preventiva n.º {proximo}/{ANIO}" in act["texto"]
+    assert "Compra Directa General" in act["texto"] and "$ 50.000,00" in act["texto"]
+    assert cliente.post(f"{url}/preventiva", json=cuerpo, headers=_de("conta")).status_code == 422
+
+    # Hacienda: factibilidad financiera (sobre la misma hoja: 0 fojas).
+    _pase(cliente, exp_id, "conta", "hacienda")
+    r = cliente.post(f"{url}/factibilidad", json={"fojas": 0}, headers=_de("hacienda"))
+    assert r.status_code == 200 and r.json()["paso"] == "intervencion", r.text
+
+    # Auditoría: una intervención observada vuelve a pedir intervención.
+    _pase(cliente, exp_id, "hacienda", "auditor")
+    base = {"resultado": "observada", "observaciones": "", "fojas": 1}
+    r = cliente.post(f"{url}/intervencion", json=base, headers=_de("auditor"))
+    assert r.status_code == 422  # sin observaciones
+    base["observaciones"] = "PRUEBA-Falta la constancia de ARCA del proveedor."
+    r = cliente.post(f"{url}/intervencion", json=base, headers=_de("auditor"))
+    assert r.status_code == 200 and r.json()["paso"] == "intervencion", r.text
+    primera = r.json()["intervenciones"][0]["numero"]
+    base = {
+        "resultado": "favorable_salvedades",
+        "observaciones": "PRUEBA-Hacienda debe emitir la factibilidad conforme a la ley.",
+        "fojas": 1,
+    }
+    r = cliente.post(f"{url}/intervencion", json=base, headers=_de("auditor"))
+    assert r.status_code == 200 and r.json()["paso"] == "dictamen", r.text
+    assert r.json()["intervenciones"][1]["numero"] == primera + 1
+    assert r.json()["intervenciones"][1]["resultado_etiqueta"] == "Favorable, con salvedades"
+
+    # Asesoría Letrada: dictamen conforme.
+    _pase(cliente, exp_id, "auditor", "legal")
+    dic = {"conforme": True, "texto": "PRUEBA-Conforme la normativa de compra directa.", "fojas": 1}
+    assert cliente.post(f"{url}/dictamen", json=dic, headers=_de("conta")).status_code == 403
+    r = cliente.post(f"{url}/dictamen", json=dic, headers=_de("legal"))
+    assert r.status_code == 200 and r.json()["paso"] == "decreto", r.text
+
+    # Intendencia registra el decreto con el número que le dio el registro de decretos.
+    _pase(cliente, exp_id, "legal", "intendencia")
+    futuro = (HOY + timedelta(days=1)).isoformat()
+    r = cliente.post(
+        f"{url}/decreto",
+        json={"numero": 3462, "fecha": futuro, "fojas": 1},
+        headers=_de("intendencia"),
+    )
+    assert r.status_code == 422
+    r = cliente.post(
+        f"{url}/decreto",
+        json={"numero": 999462, "fecha": HOY.isoformat(), "fojas": 1},
+        headers=_de("intendencia"),
+    )
+    assert r.status_code == 200, r.text
+    fin = r.json()
+    assert fin["paso"] == "autorizado" and fin["decreto"]["numero"] == 999462
+    assert "a favor de PRUEBA-Gasto Proveedor por $ 50.000,00" in fin["decreto"]["texto"]
+    d = cliente.get(f"{EXP}/{exp_id}", headers=_de("intendencia")).json()
+    assert d["expediente"]["ultimo_folio"] == 13
+    # Fojas: pedido 1, pase 1, cuadro 1, pase 1, preventiva 1, pase 1, (factibilidad 0), pase 1,
+    # intervención 1 + 1, pase 1, dictamen 1, pase 1, decreto 1 = 13.
+
+    # Con el decreto, la preventiva ya no se anula.
+    _pase(cliente, exp_id, "intendencia", "conta")
+    r = cliente.post(
+        f"{url}/anular", json={"motivo": "PRUEBA-Ya no se compra."}, headers=_de("conta")
+    )
+    assert r.status_code == 422
+
+
+def test_anular_libera_saldo_y_visibilidad(cliente: TestClient) -> None:
+    _, pedido = _pedido_adjudicado(cliente, 99971)
+    url = f"{API}/pedidos/{pedido}"
+    cuerpo = {
+        "forma_id": _forma(cliente),
+        "lineas": [{"partida": PARTIDA, "importe": "50000"}],
+        "fojas": 1,
+    }
+    assert cliente.post(f"{url}/preventiva", json=cuerpo, headers=_de("conta")).status_code == 200
+
+    # Un segundo pedido no tiene saldo: quedan $ 50.000 y pide otros $ 50.000... sí alcanza;
+    # con lo afectado antes en $ 10.000 ya no.
+    r = cliente.put(
+        f"{API}/saldos/{PARTIDA}/afectado",
+        json={"anio": ANIO, "importe": "10000"},
+        headers=_de("conta"),
+    )
+    assert r.json()["saldo"] == "40000.00"
+    otro_exp, otro = _pedido_adjudicado(cliente, 99972)
+    r = cliente.post(f"{API}/pedidos/{otro}/preventiva", json=cuerpo, headers=_de("conta"))
+    assert r.status_code == 422 and "saldo suficiente" in r.json()["mensaje"]
+
+    # Anular (con motivo) libera el saldo y deja constancia; el pedido puede tener otra.
+    r = cliente.post(f"{url}/anular", json={"motivo": "corto"}, headers=_de("conta"))
+    assert r.status_code == 422
+    r = cliente.post(
+        f"{url}/anular", json={"motivo": "PRUEBA-Se cambia la partida."}, headers=_de("conta")
+    )
+    assert r.status_code == 200 and r.json()["paso"] == "preventiva", r.text
+    assert len(r.json()["anuladas"]) == 1
+    r = cliente.post(f"{API}/pedidos/{otro}/preventiva", json=cuerpo, headers=_de("conta"))
+    assert r.status_code == 200, r.text
+
+    # Con la preventiva vigente, Compras no puede reabrir el cuadro.
+    _pase(cliente, otro_exp, "conta", "compras")
+    r = cliente.post(
+        f"{COMPRAS}/pedidos/{otro}/reabrir",
+        json={"motivo": "PRUEBA-Corregir un precio"},
+        headers=_de("compras"),
+    )
+    assert r.status_code == 422 and "anularla primero" in r.json()["mensaje"]
+
+    # Quien no integra oficinas no ve nada; una oficina por la que no pasó, tampoco.
+    nadie = _token(["usuario"], "nadie-prueba", "nadie@prueba.test")
+    assert cliente.get(url, headers=nadie).status_code == 403
+    assert cliente.get(url, headers=_de("legal")).status_code == 404
+    assert cliente.get(url, headers=_admin()).status_code == 200
+    filas = cliente.get(f"{API}/preventivas", headers=_de("conta")).json()
+    assert {f["paso_etiqueta"] for f in filas} >= {"Anulada"}
+
+    # La configuración la cambia solo un administrador.
+    conf = {
+        "oficina_contaduria": "CONT",
+        "oficina_hacienda": "SHAC",
+        "oficina_auditoria": "AUD",
+        "oficina_legal": "LEG",
+        "oficina_intendencia": "INT",
+    }
+    assert cliente.put(f"{API}/configuracion", json=conf, headers=_de("conta")).status_code == 403
+    r = cliente.put(
+        f"{API}/configuracion", json={**conf, "oficina_legal": "NOEXISTE"}, headers=_admin()
+    )
+    assert r.status_code == 422
+    assert cliente.put(f"{API}/configuracion", json=conf, headers=_admin()).status_code == 200
+    r = cliente.post(f"{API}/formas", json={"nombre": "PRUEBA-Licitación"}, headers=_de("conta"))
+    assert r.status_code == 403
+    r = cliente.post(f"{API}/formas", json={"nombre": "PRUEBA-Licitación"}, headers=_admin())
+    assert r.status_code == 201
+    assert (
+        cliente.post(
+            f"{API}/formas", json={"nombre": "PRUEBA-Licitación"}, headers=_admin()
+        ).status_code
+        == 409
+    )

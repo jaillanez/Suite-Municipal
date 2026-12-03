@@ -194,3 +194,30 @@ Etapa 7 del circuito del expediente de compra. Código en `modules/compras`; pan
   administrador.
 - Pendiente de la norma 3322/2022: montos por tipo de compra y mínimo de presupuestos.
 
+## Gasto: preventiva, intervenciones y decreto
+
+Etapa 8 del circuito del expediente de compra. Código en `modules/gasto`; pantallas en
+`app/(privado)/gasto` y la sección «Autorización del gasto» del pedido adjudicado.
+
+- Esquema `gasto`: `configuracion` (una fila: qué oficina hace cada paso; por defecto `CONT`,
+  `SHAC`, `AUD`, `LEG` e `INT`), `forma_contratacion`, `numerador` (por tipo y año: preventiva e
+  intervención), `afectado_previo` (por partida y año), `preventiva`, `linea_preventiva` (partida,
+  saldo al emitir e importe), `intervencion`, `dictamen` y `decreto`. Líneas, intervenciones,
+  dictámenes y decretos solo se insertan (no se modifican ni se borran).
+- **Pasos**: preventiva (Contaduría) → factibilidad financiera (Hacienda) → intervención
+  preventiva (Auditoría) → dictamen (Asesoría Letrada) → decreto (Intendencia). Cada paso lo hace
+  la oficina configurada mientras tiene el expediente recibido, y se agrega como actuación foliada.
+  La factibilidad admite 0 fojas porque va sobre la hoja de la preventiva. Una intervención
+  observada vuelve el trámite a Auditoría; un dictamen «no corresponde» deja el paso en Asesoría.
+- **Saldo de la partida**: crédito vigente del año (`presupuesto.ejecucion_historica`) − lo
+  afectado antes del sistema (lo carga Contaduría) − preventivas vigentes. Se controla con un
+  bloqueo por partida (`pg_advisory_xact_lock`) para que dos preventivas simultáneas no pasen el
+  saldo. Las líneas tienen que sumar exactamente el total adjudicado del pedido.
+- **Numeración**: preventivas e intervenciones correlativas por año; Contaduría y Auditoría pueden
+  fijar el próximo número para seguir la numeración que usan hoy (nunca por debajo de uno ya usado).
+  El número de decreto lo escribe Intendencia (lo da el registro de decretos).
+- **Anulación**: Contaduría anula con motivo antes del decreto; libera el saldo y deja una
+  constancia sin fojas. Compras no puede reabrir un cuadro con preventiva vigente.
+- Pendiente: qué es la «Cuenta 617301-0032» de la preventiva real y los montos de la norma
+  3322/2022.
+
