@@ -219,6 +219,35 @@ Cuando el expediente llega a la oficina de Compras y lo recibe, en el pedido apa
 En **Compras → Configuración** se elige cuál es la oficina de Compras y cuántos presupuestos como
 máximo lleva un cuadro comparativo (de 1 a 12).
 
+## Gasto
+
+Cuando Compras adjudica el pedido, en el pedido aparece la sección **Autorización del gasto** con
+los cinco pasos. Cada oficina ve el botón de su paso cuando tiene el expediente recibido; al
+terminar, le da el pase a la oficina siguiente. El menú **Gasto** muestra las preventivas del año.
+
+1. **Contaduría: Emitir preventiva.** Elegí la forma de contratación, la partida (se ve su saldo)
+   y el importe. Con **Agregar otra partida** se reparte en varias; los importes tienen que sumar lo
+   adjudicado. Indicá las fojas. Si la partida no tiene saldo, el sistema no deja emitirla.
+2. **Hacienda: Dar factibilidad financiera.** Por defecto 0 fojas, porque va sobre la misma hoja
+   de la preventiva.
+3. **Auditoría: Registrar intervención.** Dictamen favorable, favorable con salvedades u
+   observada. Si no es favorable, las observaciones son obligatorias. Si está observada, se corrige
+   y se le vuelve a dar pase a Auditoría para una nueva intervención.
+4. **Asesoría Letrada: Registrar dictamen.** Si corresponde o no continuar, y el texto.
+5. **Intendencia: Registrar decreto.** Número del registro de decretos y fecha. Con eso el gasto
+   queda autorizado.
+
+**Anular preventiva** (Contaduría, antes del decreto): con un motivo; libera el saldo y después se
+puede emitir otra.
+
+### Saldos y configuración
+
+- **Gasto → Saldos por partida**: Contaduría carga una vez por partida lo que ya tenía afectado en
+  su sistema anterior; el saldo se calcula solo.
+- **Gasto → Configuración**: Contaduría y Auditoría fijan el próximo número de preventiva o de
+  intervención para seguir su numeración. Los administradores eligen qué oficina hace cada paso y
+  las formas de contratación.
+
 ## Salir
 
 Botón **Salir**, arriba a la derecha. Cierra la sesión en este sistema y en el ingreso único.

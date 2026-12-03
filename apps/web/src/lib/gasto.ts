@@ -1,0 +1,209 @@
+/** Tipos de la API de autorización del gasto y funciones puras (se prueban sin servidor). */
+
+export type PasoGasto = 'preventiva' | 'factibilidad' | 'intervencion' | 'dictamen' | 'decreto' | 'autorizado';
+
+export interface AccesoGastoApi {
+  participa: boolean;
+  anio: number;
+  oficina_contaduria: string;
+  oficina_hacienda: string;
+  oficina_auditoria: string;
+  oficina_legal: string;
+  oficina_intendencia: string;
+  es_contaduria: boolean;
+  es_auditoria: boolean;
+  configura: boolean;
+}
+
+export interface FormaApi {
+  id: string;
+  nombre: string;
+  activa: boolean;
+}
+
+export interface NumeracionApi {
+  anio: number;
+  preventiva: number;
+  intervencion: number;
+}
+
+export interface SaldoApi {
+  partida: string;
+  partida_formateada: string;
+  descripcion: string;
+  credito_vigente: string;
+  afectado_previo: string;
+  preventivas: string;
+  saldo: string;
+}
+
+export interface LineaPreventivaApi {
+  partida: string;
+  partida_formateada: string;
+  descripcion: string;
+  saldo_previo: string;
+  importe: string;
+}
+
+export interface PreventivaApi {
+  id: string;
+  numero: number;
+  anio: number;
+  fecha: string;
+  forma_contratacion: string;
+  importe: string;
+  creada_por: string;
+  factibilidad_por: string | null;
+  factibilidad_en: string | null;
+  anulada: boolean;
+  motivo_anulacion: string;
+  anulada_por: string | null;
+  lineas: LineaPreventivaApi[];
+}
+
+export interface IntervencionApi {
+  numero: number;
+  anio: number;
+  fecha: string;
+  resultado: 'favorable' | 'favorable_salvedades' | 'observada';
+  resultado_etiqueta: string;
+  observaciones: string;
+  creada_por: string;
+}
+
+export interface DictamenApi {
+  fecha: string;
+  conforme: boolean;
+  texto: string;
+  creado_por: string;
+}
+
+export interface DecretoApi {
+  numero: number;
+  anio: number;
+  fecha: string;
+  texto: string;
+  creado_por: string;
+}
+
+export interface EstadoGastoApi {
+  pedido_id: string;
+  pedido: string;
+  expediente_id: string;
+  expediente: string;
+  asunto: string;
+  oficina_solicitante: string;
+  adjudicado: boolean;
+  total_adjudicado: string;
+  proveedores: { nombre: string; total: string }[];
+  paso: PasoGasto;
+  paso_etiqueta: string;
+  preventiva: PreventivaApi | null;
+  anuladas: PreventivaApi[];
+  intervenciones: IntervencionApi[];
+  dictamenes: DictamenApi[];
+  decreto: DecretoApi | null;
+  acciones: {
+    preventiva: boolean;
+    anular: boolean;
+    factibilidad: boolean;
+    intervencion: boolean;
+    dictamen: boolean;
+    decreto: boolean;
+  };
+}
+
+export interface FilaPreventivaApi {
+  pedido_id: string;
+  numero: number;
+  anio: number;
+  fecha: string;
+  expediente: string;
+  asunto: string;
+  importe: string;
+  anulada: boolean;
+  paso: PasoGasto;
+  paso_etiqueta: string;
+}
+
+/** Los cinco pasos, en orden, con la oficina que los hace (para la línea de tiempo). */
+export const PASOS: {
+  paso: Exclude<PasoGasto, 'autorizado'>;
+  titulo: string;
+  oficina: keyof AccesoGastoApi;
+}[] = [
+  {
+    paso: 'preventiva',
+    titulo: 'Imputación preventiva',
+    oficina: 'oficina_contaduria',
+  },
+  {
+    paso: 'factibilidad',
+    titulo: 'Factibilidad financiera',
+    oficina: 'oficina_hacienda',
+  },
+  {
+    paso: 'intervencion',
+    titulo: 'Intervención preventiva',
+    oficina: 'oficina_auditoria',
+  },
+  { paso: 'dictamen', titulo: 'Dictamen', oficina: 'oficina_legal' },
+  { paso: 'decreto', titulo: 'Decreto', oficina: 'oficina_intendencia' },
+];
+
+const ORDEN: PasoGasto[] = ['preventiva', 'factibilidad', 'intervencion', 'dictamen', 'decreto', 'autorizado'];
+
+/** Estado de cada paso respecto del paso actual. */
+export function estadoPaso(paso: PasoGasto, actual: PasoGasto): 'hecho' | 'actual' | 'pendiente' {
+  const a = ORDEN.indexOf(actual);
+  const p = ORDEN.indexOf(paso);
+  if (p < a) return 'hecho';
+  return p === a ? 'actual' : 'pendiente';
+}
+
+/** Suma de importes escritos en formato argentino («1.234,56»), en centavos, sin coma flotante.
+ *  Devuelve null si alguno no se entiende. */
+export function centavos(valor: string): number | null {
+  let limpio = valor.trim().replace(/\s|\$/g, '');
+  if (!limpio) return null;
+  if (limpio.includes(',')) limpio = limpio.replace(/\./g, '').replace(',', '.');
+  else if (/^\d{1,3}(\.\d{3})+$/.test(limpio)) limpio = limpio.replace(/\./g, '');
+  if (!/^\d+(\.\d{1,2})?$/.test(limpio)) return null;
+  const [entero = '0', dec = ''] = limpio.split('.');
+  return Number(entero) * 100 + Number(`${dec}00`.slice(0, 2));
+}
+
+/** `"1123303.74"` → `"1123303,74"`, para precargar un campo de importe. */
+export function importeParaCampo(valor: string): string {
+  return valor.replace('.', ',');
+}
+
+export const RESULTADOS: {
+  valor: IntervencionApi['resultado'];
+  etiqueta: string;
+}[] = [
+  { valor: 'favorable', etiqueta: 'Favorable' },
+  { valor: 'favorable_salvedades', etiqueta: 'Favorable, con salvedades' },
+  { valor: 'observada', etiqueta: 'Observada (no favorable)' },
+];
+
+/** Qué oficina hace cada paso (configuración). */
+export const PASOS_OFICINA: {
+  campo: 'oficina_contaduria' | 'oficina_hacienda' | 'oficina_auditoria' | 'oficina_legal' | 'oficina_intendencia';
+  etiqueta: string;
+}[] = [
+  {
+    campo: 'oficina_contaduria',
+    etiqueta: 'Imputación preventiva (Contaduría)',
+  },
+  {
+    campo: 'oficina_hacienda',
+    etiqueta: 'Factibilidad financiera (Secretaría de Hacienda)',
+  },
+  {
+    campo: 'oficina_auditoria',
+    etiqueta: 'Intervención preventiva (Auditoría)',
+  },
+  { campo: 'oficina_legal', etiqueta: 'Dictamen (Asesoría Letrada)' },
+  { campo: 'oficina_intendencia', etiqueta: 'Decreto (Intendencia)' },
+];

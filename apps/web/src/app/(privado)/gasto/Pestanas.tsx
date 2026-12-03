@@ -1,0 +1,31 @@
+'use client';
+
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+
+export function Pestanas({ configuracion }: { configuracion: boolean }) {
+  const ruta = usePathname();
+  const pestanas = [
+    { ruta: '/gasto', etiqueta: 'Preventivas', activa: ruta === '/gasto' },
+    { ruta: '/gasto/saldos', etiqueta: 'Saldos por partida', activa: ruta === '/gasto/saldos' },
+    ...(configuracion
+      ? [{ ruta: '/gasto/configuracion', etiqueta: 'Configuración', activa: ruta === '/gasto/configuracion' }]
+      : []),
+  ];
+  return (
+    <nav aria-label="Secciones del gasto" className="mt-4 flex flex-wrap gap-2 border-b border-borde pb-3">
+      {pestanas.map((p) => (
+        <Link
+          key={p.ruta}
+          href={p.ruta}
+          aria-current={p.activa ? 'page' : undefined}
+          className={`rounded-full border px-3 py-1 text-sm ${
+            p.activa ? 'border-marca-600 bg-marca-50 font-medium text-marca-700' : 'border-borde bg-white'
+          }`}
+        >
+          {p.etiqueta}
+        </Link>
+      ))}
+    </nav>
+  );
+}
