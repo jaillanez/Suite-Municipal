@@ -340,6 +340,15 @@ transferencias entre cuentas del municipio.
 4. Cuando todo está conciliado y el libro coincide con el banco, **Cerrar conciliación** e imprimir.
    Los cheques no debitados y depósitos en tránsito quedan como partidas pendientes.
 
+**Asientos propuestos**: al final de cada conciliación, un asiento por cada movimiento del libro del
+período, con Debe y Haber. Para que salgan con sus cuentas, primero se vinculan en **Tesorería →
+Configuración → Cuentas contables → Vincular cuentas contables** (lo hacen Tesorería, Contaduría o
+un administrador): la cuenta patrimonial de cada cuenta bancaria (por ejemplo, «1.1.1.02 Banco San
+Juan cta. cte.»), la de cada tipo de movimiento (por ejemplo, el débito del banco a «Gastos
+bancarios») y la de cada retención. Las cuentas para elegir son las que se cargan en
+**Contabilidad → Cuentas patrimoniales**. Si falta un vínculo, el asiento lo dice en amarillo. Es
+una propuesta para pasar al sistema contable: todavía no hay libro diario.
+
 ## Salir
 
 Botón **Salir**, arriba a la derecha. Cierra la sesión en este sistema y en el ingreso único.

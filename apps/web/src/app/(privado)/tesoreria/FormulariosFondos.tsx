@@ -12,6 +12,8 @@ import {
   type MovimientoApi,
   type OpcionTipoApi,
   type RenglonApi,
+  type VinculosApi,
+  porGrupo,
 } from '@/lib/bancos';
 import { fechaCalendario } from '@/lib/fechas';
 import { centavos } from '@/lib/gasto';
@@ -36,6 +38,7 @@ import {
   editarSaldos,
   fijarRecibo,
   fijarTolerancia,
+  guardarVinculos,
   guardarCaja,
   guardarConcepto,
   importarRenglones,
@@ -292,6 +295,55 @@ export function Tolerancia({ dias }: { dias: number }) {
         defaultValue={String(dias)}
         className={`${CLASE_CAMPO} max-w-32`}
       />
+    </Accion>
+  );
+}
+
+export function VincularCuentasContables({ vinculos }: { vinculos: VinculosApi }) {
+  return (
+    <Accion
+      accion={guardarVinculos}
+      ocultos={{}}
+      texto="Vincular cuentas contables"
+      titulo="Cuentas contables de bancos, movimientos y retenciones"
+      descripcion="Elegí la cuenta patrimonial de cada cuenta bancaria, la contrapartida de cada tipo de movimiento y la cuenta de cada retención. Con esto la conciliación propone los asientos. «Sin vincular» deja la fila vacía."
+      textoConfirmar="Guardar"
+      variante="principal"
+      ancho="48rem"
+    >
+      {porGrupo(vinculos.filas).map(([grupo, filas]) => (
+        <fieldset key={grupo} className="mt-4">
+          <legend className="text-sm font-semibold">{grupo}</legend>
+          {filas.map((f, i) => {
+            const idCampo = `vc-${grupo.length}-${i}`;
+            return (
+              <div key={f.clave} className="mt-2 grid gap-1 sm:grid-cols-2 sm:items-center sm:gap-3">
+                <label htmlFor={idCampo} className="text-sm">
+                  {f.nombre}
+                </label>
+                <select
+                  id={idCampo}
+                  name={`vinculo:${f.clave}`}
+                  defaultValue={f.cuenta?.id ?? ''}
+                  className={`${CLASE_CAMPO} sm:mt-0`}
+                >
+                  <option value="">Sin vincular</option>
+                  {f.cuenta && !vinculos.cuentas.some((c) => c.id === f.cuenta?.id) && (
+                    <option value={f.cuenta.id}>
+                      {f.cuenta.codigo} {f.cuenta.nombre} (ya no es imputable o está de baja)
+                    </option>
+                  )}
+                  {vinculos.cuentas.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.codigo} {c.nombre}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            );
+          })}
+        </fieldset>
+      ))}
     </Accion>
   );
 }

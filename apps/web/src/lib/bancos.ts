@@ -11,6 +11,8 @@ export interface AccesoBancosApi {
   ve: boolean;
   opera: boolean;
   administra: boolean;
+  /** Vincula cuentas contables: Tesorería, Contaduría o un administrador. */
+  vincula: boolean;
   tolerancia_dias: number;
   tipos_manuales: OpcionTipoApi[];
   tipos_desde_renglon: Record<'ingreso' | 'egreso', OpcionTipoApi[]>;
@@ -275,4 +277,61 @@ export function fechaValida(texto: string | undefined): string | null {
   if (!texto || !/^\d{4}-\d{2}-\d{2}$/.test(texto)) return null;
   const d = new Date(`${texto}T12:00:00Z`);
   return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== texto ? null : texto;
+}
+
+// --- Vínculos contables y asientos propuestos --------------------------------------------------
+
+export interface CuentaContableApi {
+  id: string;
+  codigo: string;
+  nombre: string;
+}
+
+export interface VinculoApi {
+  /** `banco:<id>`, `tipo:<tipo>` o `retencion:<id>`. */
+  clave: string;
+  grupo: string;
+  nombre: string;
+  cuenta: CuentaContableApi | null;
+}
+
+export interface VinculosApi {
+  filas: VinculoApi[];
+  /** Cuentas patrimoniales imputables y activas, para elegir. */
+  cuentas: CuentaContableApi[];
+  puede_editar: boolean;
+}
+
+export interface LineaAsientoApi {
+  que: string;
+  /** «1.1.1.02 Banco San Juan cta. cte.»; null si falta vincular. */
+  cuenta: string | null;
+  debe: string;
+  haber: string;
+}
+
+export interface AsientoApi {
+  movimiento_id: string;
+  fecha: string;
+  concepto: string;
+  tipo: string;
+  conciliado: boolean;
+  completo: boolean;
+  balanceado: boolean;
+  debe: string;
+  haber: string;
+  lineas: LineaAsientoApi[];
+}
+
+export interface AsientosApi {
+  asientos: AsientoApi[];
+  sin_asiento: string[];
+  faltan: string[];
+}
+
+/** Agrupa las filas en el orden en que llegan (cuentas bancarias, movimientos, retenciones). */
+export function porGrupo(filas: VinculoApi[]): [string, VinculoApi[]][] {
+  const grupos = new Map<string, VinculoApi[]>();
+  for (const f of filas) grupos.set(f.grupo, [...(grupos.get(f.grupo) ?? []), f]);
+  return [...grupos.entries()];
 }

@@ -99,6 +99,25 @@ export async function fijarTolerancia(_a: EstadoAccion | null, datos: FormData):
   );
 }
 
+export async function guardarVinculos(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const vinculos: { clave: string; cuenta_id: string | null }[] = [];
+  for (const [campo, valor] of datos.entries()) {
+    if (!campo.startsWith('vinculo:')) continue;
+    const cuenta = String(valor).trim();
+    vinculos.push({ clave: campo.slice('vinculo:'.length), cuenta_id: cuenta || null });
+  }
+  return ejecutar<{ cambiados: number }>(
+    `${BANCOS}/vinculos-contables`,
+    'PUT',
+    { vinculos },
+    (r) =>
+      r.cambiados === 0
+        ? 'No había cambios para guardar.'
+        : `Se guardaron las cuentas contables (${r.cambiados} cambio${r.cambiados === 1 ? '' : 's'}).`,
+    'No pudimos guardar las cuentas contables.',
+  );
+}
+
 // --- Conciliación ------------------------------------------------------------------------------
 
 const ext = (datos: FormData) => `${BANCOS}/conciliaciones/${id(datos, 'extracto')}`;

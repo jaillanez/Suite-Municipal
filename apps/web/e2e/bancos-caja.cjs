@@ -50,6 +50,14 @@ const CUENTA_B = `${BANCO_B} n.º 700002/2`;
 const CAJA = 'PRUEBA-E2E Caja 1';
 const CONCEPTOS = ['PRUEBA-E2E Tasa de comercio', 'PRUEBA-E2E Derecho de cementerio'];
 const CAPTURAS = path.join(__dirname, 'resultados');
+const CUENTAS_CONTABLES = [
+  ['PRUEBA-E2E-1.1.1.02', 'Banco San Juan cta. cte.'],
+  ['PRUEBA-E2E-1.1.1.03', 'BBVA cta. cte.'],
+  ['PRUEBA-E2E-1.1.2', 'Valores a depositar'],
+  ['PRUEBA-E2E-4.1', 'Intereses ganados'],
+  ['PRUEBA-E2E-5.1', 'Gastos bancarios'],
+];
+const contable = (i) => `${CUENTAS_CONTABLES[i][0]} ${CUENTAS_CONTABLES[i][1]}`;
 fs.mkdirSync(CAPTURAS, { recursive: true });
 let pasos = 0;
 function ok(descripcion) {
@@ -91,8 +99,20 @@ function limpiar() {
   sql(`DELETE FROM caja.sesion WHERE caja_id IN (${cajas})`);
   sql("DELETE FROM caja.caja WHERE nombre LIKE 'PRUEBA-E2E%'");
   sql("DELETE FROM caja.concepto WHERE nombre LIKE 'PRUEBA-E2E%'");
+  sql(
+    'DELETE FROM bancos.vinculo_contable WHERE cuenta_contable_id IN ' +
+      "(SELECT id FROM contabilidad.cuenta WHERE codigo LIKE 'PRUEBA-E2E%') " +
+      `OR clave IN (SELECT 'banco:' || id FROM tesoreria.cuenta WHERE banco LIKE 'PRUEBA-E2E%')`,
+  );
+  sql("DELETE FROM contabilidad.cuenta WHERE codigo LIKE 'PRUEBA-E2E%'");
   sql("DELETE FROM tesoreria.cuenta WHERE banco LIKE 'PRUEBA-E2E%'");
   if (previo) {
+    if (previo.vinculos !== '') {
+      sql(
+        'INSERT INTO bancos.vinculo_contable (clave, cuenta_contable_id, actualizado_en, actualizado_por) ' +
+          `VALUES ${previo.vinculos} ON CONFLICT (clave) DO NOTHING`,
+      );
+    }
     sql(`UPDATE tesoreria.configuracion SET oficina_tesoreria = ${previo.tesoreria} WHERE id = 1`);
     sql(`UPDATE gasto.configuracion SET oficina_contaduria = ${previo.contaduria} WHERE id = 1`);
     sql(`UPDATE bancos.configuracion SET tolerancia_dias = ${previo.tolerancia} WHERE id = 1`);
@@ -110,7 +130,8 @@ function preparar() {
     `SELECT (SELECT count(*) FROM expedientes.oficina WHERE codigo IN (${CODIGOS})) + ` +
       "(SELECT count(*) FROM tesoreria.cuenta WHERE banco LIKE 'PRUEBA-E2E%') + " +
       "(SELECT count(*) FROM caja.caja WHERE nombre LIKE 'PRUEBA-E2E%') + " +
-      "(SELECT count(*) FROM caja.concepto WHERE nombre LIKE 'PRUEBA-E2E%')",
+      "(SELECT count(*) FROM caja.concepto WHERE nombre LIKE 'PRUEBA-E2E%') + " +
+      "(SELECT count(*) FROM contabilidad.cuenta WHERE codigo LIKE 'PRUEBA-E2E%')",
   );
   if (ya !== '0') throw new Error('La base ya tiene datos de prueba PRUEBA-E2E: esta prueba no corre.');
   previo = {
@@ -118,6 +139,11 @@ function preparar() {
     contaduria: sql("SELECT coalesce(quote_literal(oficina_contaduria), 'NULL') FROM gasto.configuracion WHERE id = 1"),
     tolerancia: sql('SELECT tolerancia_dias FROM bancos.configuracion WHERE id = 1'),
     recibo: sql(`SELECT ultimo FROM caja.numerador WHERE tipo = 'recibo' AND anio = ${ANIO}`),
+    // Vínculos de los tipos de movimiento: la prueba los cambia y al final se restauran.
+    vinculos: sql(
+      "SELECT coalesce(string_agg(format('(%L, %L, %L, %L)', clave, cuenta_contable_id, actualizado_en, " +
+        "actualizado_por), ', '), '') FROM bancos.vinculo_contable WHERE clave LIKE 'tipo:%'",
+    ),
   };
   const oficinas = Object.values(OF)
     .map(([c, n]) => `('${c}', '${n}', true, now(), 'PRUEBA-E2E')`)
@@ -132,6 +158,14 @@ function preparar() {
   );
   sql(`UPDATE tesoreria.configuracion SET oficina_tesoreria = '${OF.tesoreria[0]}' WHERE id = 1`);
   sql(`UPDATE gasto.configuracion SET oficina_contaduria = '${OF.conta[0]}' WHERE id = 1`);
+  // Cuentas patrimoniales ficticias (no son las del municipio, que todavía no las cargó).
+  sql(
+    'INSERT INTO contabilidad.cuenta (id, codigo, nombre, padre_id, imputable, activo, actualizado_en, ' +
+      'actualizado_por) VALUES ' +
+      CUENTAS_CONTABLES.map(([c, n]) => `(gen_random_uuid(), '${c}', '${n}', NULL, true, true, now(), 'PRUEBA-E2E')`).join(
+        ', ',
+      ),
+  );
   // Cuentas ficticias (el alta de cuentas ya la recorre tesoreria.cjs).
   sql(
     'INSERT INTO tesoreria.cuenta (id, banco, numero, denominacion, activa, actualizado_en, actualizado_por) VALUES ' +
@@ -432,6 +466,38 @@ async function main() {
     const respuesta = await conta.request.get(`${WEB}/tesoreria/caja`);
     assert.equal(respuesta.status(), 200);
     ok('Contaduría ve bancos, la conciliación cerrada y la caja, sin botones para operar');
+
+    // --- Contaduría vincula las cuentas contables y la conciliación propone los asientos ---
+    await conta.goto(urlConciliacion);
+    const asientos = conta.getByRole('region', { name: 'Asientos propuestos' });
+    await asientos.getByText(/^Falta vincular la cuenta contable de:/).waitFor();
+    await conta.goto(`${WEB}/tesoreria/configuracion`);
+    d = await abrir(conta, 'Vincular cuentas contables', 'Cuentas contables de bancos, movimientos y retenciones');
+    for (const [que, i] of [
+      [CUENTA_A, 0],
+      [CUENTA_B, 1],
+      ['Depósito', 2],
+      ['Crédito del banco', 3],
+      ['Débito del banco', 4],
+    ]) {
+      await d.getByLabel(que, { exact: true }).selectOption({ label: contable(i) });
+    }
+    await confirmar(conta, d, 'Guardar', 'Se guardaron las cuentas contables (5 cambios).');
+    await conta
+      .getByRole('region', { name: 'Cuentas contables' })
+      .getByText(contable(4), { exact: true })
+      .waitFor();
+    await conta.goto(urlConciliacion);
+    await asientos.getByText(contable(4), { exact: true }).waitFor();
+    assert.equal(await asientos.getByText(/^Falta vincular/).count(), 0, 'no falta ningún vínculo');
+    const debito = asientos.getByRole('rowgroup').filter({ hasText: 'Débito del banco' });
+    assert.deepEqual(
+      (await debito.getByRole('row').allInnerTexts()).slice(1).map((t) => t.replace(/\s+/g, ' ').trim()),
+      [`${contable(4)} $ 1.500,00`, `${contable(0)} $ 1.500,00`],
+    );
+    await asientos.getByText(contable(1), { exact: true }).waitFor(); // la transferencia al BBVA
+    await conta.screenshot({ path: path.join(CAPTURAS, 'asientos-propuestos.png'), fullPage: true });
+    ok('Contaduría vincula cuentas contables en Configuración y la conciliación muestra los asientos completos');
 
     // --- Celular ---
     const m = await nueva({ ...devices['iPhone 13'], locale: 'es-AR' });

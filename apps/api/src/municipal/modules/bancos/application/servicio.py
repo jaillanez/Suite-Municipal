@@ -60,6 +60,7 @@ class AccesoBancos:
     ve: bool  # Tesorería, Contaduría, Auditoría o un administrador
     opera: bool  # carga movimientos y concilia: la oficina de Tesorería
     administra: bool  # saldo inicial y tolerancia: Tesorería o un administrador
+    vincula: bool  # cuentas contables (bancos, tipos, retenciones): Tesorería, Contaduría o admin
 
 
 async def acceso(session: AsyncSession, alcance: Alcance) -> AccesoBancos:
@@ -68,6 +69,7 @@ async def acceso(session: AsyncSession, alcance: Alcance) -> AccesoBancos:
         ve=a.administra or a.es_contaduria or a.es_auditoria,
         opera=a.es_tesoreria,
         administra=a.administra,
+        vincula=a.administra or a.es_contaduria,
     )
 
 

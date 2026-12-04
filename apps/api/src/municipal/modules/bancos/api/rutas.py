@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from municipal.modules.bancos.application import conciliacion, servicio
+from municipal.modules.bancos.application import conciliacion, contable, servicio
 from municipal.modules.bancos.application.servicio import NoExiste, SinPermisoBancos
 from municipal.modules.bancos.domain.reglas import (
     ETIQUETA_TIPO,
@@ -73,6 +73,7 @@ class AccesoOut(BaseModel):
     ve: bool
     opera: bool
     administra: bool
+    vincula: bool
     tolerancia_dias: int
     tipos_manuales: list[OpcionOut]
     tipos_desde_renglon: dict[str, list[OpcionOut]]
@@ -90,6 +91,7 @@ async def acceso(alcance: AlcanceDep, session: SessionDep) -> AccesoOut:
         ve=a.ve,
         opera=a.opera,
         administra=a.administra,
+        vincula=a.vincula,
         tolerancia_dias=cfg.tolerancia_dias,
         tipos_manuales=[_opcion(t) for t in TIPOS_MANUALES],
         tipos_desde_renglon={
@@ -698,3 +700,136 @@ async def cerrar(id_extracto: uuid.UUID, alcance: AlcanceDep, session: SessionDe
     except ERRORES as exc:
         raise _error(exc) from exc
     return await _detalle(session, alcance, id_extracto)
+
+
+# --- Vínculos contables y asientos propuestos --------------------------------------------------
+
+
+class CuentaContableOut(BaseModel):
+    id: uuid.UUID
+    codigo: str
+    nombre: str
+
+
+class VinculoOut(BaseModel):
+    clave: str
+    grupo: str
+    nombre: str
+    cuenta: CuentaContableOut | None
+
+
+class VinculosOut(BaseModel):
+    filas: list[VinculoOut]
+    cuentas: list[CuentaContableOut]
+    puede_editar: bool
+
+
+def _cuenta_contable(c: object | None) -> CuentaContableOut | None:
+    if c is None:
+        return None
+    return CuentaContableOut.model_validate(c, from_attributes=True)
+
+
+@router.get("/vinculos-contables", response_model=VinculosOut)
+async def vinculos(alcance: AlcanceDep, session: SessionDep) -> VinculosOut:
+    try:
+        v = await contable.vinculos(session, alcance)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return VinculosOut(
+        filas=[
+            VinculoOut(
+                clave=f.clave, grupo=f.grupo, nombre=f.nombre, cuenta=_cuenta_contable(f.cuenta)
+            )
+            for f in v.filas
+        ],
+        cuentas=[CuentaContableOut.model_validate(c, from_attributes=True) for c in v.cuentas],
+        puede_editar=v.puede_editar,
+    )
+
+
+class VinculoIn(BaseModel):
+    clave: str = Field(max_length=80)
+    cuenta_id: uuid.UUID | None = None
+
+
+class VinculosIn(BaseModel):
+    vinculos: list[VinculoIn] = Field(max_length=500)
+
+
+class VinculosGuardadosOut(BaseModel):
+    cambiados: int
+
+
+@router.put("/vinculos-contables", response_model=VinculosGuardadosOut)
+async def fijar_vinculos(
+    cuerpo: VinculosIn, alcance: AlcanceDep, session: SessionDep
+) -> VinculosGuardadosOut:
+    try:
+        n = await contable.fijar_vinculos(
+            session, alcance, {v.clave: v.cuenta_id for v in cuerpo.vinculos}
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return VinculosGuardadosOut(cambiados=n)
+
+
+class LineaAsientoOut(BaseModel):
+    que: str
+    cuenta: str | None  # «1.1.1.02 Banco San Juan cta. cte.»; None si falta el vínculo
+    debe: Decimal
+    haber: Decimal
+
+
+class AsientoOut(BaseModel):
+    movimiento_id: uuid.UUID
+    fecha: date
+    concepto: str
+    tipo: str
+    conciliado: bool
+    completo: bool
+    balanceado: bool
+    debe: Decimal
+    haber: Decimal
+    lineas: list[LineaAsientoOut]
+
+
+class AsientosOut(BaseModel):
+    asientos: list[AsientoOut]
+    sin_asiento: list[str]  # transferencias recibidas: su asiento sale de la cuenta que mandó
+    faltan: list[str]
+
+
+@router.get("/conciliaciones/{id_extracto}/asientos", response_model=AsientosOut)
+async def asientos(id_extracto: uuid.UUID, alcance: AlcanceDep, session: SessionDep) -> AsientosOut:
+    try:
+        a = await contable.asientos(session, alcance, id_extracto)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return AsientosOut(
+        asientos=[
+            AsientoOut(
+                movimiento_id=x.movimiento.id,
+                fecha=x.movimiento.fecha,
+                concepto=x.movimiento.concepto,
+                tipo=ETIQUETA_TIPO[Tipo(x.movimiento.tipo)],
+                conciliado=x.movimiento.grupo_id is not None,
+                completo=x.asiento.completo,
+                balanceado=x.asiento.balanceado,
+                debe=x.asiento.debe,
+                haber=x.asiento.haber,
+                lineas=[
+                    LineaAsientoOut(
+                        que=li.que,
+                        cuenta=f"{li.cuenta.codigo} {li.cuenta.nombre}" if li.cuenta else None,
+                        debe=li.debe,
+                        haber=li.haber,
+                    )
+                    for li in x.asiento.lineas
+                ],
+            )
+            for x in a.asientos
+        ],
+        sin_asiento=[servicio.describir(m) for m in a.sin_asiento],
+        faltan=a.faltan,
+    )

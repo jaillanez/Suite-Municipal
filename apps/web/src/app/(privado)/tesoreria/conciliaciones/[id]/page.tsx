@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
-import type { ConciliacionApi, MovimientoApi } from '@/lib/bancos';
+import type { AsientosApi, ConciliacionApi, MovimientoApi } from '@/lib/bancos';
 import { claseSentido, sumar } from '@/lib/bancos';
 import { fechaCalendario, fechaHora } from '@/lib/fechas';
 import { datosMunicipio } from '@/lib/municipio';
@@ -44,10 +44,14 @@ function Movimiento({ m }: { m: MovimientoApi }) {
 
 export default async function Conciliacion({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const [r, acceso, municipio] = await Promise.all([
+  const [r, acceso, municipio, asientos] = await Promise.all([
     leer<ConciliacionApi>(`/api/v1/bancos/conciliaciones/${encodeURIComponent(id)}`, 'No pudimos cargar la conciliación.'),
     accesoBancos(),
     datosMunicipio(),
+    leer<AsientosApi>(
+      `/api/v1/bancos/conciliaciones/${encodeURIComponent(id)}/asientos`,
+      'No pudimos armar los asientos propuestos.',
+    ),
   ]);
   if (!r.ok) {
     return (
@@ -284,6 +288,81 @@ export default async function Conciliacion({ params }: { params: Promise<{ id: s
                 </li>
               ))}
             </ul>
+          )}
+        </section>
+
+        <section aria-labelledby="t-asientos">
+          <h3 id="t-asientos" className="font-semibold">
+            Asientos propuestos
+          </h3>
+          <p className="mt-1 text-xs text-suave">
+            Un asiento por cada movimiento del libro del {fechaCalendario(d.desde)} al {fechaCalendario(d.hasta)}, con
+            las cuentas contables vinculadas en Tesorería → Configuración. Es una propuesta: el sistema todavía no tiene
+            libro diario donde asentarlos.
+          </p>
+          {!asientos.ok ? (
+            <p role="alert" className="mt-2 text-sm text-error">
+              {asientos.mensaje}
+            </p>
+          ) : (
+            <>
+              {asientos.datos.faltan.length > 0 && (
+                <div className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+                  Falta vincular la cuenta contable de: {asientos.datos.faltan.join(', ')}.{' '}
+                  <Link href="/tesoreria/configuracion" className="underline print:hidden">
+                    Vincular en Configuración
+                  </Link>
+                </div>
+              )}
+              {asientos.datos.asientos.length === 0 ? (
+                <p className="mt-2 text-sm text-suave">No hay movimientos del libro en este período.</p>
+              ) : (
+                <div className="mt-2 overflow-x-auto">
+                  <table className="w-full min-w-[36rem] text-sm">
+                    <thead>
+                      <tr className="border-b border-borde text-left text-xs text-suave">
+                        <th className="py-1.5 pr-2 font-medium">Cuenta</th>
+                        <th className="py-1.5 pr-2 text-right font-medium">Debe</th>
+                        <th className="py-1.5 text-right font-medium">Haber</th>
+                      </tr>
+                    </thead>
+                    {asientos.datos.asientos.map((a) => (
+                      <tbody key={a.movimiento_id} className="border-b border-borde">
+                        <tr>
+                          <th colSpan={3} scope="rowgroup" className="pt-2 pb-1 text-left font-medium">
+                            {fechaCalendario(a.fecha)} · {a.concepto}
+                            <span className="ml-2 text-xs font-normal text-suave">
+                              {a.tipo}
+                              {a.conciliado ? '' : ' · todavía no está en el banco'}
+                              {!a.balanceado && ' · no balancea: revisá el movimiento'}
+                            </span>
+                          </th>
+                        </tr>
+                        {a.lineas.map((l, i) => (
+                          <tr key={i}>
+                            <td className={`py-0.5 pr-2 ${l.haber !== '0.00' ? 'pl-6' : ''}`}>
+                              {l.cuenta ?? <span className="text-amber-900">Falta vincular: {l.que}</span>}
+                            </td>
+                            <td className="py-0.5 pr-2 text-right whitespace-nowrap">
+                              {l.debe !== '0.00' ? pesos(l.debe) : ''}
+                            </td>
+                            <td className="py-0.5 text-right whitespace-nowrap">
+                              {l.haber !== '0.00' ? pesos(l.haber) : ''}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    ))}
+                  </table>
+                </div>
+              )}
+              {asientos.datos.sin_asiento.length > 0 && (
+                <p className="mt-2 text-xs text-suave">
+                  Sin asiento acá (sale en la conciliación de la cuenta que mandó la transferencia):{' '}
+                  {asientos.datos.sin_asiento.join('; ')}.
+                </p>
+              )}
+            </>
           )}
         </section>
       </article>

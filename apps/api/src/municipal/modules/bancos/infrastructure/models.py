@@ -148,3 +148,20 @@ class PendienteModel(Base):
     movimiento_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.movimiento.id"), primary_key=True
     )
+
+
+class VinculoContableModel(Base):
+    """Cuenta contable de una cuenta bancaria, un tipo de movimiento o una retención.
+
+    `clave`: ``banco:<id>``, ``tipo:<tipo>`` o ``retencion:<id>`` (ver `domain/asientos.py`).
+    """
+
+    __tablename__ = "vinculo_contable"
+    __table_args__ = {"schema": ESQUEMA}
+
+    clave: Mapped[str] = mapped_column(String(80), primary_key=True)
+    cuenta_contable_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("contabilidad.cuenta.id")
+    )
+    actualizado_en: Mapped[datetime] = mapped_column(TS)
+    actualizado_por: Mapped[str] = mapped_column(String(120))

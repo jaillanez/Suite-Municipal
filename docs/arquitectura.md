@@ -294,6 +294,14 @@ Bancos y Conciliaciones). Migraciones `0012_bancos` y `0013_caja`.
   biblioteca estándar (ZIP + XML), sin dependencias nuevas, con límites de tamaño.
 - Sugerencias por el concepto del banco (`sugerir_tipo`, `transferencia_propia`): solo preseleccionan
   el tipo en el formulario o avisan; Tesorería decide.
+- **Asientos propuestos** (`bancos/domain/asientos.py`, `application/contable.py`): las cuentas
+  contables no están en el código. Salen de `bancos.vinculo_contable` (migración
+  `0015_vinculos_contables`): una fila por clave `banco:<id>`, `tipo:<tipo>` o `retencion:<id>`
+  con una cuenta patrimonial imputable. Ingreso: Debe banco, Haber tipo; egreso: al revés; pago:
+  Debe «pago» por el bruto, Haber banco por el neto y cada retención; transferencia entre cuentas:
+  Debe el banco que recibe, Haber el que manda (sale una vez, del lado que manda). Sin vínculo, la
+  línea queda vacía y se avisa. No se guardan: no hay libro diario todavía. Vinculan Tesorería,
+  Contaduría o un administrador; lo ve quien ve Bancos.
 - Bloqueo por cuenta (`pg_advisory_xact_lock`) en todo lo que mueve el libro.
 - Para evitar importaciones circulares, Tesorería y Caja usan solo `bancos.application.registro`.
 - **Quién**: Tesorería opera; Contaduría y Auditoría consultan; Tesorería o un administrador
