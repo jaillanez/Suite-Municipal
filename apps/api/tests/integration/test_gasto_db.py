@@ -85,8 +85,34 @@ def _limpiar() -> None:
     partidas = {"a": PARTIDA, "b": PARTIDA_SIN_CREDITO}
     ordenes = f"SELECT id FROM tesoreria.orden_pago WHERE preventiva_id IN ({prev})"
     pagos = f"SELECT id FROM tesoreria.pago WHERE orden_pago_id IN ({ordenes})"
+    cuentas = "SELECT id FROM tesoreria.cuenta WHERE banco LIKE 'PRUEBA-%'"
+    extractos = f"SELECT id FROM bancos.extracto WHERE cuenta_id IN ({cuentas})"
+    cajas = "SELECT id FROM caja.caja WHERE nombre LIKE 'PRUEBA-%'"
+    dias = f"SELECT id FROM caja.sesion WHERE caja_id IN ({cajas})"
+    cobros = f"SELECT id FROM caja.cobro WHERE sesion_id IN ({dias})"
     _sql(
         [
+            # Bancos y caja (etapas 12 a 14): todo cuelga de cuentas y cajas «PRUEBA-…».
+            (f"DELETE FROM bancos.extracto_pendiente WHERE extracto_id IN ({extractos})", {}),
+            (f"DELETE FROM bancos.renglon WHERE extracto_id IN ({extractos})", {}),
+            (f"DELETE FROM bancos.extracto WHERE cuenta_id IN ({cuentas})", {}),
+            (
+                f"DELETE FROM bancos.movimiento WHERE cuenta_id IN ({cuentas}) "
+                f"OR pago_id IN ({pagos})",
+                {},
+            ),
+            (f"DELETE FROM bancos.libro WHERE cuenta_id IN ({cuentas})", {}),
+            (f"DELETE FROM caja.cobro_linea WHERE cobro_id IN ({cobros})", {}),
+            (f"DELETE FROM caja.cobro WHERE sesion_id IN ({dias})", {}),
+            (f"DELETE FROM caja.deposito WHERE sesion_id IN ({dias})", {}),
+            (f"DELETE FROM caja.sesion WHERE caja_id IN ({cajas})", {}),
+            ("DELETE FROM caja.caja WHERE nombre LIKE 'PRUEBA-%'", {}),
+            ("DELETE FROM caja.concepto WHERE nombre LIKE 'PRUEBA-%'", {}),
+            (
+                "UPDATE caja.numerador n SET ultimo = COALESCE("
+                "(SELECT max(numero) FROM caja.cobro c WHERE c.anio = n.anio), 0)",
+                {},
+            ),
             (f"DELETE FROM tesoreria.retencion WHERE pago_id IN ({pagos})", {}),
             (f"DELETE FROM tesoreria.pago WHERE orden_pago_id IN ({ordenes})", {}),
             (f"DELETE FROM gasto.intervencion WHERE orden_pago_id IN ({ordenes})", {}),

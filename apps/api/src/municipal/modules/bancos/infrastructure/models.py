@@ -1,0 +1,132 @@
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime
+from decimal import Decimal
+
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import Mapped, mapped_column
+
+from municipal.shared.infrastructure.database import Base
+from municipal.shared.infrastructure.tipos import Importe
+
+ESQUEMA = "bancos"
+TS = DateTime(timezone=True)
+
+
+class ConfiguracionModel(Base):
+    """Fila única (id = 1): días de tolerancia para proponer pares en la conciliación."""
+
+    __tablename__ = "configuracion"
+    __table_args__ = {"schema": ESQUEMA}
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    tolerancia_dias: Mapped[int] = mapped_column(Integer)
+    actualizado_en: Mapped[datetime] = mapped_column(TS)
+    actualizado_por: Mapped[str] = mapped_column(String(120))
+
+
+class LibroModel(Base):
+    """Apertura del libro banco de una cuenta: saldo según el banco a una fecha."""
+
+    __tablename__ = "libro"
+    __table_args__ = {"schema": ESQUEMA}
+
+    cuenta_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tesoreria.cuenta.id"), primary_key=True
+    )
+    fecha_inicio: Mapped[date] = mapped_column(Date)
+    saldo_inicial: Mapped[Decimal] = mapped_column(Importe)
+    actualizado_en: Mapped[datetime] = mapped_column(TS)
+    actualizado_por: Mapped[str] = mapped_column(String(120))
+
+
+class MovimientoModel(Base):
+    __tablename__ = "movimiento"
+    __table_args__ = {"schema": ESQUEMA}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    cuenta_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tesoreria.cuenta.id")
+    )
+    fecha: Mapped[date] = mapped_column(Date)
+    tipo: Mapped[str] = mapped_column(String(30))
+    sentido: Mapped[str] = mapped_column(String(10))
+    importe: Mapped[Decimal] = mapped_column(Importe)  # siempre positivo; el sentido da el signo
+    concepto: Mapped[str] = mapped_column(String(200))
+    comprobante: Mapped[str] = mapped_column(String(40))
+    origen: Mapped[str] = mapped_column(String(20))
+    pago_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tesoreria.pago.id")
+    )
+    deposito_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))  # caja.deposito
+    par_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))  # transferencia
+    anulado: Mapped[bool] = mapped_column(Boolean)
+    motivo_anulacion: Mapped[str] = mapped_column(Text)
+    anulado_por: Mapped[str | None] = mapped_column(String(120))
+    anulado_en: Mapped[datetime | None] = mapped_column(TS)
+    creado_por: Mapped[str] = mapped_column(String(120))
+    creado_en: Mapped[datetime] = mapped_column(TS)
+
+
+class ExtractoModel(Base):
+    """Extracto del banco de un período, para conciliar."""
+
+    __tablename__ = "extracto"
+    __table_args__ = {"schema": ESQUEMA}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    cuenta_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tesoreria.cuenta.id")
+    )
+    desde: Mapped[date] = mapped_column(Date)
+    hasta: Mapped[date] = mapped_column(Date)
+    saldo_inicial: Mapped[Decimal] = mapped_column(Importe)
+    saldo_final: Mapped[Decimal] = mapped_column(Importe)
+    cerrado: Mapped[bool] = mapped_column(Boolean)
+    # Al cerrar se guarda el resultado, para poder reimprimirlo igual.
+    saldo_libro: Mapped[Decimal | None] = mapped_column(Importe)
+    ingresos_pendientes: Mapped[Decimal | None] = mapped_column(Importe)
+    egresos_pendientes: Mapped[Decimal | None] = mapped_column(Importe)
+    cerrado_por: Mapped[str | None] = mapped_column(String(120))
+    cerrado_en: Mapped[datetime | None] = mapped_column(TS)
+    creado_por: Mapped[str] = mapped_column(String(120))
+    creado_en: Mapped[datetime] = mapped_column(TS)
+
+
+class RenglonModel(Base):
+    """Renglón del extracto. `movimiento_id` es el movimiento del libro con el que concilia."""
+
+    __tablename__ = "renglon"
+    __table_args__ = {"schema": ESQUEMA}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    extracto_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.extracto.id")
+    )
+    orden: Mapped[int] = mapped_column(Integer)
+    fecha: Mapped[date] = mapped_column(Date)
+    concepto: Mapped[str] = mapped_column(String(200))
+    comprobante: Mapped[str] = mapped_column(String(40))
+    importe: Mapped[Decimal] = mapped_column(Importe)  # con signo: + crédito, − débito
+    movimiento_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.movimiento.id")
+    )
+    automatico: Mapped[bool] = mapped_column(Boolean)
+    conciliado_por: Mapped[str | None] = mapped_column(String(120))
+    conciliado_en: Mapped[datetime | None] = mapped_column(TS)
+
+
+class PendienteModel(Base):
+    """Partidas del libro que quedaron pendientes al cerrar la conciliación."""
+
+    __tablename__ = "extracto_pendiente"
+    __table_args__ = {"schema": ESQUEMA}
+
+    extracto_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.extracto.id"), primary_key=True
+    )
+    movimiento_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.movimiento.id"), primary_key=True
+    )

@@ -28,6 +28,7 @@ from tests.integration.test_gasto_db import (
 )
 
 TES = "/api/v1/tesoreria"
+BAN = "/api/v1/bancos"
 
 
 def _comprometido(c: TestClient) -> tuple[str, str]:
@@ -272,6 +273,60 @@ def _circuito(c: TestClient) -> None:
     assert "PRUEBA-IIBB: $ 1.250,00 (certificado n.º" in act["texto"]
     assert c.post(f"{url}/pagos", json=pago, headers=_de("tesoreria")).status_code == 422
 
+    # El neto pagado entra solo al libro banco de la cuenta (egreso).
+    r = c.put(
+        f"{BAN}/cuentas/{id_cuenta}/libro",
+        json={"fecha_inicio": HOY.isoformat(), "saldo_inicial": "0"},
+        headers=_de("tesoreria"),
+    )
+    assert r.status_code == 204, r.text
+    lib = c.get(f"{BAN}/cuentas/{id_cuenta}/libro", headers=_de("conta")).json()
+    mov = lib["movimientos"][0]
+    assert (mov["tipo"], mov["importe"], mov["comprobante"]) == (
+        "pago",
+        "48750.00",
+        "Transf. TRF-000123",
+    )
+    assert lib["saldo_final"] == "-48750.00" and mov["anulable"] is False
+    assert (
+        c.post(
+            f"{BAN}/movimientos/{mov['id']}/anular",
+            json={"motivo": "PRUEBA-No se anula desde bancos"},
+            headers=_de("tesoreria"),
+        ).status_code
+        == 422
+    )
+    # Conciliado con el extracto, el pago ya no se puede anular.
+    ext = {
+        "cuenta_id": id_cuenta,
+        "desde": HOY.isoformat(),
+        "hasta": HOY.isoformat(),
+        "saldo_inicial": "0",
+        "saldo_final": "-48750",
+    }
+    r = c.post(f"{BAN}/conciliaciones", json=ext, headers=_de("tesoreria"))
+    assert r.status_code == 201, r.text
+    id_ext = r.json()["id"]
+    renglon = {
+        "fecha": HOY.isoformat(),
+        "concepto": "PRUEBA-TRANSFERENCIA ENVIADA",
+        "comprobante": "000123",
+        "importe": "-48.750,00",
+    }
+    r = c.post(f"{BAN}/conciliaciones/{id_ext}/renglones", json=renglon, headers=_de("tesoreria"))
+    assert r.status_code == 200, r.text
+    r = c.post(f"{BAN}/conciliaciones/{id_ext}/automatico", headers=_de("tesoreria"))
+    assert r.json()["pares"] == 1, r.text
+    anular = {"motivo": "PRUEBA-Transferencia rechazada por el banco"}
+    r = c.post(f"{url}/pagos/{p['id']}/anular", json=anular, headers=_de("tesoreria"))
+    assert r.status_code == 422 and "conciliado" in r.json()["mensaje"], r.text
+    d = c.get(f"{BAN}/conciliaciones/{id_ext}", headers=_de("tesoreria")).json()
+    id_renglon = d["renglones"][0]["id"]
+    assert d["resumen"]["concilia"] is True
+    url_r = f"{BAN}/conciliaciones/{id_ext}/renglones/{id_renglon}"
+    assert c.post(f"{url_r}/desvincular", headers=_de("tesoreria")).status_code == 200
+    assert c.delete(url_r, headers=_de("tesoreria")).status_code == 200
+
     # Un pago sin recibo se anula con motivo y se vuelve a cargar (acá con ajuste y motivo).
     r = c.post(
         f"{url}/pagos/{p['id']}/anular",
@@ -280,6 +335,8 @@ def _circuito(c: TestClient) -> None:
     )
     assert r.status_code == 200 and r.json()["etapa"] == "pago", r.text
     assert len(r.json()["pagos_anulados"]) == 1
+    lib = c.get(f"{BAN}/cuentas/{id_cuenta}/libro", headers=_de("tesoreria")).json()
+    assert lib["movimientos"][0]["anulado"] is True and lib["saldo_final"] == "0.00"
     ajuste = {
         **con_cambio,
         "comprobante": "TRF-000124",
