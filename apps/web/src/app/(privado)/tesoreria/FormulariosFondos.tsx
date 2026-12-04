@@ -940,9 +940,6 @@ export function AnularDeposito({ dia, id, texto }: { dia: string; id: string; te
 }
 
 export function CerrarCaja({ jornada }: { jornada: JornadaApi }) {
-  const [contado, setContado] = useState(aTexto(jornada.arqueo.esperado));
-  const c = centavos(contado);
-  const diferencia = c === null ? null : BigInt(c) - aCentavos(jornada.arqueo.esperado);
   return (
     <Accion
       accion={cerrarCaja}
@@ -950,11 +947,22 @@ export function CerrarCaja({ jornada }: { jornada: JornadaApi }) {
       texto="Cerrar caja"
       titulo={`Cerrar ${jornada.caja}`}
       descripcion={`Contá el efectivo. Según el sistema tiene que haber ${pesos(jornada.arqueo.esperado)} (apertura ${pesos(jornada.arqueo.fondo_inicial)} + cobros en efectivo ${pesos(jornada.arqueo.cobrado_efectivo)} − depositado ${pesos(jornada.arqueo.depositado_efectivo)}). Después del cierre la caja de hoy no se modifica.`}
-      observacion={diferencia !== null && diferencia !== 0n ? 'obligatoria' : 'no'}
-      etiquetaObservacion="Motivo de la diferencia"
       textoConfirmar="Cerrar"
       variante="exito"
     >
+      <CamposCierre esperado={jornada.arqueo.esperado} />
+    </Accion>
+  );
+}
+
+/** Dentro de la ventana: arranca con lo esperado de ese momento cada vez que se abre. */
+function CamposCierre({ esperado }: { esperado: string }) {
+  const [contado, setContado] = useState(aTexto(esperado));
+  const c = centavos(contado);
+  const diferencia = c === null ? null : BigInt(c) - aCentavos(esperado);
+  const hayDiferencia = diferencia !== null && diferencia !== 0n;
+  return (
+    <>
       <label htmlFor="cc-contado" className={ETIQUETA}>
         Efectivo contado
       </label>
@@ -967,11 +975,17 @@ export function CerrarCaja({ jornada }: { jornada: JornadaApi }) {
         onChange={(e) => setContado(e.target.value)}
         className={`${CLASE_CAMPO} max-w-56 text-right`}
       />
-      {diferencia !== null && diferencia !== 0n && (
-        <p role="status" className="mt-2 text-sm text-amber-900">
-          {diferencia > 0n ? 'Sobran' : 'Faltan'} {pesos(((Number(diferencia < 0n ? -diferencia : diferencia)) / 100).toFixed(2))}.
-        </p>
+      {hayDiferencia && (
+        <>
+          <p role="status" className="mt-2 text-sm text-amber-900">
+            {diferencia > 0n ? 'Sobran' : 'Faltan'} {pesos((Number(diferencia < 0n ? -diferencia : diferencia) / 100).toFixed(2))}.
+          </p>
+          <label htmlFor="cc-motivo" className={ETIQUETA}>
+            Motivo de la diferencia
+          </label>
+          <textarea id="cc-motivo" name="observacion" required minLength={3} maxLength={1000} rows={3} className={CLASE_CAMPO} />
+        </>
       )}
-    </Accion>
+    </>
   );
 }

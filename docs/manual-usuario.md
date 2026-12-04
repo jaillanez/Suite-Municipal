@@ -296,6 +296,44 @@ En el menú **Tesorería**:
   retención; también el próximo número de certificado. Contaduría fija el próximo número de orden
   de pago. Los administradores eligen la oficina de Tesorería.
 
+## Tesorería: caja, bancos y conciliaciones
+
+En **Tesorería** hay tres pestañas más. Operan los integrantes de la oficina de Tesorería;
+Contaduría y Auditoría solo consultan.
+
+**Antes de empezar** (Tesorería → Configuración): cargar las cajas (por ejemplo, «Caja 1»), los
+conceptos que se cobran (por ejemplo, «Tasa por inspección de comercios») y, si hace falta, el
+próximo número de recibo para seguir la numeración actual. En **Bancos**, cada cuenta necesita
+**Abrir libro**: la fecha desde la que se lleva y el saldo que informa el banco ese día. Los cheques
+emitidos antes y todavía no debitados se cargan con **Registrar movimiento** → «Cheque emitido antes
+del sistema».
+
+**Caja, cada día**
+
+1. **Abrir caja** con el efectivo con que arranca (el sistema propone lo que quedó al cerrar).
+2. **Nuevo cobro**: quién paga, uno o más conceptos con su importe, y si es en efectivo o con cheque.
+   Sale el recibo numerado (por ejemplo, 000125/2026) para imprimir. Un cobro equivocado se
+   **Anula** con motivo.
+3. **Depositar en el banco**: la cuenta, la boleta, el efectivo y los cheques. Entra solo al libro
+   banco.
+4. **Cerrar caja**: se cuenta el efectivo; si no coincide con lo que tiene que haber, se escribe el
+   motivo. Queda el **parte diario** para imprimir.
+
+**Bancos**: el libro de cada cuenta con su saldo. Los pagos a proveedores y los depósitos de la caja
+entran solos; Tesorería carga lo demás (transferencias recibidas, comisiones, intereses) y las
+transferencias entre cuentas del municipio.
+
+**Conciliaciones**: con el extracto que manda el banco.
+
+1. **Nueva conciliación**: la cuenta, el período y los saldos inicial y final del extracto.
+2. **Pegar o subir renglones**: copiar las filas de la planilla del banco (con la fila de títulos:
+   Fecha, Concepto, Comprobante e Importe, o Débito y Crédito) o subir el archivo CSV.
+3. **Conciliar automáticamente**: aparea los renglones con los movimientos del libro del mismo
+   importe y fecha cercana. Los que quedan se resuelven con **Elegir del libro** o, si el banco
+   registró algo que el libro no tiene (comisión, intereses), con **Registrar en el libro**.
+4. Cuando todo está conciliado y el libro coincide con el banco, **Cerrar conciliación** e imprimir.
+   Los cheques no debitados y depósitos en tránsito quedan como partidas pendientes.
+
 ## Salir
 
 Botón **Salir**, arriba a la derecha. Cierra la sesión en este sistema y en el ingreso único.

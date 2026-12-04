@@ -17,7 +17,7 @@ function Dato({ etiqueta, valor, fuerte = false }: { etiqueta: string; valor: Re
   return (
     <div className="flex items-center justify-between gap-3 py-1">
       <dt className="text-suave">{etiqueta}</dt>
-      <dd className={`text-right ${fuerte ? 'font-semibold' : ''}`}>{valor}</dd>
+      <dd className={`text-right whitespace-nowrap ${fuerte ? 'font-semibold' : ''}`}>{valor}</dd>
     </div>
   );
 }
@@ -138,7 +138,7 @@ export default async function DiaDeCaja({ params }: { params: Promise<{ id: stri
             <p className="mt-2 text-suave">Todavía no hay cobros.</p>
           ) : (
             <div className="mt-2 overflow-x-auto">
-              <table className="w-full">
+              <table className="w-full min-w-[40rem] print:min-w-0">
                 <caption className="sr-only">Recibos del día</caption>
                 <thead className="bg-fondo text-left">
                   <tr>
@@ -178,7 +178,7 @@ export default async function DiaDeCaja({ params }: { params: Promise<{ id: stri
                         {c.lineas.map((x) => (
                           <span key={`${x.concepto_id}-${x.detalle}-${x.importe}`} className="block">
                             {x.concepto}
-                            {x.detalle ? ` (${x.detalle})` : ''}: {pesos(x.importe)}
+                            {x.detalle ? ` (${x.detalle})` : ''}: <span className="whitespace-nowrap">{pesos(x.importe)}</span>
                           </span>
                         ))}
                       </td>

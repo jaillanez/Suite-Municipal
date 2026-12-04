@@ -165,7 +165,7 @@ export default async function Conciliacion({ params }: { params: Promise<{ id: s
             </p>
           ) : (
             <div className="mt-2 overflow-x-auto">
-              <table className="w-full">
+              <table className="w-full min-w-[40rem] print:min-w-0">
                 <caption className="sr-only">Renglones del extracto y su movimiento del libro</caption>
                 <thead className="bg-fondo text-left">
                   <tr>

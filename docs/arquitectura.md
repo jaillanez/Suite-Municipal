@@ -262,3 +262,30 @@ Etapas 10 y 11 del circuito, después del compromiso. Código en `modules/tesore
 - El CUIT del agente no va al registro de eventos ni a los logs.
 - Pendiente: base neta de IVA para Ganancias, alícuotas reales y el «pagado» de la ejecución
   presupuestaria.
+
+## Bancos, caja y conciliación bancaria
+
+Código en `modules/bancos` y `modules/caja`; pantallas en `app/(privado)/tesoreria` (pestañas Caja,
+Bancos y Conciliaciones). Migraciones `0012_bancos` y `0013_caja`.
+
+- Esquema `bancos`: `configuracion` (días de tolerancia), `libro` (una fila por cuenta de
+  `tesoreria.cuenta`: fecha de inicio y saldo del banco al comenzar ese día), `movimiento` (importe
+  siempre positivo con sentido; origen manual, pago, caja, extracto o transferencia; los de pago y
+  caja apuntan a su origen con índice único), `extracto` (período, saldos, foto al cerrar),
+  `renglon` (importe con signo, vínculo único a un movimiento) y `extracto_pendiente` (partidas
+  pendientes guardadas al cerrar).
+- Esquema `caja`: `caja`, `concepto`, `numerador` (recibo por año), `sesion` (una abierta por caja y
+  una por caja y día), `cobro` y `cobro_linea`, `deposito`.
+- El saldo inicial es el del **banco**; los cheques emitidos antes y no debitados se cargan como
+  «cheque emitido antes del sistema». Así la primera conciliación cierra.
+- Conciliación: saldo del libro − ingresos pendientes + egresos pendientes = saldo del extracto, y
+  saldo inicial + renglones = saldo final. Cierra solo con todo conciliado y diferencia cero. Las
+  conciliaciones se encadenan: la nueva empieza después de la anterior y con su saldo final. No se
+  cargan ni anulan movimientos con fecha dentro de un período ya conciliado.
+- Automática: mismo importe con signo y fechas a no más de la tolerancia; si hay más de un candidato
+  y el comprobante no lo resuelve, no se aparea (se elige a mano).
+- Bloqueo por cuenta (`pg_advisory_xact_lock`) en todo lo que mueve el libro.
+- Para evitar importaciones circulares, Tesorería y Caja usan solo `bancos.application.registro`.
+- **Quién**: Tesorería opera; Contaduría y Auditoría consultan; Tesorería o un administrador
+  configura. El documento del contribuyente no va a los logs.
+

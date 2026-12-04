@@ -229,6 +229,19 @@ cheque (retiene $ 1.250, neto $ 48.750), revisa el certificado de retención y a
 Controla los listados, la base, la vista en celular y la consola. Se niega a correr si ya hay datos
 de prueba y al terminar los borra y deja la configuración y la numeración como estaban.
 
+Y caja, bancos y conciliación:
+
+```bash
+node apps/web/e2e/bancos-caja.cjs
+```
+
+Crea las oficinas `PRBI` (Tesorería, `hacienda.prueba`) y `PRBC` (Contaduría, `contador.prueba`) y
+dos cuentas «PRUEBA-E2E». Tesorería configura una caja y dos conceptos, abre los libros, transfiere y
+carga una comisión; abre la caja, cobra en efectivo y con cheque, anula un recibo, deposita y cierra
+con un faltante; concilia la cuenta con un extracto pegado (pares automáticos e intereses desde el
+renglón) y la cierra. Contaduría consulta sin operar. Al terminar borra todo y restaura la
+configuración, la tolerancia y la numeración de recibos.
+
 `recorrido.cjs` recorre en un navegador real: página pública, protección del área privada, mostrar/ocultar
 contraseña, ingreso de cada usuario de prueba, edición de la configuración (administrador), modo
 lectura (usuario), pantalla "Sin acceso", salida, y la recuperación de contraseña completa leyendo
