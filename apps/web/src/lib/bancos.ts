@@ -88,10 +88,16 @@ export interface RenglonApi {
   concepto: string;
   comprobante: string;
   importe: string;
+  /** La conciliación del renglón (null si está suelto). Un grupo puede tener varios movimientos
+   * del libro, o varios renglones del banco (cada uno muestra el mismo movimiento). */
+  grupo_id: string | null;
   automatico: boolean;
   conciliado_por: string | null;
-  movimiento: MovimientoApi | null;
+  movimientos: MovimientoApi[];
+  renglones_del_grupo: number;
   candidatos: MovimientoApi[];
+  tipo_sugerido: string | null;
+  transferencia_propia: boolean;
 }
 
 export interface ResumenConciliacionApi {

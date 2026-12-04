@@ -24,6 +24,8 @@ from municipal.modules.bancos.domain.reglas import (
     BancoInvalido,
     Tipo,
     con_signo,
+    sugerir_tipo,
+    transferencia_propia,
 )
 from municipal.modules.bancos.infrastructure.models import MovimientoModel
 from municipal.modules.expedientes.application import servicio as expedientes
@@ -405,10 +407,17 @@ class RenglonOut(BaseModel):
     concepto: str
     comprobante: str
     importe: Decimal
+    # Conciliación: el grupo con sus movimientos del libro (vacío si está suelto). Si el grupo
+    # tiene varios renglones, cada uno muestra los mismos movimientos.
+    grupo_id: uuid.UUID | None
     automatico: bool
     conciliado_por: str | None
-    movimiento: MovimientoOut | None
+    movimientos: list[MovimientoOut]
+    renglones_del_grupo: int
     candidatos: list[MovimientoOut]
+    # Para registrar en el libro lo que el banco tiene y el libro no.
+    tipo_sugerido: str | None
+    transferencia_propia: bool
 
 
 class ResumenOut(BaseModel):
@@ -444,6 +453,11 @@ class DetalleOut(BaseModel):
     resumen: ResumenOut
 
 
+def _sugerido(concepto: str, importe: Decimal) -> str | None:
+    t = sugerir_tipo(concepto, importe)
+    return t.value if t else None
+
+
 async def _detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUID) -> DetalleOut:
     try:
         d = await conciliacion.detalle(session, alcance, id_extracto)
@@ -474,10 +488,14 @@ async def _detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UU
                 concepto=f.renglon.concepto,
                 comprobante=f.renglon.comprobante,
                 importe=f.renglon.importe,
-                automatico=f.renglon.automatico,
-                conciliado_por=f.renglon.conciliado_por,
-                movimiento=_movimiento(f.movimiento, conciliado=True) if f.movimiento else None,
+                grupo_id=f.grupo.id if f.grupo else None,
+                automatico=f.grupo.automatico if f.grupo else False,
+                conciliado_por=f.grupo.conciliado_por if f.grupo else None,
+                movimientos=[_movimiento(m, conciliado=True) for m in f.movimientos],
+                renglones_del_grupo=f.renglones_del_grupo,
                 candidatos=[_movimiento(m) for m in f.candidatos],
+                tipo_sugerido=_sugerido(f.renglon.concepto, f.renglon.importe),
+                transferencia_propia=transferencia_propia(f.renglon.concepto),
             )
             for f in d.renglones
         ],
@@ -536,7 +554,10 @@ async def agregar_renglon(
 
 
 class ImportarIn(BaseModel):
-    texto: str = Field(max_length=1_000_000)
+    """Lo pegado o el archivo como texto (CSV), o una planilla .xlsx en base64."""
+
+    texto: str = Field(default="", max_length=1_000_000)
+    xlsx: str = Field(default="", max_length=1_400_000)
 
 
 class ImportadoOut(BaseModel):
@@ -548,7 +569,9 @@ async def importar(
     id_extracto: uuid.UUID, cuerpo: ImportarIn, alcance: AlcanceDep, session: SessionDep
 ) -> ImportadoOut:
     try:
-        n = await conciliacion.importar_renglones(session, alcance, id_extracto, texto=cuerpo.texto)
+        n = await conciliacion.importar_renglones(
+            session, alcance, id_extracto, texto=cuerpo.texto, xlsx=cuerpo.xlsx
+        )
     except ERRORES as exc:
         raise _error(exc) from exc
     return ImportadoOut(cantidad=n)
@@ -581,7 +604,10 @@ async def automatico(
 
 
 class VincularIn(BaseModel):
-    movimiento_id: uuid.UUID
+    """Uno o varios movimientos del libro que suman lo que dice el renglón."""
+
+    movimiento_id: uuid.UUID | None = None
+    movimientos: list[uuid.UUID] = Field(default_factory=list, max_length=200)
 
 
 @router.post(
@@ -594,8 +620,35 @@ async def vincular(
     alcance: AlcanceDep,
     session: SessionDep,
 ) -> DetalleOut:
+    ids = [*cuerpo.movimientos, *([cuerpo.movimiento_id] if cuerpo.movimiento_id else [])]
     try:
-        await conciliacion.vincular(session, alcance, id_extracto, id_renglon, cuerpo.movimiento_id)
+        await conciliacion.conciliar(
+            session, alcance, id_extracto, renglones=[id_renglon], movimientos=ids
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return await _detalle(session, alcance, id_extracto)
+
+
+class GrupoIn(BaseModel):
+    """Un renglón con varios movimientos, o varios renglones con un movimiento."""
+
+    renglones: list[uuid.UUID] = Field(max_length=200)
+    movimientos: list[uuid.UUID] = Field(max_length=200)
+
+
+@router.post("/conciliaciones/{id_extracto}/grupos", response_model=DetalleOut)
+async def conciliar_grupo(
+    id_extracto: uuid.UUID, cuerpo: GrupoIn, alcance: AlcanceDep, session: SessionDep
+) -> DetalleOut:
+    try:
+        await conciliacion.conciliar(
+            session,
+            alcance,
+            id_extracto,
+            renglones=cuerpo.renglones,
+            movimientos=cuerpo.movimientos,
+        )
     except ERRORES as exc:
         raise _error(exc) from exc
     return await _detalle(session, alcance, id_extracto)

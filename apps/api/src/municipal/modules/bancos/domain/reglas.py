@@ -31,8 +31,9 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
+from itertools import combinations
 
-from municipal.shared.domain.dinero import IMPORTE_MAXIMO, importe
+from municipal.shared.domain.dinero import IMPORTE_MAXIMO, formatear_pesos, importe
 
 
 class BancoInvalido(ValueError):
@@ -145,7 +146,13 @@ def _numero(valor: str | Decimal | int, que: str) -> Decimal:
         negativo = False
         if limpio.startswith("(") and limpio.endswith(")"):
             limpio, negativo = limpio[1:-1], True
-        if "," in limpio:
+        if "," in limpio and "." in limpio:
+            # Con los dos separadores, el último es el decimal: «1.234,56» o «1,234.56».
+            if limpio.rfind(",") > limpio.rfind("."):
+                limpio = limpio.replace(".", "").replace(",", ".")
+            else:
+                limpio = limpio.replace(",", "")
+        elif "," in limpio:
             limpio = limpio.replace(".", "").replace(",", ".")
         elif _MILES.match(limpio):
             limpio = limpio.replace(".", "")
@@ -212,6 +219,7 @@ class RenglonLeido:
     concepto: str
     comprobante: str
     importe: Decimal  # con signo
+    fila: int = 0  # fila del archivo o de lo pegado, para los mensajes
 
 
 _COLUMNAS = {
@@ -230,7 +238,14 @@ _COLUMNAS = {
     "importe": ("importe", "monto"),
     "debito": ("debito", "debitos", "debe"),
     "credito": ("credito", "creditos", "haber"),
+    "saldo": ("saldo", "saldo parcial"),
 }
+
+# Los extractos suelen traer arriba el título, el titular, la cuenta y el período: los títulos de
+# las columnas se buscan en las primeras filas.
+FILAS_ENCABEZADO = 40
+_SERIE_EXCEL = re.compile(r"^\d{5}(\.\d+)?$")
+_SALDO_SUELTO = re.compile(r"^(saldo|total|subtotal)( |$)")
 
 
 def _normalizar(encabezado: str) -> str:
@@ -244,7 +259,12 @@ def _normalizar(encabezado: str) -> str:
 
 def _fecha(valor: str) -> date:
     limpio = valor.strip()
-    for formato in ("%d/%m/%Y", "%d/%m/%y", "%Y-%m-%d", "%d-%m-%Y"):
+    if _SERIE_EXCEL.match(limpio):
+        # Fecha guardada como número de serie de Excel (días desde el 30/12/1899).
+        dias = int(Decimal(limpio))
+        if 30000 <= dias <= 80000:
+            return date.fromordinal(date(1899, 12, 30).toordinal() + dias)
+    for formato in ("%d/%m/%Y", "%d/%m/%y", "%Y-%m-%d", "%d-%m-%Y", "%Y-%m-%d %H:%M:%S"):
         try:
             return datetime.strptime(limpio, formato).date()
         except ValueError:
@@ -252,25 +272,9 @@ def _fecha(valor: str) -> date:
     raise BancoInvalido(f"La fecha «{limpio[:20]}» no es válida (usá dd/mm/aaaa).")
 
 
-def leer_extracto(texto: str) -> list[RenglonLeido]:
-    """Lee renglones de un extracto en columnas (copiado de una planilla o un archivo CSV).
-
-    La primera fila tiene los nombres de las columnas: «Fecha», «Concepto» (o «Descripción»),
-    «Comprobante» (opcional) y «Importe» (con signo) o «Débito» y «Crédito». Separador: punto y
-    coma, tabulación o coma. Si una fila está mal, se informa cuál y no se carga nada.
-    """
-    contenido = (texto or "").strip().lstrip("﻿")
-    if not contenido:
-        raise BancoInvalido("Pegá o subí los renglones del extracto.")
-    primera = contenido.splitlines()[0]
-    separador = max(("\t", ";", ","), key=primera.count)
-    if primera.count(separador) == 0:
-        raise BancoInvalido(
-            "No se reconocen las columnas: la primera fila tiene que tener los títulos "
-            "(Fecha; Concepto; Comprobante; Importe)."
-        )
-    filas = list(csv.reader(io.StringIO(contenido), delimiter=separador))
-    titulos = [_normalizar(t) for t in filas[0]]
+def _indice_columnas(celdas: list[str]) -> dict[str, int] | None:
+    """Columnas reconocidas si la fila es la de los títulos; si no, None."""
+    titulos = [_normalizar(t) for t in celdas]
     indice: dict[str, int] = {}
     for clave, nombres in _COLUMNAS.items():
         for i, t in enumerate(titulos):
@@ -278,14 +282,59 @@ def leer_extracto(texto: str) -> list[RenglonLeido]:
                 indice[clave] = i
                 break
     if "fecha" not in indice:
-        raise BancoInvalido("Falta la columna «Fecha» en la primera fila.")
+        return None
+    if "importe" in indice or ("debito" in indice and "credito" in indice):
+        return indice
+    return None
+
+
+def leer_extracto(texto: str) -> list[RenglonLeido]:
+    """Lee renglones de un extracto en columnas (copiado de una planilla o un archivo CSV).
+
+    La fila de títulos puede estar debajo del encabezado del banco (titular, cuenta, período):
+    tiene «Fecha», «Concepto» (o «Descripción»), «Comprobante» (opcional), «Importe» (con signo)
+    o «Débito» y «Crédito», y opcionalmente «Saldo». Separador: punto y coma, tabulación o coma.
+    Si una fila está mal, se informa cuál y no se carga nada.
+    """
+    contenido = (texto or "").strip().lstrip("\ufeff")
+    if not contenido:
+        raise BancoInvalido("Pegá o subí los renglones del extracto.")
+    lineas = contenido.splitlines()
+    for n, linea in enumerate(lineas[:FILAS_ENCABEZADO]):
+        separador = max(("\t", ";", ","), key=linea.count)
+        if linea.count(separador) == 0:
+            continue
+        celdas = next(csv.reader([linea], delimiter=separador))
+        if _indice_columnas(celdas) is not None:
+            filas = list(csv.reader(io.StringIO("\n".join(lineas[n:])), delimiter=separador))
+            return leer_filas(filas, primera=n + 1)
+    raise BancoInvalido(
+        "No se encuentra la fila de títulos de las columnas (Fecha; Concepto; Comprobante; "
+        "Importe, o Débito y Crédito)."
+    )
+
+
+def leer_filas(filas: list[list[str]], *, primera: int = 1) -> list[RenglonLeido]:
+    """Lee renglones de filas ya separadas en celdas (texto). Busca la fila de títulos.
+
+    `primera` es el número de la primera fila recibida, para que los mensajes nombren la fila
+    como la ve el usuario en su planilla.
+    """
+    for k, fila in enumerate(filas[:FILAS_ENCABEZADO]):
+        indice = _indice_columnas(fila)
+        if indice is not None:
+            return _renglones(filas[k + 1 :], indice, primera + k + 1)
+    raise BancoInvalido(
+        "No se encuentra la fila de títulos de las columnas (Fecha; Concepto; Comprobante; "
+        "Importe, o Débito y Crédito)."
+    )
+
+
+def _renglones(filas: list[list[str]], indice: dict[str, int], primera: int) -> list[RenglonLeido]:
     con_importe = "importe" in indice
-    if not con_importe and not ("debito" in indice and "credito" in indice):
-        raise BancoInvalido(
-            "Falta la columna «Importe» (con signo) o las columnas «Débito» y «Crédito»."
-        )
     salida: list[RenglonLeido] = []
-    for n, fila in enumerate(filas[1:], start=2):
+    saldos: list[Decimal | None] = []
+    for n, fila in enumerate(filas, start=primera):
         if not any(c.strip() for c in fila):
             continue
 
@@ -293,6 +342,12 @@ def leer_extracto(texto: str) -> list[RenglonLeido]:
             i = indice.get(clave)
             return fila[i].strip() if i is not None and i < len(fila) else ""
 
+        sin_importe = not (celda("importe") or celda("debito") or celda("credito"))
+        if _SALDO_SUELTO.match(_normalizar(celda("fecha"))) or (
+            sin_importe
+            and (not celda("fecha") or _SALDO_SUELTO.match(_normalizar(celda("concepto"))))
+        ):
+            continue  # «Saldo anterior», «SALDO_FINAL», totales: no son movimientos
         try:
             fecha = _fecha(celda("fecha"))
             if con_importe:
@@ -305,18 +360,50 @@ def leer_extracto(texto: str) -> list[RenglonLeido]:
                 if (d == 0) == (c == 0):
                     raise BancoInvalido("Cada fila lleva un débito o un crédito (uno solo).")
                 monto = c if c else -d
+            saldo = celda("saldo")
+            saldos.append(_numero(saldo, "el saldo") if saldo else None)
             concepto = " ".join(celda("concepto").split())[:LARGO_CONCEPTO] or "Sin concepto"
             comp = " ".join(celda("comprobante").split())[:LARGO_COMPROBANTE]
             if comp and not _COMPROBANTE.match(comp):
                 comp = re.sub(r"[^0-9A-Za-z .\-/#]", "", comp).strip()
         except BancoInvalido as exc:
             raise BancoInvalido(f"Fila {n}: {exc}") from exc
-        salida.append(RenglonLeido(fecha, concepto, comp, monto))
+        salida.append(RenglonLeido(fecha, concepto, comp, monto, n))
         if len(salida) > MAXIMO_RENGLONES:
             raise BancoInvalido(f"Se pueden cargar hasta {MAXIMO_RENGLONES} renglones por vez.")
     if not salida:
         raise BancoInvalido("No hay renglones debajo de los títulos.")
+    _controlar_saldos(salida, saldos)
     return salida
+
+
+def _controlar_saldos(renglones: list[RenglonLeido], saldos: list[Decimal | None]) -> None:
+    """Si el extracto trae la columna «Saldo», cada saldo tiene que ser el anterior más el
+    importe del renglón. Si no cierra, la lectura está mal (o falta un renglón) y no se carga.
+
+    Acepta el orden del más viejo al más nuevo y también el inverso.
+    """
+    if len(renglones) < 2 or any(s is None for s in saldos):
+        return
+    valores = [s for s in saldos if s is not None]
+    adelante = next(
+        (i for i in range(1, len(valores)) if valores[i] != valores[i - 1] + renglones[i].importe),
+        None,
+    )
+    if adelante is None:
+        return
+    atras = any(
+        valores[i - 1] != valores[i] + renglones[i - 1].importe for i in range(1, len(valores))
+    )
+    if not atras:
+        return
+    r = renglones[adelante]
+    raise BancoInvalido(
+        f"Fila {r.fila}: el saldo no cierra con el anterior más el importe "
+        f"({formatear_pesos(valores[adelante - 1])} + {formatear_pesos(r.importe)} no da "
+        f"{formatear_pesos(valores[adelante])}). Revisá si falta un renglón o si se leyó mal un "
+        "importe; no se cargó nada."
+    )
 
 
 # --- Conciliación ------------------------------------------------------------------------------
@@ -373,6 +460,121 @@ def proponer_pares(
             usados.add(elegido.id)
             pares.append((r.id, elegido.id))
     return pares
+
+
+# --- Sugerencias según el concepto del banco ----------------------------------------------------
+
+_PROPIA = re.compile(r"\b(cta|cuenta|ctas|cuentas) propias?\b|\bentre cuentas\b|\bmismo titular\b")
+_TRANSF = r"\b(transf|transferencia|trf|tef)\b"
+_SUGERENCIAS: tuple[tuple[re.Pattern[str], Tipo], ...] = (
+    (re.compile(_TRANSF + r".*\b(recib|cred|entrante)"), Tipo.TRANSFERENCIA_RECIBIDA),
+    (
+        re.compile(r"\b(interes|intereses|acreditacion|bonificacion|reintegro)\b"),
+        Tipo.CREDITO_BANCARIO,
+    ),
+    (re.compile(r"\b(deposito|dep|boleta)\b"), Tipo.DEPOSITO),
+    (re.compile(_TRANSF), Tipo.TRANSFERENCIA_RECIBIDA),
+)
+
+
+def transferencia_propia(concepto: str) -> bool:
+    """El banco la describe como transferencia entre cuentas del mismo titular. No es un ingreso
+    ni un gasto: se carga con «Transferir entre cuentas», para que entre en las dos cuentas."""
+    return bool(_PROPIA.search(_normalizar(concepto)))
+
+
+def sugerir_tipo(concepto: str, importe_con_signo: Decimal) -> Tipo | None:
+    """Tipo de movimiento probable para registrar en el libro un renglón del banco.
+
+    Es solo una sugerencia para el formulario: Tesorería elige. Los débitos solo pueden ser
+    «débito del banco»; una transferencia entre cuentas propias no se sugiere (va por otro lado).
+    """
+    if transferencia_propia(concepto):
+        return None
+    if importe_con_signo < 0:
+        return Tipo.DEBITO_BANCARIO
+    texto = _normalizar(concepto)
+    return next((t for patron, t in _SUGERENCIAS if patron.search(texto)), None)
+
+
+# Para buscar agrupamientos se prueban combinaciones de hasta este tamaño, entre no más de esta
+# cantidad de candidatos (para que la búsqueda sea rápida). Lo que no entra se agrupa a mano.
+GRUPO_MAXIMO = 4
+CANDIDATOS_MAXIMOS = 25
+
+
+def _unica_combinacion(objetivo: Decimal, candidatos: list[Candidato]) -> list[Candidato] | None:
+    """La única combinación de 2 a GRUPO_MAXIMO candidatos que suma exactamente `objetivo`.
+
+    Si hay más de una (o ninguna), None: un agrupamiento dudoso no se propone.
+    """
+    if len(candidatos) < 2 or len(candidatos) > CANDIDATOS_MAXIMOS:
+        return None
+    encontrada: list[Candidato] | None = None
+    for tamano in range(2, min(GRUPO_MAXIMO, len(candidatos)) + 1):
+        for combo in combinations(candidatos, tamano):
+            if sum((c.importe for c in combo), Decimal("0")) == objetivo:
+                if encontrada is not None:
+                    return None
+                encontrada = list(combo)
+    return encontrada
+
+
+def proponer_grupos(
+    renglones: list[Candidato], movimientos: list[Candidato], tolerancia_dias: int
+) -> list[tuple[list[object], list[object]]]:
+    """Agrupamientos sin ambigüedad, para lo que quedó suelto después de los pares.
+
+    Primero un renglón del banco con varios movimientos del libro (por ejemplo, varios pagos
+    debitados juntos); después varios renglones con un movimiento (por ejemplo, un depósito que el
+    banco acredita en partes). Mismo signo, fechas a no más de `tolerancia_dias` y suma exacta,
+    con una sola combinación posible.
+    """
+    grupos: list[tuple[list[object], list[object]]] = []
+    usados_r: set[object] = set()
+    usados_m: set[object] = set()
+
+    def cerca(a: Candidato, b: Candidato) -> bool:
+        return abs((a.fecha - b.fecha).days) <= tolerancia_dias
+
+    def parte(a: Candidato, total: Candidato) -> bool:
+        return (a.importe > 0) == (total.importe > 0) and abs(a.importe) < abs(total.importe)
+
+    for r in sorted(renglones, key=lambda x: (x.fecha, str(x.id))):
+        libres = [m for m in movimientos if m.id not in usados_m and parte(m, r) and cerca(m, r)]
+        combo = _unica_combinacion(r.importe, libres)
+        if combo:
+            usados_r.add(r.id)
+            usados_m.update(m.id for m in combo)
+            grupos.append(([r.id], [m.id for m in combo]))
+    for m in sorted(movimientos, key=lambda x: (x.fecha, str(x.id))):
+        if m.id in usados_m:
+            continue
+        sueltos = [r for r in renglones if r.id not in usados_r and parte(r, m) and cerca(r, m)]
+        combo = _unica_combinacion(m.importe, sueltos)
+        if combo:
+            usados_m.add(m.id)
+            usados_r.update(r.id for r in combo)
+            grupos.append(([r.id for r in combo], [m.id]))
+    return grupos
+
+
+def validar_grupo(importes_renglones: list[Decimal], importes_movimientos: list[Decimal]) -> None:
+    """Un grupo: al menos uno de cada lado, nunca varios con varios, y suman lo mismo."""
+    if not importes_renglones or not importes_movimientos:
+        raise BancoInvalido("Elegí al menos un renglón del extracto y un movimiento del libro.")
+    if len(importes_renglones) > 1 and len(importes_movimientos) > 1:
+        raise BancoInvalido(
+            "Se concilia un renglón con varios movimientos, o varios renglones con un "
+            "movimiento; no varios con varios. Separalos en grupos."
+        )
+    banco = sum(importes_renglones, Decimal("0"))
+    libro = sum(importes_movimientos, Decimal("0"))
+    if banco != libro:
+        raise BancoInvalido(
+            f"No suman lo mismo: el banco dice {formatear_pesos(banco)} y el libro "
+            f"{formatear_pesos(libro)}. Si es otro importe, registrá la diferencia."
+        )
 
 
 @dataclass(frozen=True, slots=True)

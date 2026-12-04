@@ -62,6 +62,9 @@ class MovimientoModel(Base):
     )
     deposito_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))  # caja.deposito
     par_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))  # transferencia
+    grupo_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.grupo.id")
+    )  # conciliado con el extracto
     anulado: Mapped[bool] = mapped_column(Boolean)
     motivo_anulacion: Mapped[str] = mapped_column(Text)
     anulado_por: Mapped[str | None] = mapped_column(String(120))
@@ -95,8 +98,26 @@ class ExtractoModel(Base):
     creado_en: Mapped[datetime] = mapped_column(TS)
 
 
+class GrupoModel(Base):
+    """Una conciliación: renglones del extracto y movimientos del libro que suman lo mismo.
+
+    Uno con uno, uno con varios o varios con uno (nunca varios con varios).
+    """
+
+    __tablename__ = "grupo"
+    __table_args__ = {"schema": ESQUEMA}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    extracto_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.extracto.id")
+    )
+    automatico: Mapped[bool] = mapped_column(Boolean)
+    conciliado_por: Mapped[str] = mapped_column(String(120))
+    conciliado_en: Mapped[datetime] = mapped_column(TS)
+
+
 class RenglonModel(Base):
-    """Renglón del extracto. `movimiento_id` es el movimiento del libro con el que concilia."""
+    """Renglón del extracto. `grupo_id`: la conciliación en la que está (si está conciliado)."""
 
     __tablename__ = "renglon"
     __table_args__ = {"schema": ESQUEMA}
@@ -110,12 +131,9 @@ class RenglonModel(Base):
     concepto: Mapped[str] = mapped_column(String(200))
     comprobante: Mapped[str] = mapped_column(String(40))
     importe: Mapped[Decimal] = mapped_column(Importe)  # con signo: + crédito, − débito
-    movimiento_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.movimiento.id")
+    grupo_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.grupo.id")
     )
-    automatico: Mapped[bool] = mapped_column(Boolean)
-    conciliado_por: Mapped[str | None] = mapped_column(String(120))
-    conciliado_en: Mapped[datetime | None] = mapped_column(TS)
 
 
 class PendienteModel(Base):

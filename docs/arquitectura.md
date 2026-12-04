@@ -282,8 +282,18 @@ Bancos y Conciliaciones). Migraciones `0012_bancos` y `0013_caja`.
   saldo inicial + renglones = saldo final. Cierra solo con todo conciliado y diferencia cero. Las
   conciliaciones se encadenan: la nueva empieza después de la anterior y con su saldo final. No se
   cargan ni anulan movimientos con fecha dentro de un período ya conciliado.
-- Automática: mismo importe con signo y fechas a no más de la tolerancia; si hay más de un candidato
-  y el comprobante no lo resuelve, no se aparea (se elige a mano).
+- La conciliación es un **grupo** (`bancos.grupo`, migración `0014_conciliacion_grupos`): uno o
+  más renglones con uno o más movimientos (nunca varios con varios) que suman exactamente lo mismo.
+  Renglón y movimiento llevan `grupo_id`; desconciliar borra el grupo y libera todo.
+- Automática: primero pares (mismo importe con signo y fechas a no más de la tolerancia; si hay más
+  de un candidato y el comprobante no lo resuelve, no se aparea), después agrupamientos de hasta 4
+  partes entre no más de 25 candidatos, solo si hay una única combinación posible.
+- Lectura del extracto (`bancos/domain/reglas.leer_extracto` y `planilla.leer_xlsx`): busca la fila
+  de títulos en las primeras 40, saltea saldos y totales sueltos, y si hay columna «Saldo» controla
+  que cada saldo sea el anterior más el importe (si no, no carga nada). El Excel se lee con la
+  biblioteca estándar (ZIP + XML), sin dependencias nuevas, con límites de tamaño.
+- Sugerencias por el concepto del banco (`sugerir_tipo`, `transferencia_propia`): solo preseleccionan
+  el tipo en el formulario o avisan; Tesorería decide.
 - Bloqueo por cuenta (`pg_advisory_xact_lock`) en todo lo que mueve el libro.
 - Para evitar importaciones circulares, Tesorería y Caja usan solo `bancos.application.registro`.
 - **Quién**: Tesorería opera; Contaduría y Auditoría consultan; Tesorería o un administrador

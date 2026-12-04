@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import type { ConciliacionApi, MovimientoApi } from '@/lib/bancos';
-import { claseSentido } from '@/lib/bancos';
+import { claseSentido, sumar } from '@/lib/bancos';
 import { fechaCalendario, fechaHora } from '@/lib/fechas';
 import { datosMunicipio } from '@/lib/municipio';
 import { pesos } from '@/lib/presupuesto';
@@ -11,6 +11,7 @@ import {
   AgregarRenglon,
   Automatico,
   CerrarConciliacion,
+  ConciliarGrupo,
   Desvincular,
   EditarSaldos,
   ImportarRenglones,
@@ -36,7 +37,7 @@ function Movimiento({ m }: { m: MovimientoApi }) {
   return (
     <span className="block text-xs text-suave">
       Libro: {fechaCalendario(m.fecha)} · {m.concepto}
-      {m.comprobante ? ` · ${m.comprobante}` : ''}
+      {m.comprobante ? ` · ${m.comprobante}` : ''} · <span className="whitespace-nowrap">{pesos(m.importe_con_signo)}</span>
     </span>
   );
 }
@@ -59,7 +60,7 @@ export default async function Conciliacion({ params }: { params: Promise<{ id: s
   const res = d.resumen;
   const opera = d.puede_operar;
   const tipos = acceso.ok ? acceso.datos.tipos_desde_renglon : { ingreso: [], egreso: [] };
-  const sueltos = d.renglones.filter((x) => x.movimiento === null).length;
+  const sueltos = d.renglones.filter((x) => x.grupo_id === null).length;
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
@@ -72,6 +73,11 @@ export default async function Conciliacion({ params }: { params: Promise<{ id: s
               <ImportarRenglones extracto={d.id} />
               <AgregarRenglon extracto={d.id} desde={d.desde} hasta={d.hasta} />
               {sueltos > 0 && <Automatico extracto={d.id} dias={d.tolerancia_dias} />}
+              <ConciliarGrupo
+                extracto={d.id}
+                sueltos={d.renglones.filter((x) => x.grupo_id === null)}
+                libres={d.pendientes}
+              />
               {sueltos === 0 && res.concilia && d.renglones.length > 0 && <CerrarConciliacion extracto={d.id} />}
             </>
           )}
@@ -118,6 +124,17 @@ export default async function Conciliacion({ params }: { params: Promise<{ id: s
               <Fila etiqueta="+ Egresos que el banco todavía no debitó" valor={pesos(res.egresos_pendientes)} />
               <Fila etiqueta="Saldo del libro ajustado" valor={pesos(res.saldo_ajustado)} fuerte />
               <Fila etiqueta="Saldo según el extracto" valor={pesos(res.saldo_extracto)} fuerte />
+            </dl>
+            <h4 className="mt-4 text-xs font-semibold text-suave uppercase">Desde el saldo del banco</h4>
+            <dl className="mt-1 divide-y divide-borde">
+              <Fila etiqueta="Saldo según el extracto" valor={pesos(res.saldo_extracto)} />
+              <Fila etiqueta="+ Depósitos en tránsito" valor={pesos(res.ingresos_pendientes)} />
+              <Fila etiqueta="− Cheques y pagos no debitados" valor={pesos(res.egresos_pendientes)} />
+              <Fila
+                etiqueta="Saldo conciliado (tiene que dar el del libro)"
+                valor={pesos(sumar([res.saldo_extracto, res.ingresos_pendientes, `-${res.egresos_pendientes}`]))}
+                fuerte
+              />
             </dl>
             <p
               role="status"
@@ -195,13 +212,17 @@ export default async function Conciliacion({ params }: { params: Promise<{ id: s
                         {pesos(x.importe)}
                       </td>
                       <td className="px-2 py-1.5 align-top">
-                        {x.movimiento ? (
+                        {x.grupo_id ? (
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <span>
                               <span className="block text-exito">
                                 Conciliado{x.automatico ? ' (automático)' : ''}
+                                {x.movimientos.length > 1 && ` con ${x.movimientos.length} movimientos`}
+                                {x.renglones_del_grupo > 1 && ` junto con otros ${x.renglones_del_grupo - 1} renglón(es)`}
                               </span>
-                              <Movimiento m={x.movimiento} />
+                              {x.movimientos.map((m) => (
+                                <Movimiento key={m.id} m={m} />
+                              ))}
                             </span>
                             {opera && (
                               <span className="print:hidden">
@@ -253,7 +274,7 @@ export default async function Conciliacion({ params }: { params: Promise<{ id: s
                   <span>
                     {fechaCalendario(m.fecha)} · {m.concepto}
                     <span className="block text-xs text-suave">
-                      {m.tipo_etiqueta}
+                      {m.sentido === 'ingreso' ? 'Depósito en tránsito' : 'No debitado todavía'} · {m.tipo_etiqueta}
                       {m.comprobante ? ` · ${m.comprobante}` : ''}
                     </span>
                   </span>

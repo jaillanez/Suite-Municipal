@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { CLASE_CAMPO } from '@/components/Modal';
 import {
   aCentavos,
+  sumar,
   type CuentaBancoApi,
   type ItemCajaApi,
   type JornadaApi,
@@ -28,6 +29,7 @@ import {
   cerrarConciliacion,
   cobrar,
   conciliarAutomatico,
+  conciliarGrupo,
   crearConciliacion,
   depositar,
   desvincular,
@@ -412,7 +414,7 @@ export function ImportarRenglones({ extracto }: { extracto: string }) {
       ocultos={{ extracto }}
       texto="Pegar o subir renglones"
       titulo="Cargar renglones del extracto"
-      descripcion="Desde una planilla o un archivo CSV del banco. La primera fila lleva los títulos: Fecha, Concepto, Comprobante (opcional) e Importe (con signo menos para los débitos), o Débito y Crédito en columnas separadas. Si una fila está mal se avisa cuál y no se carga nada."
+      descripcion="Desde una planilla o el archivo del banco. Las columnas llevan títulos: Fecha, Concepto, Comprobante (opcional) e Importe (con signo menos para los débitos), o Débito y Crédito en columnas separadas. Si una fila está mal se avisa cuál y no se carga nada."
       textoConfirmar="Cargar"
       variante="principal"
       ancho="48rem"
@@ -428,10 +430,20 @@ export function ImportarRenglones({ extracto }: { extracto: string }) {
         className={`${CLASE_CAMPO} font-mono text-xs`}
       />
       <label htmlFor="im-archivo" className={ETIQUETA}>
-        O el archivo (CSV o texto) {OPCIONAL}
+        O el archivo del banco (Excel, CSV o texto) {OPCIONAL}
       </label>
-      <input id="im-archivo" name="archivo" type="file" accept=".csv,.txt,text/csv,text/plain" className="mt-1 text-sm" />
-      <p className={AYUDA}>Si elegís un archivo, se usa el archivo y no lo pegado.</p>
+      <input
+        id="im-archivo"
+        name="archivo"
+        type="file"
+        accept=".xlsx,.csv,.txt,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        className="mt-1 text-sm"
+      />
+      <p className={AYUDA}>
+        Si elegís un archivo, se usa el archivo y no lo pegado. Puede traer arriba los datos del banco (titular, cuenta,
+        período): se buscan los títulos de las columnas. Si trae la columna Saldo, se controla que cada saldo cierre con el
+        anterior. Los PDF no se leen: copiá sus filas y pegalas.
+      </p>
     </Accion>
   );
 }
@@ -484,6 +496,109 @@ export function Vincular({ extracto, renglon }: { extracto: string; renglon: Ren
   );
 }
 
+export function ConciliarGrupo({
+  extracto,
+  sueltos,
+  libres,
+}: {
+  extracto: string;
+  sueltos: RenglonApi[];
+  libres: MovimientoApi[];
+}) {
+  if (sueltos.length === 0 || libres.length === 0) return null;
+  return (
+    <Accion
+      accion={conciliarGrupo}
+      ocultos={{ extracto }}
+      texto="Conciliar en grupo"
+      titulo="Conciliar en grupo"
+      descripcion="Para cuando no coinciden uno a uno: un renglón del banco con varios movimientos del libro (varios pagos debitados juntos) o varios renglones con un movimiento (un depósito acreditado en partes). Marcá los de cada lado: tienen que sumar lo mismo."
+      textoConfirmar="Conciliar"
+      ancho="56rem"
+    >
+      <CamposGrupo sueltos={sueltos} libres={libres} />
+    </Accion>
+  );
+}
+
+/** Dentro de la ventana: arranca sin nada marcado cada vez que se abre. */
+function CamposGrupo({ sueltos, libres }: { sueltos: RenglonApi[]; libres: MovimientoApi[] }) {
+  const [renglones, setRenglones] = useState<string[]>([]);
+  const [movimientos, setMovimientos] = useState<string[]>([]);
+  const banco = sumar(sueltos.filter((r) => renglones.includes(r.id)).map((r) => r.importe));
+  const libro = sumar(libres.filter((m) => movimientos.includes(m.id)).map((m) => m.importe_con_signo));
+  const diferencia = sumar([banco, libro.startsWith('-') ? libro.slice(1) : `-${libro}`]);
+  const alternar = (lista: string[], valor: string) =>
+    lista.includes(valor) ? lista.filter((x) => x !== valor) : [...lista, valor];
+  return (
+    <>
+      <div className="mt-3 grid gap-4 md:grid-cols-2">
+        <fieldset>
+          <legend className="text-sm font-medium">Renglones del banco sin conciliar</legend>
+          <div className="mt-2 max-h-72 space-y-1 overflow-y-auto">
+            {sueltos.map((r) => (
+              <label key={r.id} className="flex items-start gap-2 rounded-md border border-borde p-2 text-sm">
+                <input
+                  type="checkbox"
+                  name="renglon_grupo"
+                  value={r.id}
+                  checked={renglones.includes(r.id)}
+                  onChange={() => setRenglones((x) => alternar(x, r.id))}
+                  className="mt-1"
+                />
+                <span>
+                  <span className="block">
+                    {fechaCalendario(r.fecha)} · {r.concepto}
+                  </span>
+                  <span className="block text-xs text-suave">{pesos(r.importe)}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          <p className="mt-2 text-sm">
+            Marcado del banco: <strong>{pesos(banco)}</strong>
+          </p>
+        </fieldset>
+        <fieldset>
+          <legend className="text-sm font-medium">Movimientos del libro sin conciliar</legend>
+          <div className="mt-2 max-h-72 space-y-1 overflow-y-auto">
+            {libres.map((m) => (
+              <label key={m.id} className="flex items-start gap-2 rounded-md border border-borde p-2 text-sm">
+                <input
+                  type="checkbox"
+                  name="movimiento_grupo"
+                  value={m.id}
+                  checked={movimientos.includes(m.id)}
+                  onChange={() => setMovimientos((x) => alternar(x, m.id))}
+                  className="mt-1"
+                />
+                <span>
+                  <span className="block">
+                    {fechaCalendario(m.fecha)} · {m.concepto}
+                  </span>
+                  <span className="block text-xs text-suave">
+                    {m.tipo_etiqueta}
+                    {m.comprobante ? ` · ${m.comprobante}` : ''} · {pesos(m.importe_con_signo)}
+                  </span>
+                </span>
+              </label>
+            ))}
+          </div>
+          <p className="mt-2 text-sm">
+            Marcado del libro: <strong>{pesos(libro)}</strong>
+          </p>
+        </fieldset>
+      </div>
+      {(renglones.length > 0 || movimientos.length > 0) && (
+        <p role="status" className={`mt-3 text-sm ${aCentavos(diferencia) === 0n ? 'text-exito' : 'text-amber-900'}`}>
+          {aCentavos(diferencia) === 0n ? 'Suman lo mismo.' : `Diferencia: ${pesos(diferencia)}.`}
+          {renglones.length > 1 && movimientos.length > 1 && ' No se concilian varios con varios: separalos en grupos.'}
+        </p>
+      )}
+    </>
+  );
+}
+
 export function Desvincular({ extracto, renglon }: { extracto: string; renglon: RenglonApi }) {
   return (
     <Accion
@@ -533,6 +648,12 @@ export function RegistrarRenglon({
       textoConfirmar="Registrar"
       ancho="40rem"
     >
+      {renglon.transferencia_propia && (
+        <p role="alert" className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">
+          Parece una transferencia entre cuentas del municipio. No es un ingreso ni un gasto: cargala con «Transferir
+          entre cuentas» en Bancos (así entra en las dos cuentas) y después conciliá este renglón con «Elegir del libro».
+        </p>
+      )}
       <label htmlFor={`rr-tipo-${renglon.id}`} className={ETIQUETA}>
         Tipo
       </label>
@@ -540,7 +661,13 @@ export function RegistrarRenglon({
         id={`rr-tipo-${renglon.id}`}
         name="tipo"
         required
-        defaultValue={tipos.length === 1 ? tipos[0]?.valor : ''}
+        defaultValue={
+          tipos.length === 1
+            ? tipos[0]?.valor
+            : tipos.some((t) => t.valor === renglon.tipo_sugerido)
+              ? (renglon.tipo_sugerido ?? '')
+              : ''
+        }
         className={CLASE_CAMPO}
       >
         <option value="" disabled>

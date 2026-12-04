@@ -153,6 +153,16 @@ export async function importarRenglones(_a: EstadoAccion | null, datos: FormData
   if (archivo instanceof File && archivo.size > 0) {
     if (archivo.size > 900_000) return { ok: false, mensaje: 'El archivo es demasiado grande (hasta 900 KB).' };
     const bytes = new Uint8Array(await archivo.arrayBuffer());
+    // Una planilla de Excel (.xlsx) es un ZIP: la lee la API.
+    if (bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) {
+      return ejecutar<{ cantidad: number }>(
+        `${ext(datos)}/importar`,
+        'POST',
+        { xlsx: Buffer.from(bytes).toString('base64') },
+        (r) => `Se cargaron ${r.cantidad} renglón(es) del extracto.`,
+        'No pudimos cargar los renglones.',
+      );
+    }
     // Los bancos suelen exportar en UTF-8 o en Latin-1 (Windows).
     try {
       contenido = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
@@ -192,6 +202,21 @@ export async function vincular(_a: EstadoAccion | null, datos: FormData): Promis
     { movimiento_id: movimiento },
     'Se concilió el renglón.',
     'No pudimos conciliar el renglón.',
+  );
+}
+
+export async function conciliarGrupo(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const renglones = datos.getAll('renglon_grupo').map(String).filter(Boolean);
+  const movimientos = datos.getAll('movimiento_grupo').map(String).filter(Boolean);
+  if (renglones.length === 0 || movimientos.length === 0) {
+    return { ok: false, mensaje: 'Marcá al menos un renglón del banco y un movimiento del libro.' };
+  }
+  return ejecutar(
+    `${ext(datos)}/grupos`,
+    'POST',
+    { renglones, movimientos },
+    'Se concilió el grupo.',
+    'No pudimos conciliar el grupo.',
   );
 }
 

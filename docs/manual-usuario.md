@@ -326,11 +326,17 @@ transferencias entre cuentas del municipio.
 **Conciliaciones**: con el extracto que manda el banco.
 
 1. **Nueva conciliación**: la cuenta, el período y los saldos inicial y final del extracto.
-2. **Pegar o subir renglones**: copiar las filas de la planilla del banco (con la fila de títulos:
-   Fecha, Concepto, Comprobante e Importe, o Débito y Crédito) o subir el archivo CSV.
+2. **Pegar o subir renglones**: subir el archivo del banco (Excel o CSV) tal como llega, o copiar
+   sus filas. El archivo puede traer arriba los datos de la cuenta; si trae la columna Saldo, el
+   sistema controla que cada saldo cierre y, si no, avisa la fila y no carga nada. Los PDF no se
+   leen: copiá sus filas y pegalas.
 3. **Conciliar automáticamente**: aparea los renglones con los movimientos del libro del mismo
-   importe y fecha cercana. Los que quedan se resuelven con **Elegir del libro** o, si el banco
-   registró algo que el libro no tiene (comisión, intereses), con **Registrar en el libro**.
+   importe y fecha cercana, y también los que el banco junta o separa (por ejemplo, un depósito de
+   la caja acreditado en dos renglones). Los que quedan se resuelven con **Elegir del libro**, con
+   **Conciliar en grupo** (marcando los de cada lado, que tienen que sumar lo mismo) o, si el banco
+   registró algo que el libro no tiene (comisión, intereses), con **Registrar en el libro**: el
+   sistema propone el tipo según lo que dice el banco. Si el banco dice que es una transferencia
+   entre cuentas propias, no la registres como ingreso: cargala con «Transferir entre cuentas».
 4. Cuando todo está conciliado y el libro coincide con el banco, **Cerrar conciliación** e imprimir.
    Los cheques no debitados y depósitos en tránsito quedan como partidas pendientes.
 

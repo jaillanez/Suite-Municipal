@@ -7,9 +7,11 @@ en el libro lo que solo está en el banco y cierra. Una conciliación cerrada no
 
 from __future__ import annotations
 
+import base64
+import binascii
 import uuid
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import func, select
@@ -27,6 +29,7 @@ from municipal.modules.bancos.application.servicio import (
     exigir_ve,
     saldo_al,
 )
+from municipal.modules.bancos.domain.planilla import leer_xlsx
 from municipal.modules.bancos.domain.reglas import (
     LARGO_COMPROBANTE,
     LARGO_CONCEPTO,
@@ -39,16 +42,20 @@ from municipal.modules.bancos.domain.reglas import (
     Tipo,
     con_signo,
     leer_extracto,
+    leer_filas,
     leer_importe_firmado,
     leer_saldo,
+    proponer_grupos,
     proponer_pares,
     resumir,
     validar_comprobante,
     validar_concepto,
+    validar_grupo,
     validar_periodo,
 )
 from municipal.modules.bancos.infrastructure.models import (
     ExtractoModel,
+    GrupoModel,
     LibroModel,
     MovimientoModel,
     PendienteModel,
@@ -245,7 +252,6 @@ async def agregar_renglon(
         concepto=validar_concepto(concepto),
         comprobante=validar_comprobante(comprobante),
         importe=leer_importe_firmado(importe),
-        automatico=False,
     )
     session.add(r)
     _evento(
@@ -261,15 +267,27 @@ async def agregar_renglon(
 
 
 async def importar_renglones(
-    session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUID, *, texto: str
+    session: AsyncSession,
+    alcance: Alcance,
+    id_extracto: uuid.UUID,
+    *,
+    texto: str = "",
+    xlsx: str = "",
 ) -> int:
-    """Renglones pegados de una planilla o de un archivo CSV del banco. Todo o nada."""
+    """Renglones pegados de una planilla, o el archivo del banco (CSV o Excel). Todo o nada."""
     ext, _ = await _abierto(session, alcance, id_extracto)
-    leidos = leer_extracto(texto)
-    for n, r in enumerate(leidos, start=2):
+    if xlsx:
+        try:
+            datos = base64.b64decode(xlsx, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise BancoInvalido("No se pudo leer el archivo de Excel.") from exc
+        leidos = leer_filas(leer_xlsx(datos))
+    else:
+        leidos = leer_extracto(texto)
+    for r in leidos:
         if not ext.desde <= r.fecha <= ext.hasta:
             raise BancoInvalido(
-                f"Fila {n}: la fecha {formatear_fecha(r.fecha)} está fuera del período del "
+                f"Fila {r.fila}: la fecha {formatear_fecha(r.fecha)} está fuera del período del "
                 f"extracto ({formatear_fecha(ext.desde)} al {formatear_fecha(ext.hasta)})."
             )
     orden = await _siguiente_orden(session, ext)
@@ -283,7 +301,6 @@ async def importar_renglones(
                 concepto=r.concepto[:LARGO_CONCEPTO],
                 comprobante=r.comprobante[:LARGO_COMPROBANTE],
                 importe=r.importe,
-                automatico=False,
             )
         )
     _evento(
@@ -313,7 +330,7 @@ async def quitar_renglon(
     """Un renglón cargado por error, mientras no esté conciliado."""
     ext, _ = await _abierto(session, alcance, id_extracto)
     r = await _renglon(session, ext, id_renglon)
-    if r.movimiento_id is not None:
+    if r.grupo_id is not None:
         raise BancoInvalido("El renglón está conciliado: primero desconcilialo.")
     _evento(
         session,
@@ -338,9 +355,7 @@ async def quitar_renglon(
 async def _libres(
     session: AsyncSession, ext: ExtractoModel, lib: LibroModel
 ) -> list[MovimientoModel]:
-    """Movimientos vigentes del libro hasta el fin del período que no concilian con ningún
-    renglón."""
-    conciliados = select(RenglonModel.movimiento_id).where(RenglonModel.movimiento_id.is_not(None))
+    """Movimientos vigentes del libro hasta el fin del período que no están conciliados."""
     return list(
         (
             await session.execute(
@@ -350,7 +365,7 @@ async def _libres(
                     MovimientoModel.anulado.is_(False),
                     MovimientoModel.fecha >= lib.fecha_inicio,
                     MovimientoModel.fecha <= ext.hasta,
-                    MovimientoModel.id.not_in(conciliados),
+                    MovimientoModel.grupo_id.is_(None),
                 )
                 .order_by(MovimientoModel.fecha, MovimientoModel.creado_en)
             )
@@ -370,104 +385,177 @@ async def _renglones(session: AsyncSession, ext: ExtractoModel) -> list[RenglonM
     )
 
 
+def _agrupar(
+    session: AsyncSession,
+    ext: ExtractoModel,
+    renglones: list[RenglonModel],
+    movimientos: list[MovimientoModel],
+    *,
+    automatico: bool,
+    firma: str,
+    ahora: datetime,
+) -> GrupoModel:
+    """Concilia renglones con movimientos ya validados como libres."""
+    validar_grupo([r.importe for r in renglones], [_signo(m) for m in movimientos])
+    grupo = GrupoModel(
+        id=uuid.uuid4(),
+        extracto_id=ext.id,
+        automatico=automatico,
+        conciliado_por=firma,
+        conciliado_en=ahora,
+    )
+    session.add(grupo)
+    for r in renglones:
+        r.grupo_id = grupo.id
+    for m in movimientos:
+        m.grupo_id = grupo.id
+    return grupo
+
+
+async def _movimientos_libres(
+    session: AsyncSession, ext: ExtractoModel, lib: LibroModel, ids: list[uuid.UUID]
+) -> list[MovimientoModel]:
+    movs = []
+    for id_m in dict.fromkeys(ids):
+        mov = await session.get(MovimientoModel, id_m, with_for_update=True)
+        if mov is None or mov.cuenta_id != ext.cuenta_id:
+            raise NoExiste("El movimiento no existe en el libro de esta cuenta.")
+        if mov.anulado:
+            raise BancoInvalido("El movimiento está anulado.")
+        if not lib.fecha_inicio <= mov.fecha <= ext.hasta:
+            raise BancoInvalido(
+                "El movimiento tiene que tener fecha dentro del libro y hasta el fin del período."
+            )
+        if mov.grupo_id is not None:
+            raise BancoInvalido(f"El movimiento «{mov.concepto}» ya está conciliado.")
+        movs.append(mov)
+    return movs
+
+
+async def _renglones_sueltos(
+    session: AsyncSession, ext: ExtractoModel, ids: list[uuid.UUID]
+) -> list[RenglonModel]:
+    renglones = []
+    for id_r in dict.fromkeys(ids):
+        r = await _renglon(session, ext, id_r)
+        if r.grupo_id is not None:
+            raise BancoInvalido(f"El renglón «{r.concepto}» ya está conciliado.")
+        renglones.append(r)
+    return renglones
+
+
 async def conciliar_automatico(
     session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUID
 ) -> int:
+    """Pares sin dudas y, después, agrupamientos sin dudas. Devuelve los renglones conciliados."""
     ext, lib = await _abierto(session, alcance, id_extracto)
     tolerancia = (await configuracion(session)).tolerancia_dias
-    sueltos = [r for r in await _renglones(session, ext) if r.movimiento_id is None]
-    libres = await _libres(session, ext, lib)
-    pares = proponer_pares(
-        [Candidato(r.id, r.fecha, r.importe, r.comprobante) for r in sueltos],
-        [Candidato(m.id, m.fecha, _signo(m), m.comprobante) for m in libres],
-        tolerancia,
-    )
-    por_id = {r.id: r for r in sueltos}
+    todos_r = {r.id: r for r in await _renglones(session, ext) if r.grupo_id is None}
+    todos_m = {m.id: m for m in await _libres(session, ext, lib)}
+    sueltos, libres = dict(todos_r), dict(todos_m)
     firma = _firma(alcance.actor)
     ahora = ahora_utc()
+    pares = proponer_pares(
+        [Candidato(r.id, r.fecha, r.importe, r.comprobante) for r in sueltos.values()],
+        [Candidato(m.id, m.fecha, _signo(m), m.comprobante) for m in libres.values()],
+        tolerancia,
+    )
+    grupos: list[tuple[list[object], list[object]]] = [([a], [b]) for a, b in pares]
     for id_r, id_m in pares:
-        r = por_id[id_r]  # type: ignore[index]
-        r.movimiento_id = id_m  # type: ignore[assignment]
-        r.automatico = True
-        r.conciliado_por = firma
-        r.conciliado_en = ahora
+        sueltos.pop(id_r)  # type: ignore[call-overload]
+        libres.pop(id_m)  # type: ignore[call-overload]
+    grupos += proponer_grupos(
+        [Candidato(r.id, r.fecha, r.importe, r.comprobante) for r in sueltos.values()],
+        [Candidato(m.id, m.fecha, _signo(m), m.comprobante) for m in libres.values()],
+        tolerancia,
+    )
+    conciliados = 0
+    for ids_r, ids_m in grupos:
+        _agrupar(
+            session,
+            ext,
+            [todos_r[i] for i in ids_r],  # type: ignore[index]
+            [todos_m[i] for i in ids_m],  # type: ignore[index]
+            automatico=True,
+            firma=firma,
+            ahora=ahora,
+        )
+        conciliados += len(ids_r)
     _evento(
         session,
         alcance.actor,
         "bancos.conciliacion.automatica",
         "extracto",
         str(ext.id),
-        {"pares": len(pares)},
+        {"renglones": conciliados, "grupos": len(grupos), "pares": len(pares)},
     )
     await session.commit()
-    return len(pares)
+    return conciliados
 
 
-async def vincular(
+async def conciliar(
     session: AsyncSession,
     alcance: Alcance,
     id_extracto: uuid.UUID,
-    id_renglon: uuid.UUID,
-    id_movimiento: uuid.UUID,
-) -> RenglonModel:
+    *,
+    renglones: list[uuid.UUID],
+    movimientos: list[uuid.UUID],
+) -> GrupoModel:
+    """A mano: un renglón con uno o varios movimientos, o varios renglones con un movimiento.
+    Tienen que sumar lo mismo."""
     ext, lib = await _abierto(session, alcance, id_extracto)
-    r = await _renglon(session, ext, id_renglon)
-    if r.movimiento_id is not None:
-        raise BancoInvalido("El renglón ya está conciliado.")
-    mov = await session.get(MovimientoModel, id_movimiento, with_for_update=True)
-    if mov is None or mov.cuenta_id != ext.cuenta_id:
-        raise NoExiste("El movimiento no existe en el libro de esta cuenta.")
-    if mov.anulado:
-        raise BancoInvalido("El movimiento está anulado.")
-    if not lib.fecha_inicio <= mov.fecha <= ext.hasta:
-        raise BancoInvalido(
-            "El movimiento tiene que tener fecha dentro del libro y hasta el fin del período."
-        )
-    if await registro.conciliado(session, mov.id):
-        raise BancoInvalido("Ese movimiento ya está conciliado con otro renglón.")
-    if _signo(mov) != r.importe:
-        raise BancoInvalido(
-            f"Los importes no coinciden: el banco dice {formatear_pesos(r.importe)} y el libro "
-            f"{formatear_pesos(_signo(mov))}. Si es otro importe, registrá la diferencia."
-        )
-    r.movimiento_id = mov.id
-    r.automatico = False
-    r.conciliado_por = _firma(alcance.actor)
-    r.conciliado_en = ahora_utc()
+    rs = await _renglones_sueltos(session, ext, renglones)
+    ms = await _movimientos_libres(session, ext, lib, movimientos)
+    grupo = _agrupar(
+        session, ext, rs, ms, automatico=False, firma=_firma(alcance.actor), ahora=ahora_utc()
+    )
     _evento(
         session,
         alcance.actor,
         "bancos.conciliacion.par",
-        "renglon",
-        str(r.id),
-        {"movimiento": str(mov.id)},
+        "grupo",
+        str(grupo.id),
+        {"renglones": [str(r.id) for r in rs], "movimientos": [str(m.id) for m in ms]},
     )
     await session.commit()
-    return r
+    return grupo
 
 
 async def desvincular(
     session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUID, id_renglon: uuid.UUID
-) -> RenglonModel:
+) -> None:
+    """Deshace la conciliación del renglón: todo su grupo queda suelto."""
     ext, _ = await _abierto(session, alcance, id_extracto)
     r = await _renglon(session, ext, id_renglon)
-    if r.movimiento_id is None:
+    if r.grupo_id is None:
         raise BancoInvalido("El renglón no está conciliado.")
-    anterior = r.movimiento_id
-    r.movimiento_id = None
-    r.automatico = False
-    r.conciliado_por = None
-    r.conciliado_en = None
+    grupo = await session.get(GrupoModel, r.grupo_id, with_for_update=True)
+    assert grupo is not None
+    rs = list(
+        (await session.execute(select(RenglonModel).where(RenglonModel.grupo_id == grupo.id)))
+        .scalars()
+        .all()
+    )
+    ms = list(
+        (await session.execute(select(MovimientoModel).where(MovimientoModel.grupo_id == grupo.id)))
+        .scalars()
+        .all()
+    )
+    for x in rs:
+        x.grupo_id = None
+    for m in ms:
+        m.grupo_id = None
+    await session.flush()
     _evento(
         session,
         alcance.actor,
         "bancos.conciliacion.par.quitado",
-        "renglon",
-        str(r.id),
-        {"movimiento": str(anterior)},
+        "grupo",
+        str(grupo.id),
+        {"renglones": [str(x.id) for x in rs], "movimientos": [str(m.id) for m in ms]},
     )
+    await session.delete(grupo)
     await session.commit()
-    return r
 
 
 async def registrar_desde_renglon(
@@ -483,7 +571,7 @@ async def registrar_desde_renglon(
     recibidas): se agrega al libro con la fecha y el importe del renglón, ya conciliado."""
     ext, lib = await _abierto(session, alcance, id_extracto)
     r = await _renglon(session, ext, id_renglon)
-    if r.movimiento_id is not None:
+    if r.grupo_id is not None:
         raise BancoInvalido("El renglón ya está conciliado.")
     sentido = Sentido.INGRESO if r.importe > 0 else Sentido.EGRESO
     try:
@@ -519,10 +607,7 @@ async def registrar_desde_renglon(
     assert SENTIDO[t] == sentido
     session.add(mov)
     await session.flush()
-    r.movimiento_id = mov.id
-    r.automatico = False
-    r.conciliado_por = firma
-    r.conciliado_en = ahora
+    _agrupar(session, ext, [r], [mov], automatico=False, firma=firma, ahora=ahora)
     _evento(
         session,
         alcance.actor,
@@ -541,7 +626,9 @@ async def registrar_desde_renglon(
 @dataclass(frozen=True, slots=True)
 class FilaRenglon:
     renglon: RenglonModel
-    movimiento: MovimientoModel | None
+    grupo: GrupoModel | None
+    movimientos: list[MovimientoModel]  # con los que concilia (vacío si está suelto)
+    renglones_del_grupo: int  # cuántos renglones del extracto forman el grupo
     candidatos: list[MovimientoModel]  # mismo importe, para elegir (solo si está suelto)
 
 
@@ -607,13 +694,27 @@ async def detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUI
     cuenta = await _cuenta(session, ext.cuenta_id)
     lib = await _libro(session, ext.cuenta_id)
     renglones = await _renglones(session, ext)
-    ids = [r.movimiento_id for r in renglones if r.movimiento_id is not None]
-    movs = {
-        m.id: m
-        for m in (
-            await session.execute(select(MovimientoModel).where(MovimientoModel.id.in_(ids)))
+    ids_grupo = {r.grupo_id for r in renglones if r.grupo_id is not None}
+    grupos = {
+        g.id: g
+        for g in (
+            await session.execute(select(GrupoModel).where(GrupoModel.id.in_(ids_grupo)))
         ).scalars()
     }
+    movs_por_grupo: dict[uuid.UUID, list[MovimientoModel]] = {}
+    for m in (
+        await session.execute(
+            select(MovimientoModel)
+            .where(MovimientoModel.grupo_id.in_(ids_grupo))
+            .order_by(MovimientoModel.fecha, MovimientoModel.creado_en)
+        )
+    ).scalars():
+        assert m.grupo_id is not None
+        movs_por_grupo.setdefault(m.grupo_id, []).append(m)
+    renglones_por_grupo: dict[uuid.UUID, int] = {}
+    for r in renglones:
+        if r.grupo_id is not None:
+            renglones_por_grupo[r.grupo_id] = renglones_por_grupo.get(r.grupo_id, 0) + 1
     if ext.cerrado:
         pendientes = await _pendientes_guardados(session, ext)
         libres: list[MovimientoModel] = []
@@ -622,11 +723,19 @@ async def detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUI
         pendientes = libres
     filas = []
     for r in renglones:
-        mov = movs.get(r.movimiento_id) if r.movimiento_id else None
+        g = grupos.get(r.grupo_id) if r.grupo_id else None
         candidatos = (
-            [m for m in libres if _signo(m) == r.importe] if mov is None and not ext.cerrado else []
+            [m for m in libres if _signo(m) == r.importe] if g is None and not ext.cerrado else []
         )
-        filas.append(FilaRenglon(r, mov, candidatos))
+        filas.append(
+            FilaRenglon(
+                r,
+                g,
+                movs_por_grupo.get(g.id, []) if g else [],
+                renglones_por_grupo.get(g.id, 0) if g else 0,
+                candidatos,
+            )
+        )
     return Detalle(
         ext,
         cuenta,
@@ -642,7 +751,7 @@ async def detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUI
 async def cerrar(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUID) -> ExtractoModel:
     ext, lib = await _abierto(session, alcance, id_extracto)
     renglones = await _renglones(session, ext)
-    sueltos = [r for r in renglones if r.movimiento_id is None]
+    sueltos = [r for r in renglones if r.grupo_id is None]
     if sueltos:
         raise BancoInvalido(
             f"Faltan conciliar {len(sueltos)} renglón(es) del extracto: emparejalos con el libro "
@@ -697,7 +806,7 @@ async def listar(
     session: AsyncSession, alcance: Alcance, *, id_cuenta: uuid.UUID | None = None
 ) -> list[FilaExtracto]:
     await exigir_ve(session, alcance)
-    sueltos = func.count(RenglonModel.id).filter(RenglonModel.movimiento_id.is_(None))
+    sueltos = func.count(RenglonModel.id).filter(RenglonModel.grupo_id.is_(None))
     consulta = (
         select(ExtractoModel, CuentaModel, func.count(RenglonModel.id), sueltos)
         .join(CuentaModel, CuentaModel.id == ExtractoModel.cuenta_id)

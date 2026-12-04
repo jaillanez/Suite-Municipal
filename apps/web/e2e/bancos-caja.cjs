@@ -79,6 +79,8 @@ function limpiar() {
   const cajas = "SELECT id FROM caja.caja WHERE nombre LIKE 'PRUEBA-E2E%'";
   const sesiones = `SELECT id FROM caja.sesion WHERE caja_id IN (${cajas})`;
   sql(`DELETE FROM bancos.renglon WHERE extracto_id IN (${extractos})`);
+  sql(`UPDATE bancos.movimiento SET grupo_id = NULL WHERE cuenta_id IN (${cuentas})`);
+  sql(`DELETE FROM bancos.grupo WHERE extracto_id IN (${extractos})`);
   sql(`DELETE FROM bancos.extracto_pendiente WHERE extracto_id IN (${extractos})`);
   sql(`DELETE FROM bancos.extracto WHERE cuenta_id IN (${cuentas})`);
   sql(`DELETE FROM bancos.movimiento WHERE cuenta_id IN (${cuentas})`);
@@ -336,22 +338,53 @@ async function main() {
     await tes.getByRole('link', { name: CUENTA_A }).first().click();
     await tes.getByRole('heading', { name: 'Conciliación bancaria', exact: true }).waitFor();
     d = await abrir(tes, 'Pegar o subir renglones', 'Cargar renglones del extracto');
+    // Como lo manda el banco: encabezado con los datos de la cuenta, columna Saldo y pie. El
+    // depósito de la caja ($ 12.000 + el cheque de $ 8.000) el banco lo acredita en dos renglones.
     await d.locator('textarea[name="texto"]').fill(
       [
-        'Fecha;Concepto;Comprobante;Importe',
-        `${HOY_AR};TRANSF CTA PROPIA;TR-E2E-1;-20.000,00`,
-        `${HOY_AR};COMISION MANT CTA;;-1.500,00`,
-        `${HOY_AR};DEPOSITO;0000E2E-778;20.000,00`,
-        `${HOY_AR};INTERESES;;250,00`,
+        'BANCO DE PRUEBA - EXTRACTO',
+        'TITULAR;PRUEBA-E2E',
+        `SALDO_INICIAL;100000,00`,
+        '',
+        'FECHA;CONCEPTO;COMPROBANTE;IMPORTE;SALDO',
+        `${HOY_AR};TRANSF CTA PROPIA;TR-E2E-1;-20.000,00;80.000,00`,
+        `${HOY_AR};COMISION MANT CTA;;-1.500,00;78.500,00`,
+        `${HOY_AR};DEPOSITO EFECTIVO;0000E2E-778;12.000,00;90.500,00`,
+        `${HOY_AR};ACREDITACION CHEQUE 12345678;;8.000,00;98.500,00`,
+        `${HOY_AR};INTERESES;;250,00;98.750,00`,
+        'SALDO_FINAL;98750,00',
       ].join('\n'),
     );
-    await confirmar(tes, d, 'Cargar', 'Se cargaron 4 renglón(es) del extracto.');
+    await confirmar(tes, d, 'Cargar', 'Se cargaron 5 renglón(es) del extracto.');
     d = await abrir(tes, 'Conciliar automáticamente', 'Conciliar automáticamente');
-    await confirmar(tes, d, 'Conciliar', 'Se conciliaron 3 renglón(es).');
+    await confirmar(tes, d, 'Conciliar', 'Se conciliaron 4 renglón(es).');
+    await tes
+      .getByRole('row')
+      .filter({ hasText: 'ACREDITACION CHEQUE' })
+      .getByText('Conciliado (automático) junto con otros 1 renglón(es)')
+      .waitFor();
+    // Se deshace el grupo y se vuelve a armar a mano.
+    d = await abrir(
+      tes,
+      tes.getByRole('row').filter({ hasText: 'ACREDITACION CHEQUE' }).getByRole('button', { name: /^Desconciliar/ }),
+      'Desconciliar renglón',
+    );
+    await confirmar(tes, d, 'Desconciliar', 'Se desconcilió el renglón.');
+    d = await abrir(tes, 'Conciliar en grupo', 'Conciliar en grupo');
+    await d.getByRole('checkbox', { name: /DEPOSITO EFECTIVO/ }).check();
+    await d.getByRole('checkbox', { name: /ACREDITACION CHEQUE/ }).check();
+    await d.getByRole('checkbox', { name: /Depósito de PRUEBA-E2E Caja 1/ }).check();
+    await d.getByText('Suman lo mismo.').waitFor();
+    await confirmar(tes, d, 'Conciliar', 'Se concilió el grupo.');
+    await tes
+      .getByRole('row')
+      .filter({ hasText: 'ACREDITACION CHEQUE' })
+      .getByText('Conciliado junto con otros 1 renglón(es)')
+      .waitFor();
     const intereses = tes.getByRole('row').filter({ hasText: 'INTERESES' });
     await intereses.getByText('Sin conciliar: no está en el libro').waitFor();
     d = await abrir(tes, intereses.getByRole('button', { name: /^Registrar en el libro/ }), 'Registrar en el libro');
-    await d.getByLabel('Tipo').selectOption({ label: 'Crédito del banco' });
+    assert.equal(await d.getByLabel('Tipo').inputValue(), 'credito_bancario', 'sugiere el tipo por el concepto');
     await confirmar(tes, d, 'Registrar', 'Se registró en el libro y quedó conciliado.');
     await tes.getByText('El libro y el banco coinciden.').waitFor();
     d = await abrir(tes, 'Cerrar conciliación', 'Cerrar conciliación');
@@ -359,7 +392,11 @@ async function main() {
     await tes.getByText(/Cerrada por/).waitFor();
     await tes.screenshot({ path: path.join(CAPTURAS, 'conciliacion-cerrada.png'), fullPage: true });
     const urlConciliacion = tes.url();
-    ok('concilia el San Juan: pega el extracto, 3 pares automáticos, registra los intereses desde el renglón y la cierra');
+    await tes.getByText('Saldo conciliado (tiene que dar el del libro)').waitFor();
+    ok(
+      'concilia el San Juan: pega el extracto con encabezado y saldos, concilia solo 4 renglones (el depósito en dos ' +
+        'partes, agrupado; se deshace y se rearma a mano), registra los intereses con el tipo sugerido y la cierra',
+    );
 
     const enBase = sql(
       "SELECT (SELECT string_agg(m.tipo || ':' || m.importe, ',' ORDER BY m.tipo, m.importe) FROM bancos.movimiento m " +
@@ -368,7 +405,7 @@ async function main() {
         "' AND NOT m.anulado) || '/' || (SELECT count(*) FROM bancos.renglon r JOIN bancos.extracto e ON e.id = r.extracto_id " +
         "JOIN tesoreria.cuenta c ON c.id = e.cuenta_id WHERE c.banco = '" +
         BANCO_A +
-        "' AND r.movimiento_id IS NOT NULL) || '/' || (SELECT e.saldo_libro || ':' || e.cerrado FROM bancos.extracto e " +
+        "' AND r.grupo_id IS NOT NULL) || '/' || (SELECT e.saldo_libro || ':' || e.cerrado FROM bancos.extracto e " +
         "JOIN tesoreria.cuenta c ON c.id = e.cuenta_id WHERE c.banco = '" +
         BANCO_A +
         "') || '/' || (SELECT s.efectivo_contado || ':' || s.diferencia FROM caja.sesion s JOIN caja.caja j ON j.id = s.caja_id " +
@@ -376,9 +413,9 @@ async function main() {
     );
     assert.equal(
       enBase,
-      'credito_bancario:250.00,debito_bancario:1500.00,deposito:20000.00,transferencia_salida:20000.00/4/98750.00:true/4900.00:-100.00',
+      'credito_bancario:250.00,debito_bancario:1500.00,deposito:20000.00,transferencia_salida:20000.00/5/98750.00:true/4900.00:-100.00',
     );
-    ok('en la base: 4 movimientos vigentes en el San Juan, 4 renglones conciliados, saldo $ 98.750 y la caja con -$ 100');
+    ok('en la base: 4 movimientos vigentes en el San Juan, 5 renglones conciliados, saldo $ 98.750 y la caja con -$ 100');
 
     // --- Contaduría consulta sin operar ---
     await conta.goto(`${WEB}/tesoreria/bancos`);

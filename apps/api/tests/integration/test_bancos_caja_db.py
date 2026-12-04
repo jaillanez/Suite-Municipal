@@ -7,6 +7,7 @@ Datos de prueba identificables: cuentas «PRUEBA-…», cajas y conceptos «PRUE
 
 from __future__ import annotations
 
+import base64
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -19,6 +20,7 @@ from tests.integration.test_gasto_db import (
     _sql,
     cliente,  # noqa: F401 (fixture)
 )
+from tests.unit.test_bancos_caja_reglas import _xlsx
 
 TES = "/api/v1/tesoreria"
 BAN = "/api/v1/bancos"
@@ -348,7 +350,7 @@ def test_libro_caja_y_conciliacion(cliente: TestClient) -> None:  # noqa: F811
 
     d = c.get(url_ext, headers=_de("conta")).json()
     assert d["puede_operar"] is False  # Contaduría consulta
-    suelto = next(x for x in d["renglones"] if x["movimiento"] is None)
+    suelto = next(x for x in d["renglones"] if x["grupo_id"] is None)
     assert suelto["importe"] == "-350.00" and suelto["candidatos"] == []
     url_r = f"{url_ext}/renglones/{suelto['id']}"
     r = c.post(
@@ -372,7 +374,7 @@ def test_libro_caja_y_conciliacion(cliente: TestClient) -> None:  # noqa: F811
     assert [p["tipo"] for p in d["pendientes"]] == ["cheque_anterior"]
 
     # Un movimiento conciliado no se anula.
-    imp = next(x for x in d["renglones"] if x["importe"] == "-350.00")["movimiento"]
+    imp = next(x for x in d["renglones"] if x["importe"] == "-350.00")["movimientos"][0]
     r = c.post(
         f"{BAN}/movimientos/{imp['id']}/anular",
         json={"motivo": "PRUEBA-No se puede anular"},
@@ -397,3 +399,117 @@ def test_libro_caja_y_conciliacion(cliente: TestClient) -> None:  # noqa: F811
     assert filas["999-1"]["conciliada_hasta"] == HOY.isoformat()
     lista = c.get(f"{BAN}/conciliaciones?cuenta={a}", headers=_de("conta")).json()
     assert len(lista) == 1 and lista[0]["cerrado"] and lista[0]["sueltos"] == 0
+
+
+def test_conciliacion_en_grupos(cliente: TestClient) -> None:  # noqa: F811
+    """Un renglón con varios movimientos (dos cobros acreditados juntos) y varios renglones con un
+    movimiento (un débito que el banco hizo en dos partes): automático y a mano."""
+    c = cliente
+    _integrantes()
+    cta = _cuenta(c, "PRUEBA-Banco Grupos", "999-3")
+    libro = {"fecha_inicio": INICIO.isoformat(), "saldo_inicial": "0"}
+    assert (
+        c.put(f"{BAN}/cuentas/{cta}/libro", json=libro, headers=_de("tesoreria")).status_code == 204
+    )
+    for tipo, dias, monto in (
+        ("transferencia_recibida", 10, "1.000"),
+        ("transferencia_recibida", 10, "500"),
+        ("debito_bancario", 5, "300"),
+    ):
+        r = c.post(
+            f"{BAN}/cuentas/{cta}/movimientos",
+            json={"tipo": tipo, "fecha": _dia(dias), "importe": monto, "concepto": "PRUEBA-G"},
+            headers=_de("tesoreria"),
+        )
+        assert r.status_code == 201, r.text
+    ext = {
+        "cuenta_id": cta,
+        "desde": INICIO.isoformat(),
+        "hasta": HOY.isoformat(),
+        "saldo_inicial": "0",
+        "saldo_final": "1.200",
+    }
+    r = c.post(f"{BAN}/conciliaciones", json=ext, headers=_de("tesoreria"))
+    assert r.status_code == 201, r.text
+    url = f"{BAN}/conciliaciones/{r.json()['id']}"
+
+    def f(dias: int) -> str:
+        return (HOY - timedelta(days=dias)).strftime("%d/%m/%Y")
+
+    texto = "\n".join(
+        [
+            "BANCO DE PRUEBA - EXTRACTO",
+            "",
+            "Fecha;Concepto;Importe;Saldo",
+            f"{f(9)};CREDITOS VARIOS;1500,00;1500,00",
+            f"{f(5)};DEBITO PARTE 1;-100,00;1400,00",
+            f"{f(5)};DEBITO PARTE 2;-200,00;1200,00",
+        ]
+    )
+    # Excel: la planilla se lee igual; una fecha fuera del período se informa con su fila.
+    planilla = _xlsx(
+        [
+            ["BANCO DE PRUEBA"],
+            ["Fecha", "Descripción", "Débito", "Crédito"],
+            [f(1), "OK", None, 10],
+            ["01/01/2020", "FUERA", None, 10],
+        ]
+    )
+    r = c.post(
+        f"{url}/importar",
+        json={"xlsx": base64.b64encode(planilla).decode()},
+        headers=_de("tesoreria"),
+    )
+    assert r.status_code == 422 and r.json()["mensaje"].startswith("Fila 4:"), r.text
+    r = c.post(f"{url}/importar", json={"xlsx": "no es base64!"}, headers=_de("tesoreria"))
+    assert r.status_code == 422
+    r = c.post(f"{url}/importar", json={"texto": texto}, headers=_de("tesoreria"))
+    assert r.status_code == 200 and r.json()["cantidad"] == 3, r.text
+    r = c.post(f"{url}/automatico", headers=_de("tesoreria"))
+    assert r.json()["pares"] == 3, r.text
+    d = c.get(url, headers=_de("tesoreria")).json()
+    assert d["resumen"]["concilia"] is True
+    por_concepto = {x["concepto"]: x for x in d["renglones"]}
+    credito = por_concepto["CREDITOS VARIOS"]
+    assert sorted(m["importe_con_signo"] for m in credito["movimientos"]) == ["1000.00", "500.00"]
+    parte = por_concepto["DEBITO PARTE 1"]
+    assert parte["renglones_del_grupo"] == 2 and parte["automatico"] is True
+    assert parte["grupo_id"] == por_concepto["DEBITO PARTE 2"]["grupo_id"]
+
+    # Desconciliar deshace todo el grupo; a mano se vuelve a armar, y tiene que sumar lo mismo.
+    r = c.post(f"{url}/renglones/{credito['id']}/desvincular", headers=_de("tesoreria"))
+    assert r.status_code == 200, r.text
+    libres = {m["importe_con_signo"]: m["id"] for m in r.json()["pendientes"]}
+    assert set(libres) == {"1000.00", "500.00"}
+    r = c.post(
+        f"{url}/renglones/{credito['id']}/vincular",
+        json={"movimientos": [libres["1000.00"]]},
+        headers=_de("tesoreria"),
+    )
+    assert r.status_code == 422 and "No suman lo mismo" in r.json()["mensaje"]
+    r = c.post(
+        f"{url}/grupos",
+        json={"renglones": [credito["id"]], "movimientos": list(libres.values())},
+        headers=_de("conta"),
+    )
+    assert r.status_code == 403
+    r = c.post(
+        f"{url}/grupos",
+        json={"renglones": [credito["id"]], "movimientos": list(libres.values())},
+        headers=_de("tesoreria"),
+    )
+    assert r.status_code == 200, r.text
+    r = c.post(f"{url}/renglones/{parte['id']}/desvincular", headers=_de("tesoreria"))
+    d = r.json()
+    assert [x["grupo_id"] for x in d["renglones"] if x["concepto"].startswith("DEBITO")] == [
+        None,
+        None,
+    ]
+    debito = d["pendientes"][0]["id"]
+    ids = [x["id"] for x in d["renglones"] if x["concepto"].startswith("DEBITO")]
+    r = c.post(
+        f"{url}/grupos", json={"renglones": ids, "movimientos": [debito]}, headers=_de("tesoreria")
+    )
+    assert r.status_code == 200 and r.json()["resumen"]["concilia"] is True, r.text
+    r = c.post(f"{url}/cerrar", headers=_de("tesoreria"))
+    assert r.status_code == 200, r.text
