@@ -69,5 +69,12 @@ Actualizado: 01/12/2026 (registro de proveedores, contabilidad, presupuesto, exp
 | Tesorería: alícuotas y mínimos reales de cada retención (Ingresos Brutos, Ganancias y las demás provinciales) | Pendiente: los carga Tesorería en **Tesorería → Configuración**; no se inventaron |
 | Tesorería: base de la retención de Ganancias neta de IVA | Pendiente de definir; hoy la base es el total de la factura |
 | Tesorería: «pagado» de la partida en la ejecución presupuestaria | Pendiente; hoy el pago no modifica la ejecución |
-| Bancos, caja y conciliaciones bancarias | Pendientes (siguiente etapa) |
-| Módulos funcionales siguientes | Pendientes, según el orden de etapas (siguen bancos, caja y conciliaciones; la compulsa inversa queda para después del circuito de compra) |
+| Bancos: libro banco por cuenta con saldo inicial, movimientos cargados por Tesorería (transferencias recibidas, depósitos, créditos y débitos del banco, cheques anteriores), transferencias entre cuentas propias y anulación con motivo | Implementado y probado contra PostgreSQL y de punta a punta |
+| Bancos: los pagos a proveedores entran solos al libro (también los ya registrados, por migración) y no se anulan si ya están conciliados | Implementado y probado contra PostgreSQL |
+| Caja: apertura con efectivo inicial, cobros en efectivo o cheque por concepto con recibo numerado e imprimible, anulación con motivo, depósito en el banco (entra solo al libro), cierre con arqueo y parte diario imprimible | Implementado y probado contra PostgreSQL y de punta a punta |
+| Caja: configuración de cajas, conceptos de cobro y próximo número de recibo | Implementado y probado de punta a punta |
+| Conciliación bancaria: extracto por período con saldos, renglones pegados o subidos (CSV o texto copiado de la planilla), conciliación automática por importe y fecha (tolerancia configurable, 5 días al empezar), manual, registro en el libro desde el renglón, partidas pendientes y cierre imprimible | Implementado y probado contra PostgreSQL y de punta a punta |
+| Conciliación: formato real de los extractos del Banco San Juan y del BBVA | Pendiente: se importa un CSV genérico (Fecha, Concepto, Comprobante, Importe o Débito/Crédito); falta un extracto de ejemplo de cada banco |
+| Caja: cobro por transferencia o tarjeta, y vínculo de los conceptos con las partidas de recursos | Pendiente: las transferencias recibidas se cargan en Bancos; no hay datos de recursos todavía |
+| Conciliación: reabrir una conciliación cerrada | Pendiente; hoy queda cerrada |
+| Módulos funcionales siguientes | Pendientes, según el orden de etapas (la compulsa inversa espera la norma 3322/2022) |

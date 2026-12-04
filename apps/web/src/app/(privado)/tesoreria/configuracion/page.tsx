@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 
 import { llamarApi } from '@/lib/api';
 import { nombreOficina } from '@/lib/expedientes';
+import type { ItemCajaApi } from '@/lib/bancos';
 import { pesos } from '@/lib/presupuesto';
 import {
   porcentaje,
@@ -12,7 +13,8 @@ import {
 
 import { oficinas } from '../../compras/datos';
 import { EditarConfiguracion, EditarNumero, FormularioCuenta, FormularioRetencion } from '../Ajustes';
-import { accesoTesoreria } from '../datos';
+import { FijarRecibo, FormularioCaja, FormularioConcepto, Tolerancia } from '../FormulariosFondos';
+import { accesoBancos, accesoCaja, accesoTesoreria, leer } from '../datos';
 
 export const metadata: Metadata = { title: 'Configuración de Tesorería' };
 
@@ -27,12 +29,17 @@ export default async function Configuracion() {
       </p>
     );
   }
-  const [todas, tipos, cuentas, numeracion] = await Promise.all([
+  const [todas, tipos, cuentas, numeracion, bancos, caja, cajas, conceptos] = await Promise.all([
     oficinas(),
     llamarApi<TipoRetencionApi[]>('/api/v1/tesoreria/retenciones/tipos').catch(() => null),
     llamarApi<CuentaApi[]>('/api/v1/tesoreria/cuentas').catch(() => null),
     llamarApi<NumeracionTesoreriaApi>(`/api/v1/tesoreria/numeracion?anio=${acceso.anio}`).catch(() => null),
+    accesoBancos(),
+    accesoCaja(),
+    leer<ItemCajaApi[]>('/api/v1/caja/configuracion/cajas', 'No pudimos cargar las cajas.'),
+    leer<ItemCajaApi[]>('/api/v1/caja/configuracion/conceptos', 'No pudimos cargar los conceptos de cobro.'),
   ]);
+  const anioCaja = caja.ok ? Number(caja.datos.hoy.slice(0, 4)) : acceso.anio;
   return (
     <div className="space-y-5">
       <section aria-labelledby="t-numeros" className="rounded-lg border border-borde bg-white p-4">
@@ -144,6 +151,102 @@ export default async function Configuracion() {
                   </li>
                 ))}
               </ul>
+            )}
+          </section>
+
+          <section aria-labelledby="t-caja" className="rounded-lg border border-borde bg-white p-4">
+            <h2 id="t-caja" className="font-semibold">
+              Caja
+            </h2>
+            <p className="mt-1 text-sm text-suave">
+              Las cajas donde se cobra y los conceptos que se cobran (por ejemplo, «Tasa de comercio» o «Derecho de
+              cementerio»). Lo que se da de baja deja de ofrecerse, pero sigue en los recibos ya hechos.
+            </p>
+            <div className="mt-3 grid gap-4 md:grid-cols-3">
+              <div className="rounded-md border border-borde p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-medium">Cajas</h3>
+                  <FormularioCaja />
+                </div>
+                {!cajas.ok ? (
+                  <p role="alert" className="mt-2 text-sm text-error">
+                    {cajas.mensaje}
+                  </p>
+                ) : cajas.datos.length === 0 ? (
+                  <p className="mt-2 text-sm text-amber-900">Todavía no hay cajas: sin una, no se puede cobrar.</p>
+                ) : (
+                  <ul className="mt-2 divide-y divide-borde text-sm">
+                    {cajas.datos.map((c) => (
+                      <li key={c.id} className="flex items-center justify-between gap-2 py-1.5">
+                        <span>
+                          {c.nombre}
+                          {!c.activo && <span className="ml-2 text-xs text-suave">(dada de baja)</span>}
+                        </span>
+                        <FormularioCaja caja={c} />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+              <div className="rounded-md border border-borde p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-medium">Conceptos de cobro</h3>
+                  <FormularioConcepto />
+                </div>
+                {!conceptos.ok ? (
+                  <p role="alert" className="mt-2 text-sm text-error">
+                    {conceptos.mensaje}
+                  </p>
+                ) : conceptos.datos.length === 0 ? (
+                  <p className="mt-2 text-sm text-amber-900">Todavía no hay conceptos: sin uno, no se puede cobrar.</p>
+                ) : (
+                  <ul className="mt-2 divide-y divide-borde text-sm">
+                    {conceptos.datos.map((c) => (
+                      <li key={c.id} className="flex items-center justify-between gap-2 py-1.5">
+                        <span>
+                          {c.nombre}
+                          {!c.activo && <span className="ml-2 text-xs text-suave">(dado de baja)</span>}
+                        </span>
+                        <FormularioConcepto concepto={c} />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+              <div className="rounded-md border border-borde p-3 text-sm">
+                <h3 className="font-medium">Numeración de recibos {anioCaja}</h3>
+                {caja.ok ? (
+                  <div className="mt-2 flex items-center justify-between gap-2">
+                    <p>
+                      Próximo recibo: <span className="text-lg font-medium">n.º {caja.datos.proximo_recibo}</span>
+                    </p>
+                    <FijarRecibo anio={anioCaja} proximo={caja.datos.proximo_recibo} />
+                  </div>
+                ) : (
+                  <p role="alert" className="mt-2 text-error">
+                    {caja.mensaje}
+                  </p>
+                )}
+              </div>
+            </div>
+          </section>
+
+          <section aria-labelledby="t-conciliacion" className="rounded-lg border border-borde bg-white p-4">
+            <h2 id="t-conciliacion" className="font-semibold">
+              Conciliación bancaria
+            </h2>
+            {bancos.ok ? (
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm">
+                <p>
+                  Al conciliar solo, se aparea un renglón del extracto con un movimiento del libro del mismo importe si
+                  sus fechas difieren hasta <strong>{bancos.datos.tolerancia_dias} días</strong>.
+                </p>
+                <Tolerancia dias={bancos.datos.tolerancia_dias} />
+              </div>
+            ) : (
+              <p role="alert" className="mt-2 text-sm text-error">
+                {bancos.mensaje}
+              </p>
             )}
           </section>
 

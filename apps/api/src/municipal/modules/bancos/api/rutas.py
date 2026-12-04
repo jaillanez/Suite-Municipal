@@ -1,0 +1,647 @@
+"""API de Bancos: libro banco por cuenta y conciliación con el extracto.
+
+Los permisos se controlan en `servicio` y `conciliacion`; acá solo se traducen sus errores. Los
+importes viajan como texto decimal (nunca float).
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date
+from decimal import Decimal
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from municipal.modules.bancos.application import conciliacion, servicio
+from municipal.modules.bancos.application.servicio import NoExiste, SinPermisoBancos
+from municipal.modules.bancos.domain.reglas import (
+    ETIQUETA_TIPO,
+    SENTIDO,
+    TIPOS_MANUALES,
+    BancoInvalido,
+    Tipo,
+    con_signo,
+)
+from municipal.modules.bancos.infrastructure.models import MovimientoModel
+from municipal.modules.expedientes.application import servicio as expedientes
+from municipal.modules.expedientes.application.servicio import Alcance
+from municipal.modules.gasto.application.servicio import _hoy
+from municipal.modules.identidad.api.deps import ActorDep
+from municipal.modules.tesoreria.infrastructure.models import CuentaModel
+from municipal.shared.infrastructure.database import get_session
+
+router = APIRouter(prefix="/api/v1/bancos", tags=["bancos"])
+
+SessionDep = Annotated[AsyncSession, Depends(get_session)]
+
+
+async def _alcance(actor: ActorDep, session: SessionDep) -> Alcance:
+    return await expedientes.alcance_de(session, actor)
+
+
+AlcanceDep = Annotated[Alcance, Depends(_alcance)]
+ERRORES = (NoExiste, SinPermisoBancos, BancoInvalido)
+
+
+def _error(exc: Exception) -> HTTPException:
+    if isinstance(exc, NoExiste):
+        return HTTPException(404, str(exc))
+    if isinstance(exc, SinPermisoBancos):
+        return HTTPException(403, str(exc))
+    return HTTPException(422, str(exc))
+
+
+def _nombre(c: CuentaModel) -> str:
+    return f"{c.banco} n.º {c.numero}"
+
+
+# --- Acceso, tipos y configuración -------------------------------------------------------------
+
+
+class OpcionOut(BaseModel):
+    valor: str
+    etiqueta: str
+    sentido: str
+
+
+class AccesoOut(BaseModel):
+    ve: bool
+    opera: bool
+    administra: bool
+    tolerancia_dias: int
+    tipos_manuales: list[OpcionOut]
+    tipos_desde_renglon: dict[str, list[OpcionOut]]
+
+
+def _opcion(t: Tipo) -> OpcionOut:
+    return OpcionOut(valor=t.value, etiqueta=ETIQUETA_TIPO[t], sentido=SENTIDO[t].value)
+
+
+@router.get("/acceso", response_model=AccesoOut)
+async def acceso(alcance: AlcanceDep, session: SessionDep) -> AccesoOut:
+    a = await servicio.acceso(session, alcance)
+    cfg = await servicio.configuracion(session)
+    return AccesoOut(
+        ve=a.ve,
+        opera=a.opera,
+        administra=a.administra,
+        tolerancia_dias=cfg.tolerancia_dias,
+        tipos_manuales=[_opcion(t) for t in TIPOS_MANUALES],
+        tipos_desde_renglon={
+            s.value: [_opcion(t) for t in tipos]
+            for s, tipos in conciliacion.TIPOS_DESDE_RENGLON.items()
+        },
+    )
+
+
+class ToleranciaIn(BaseModel):
+    tolerancia_dias: int
+
+
+@router.put("/configuracion", response_model=AccesoOut)
+async def configurar(cuerpo: ToleranciaIn, alcance: AlcanceDep, session: SessionDep) -> AccesoOut:
+    try:
+        await servicio.fijar_tolerancia(session, alcance, cuerpo.tolerancia_dias)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return await acceso(alcance, session)
+
+
+# --- Cuentas y libro ---------------------------------------------------------------------------
+
+
+class CuentaOut(BaseModel):
+    id: uuid.UUID
+    banco: str
+    numero: str
+    denominacion: str
+    activa: bool
+    libro_abierto: bool
+    fecha_inicio: date | None
+    saldo_inicial: Decimal | None
+    saldo: Decimal | None
+    cheques_sin_debitar: int
+    importe_cheques_sin_debitar: Decimal
+    conciliacion_abierta: uuid.UUID | None
+    conciliada_hasta: date | None
+
+
+@router.get("/cuentas", response_model=list[CuentaOut])
+async def cuentas(alcance: AlcanceDep, session: SessionDep) -> list[CuentaOut]:
+    try:
+        filas = await servicio.cuentas(session, alcance)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return [
+        CuentaOut(
+            id=f.cuenta.id,
+            banco=f.cuenta.banco,
+            numero=f.cuenta.numero,
+            denominacion=f.cuenta.denominacion,
+            activa=f.cuenta.activa,
+            libro_abierto=f.libro is not None,
+            fecha_inicio=f.libro.fecha_inicio if f.libro else None,
+            saldo_inicial=f.libro.saldo_inicial if f.libro else None,
+            saldo=f.saldo,
+            cheques_sin_debitar=f.cheques_sin_debitar,
+            importe_cheques_sin_debitar=f.importe_cheques_sin_debitar,
+            conciliacion_abierta=f.extracto_abierto.id if f.extracto_abierto else None,
+            conciliada_hasta=f.conciliada_hasta,
+        )
+        for f in filas
+    ]
+
+
+class LibroIn(BaseModel):
+    fecha_inicio: date
+    saldo_inicial: str = Field(max_length=40)
+
+
+@router.put("/cuentas/{id_cuenta}/libro", status_code=204)
+async def abrir_libro(
+    id_cuenta: uuid.UUID, cuerpo: LibroIn, alcance: AlcanceDep, session: SessionDep
+) -> Response:
+    try:
+        await servicio.abrir_libro(
+            session,
+            alcance,
+            id_cuenta,
+            fecha_inicio=cuerpo.fecha_inicio,
+            saldo_inicial=cuerpo.saldo_inicial,
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return Response(status_code=204)
+
+
+class MovimientoOut(BaseModel):
+    id: uuid.UUID
+    fecha: date
+    tipo: str
+    tipo_etiqueta: str
+    sentido: str
+    importe: Decimal
+    importe_con_signo: Decimal
+    concepto: str
+    comprobante: str
+    origen: str
+    anulado: bool
+    motivo_anulacion: str
+    conciliado: bool
+    saldo: Decimal | None
+    creado_por: str
+    anulable: bool  # cargado en Bancos (no un pago ni un depósito de caja)
+
+
+def _movimiento(
+    m: MovimientoModel, *, saldo: Decimal | None = None, conciliado: bool = False
+) -> MovimientoOut:
+    return MovimientoOut(
+        id=m.id,
+        fecha=m.fecha,
+        tipo=m.tipo,
+        tipo_etiqueta=ETIQUETA_TIPO[Tipo(m.tipo)],
+        sentido=m.sentido,
+        importe=m.importe,
+        importe_con_signo=con_signo(m.sentido, m.importe),
+        concepto=m.concepto,
+        comprobante=m.comprobante,
+        origen=m.origen,
+        anulado=m.anulado,
+        motivo_anulacion=m.motivo_anulacion,
+        conciliado=conciliado,
+        saldo=saldo,
+        creado_por=m.creado_por,
+        anulable=not m.anulado and not conciliado and m.origen not in ("pago", "caja"),
+    )
+
+
+class LibroOut(BaseModel):
+    cuenta_id: uuid.UUID
+    cuenta: str
+    denominacion: str
+    activa: bool
+    libro_abierto: bool
+    fecha_inicio: date | None
+    saldo_inicial: Decimal | None
+    desde: date
+    hasta: date
+    saldo_anterior: Decimal | None
+    saldo_final: Decimal | None
+    ingresos: Decimal
+    egresos: Decimal
+    movimientos: list[MovimientoOut]
+
+
+@router.get("/cuentas/{id_cuenta}/libro", response_model=LibroOut)
+async def libro(
+    id_cuenta: uuid.UUID,
+    alcance: AlcanceDep,
+    session: SessionDep,
+    desde: Annotated[date | None, Query()] = None,
+    hasta: Annotated[date | None, Query()] = None,
+) -> LibroOut:
+    hoy = _hoy()
+    hasta = hasta or hoy
+    desde = desde or hasta.replace(day=1)
+    try:
+        lib = await servicio.libro(session, alcance, id_cuenta, desde=desde, hasta=hasta)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return LibroOut(
+        cuenta_id=lib.cuenta.id,
+        cuenta=_nombre(lib.cuenta),
+        denominacion=lib.cuenta.denominacion,
+        activa=lib.cuenta.activa,
+        libro_abierto=lib.libro is not None,
+        fecha_inicio=lib.libro.fecha_inicio if lib.libro else None,
+        saldo_inicial=lib.libro.saldo_inicial if lib.libro else None,
+        desde=lib.desde,
+        hasta=lib.hasta,
+        saldo_anterior=lib.saldo_anterior,
+        saldo_final=lib.saldo_final,
+        ingresos=lib.ingresos,
+        egresos=lib.egresos,
+        movimientos=[
+            _movimiento(f.movimiento, saldo=f.saldo, conciliado=f.conciliado) for f in lib.filas
+        ],
+    )
+
+
+class MovimientoIn(BaseModel):
+    tipo: str = Field(max_length=40)
+    fecha: date
+    importe: str = Field(max_length=40)
+    concepto: str = Field(max_length=400)
+    comprobante: str = Field(default="", max_length=80)
+
+
+@router.post("/cuentas/{id_cuenta}/movimientos", response_model=MovimientoOut, status_code=201)
+async def registrar(
+    id_cuenta: uuid.UUID, cuerpo: MovimientoIn, alcance: AlcanceDep, session: SessionDep
+) -> MovimientoOut:
+    try:
+        m = await servicio.registrar(session, alcance, id_cuenta, **cuerpo.model_dump())
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return _movimiento(m)
+
+
+class TransferenciaIn(BaseModel):
+    origen: uuid.UUID
+    destino: uuid.UUID
+    fecha: date
+    importe: str = Field(max_length=40)
+    concepto: str = Field(default="", max_length=400)
+    comprobante: str = Field(default="", max_length=80)
+
+
+@router.post("/transferencias", response_model=list[MovimientoOut], status_code=201)
+async def transferir(
+    cuerpo: TransferenciaIn, alcance: AlcanceDep, session: SessionDep
+) -> list[MovimientoOut]:
+    try:
+        sale, entra = await servicio.transferir(session, alcance, **cuerpo.model_dump())
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return [_movimiento(sale), _movimiento(entra)]
+
+
+class MotivoIn(BaseModel):
+    motivo: str = Field(max_length=2000)
+
+
+@router.post("/movimientos/{id_movimiento}/anular", response_model=MovimientoOut)
+async def anular(
+    id_movimiento: uuid.UUID, cuerpo: MotivoIn, alcance: AlcanceDep, session: SessionDep
+) -> MovimientoOut:
+    try:
+        m = await servicio.anular(session, alcance, id_movimiento, motivo=cuerpo.motivo)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return _movimiento(m)
+
+
+# --- Conciliación ------------------------------------------------------------------------------
+
+
+class ExtractoBreveOut(BaseModel):
+    id: uuid.UUID
+    cuenta_id: uuid.UUID
+    cuenta: str
+    desde: date
+    hasta: date
+    saldo_inicial: Decimal
+    saldo_final: Decimal
+    cerrado: bool
+    renglones: int
+    sueltos: int
+    cerrado_por: str | None
+
+
+@router.get("/conciliaciones", response_model=list[ExtractoBreveOut])
+async def conciliaciones(
+    alcance: AlcanceDep,
+    session: SessionDep,
+    cuenta: Annotated[uuid.UUID | None, Query()] = None,
+) -> list[ExtractoBreveOut]:
+    try:
+        filas = await conciliacion.listar(session, alcance, id_cuenta=cuenta)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return [
+        ExtractoBreveOut(
+            id=f.extracto.id,
+            cuenta_id=f.cuenta.id,
+            cuenta=_nombre(f.cuenta),
+            desde=f.extracto.desde,
+            hasta=f.extracto.hasta,
+            saldo_inicial=f.extracto.saldo_inicial,
+            saldo_final=f.extracto.saldo_final,
+            cerrado=f.extracto.cerrado,
+            renglones=f.renglones,
+            sueltos=f.sueltos,
+            cerrado_por=f.extracto.cerrado_por,
+        )
+        for f in filas
+    ]
+
+
+class ExtractoIn(BaseModel):
+    cuenta_id: uuid.UUID
+    desde: date
+    hasta: date
+    saldo_inicial: str = Field(max_length=40)
+    saldo_final: str = Field(max_length=40)
+
+
+class Creado(BaseModel):
+    id: uuid.UUID
+
+
+@router.post("/conciliaciones", response_model=Creado, status_code=201)
+async def crear(cuerpo: ExtractoIn, alcance: AlcanceDep, session: SessionDep) -> Creado:
+    try:
+        e = await conciliacion.crear(
+            session,
+            alcance,
+            id_cuenta=cuerpo.cuenta_id,
+            desde=cuerpo.desde,
+            hasta=cuerpo.hasta,
+            saldo_inicial=cuerpo.saldo_inicial,
+            saldo_final=cuerpo.saldo_final,
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return Creado(id=e.id)
+
+
+class RenglonOut(BaseModel):
+    id: uuid.UUID
+    fecha: date
+    concepto: str
+    comprobante: str
+    importe: Decimal
+    automatico: bool
+    conciliado_por: str | None
+    movimiento: MovimientoOut | None
+    candidatos: list[MovimientoOut]
+
+
+class ResumenOut(BaseModel):
+    saldo_libro: Decimal
+    ingresos_pendientes: Decimal
+    egresos_pendientes: Decimal
+    saldo_ajustado: Decimal
+    saldo_extracto: Decimal
+    diferencia: Decimal
+    renglones_extracto: Decimal
+    extracto_cuadra: bool
+    concilia: bool
+
+
+class DetalleOut(BaseModel):
+    id: uuid.UUID
+    cuenta_id: uuid.UUID
+    cuenta: str
+    denominacion: str
+    fecha_inicio_libro: date
+    desde: date
+    hasta: date
+    saldo_inicial: Decimal
+    saldo_final: Decimal
+    cerrado: bool
+    cerrado_por: str | None
+    cerrado_en: str | None
+    creado_por: str
+    tolerancia_dias: int
+    puede_operar: bool
+    renglones: list[RenglonOut]
+    pendientes: list[MovimientoOut]
+    resumen: ResumenOut
+
+
+async def _detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUID) -> DetalleOut:
+    try:
+        d = await conciliacion.detalle(session, alcance, id_extracto)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    e = d.extracto
+    r = d.resumen
+    return DetalleOut(
+        id=e.id,
+        cuenta_id=d.cuenta.id,
+        cuenta=_nombre(d.cuenta),
+        denominacion=d.cuenta.denominacion,
+        fecha_inicio_libro=d.libro.fecha_inicio,
+        desde=e.desde,
+        hasta=e.hasta,
+        saldo_inicial=e.saldo_inicial,
+        saldo_final=e.saldo_final,
+        cerrado=e.cerrado,
+        cerrado_por=e.cerrado_por,
+        cerrado_en=e.cerrado_en.isoformat() if e.cerrado_en else None,
+        creado_por=e.creado_por,
+        tolerancia_dias=d.tolerancia_dias,
+        puede_operar=d.puede_operar,
+        renglones=[
+            RenglonOut(
+                id=f.renglon.id,
+                fecha=f.renglon.fecha,
+                concepto=f.renglon.concepto,
+                comprobante=f.renglon.comprobante,
+                importe=f.renglon.importe,
+                automatico=f.renglon.automatico,
+                conciliado_por=f.renglon.conciliado_por,
+                movimiento=_movimiento(f.movimiento, conciliado=True) if f.movimiento else None,
+                candidatos=[_movimiento(m) for m in f.candidatos],
+            )
+            for f in d.renglones
+        ],
+        pendientes=[_movimiento(m) for m in d.pendientes],
+        resumen=ResumenOut(
+            saldo_libro=r.saldo_libro,
+            ingresos_pendientes=r.ingresos_pendientes,
+            egresos_pendientes=r.egresos_pendientes,
+            saldo_ajustado=r.saldo_ajustado,
+            saldo_extracto=r.saldo_extracto,
+            diferencia=r.diferencia,
+            renglones_extracto=r.renglones_extracto,
+            extracto_cuadra=r.extracto_cuadra,
+            concilia=r.concilia,
+        ),
+    )
+
+
+@router.get("/conciliaciones/{id_extracto}", response_model=DetalleOut)
+async def detalle(id_extracto: uuid.UUID, alcance: AlcanceDep, session: SessionDep) -> DetalleOut:
+    return await _detalle(session, alcance, id_extracto)
+
+
+class SaldosIn(BaseModel):
+    saldo_inicial: str = Field(max_length=40)
+    saldo_final: str = Field(max_length=40)
+
+
+@router.put("/conciliaciones/{id_extracto}/saldos", response_model=DetalleOut)
+async def saldos(
+    id_extracto: uuid.UUID, cuerpo: SaldosIn, alcance: AlcanceDep, session: SessionDep
+) -> DetalleOut:
+    try:
+        await conciliacion.actualizar_saldos(session, alcance, id_extracto, **cuerpo.model_dump())
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return await _detalle(session, alcance, id_extracto)
+
+
+class RenglonIn(BaseModel):
+    fecha: date
+    concepto: str = Field(max_length=400)
+    comprobante: str = Field(default="", max_length=80)
+    importe: str = Field(max_length=40)
+
+
+@router.post("/conciliaciones/{id_extracto}/renglones", response_model=DetalleOut)
+async def agregar_renglon(
+    id_extracto: uuid.UUID, cuerpo: RenglonIn, alcance: AlcanceDep, session: SessionDep
+) -> DetalleOut:
+    try:
+        await conciliacion.agregar_renglon(session, alcance, id_extracto, **cuerpo.model_dump())
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return await _detalle(session, alcance, id_extracto)
+
+
+class ImportarIn(BaseModel):
+    texto: str = Field(max_length=1_000_000)
+
+
+class ImportadoOut(BaseModel):
+    cantidad: int
+
+
+@router.post("/conciliaciones/{id_extracto}/importar", response_model=ImportadoOut)
+async def importar(
+    id_extracto: uuid.UUID, cuerpo: ImportarIn, alcance: AlcanceDep, session: SessionDep
+) -> ImportadoOut:
+    try:
+        n = await conciliacion.importar_renglones(session, alcance, id_extracto, texto=cuerpo.texto)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return ImportadoOut(cantidad=n)
+
+
+@router.delete("/conciliaciones/{id_extracto}/renglones/{id_renglon}", response_model=DetalleOut)
+async def quitar_renglon(
+    id_extracto: uuid.UUID, id_renglon: uuid.UUID, alcance: AlcanceDep, session: SessionDep
+) -> DetalleOut:
+    try:
+        await conciliacion.quitar_renglon(session, alcance, id_extracto, id_renglon)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return await _detalle(session, alcance, id_extracto)
+
+
+class AutomaticoOut(BaseModel):
+    pares: int
+
+
+@router.post("/conciliaciones/{id_extracto}/automatico", response_model=AutomaticoOut)
+async def automatico(
+    id_extracto: uuid.UUID, alcance: AlcanceDep, session: SessionDep
+) -> AutomaticoOut:
+    try:
+        n = await conciliacion.conciliar_automatico(session, alcance, id_extracto)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return AutomaticoOut(pares=n)
+
+
+class VincularIn(BaseModel):
+    movimiento_id: uuid.UUID
+
+
+@router.post(
+    "/conciliaciones/{id_extracto}/renglones/{id_renglon}/vincular", response_model=DetalleOut
+)
+async def vincular(
+    id_extracto: uuid.UUID,
+    id_renglon: uuid.UUID,
+    cuerpo: VincularIn,
+    alcance: AlcanceDep,
+    session: SessionDep,
+) -> DetalleOut:
+    try:
+        await conciliacion.vincular(session, alcance, id_extracto, id_renglon, cuerpo.movimiento_id)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return await _detalle(session, alcance, id_extracto)
+
+
+@router.post(
+    "/conciliaciones/{id_extracto}/renglones/{id_renglon}/desvincular", response_model=DetalleOut
+)
+async def desvincular(
+    id_extracto: uuid.UUID, id_renglon: uuid.UUID, alcance: AlcanceDep, session: SessionDep
+) -> DetalleOut:
+    try:
+        await conciliacion.desvincular(session, alcance, id_extracto, id_renglon)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return await _detalle(session, alcance, id_extracto)
+
+
+class RegistrarRenglonIn(BaseModel):
+    tipo: str = Field(max_length=40)
+    concepto: str = Field(default="", max_length=400)
+
+
+@router.post(
+    "/conciliaciones/{id_extracto}/renglones/{id_renglon}/registrar", response_model=DetalleOut
+)
+async def registrar_renglon(
+    id_extracto: uuid.UUID,
+    id_renglon: uuid.UUID,
+    cuerpo: RegistrarRenglonIn,
+    alcance: AlcanceDep,
+    session: SessionDep,
+) -> DetalleOut:
+    try:
+        await conciliacion.registrar_desde_renglon(
+            session, alcance, id_extracto, id_renglon, tipo=cuerpo.tipo, concepto=cuerpo.concepto
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return await _detalle(session, alcance, id_extracto)
+
+
+@router.post("/conciliaciones/{id_extracto}/cerrar", response_model=DetalleOut)
+async def cerrar(id_extracto: uuid.UUID, alcance: AlcanceDep, session: SessionDep) -> DetalleOut:
+    try:
+        await conciliacion.cerrar(session, alcance, id_extracto)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return await _detalle(session, alcance, id_extracto)

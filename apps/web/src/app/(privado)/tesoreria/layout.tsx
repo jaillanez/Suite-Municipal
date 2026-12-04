@@ -9,9 +9,8 @@ export default async function LayoutTesoreria({ children }: { children: React.Re
       <div className="print:hidden">
         <h1 className="text-2xl font-semibold">Tesorería</h1>
         <p className="mt-1 text-suave">
-          Después del compromiso de gastos: orden de pago de Contaduría, intervención concomitante de Auditoría y pago
-          de Tesorería con sus retenciones y el recibo del proveedor. Cada paso se hace desde el pedido de compra, con
-          el expediente en la oficina que corresponde.
+          Órdenes de pago (Contaduría, Auditoría y el pago de Tesorería, desde el pedido de compra), caja de cobros,
+          libro banco de cada cuenta del municipio y conciliación con el extracto del banco.
         </p>
       </div>
       {!resultado.ok ? (
@@ -28,6 +27,7 @@ export default async function LayoutTesoreria({ children }: { children: React.Re
       ) : (
         <Avisos>
           <Pestanas
+            fondos={resultado.acceso.administra || resultado.acceso.es_contaduria || resultado.acceso.es_auditoria}
             retenciones={resultado.acceso.administra}
             configuracion={resultado.acceso.administra || resultado.acceso.es_contaduria}
           />

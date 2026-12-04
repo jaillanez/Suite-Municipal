@@ -20,6 +20,8 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from municipal.modules.bancos.application import registro as libro_banco
+from municipal.modules.bancos.domain.reglas import Origen, Tipo
 from municipal.modules.compras.infrastructure.models import PedidoModel
 from municipal.modules.expedientes.application import servicio as expedientes
 from municipal.modules.expedientes.application.servicio import Alcance
@@ -946,6 +948,23 @@ async def registrar_pago(
         + (f"\nMotivo del ajuste de retenciones: {motivo}" if ajustada else "")
     )
     _anotar(session, alcance, ctx.expediente, cuerpo, fojas)
+    # El neto sale de la cuenta: entra solo al libro banco (si todo se retuvo, no hay egreso).
+    if neto > 0:
+        session.add(
+            libro_banco.nuevo(
+                cuenta_id=cuenta.id,
+                fecha=fecha,
+                tipo=Tipo.PAGO,
+                importe=neto,
+                concepto=f"Pago a {linea.proveedor_nombre} (orden de pago n.º "
+                f"{orden.numero}/{orden.anio})",
+                comprobante=f"{'Cheque' if m == Medio.CHEQUE else 'Transf.'} {nro}",
+                origen=Origen.PAGO,
+                firma=pago.creado_por,
+                ahora=pago.creado_en,
+                pago_id=pago.id,
+            )
+        )
     _evento(
         session,
         alcance.actor,
@@ -998,6 +1017,14 @@ async def anular_pago(
     pago.motivo_anulacion = m
     pago.anulado_por = _firma(alcance.actor)
     pago.anulado_en = ahora_utc()
+    mov = await libro_banco.de_pago(session, pago.id)
+    if mov is not None and not mov.anulado:
+        try:
+            await libro_banco.anular(
+                session, mov, motivo=m, firma=pago.anulado_por, ahora=pago.anulado_en
+            )
+        except libro_banco.MovimientoConciliado as exc:
+            raise TesoreriaInvalida(str(exc)) from exc
     _anotar(
         session,
         alcance,

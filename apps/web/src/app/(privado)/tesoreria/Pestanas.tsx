@@ -3,10 +3,29 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
-export function Pestanas({ retenciones, configuracion }: { retenciones: boolean; configuracion: boolean }) {
+export function Pestanas({
+  fondos,
+  retenciones,
+  configuracion,
+}: {
+  fondos: boolean;
+  retenciones: boolean;
+  configuracion: boolean;
+}) {
   const ruta = usePathname();
   const pestanas = [
     { ruta: '/tesoreria', etiqueta: 'Órdenes de pago', activa: ruta === '/tesoreria' },
+    ...(fondos
+      ? [
+          { ruta: '/tesoreria/caja', etiqueta: 'Caja', activa: ruta.startsWith('/tesoreria/caja') },
+          { ruta: '/tesoreria/bancos', etiqueta: 'Bancos', activa: ruta.startsWith('/tesoreria/bancos') },
+          {
+            ruta: '/tesoreria/conciliaciones',
+            etiqueta: 'Conciliaciones',
+            activa: ruta.startsWith('/tesoreria/conciliaciones'),
+          },
+        ]
+      : []),
     ...(retenciones
       ? [{ ruta: '/tesoreria/retenciones', etiqueta: 'Retenciones practicadas', activa: ruta === '/tesoreria/retenciones' }]
       : []),
