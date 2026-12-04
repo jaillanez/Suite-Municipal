@@ -1,0 +1,271 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+
+import type { ConciliacionApi, MovimientoApi } from '@/lib/bancos';
+import { claseSentido } from '@/lib/bancos';
+import { fechaCalendario, fechaHora } from '@/lib/fechas';
+import { datosMunicipio } from '@/lib/municipio';
+import { pesos } from '@/lib/presupuesto';
+
+import {
+  AgregarRenglon,
+  Automatico,
+  CerrarConciliacion,
+  Desvincular,
+  EditarSaldos,
+  ImportarRenglones,
+  QuitarRenglon,
+  RegistrarRenglon,
+  Vincular,
+} from '../../FormulariosFondos';
+import { Imprimir } from '../../Imprimir';
+import { accesoBancos, leer } from '../../datos';
+
+export const metadata: Metadata = { title: 'Conciliación bancaria' };
+
+function Fila({ etiqueta, valor, fuerte = false }: { etiqueta: string; valor: string; fuerte?: boolean }) {
+  return (
+    <div className="flex items-center justify-between gap-3 py-1">
+      <dt className="text-suave">{etiqueta}</dt>
+      <dd className={`text-right whitespace-nowrap ${fuerte ? 'font-semibold' : ''}`}>{valor}</dd>
+    </div>
+  );
+}
+
+function Movimiento({ m }: { m: MovimientoApi }) {
+  return (
+    <span className="block text-xs text-suave">
+      Libro: {fechaCalendario(m.fecha)} · {m.concepto}
+      {m.comprobante ? ` · ${m.comprobante}` : ''}
+    </span>
+  );
+}
+
+export default async function Conciliacion({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const [r, acceso, municipio] = await Promise.all([
+    leer<ConciliacionApi>(`/api/v1/bancos/conciliaciones/${encodeURIComponent(id)}`, 'No pudimos cargar la conciliación.'),
+    accesoBancos(),
+    datosMunicipio(),
+  ]);
+  if (!r.ok) {
+    return (
+      <p role="alert" className="rounded-md border border-borde bg-white p-4 text-error">
+        {r.mensaje}
+      </p>
+    );
+  }
+  const d = r.datos;
+  const res = d.resumen;
+  const opera = d.puede_operar;
+  const tipos = acceso.ok ? acceso.datos.tipos_desde_renglon : { ingreso: [], egreso: [] };
+  const sueltos = d.renglones.filter((x) => x.movimiento === null).length;
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
+        <Link href="/tesoreria/conciliaciones" className="text-sm text-marca-700 underline">
+          Volver a Conciliaciones
+        </Link>
+        <div className="flex flex-wrap gap-2">
+          {opera && (
+            <>
+              <ImportarRenglones extracto={d.id} />
+              <AgregarRenglon extracto={d.id} desde={d.desde} hasta={d.hasta} />
+              {sueltos > 0 && <Automatico extracto={d.id} dias={d.tolerancia_dias} />}
+              {sueltos === 0 && res.concilia && d.renglones.length > 0 && <CerrarConciliacion extracto={d.id} />}
+            </>
+          )}
+          <Imprimir />
+        </div>
+      </div>
+
+      <article className="space-y-5 rounded-lg border border-borde bg-white p-5 text-sm print:border-0 print:p-0">
+        <header className="flex flex-col gap-2 border-b border-borde pb-3 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <p className="text-base font-semibold uppercase">
+              Municipalidad{municipio ? ` de ${municipio.nombre}` : ''} · Tesorería
+            </p>
+            <h2 className="text-lg font-semibold">Conciliación bancaria</h2>
+            <p>
+              {d.cuenta}
+              {d.denominacion ? ` (${d.denominacion})` : ''}
+            </p>
+            <p className="text-suave">
+              Del {fechaCalendario(d.desde)} al {fechaCalendario(d.hasta)}
+            </p>
+          </div>
+          <div className="text-xs text-suave sm:text-right">
+            {d.cerrado ? (
+              <p className="font-medium text-exito">
+                Cerrada por {d.cerrado_por}
+                {d.cerrado_en ? `, ${fechaHora(d.cerrado_en)}` : ''}
+              </p>
+            ) : (
+              <p className="font-medium text-amber-900">En curso</p>
+            )}
+            <p>Cargada por {d.creado_por}</p>
+          </div>
+        </header>
+
+        <div className="grid gap-5 md:grid-cols-2">
+          <section aria-labelledby="t-res">
+            <h3 id="t-res" className="font-semibold">
+              Resultado al {fechaCalendario(d.hasta)}
+            </h3>
+            <dl className="mt-2 divide-y divide-borde">
+              <Fila etiqueta="Saldo según el libro" valor={pesos(res.saldo_libro)} />
+              <Fila etiqueta="− Ingresos que el banco todavía no acreditó" valor={pesos(res.ingresos_pendientes)} />
+              <Fila etiqueta="+ Egresos que el banco todavía no debitó" valor={pesos(res.egresos_pendientes)} />
+              <Fila etiqueta="Saldo del libro ajustado" valor={pesos(res.saldo_ajustado)} fuerte />
+              <Fila etiqueta="Saldo según el extracto" valor={pesos(res.saldo_extracto)} fuerte />
+            </dl>
+            <p
+              role="status"
+              className={`mt-2 rounded-md px-3 py-2 ${
+                res.concilia ? 'bg-green-50 text-exito' : 'bg-amber-50 text-amber-900'
+              }`}
+            >
+              {res.concilia
+                ? 'El libro y el banco coinciden.'
+                : `Diferencia: ${pesos(res.diferencia)}. ${sueltos > 0 ? `Quedan ${sueltos} renglón(es) del extracto sin conciliar.` : ''}`}
+            </p>
+          </section>
+          <section aria-labelledby="t-ext">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 id="t-ext" className="font-semibold">
+                Extracto del banco
+              </h3>
+              {opera && (
+                <span className="print:hidden">
+                  <EditarSaldos extracto={d.id} inicial={d.saldo_inicial} final={d.saldo_final} />
+                </span>
+              )}
+            </div>
+            <dl className="mt-2 divide-y divide-borde">
+              <Fila etiqueta="Saldo inicial" valor={pesos(d.saldo_inicial)} />
+              <Fila etiqueta="Saldo inicial + renglones" valor={pesos(res.renglones_extracto)} />
+              <Fila etiqueta="Saldo final cargado" valor={pesos(d.saldo_final)} fuerte />
+            </dl>
+            {!res.extracto_cuadra && (
+              <p role="alert" className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-amber-900">
+                El extracto no cuadra: revisá los saldos o los renglones cargados (puede faltar alguno).
+              </p>
+            )}
+          </section>
+        </div>
+
+        <section aria-labelledby="t-renglones">
+          <h3 id="t-renglones" className="font-semibold">
+            Renglones del extracto ({d.renglones.length})
+          </h3>
+          {d.renglones.length === 0 ? (
+            <p className="mt-2 text-suave">
+              Todavía no hay renglones. Pegalos desde la planilla del banco o subí el archivo con «Pegar o subir
+              renglones».
+            </p>
+          ) : (
+            <div className="mt-2 overflow-x-auto">
+              <table className="w-full">
+                <caption className="sr-only">Renglones del extracto y su movimiento del libro</caption>
+                <thead className="bg-fondo text-left">
+                  <tr>
+                    <th scope="col" className="px-2 py-1.5">
+                      Fecha
+                    </th>
+                    <th scope="col" className="px-2 py-1.5">
+                      Concepto del banco
+                    </th>
+                    <th scope="col" className="px-2 py-1.5 text-right">
+                      Importe
+                    </th>
+                    <th scope="col" className="px-2 py-1.5">
+                      Conciliación
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-borde">
+                  {d.renglones.map((x) => (
+                    <tr key={x.id}>
+                      <td className="px-2 py-1.5 align-top whitespace-nowrap">{fechaCalendario(x.fecha)}</td>
+                      <td className="px-2 py-1.5 align-top">
+                        {x.concepto}
+                        {x.comprobante && <span className="block text-xs text-suave">Comprobante {x.comprobante}</span>}
+                      </td>
+                      <td className={`px-2 py-1.5 text-right align-top whitespace-nowrap ${claseSentido(x.importe)}`}>
+                        {pesos(x.importe)}
+                      </td>
+                      <td className="px-2 py-1.5 align-top">
+                        {x.movimiento ? (
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <span>
+                              <span className="block text-exito">
+                                Conciliado{x.automatico ? ' (automático)' : ''}
+                              </span>
+                              <Movimiento m={x.movimiento} />
+                            </span>
+                            {opera && (
+                              <span className="print:hidden">
+                                <Desvincular extracto={d.id} renglon={x} />
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="space-y-1">
+                            <span className="block text-amber-900">
+                              {x.candidatos.length > 0
+                                ? `Sin conciliar: hay ${x.candidatos.length} movimiento(s) del libro con ese importe`
+                                : 'Sin conciliar: no está en el libro'}
+                            </span>
+                            {opera && (
+                              <span className="flex flex-wrap gap-2 print:hidden">
+                                <Vincular extracto={d.id} renglon={x} />
+                                <RegistrarRenglon
+                                  extracto={d.id}
+                                  renglon={x}
+                                  tipos={Number(x.importe) > 0 ? tipos.ingreso : tipos.egreso}
+                                />
+                                <QuitarRenglon extracto={d.id} renglon={x} />
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
+        <section aria-labelledby="t-pend">
+          <h3 id="t-pend" className="font-semibold">
+            Partidas pendientes del libro ({d.pendientes.length})
+          </h3>
+          <p className="mt-1 text-xs text-suave">
+            Movimientos del libro hasta el {fechaCalendario(d.hasta)} que el banco todavía no registró: cheques no
+            debitados, depósitos en tránsito.
+          </p>
+          {d.pendientes.length > 0 && (
+            <ul className="mt-2 divide-y divide-borde rounded-md border border-borde">
+              {d.pendientes.map((m) => (
+                <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5">
+                  <span>
+                    {fechaCalendario(m.fecha)} · {m.concepto}
+                    <span className="block text-xs text-suave">
+                      {m.tipo_etiqueta}
+                      {m.comprobante ? ` · ${m.comprobante}` : ''}
+                    </span>
+                  </span>
+                  <span className={`whitespace-nowrap ${claseSentido(m.importe_con_signo)}`}>
+                    {pesos(m.importe_con_signo)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </article>
+    </div>
+  );
+}

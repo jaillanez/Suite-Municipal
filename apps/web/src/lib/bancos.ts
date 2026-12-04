@@ -1,0 +1,272 @@
+/** Tipos de la API de Bancos (libro banco y conciliación) y de Caja, y funciones puras (se prueban
+ *  sin servidor). */
+
+export interface OpcionTipoApi {
+  valor: string;
+  etiqueta: string;
+  sentido: 'ingreso' | 'egreso';
+}
+
+export interface AccesoBancosApi {
+  ve: boolean;
+  opera: boolean;
+  administra: boolean;
+  tolerancia_dias: number;
+  tipos_manuales: OpcionTipoApi[];
+  tipos_desde_renglon: Record<'ingreso' | 'egreso', OpcionTipoApi[]>;
+}
+
+export interface CuentaBancoApi {
+  id: string;
+  banco: string;
+  numero: string;
+  denominacion: string;
+  activa: boolean;
+  libro_abierto: boolean;
+  fecha_inicio: string | null;
+  saldo_inicial: string | null;
+  saldo: string | null;
+  cheques_sin_debitar: number;
+  importe_cheques_sin_debitar: string;
+  conciliacion_abierta: string | null;
+  conciliada_hasta: string | null;
+}
+
+export interface MovimientoApi {
+  id: string;
+  fecha: string;
+  tipo: string;
+  tipo_etiqueta: string;
+  sentido: 'ingreso' | 'egreso';
+  importe: string;
+  importe_con_signo: string;
+  concepto: string;
+  comprobante: string;
+  origen: 'manual' | 'pago' | 'caja' | 'extracto' | 'transferencia';
+  anulado: boolean;
+  motivo_anulacion: string;
+  conciliado: boolean;
+  saldo: string | null;
+  creado_por: string;
+  anulable: boolean;
+}
+
+export interface LibroApi {
+  cuenta_id: string;
+  cuenta: string;
+  denominacion: string;
+  activa: boolean;
+  libro_abierto: boolean;
+  fecha_inicio: string | null;
+  saldo_inicial: string | null;
+  desde: string;
+  hasta: string;
+  saldo_anterior: string | null;
+  saldo_final: string | null;
+  ingresos: string;
+  egresos: string;
+  movimientos: MovimientoApi[];
+}
+
+export interface ExtractoBreveApi {
+  id: string;
+  cuenta_id: string;
+  cuenta: string;
+  desde: string;
+  hasta: string;
+  saldo_inicial: string;
+  saldo_final: string;
+  cerrado: boolean;
+  renglones: number;
+  sueltos: number;
+  cerrado_por: string | null;
+}
+
+export interface RenglonApi {
+  id: string;
+  fecha: string;
+  concepto: string;
+  comprobante: string;
+  importe: string;
+  automatico: boolean;
+  conciliado_por: string | null;
+  movimiento: MovimientoApi | null;
+  candidatos: MovimientoApi[];
+}
+
+export interface ResumenConciliacionApi {
+  saldo_libro: string;
+  ingresos_pendientes: string;
+  egresos_pendientes: string;
+  saldo_ajustado: string;
+  saldo_extracto: string;
+  diferencia: string;
+  renglones_extracto: string;
+  extracto_cuadra: boolean;
+  concilia: boolean;
+}
+
+export interface ConciliacionApi {
+  id: string;
+  cuenta_id: string;
+  cuenta: string;
+  denominacion: string;
+  fecha_inicio_libro: string;
+  desde: string;
+  hasta: string;
+  saldo_inicial: string;
+  saldo_final: string;
+  cerrado: boolean;
+  cerrado_por: string | null;
+  cerrado_en: string | null;
+  creado_por: string;
+  tolerancia_dias: number;
+  puede_operar: boolean;
+  renglones: RenglonApi[];
+  pendientes: MovimientoApi[];
+  resumen: ResumenConciliacionApi;
+}
+
+// --- Caja ----------------------------------------------------------------------------------------
+
+export interface AccesoCajaApi {
+  ve: boolean;
+  opera: boolean;
+  administra: boolean;
+  hoy: string;
+  proximo_recibo: number;
+}
+
+export interface ItemCajaApi {
+  id: string;
+  nombre: string;
+  activo: boolean;
+}
+
+export interface DiaBreveApi {
+  id: string;
+  caja_id: string;
+  caja: string;
+  fecha: string;
+  cerrada: boolean;
+  fondo_inicial: string;
+  efectivo_contado: string | null;
+  diferencia: string | null;
+  abierta_por: string;
+  cerrada_por: string | null;
+}
+
+export interface EstadoCajaApi {
+  id: string;
+  nombre: string;
+  activa: boolean;
+  abierta: DiaBreveApi | null;
+  ultima_cerrada: DiaBreveApi | null;
+  cheques_en_cartera: number;
+}
+
+export interface HistorialCajaApi extends DiaBreveApi {
+  cobrado: string;
+  cobros: number;
+}
+
+export interface CobroApi {
+  id: string;
+  recibo: string;
+  fecha: string;
+  contribuyente: string;
+  documento: string;
+  medio: 'efectivo' | 'cheque';
+  medio_etiqueta: string;
+  cheque_banco: string;
+  cheque_numero: string;
+  importe: string;
+  depositado: boolean;
+  anulado: boolean;
+  motivo_anulacion: string;
+  creado_por: string;
+  creado_en: string;
+  lineas: { concepto_id: string; concepto: string; detalle: string; importe: string }[];
+}
+
+export interface ReciboApi extends CobroApi {
+  caja: string;
+}
+
+export interface DepositoApi {
+  id: string;
+  cuenta_id: string;
+  cuenta: string;
+  fecha: string;
+  comprobante: string;
+  efectivo: string;
+  cheques: string;
+  importe: string;
+  anulado: boolean;
+  motivo_anulacion: string;
+  creado_por: string;
+}
+
+export interface JornadaApi {
+  id: string;
+  caja_id: string;
+  caja: string;
+  fecha: string;
+  cerrada: boolean;
+  abierta_por: string;
+  abierta_en: string;
+  motivo_fondo: string;
+  cerrada_por: string | null;
+  cerrada_en: string | null;
+  motivo_diferencia: string;
+  puede_operar: boolean;
+  cobros: CobroApi[];
+  depositos: DepositoApi[];
+  arqueo: {
+    fondo_inicial: string;
+    cobrado_efectivo: string;
+    depositado_efectivo: string;
+    esperado: string;
+    contado: string | null;
+    diferencia: string | null;
+  };
+  cobrado_cheques: string;
+  cobrado_total: string;
+  por_concepto: { concepto: string; importe: string }[];
+  cartera: { cobro_id: string; recibo: string; fecha: string; banco: string; numero: string; importe: string }[];
+}
+
+// --- Funciones puras -----------------------------------------------------------------------------
+
+/** Importe de la API («-1500.00») a centavos, sin coma flotante. */
+export function aCentavos(valor: string): bigint {
+  const negativo = valor.trim().startsWith('-');
+  const [e = '0', d = ''] = valor.trim().replace('-', '').split('.');
+  const c = BigInt(e || '0') * 100n + BigInt(`${d}00`.slice(0, 2));
+  return negativo ? -c : c;
+}
+
+/** Suma importes de la API y devuelve el total con punto decimal («1234.50»). */
+export function sumar(valores: string[]): string {
+  const total = valores.reduce((acc, v) => acc + aCentavos(v), 0n);
+  const negativo = total < 0n;
+  const abs = negativo ? -total : total;
+  return `${negativo ? '-' : ''}${abs / 100n}.${(abs % 100n).toString().padStart(2, '0')}`;
+}
+
+/** Color del importe: verde si entra plata, rojo si sale. */
+export function claseSentido(valor: string): string {
+  return valor.trim().startsWith('-') ? 'text-error' : 'text-exito';
+}
+
+/** Primer día del mes de una fecha `aaaa-mm-dd`. */
+export function primeroDelMes(fecha: string): string {
+  return `${fecha.slice(0, 7)}-01`;
+}
+
+/** Fecha `aaaa-mm-dd` válida o null (para leer filtros de la URL). */
+export function fechaValida(texto: string | undefined): string | null {
+  if (!texto || !/^\d{4}-\d{2}-\d{2}$/.test(texto)) return null;
+  const d = new Date(`${texto}T12:00:00Z`);
+  return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== texto ? null : texto;
+}

@@ -1,0 +1,343 @@
+'use server';
+
+import { revalidatePath } from 'next/cache';
+
+import { ErrorApi, llamarApi } from '@/lib/api';
+import type { EstadoAccion } from '@/lib/presupuesto';
+
+const BANCOS = '/api/v1/bancos';
+const CAJA = '/api/v1/caja';
+
+function texto(datos: FormData, campo: string): string {
+  return String(datos.get(campo) ?? '').trim();
+}
+
+const id = (datos: FormData, campo: string) => encodeURIComponent(texto(datos, campo));
+
+async function ejecutar<T = unknown>(
+  ruta: string,
+  metodo: string,
+  cuerpo: unknown,
+  exito: string | ((r: T) => string),
+  generico: string,
+): Promise<EstadoAccion> {
+  try {
+    const r = await llamarApi<T>(ruta, { method: metodo, body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo) });
+    revalidatePath('/tesoreria', 'layout');
+    return { ok: true, mensaje: typeof exito === 'function' ? exito(r) : exito };
+  } catch (e) {
+    return { ok: false, mensaje: e instanceof ErrorApi ? e.message : generico };
+  }
+}
+
+const motivo = (datos: FormData) => ({ motivo: texto(datos, 'observacion') });
+
+// --- Bancos ------------------------------------------------------------------------------------
+
+export async function abrirLibro(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${BANCOS}/cuentas/${id(datos, 'cuenta')}/libro`,
+    'PUT',
+    { fecha_inicio: texto(datos, 'fecha_inicio'), saldo_inicial: texto(datos, 'saldo_inicial') },
+    'Se guardó el saldo inicial: el libro de la cuenta quedó abierto.',
+    'No pudimos guardar el saldo inicial.',
+  );
+}
+
+export async function registrarMovimiento(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${BANCOS}/cuentas/${id(datos, 'cuenta')}/movimientos`,
+    'POST',
+    {
+      tipo: texto(datos, 'tipo'),
+      fecha: texto(datos, 'fecha'),
+      importe: texto(datos, 'importe'),
+      concepto: texto(datos, 'concepto'),
+      comprobante: texto(datos, 'comprobante'),
+    },
+    'Se registró el movimiento en el libro.',
+    'No pudimos registrar el movimiento.',
+  );
+}
+
+export async function transferir(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${BANCOS}/transferencias`,
+    'POST',
+    {
+      origen: texto(datos, 'origen'),
+      destino: texto(datos, 'destino'),
+      fecha: texto(datos, 'fecha'),
+      importe: texto(datos, 'importe'),
+      concepto: texto(datos, 'concepto'),
+      comprobante: texto(datos, 'comprobante'),
+    },
+    'Se registró la transferencia en el libro de las dos cuentas.',
+    'No pudimos registrar la transferencia.',
+  );
+}
+
+export async function anularMovimiento(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${BANCOS}/movimientos/${id(datos, 'movimiento')}/anular`,
+    'POST',
+    motivo(datos),
+    'Se anuló el movimiento.',
+    'No pudimos anular el movimiento.',
+  );
+}
+
+export async function fijarTolerancia(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const dias = Number(texto(datos, 'tolerancia_dias'));
+  if (!Number.isInteger(dias)) return { ok: false, mensaje: 'Escribí la cantidad de días (de 0 a 60).' };
+  return ejecutar(
+    `${BANCOS}/configuracion`,
+    'PUT',
+    { tolerancia_dias: dias },
+    'Se guardaron los días de tolerancia.',
+    'No pudimos guardar los días de tolerancia.',
+  );
+}
+
+// --- Conciliación ------------------------------------------------------------------------------
+
+const ext = (datos: FormData) => `${BANCOS}/conciliaciones/${id(datos, 'extracto')}`;
+const renglon = (datos: FormData) => `${ext(datos)}/renglones/${id(datos, 'renglon')}`;
+
+export async function crearConciliacion(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar<{ id: string }>(
+    `${BANCOS}/conciliaciones`,
+    'POST',
+    {
+      cuenta_id: texto(datos, 'cuenta'),
+      desde: texto(datos, 'desde'),
+      hasta: texto(datos, 'hasta'),
+      saldo_inicial: texto(datos, 'saldo_inicial'),
+      saldo_final: texto(datos, 'saldo_final'),
+    },
+    'Se creó la conciliación. Abrila para cargar los renglones del extracto.',
+    'No pudimos crear la conciliación.',
+  );
+}
+
+export async function editarSaldos(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${ext(datos)}/saldos`,
+    'PUT',
+    { saldo_inicial: texto(datos, 'saldo_inicial'), saldo_final: texto(datos, 'saldo_final') },
+    'Se guardaron los saldos del extracto.',
+    'No pudimos guardar los saldos.',
+  );
+}
+
+export async function agregarRenglon(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const sentido = texto(datos, 'sentido');
+  const importe = texto(datos, 'importe').replace(/^-/, '');
+  return ejecutar(
+    `${ext(datos)}/renglones`,
+    'POST',
+    {
+      fecha: texto(datos, 'fecha'),
+      concepto: texto(datos, 'concepto'),
+      comprobante: texto(datos, 'comprobante'),
+      importe: sentido === 'debito' ? `-${importe}` : importe,
+    },
+    'Se agregó el renglón.',
+    'No pudimos agregar el renglón.',
+  );
+}
+
+export async function importarRenglones(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  let contenido = texto(datos, 'texto');
+  const archivo = datos.get('archivo');
+  if (archivo instanceof File && archivo.size > 0) {
+    if (archivo.size > 900_000) return { ok: false, mensaje: 'El archivo es demasiado grande (hasta 900 KB).' };
+    const bytes = new Uint8Array(await archivo.arrayBuffer());
+    // Los bancos suelen exportar en UTF-8 o en Latin-1 (Windows).
+    try {
+      contenido = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    } catch {
+      contenido = new TextDecoder('windows-1252').decode(bytes);
+    }
+  }
+  if (!contenido.trim()) return { ok: false, mensaje: 'Pegá los renglones o elegí el archivo del extracto.' };
+  return ejecutar<{ cantidad: number }>(
+    `${ext(datos)}/importar`,
+    'POST',
+    { texto: contenido },
+    (r) => `Se cargaron ${r.cantidad} renglón(es) del extracto.`,
+    'No pudimos cargar los renglones.',
+  );
+}
+
+export async function conciliarAutomatico(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar<{ pares: number }>(
+    `${ext(datos)}/automatico`,
+    'POST',
+    undefined,
+    (r) =>
+      r.pares === 0
+        ? 'No se encontraron pares seguros: elegí a mano los que faltan.'
+        : `Se conciliaron ${r.pares} renglón(es). Revisá los que quedan sueltos.`,
+    'No pudimos conciliar.',
+  );
+}
+
+export async function vincular(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const movimiento = texto(datos, 'movimiento');
+  if (!movimiento) return { ok: false, mensaje: 'Elegí el movimiento del libro.' };
+  return ejecutar(
+    `${renglon(datos)}/vincular`,
+    'POST',
+    { movimiento_id: movimiento },
+    'Se concilió el renglón.',
+    'No pudimos conciliar el renglón.',
+  );
+}
+
+export async function desvincular(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(`${renglon(datos)}/desvincular`, 'POST', undefined, 'Se desconcilió el renglón.', 'No pudimos desconciliar.');
+}
+
+export async function quitarRenglon(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(renglon(datos), 'DELETE', undefined, 'Se quitó el renglón.', 'No pudimos quitar el renglón.');
+}
+
+export async function registrarRenglon(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${renglon(datos)}/registrar`,
+    'POST',
+    { tipo: texto(datos, 'tipo'), concepto: texto(datos, 'concepto') },
+    'Se registró en el libro y quedó conciliado.',
+    'No pudimos registrar el movimiento.',
+  );
+}
+
+export async function cerrarConciliacion(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${ext(datos)}/cerrar`,
+    'POST',
+    undefined,
+    'Se cerró la conciliación. Ya se puede imprimir.',
+    'No pudimos cerrar la conciliación.',
+  );
+}
+
+// --- Caja --------------------------------------------------------------------------------------
+
+const dia = (datos: FormData) => `${CAJA}/dias/${id(datos, 'dia')}`;
+
+export async function guardarCaja(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const clave = texto(datos, 'id');
+  const activo = texto(datos, 'activa') !== 'no';
+  return ejecutar(
+    clave ? `${CAJA}/configuracion/cajas/${encodeURIComponent(clave)}` : `${CAJA}/configuracion/cajas`,
+    clave ? 'PUT' : 'POST',
+    { nombre: texto(datos, 'nombre'), activo },
+    clave ? 'Se guardó la caja.' : 'Se agregó la caja.',
+    'No pudimos guardar la caja.',
+  );
+}
+
+export async function guardarConcepto(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const clave = texto(datos, 'id');
+  const activo = texto(datos, 'activa') !== 'no';
+  return ejecutar(
+    clave ? `${CAJA}/configuracion/conceptos/${encodeURIComponent(clave)}` : `${CAJA}/configuracion/conceptos`,
+    clave ? 'PUT' : 'POST',
+    { nombre: texto(datos, 'nombre'), activo },
+    clave ? 'Se guardó el concepto.' : 'Se agregó el concepto.',
+    'No pudimos guardar el concepto.',
+  );
+}
+
+export async function fijarRecibo(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const proximo = Number(texto(datos, 'proximo'));
+  if (!Number.isInteger(proximo) || proximo < 1) return { ok: false, mensaje: 'Escribí el próximo número.' };
+  return ejecutar(
+    `${CAJA}/configuracion/numeracion`,
+    'PUT',
+    { anio: Number(texto(datos, 'anio')), proximo },
+    'Se guardó el próximo número de recibo.',
+    'No pudimos guardar el número.',
+  );
+}
+
+export async function abrirCaja(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${CAJA}/cajas/${id(datos, 'caja')}/abrir`,
+    'POST',
+    { fondo_inicial: texto(datos, 'fondo_inicial') || '0', motivo: texto(datos, 'observacion') },
+    'Se abrió la caja. Ya se puede cobrar.',
+    'No pudimos abrir la caja.',
+  );
+}
+
+export async function cobrar(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const conceptos = datos.getAll('concepto').map(String);
+  const detalles = datos.getAll('detalle').map(String);
+  const importes = datos.getAll('importe').map(String);
+  const lineas = conceptos
+    .map((c, i) => ({ concepto_id: c, detalle: (detalles[i] ?? '').trim(), importe: (importes[i] ?? '').trim() }))
+    .filter((x) => x.concepto_id || x.importe);
+  if (lineas.some((x) => !x.concepto_id)) return { ok: false, mensaje: 'Elegí el concepto de cada renglón.' };
+  return ejecutar<{ recibo: string }>(
+    `${dia(datos)}/cobros`,
+    'POST',
+    {
+      contribuyente: texto(datos, 'contribuyente'),
+      documento: texto(datos, 'documento'),
+      medio: texto(datos, 'medio'),
+      cheque_banco: texto(datos, 'cheque_banco'),
+      cheque_numero: texto(datos, 'cheque_numero'),
+      lineas,
+    },
+    (r) => `Se registró el cobro con el recibo n.º ${r.recibo}. Podés imprimirlo desde la lista.`,
+    'No pudimos registrar el cobro.',
+  );
+}
+
+export async function anularCobro(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${dia(datos)}/cobros/${id(datos, 'cobro')}/anular`,
+    'POST',
+    motivo(datos),
+    'Se anuló el cobro.',
+    'No pudimos anular el cobro.',
+  );
+}
+
+export async function depositar(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${dia(datos)}/depositos`,
+    'POST',
+    {
+      cuenta_id: texto(datos, 'cuenta'),
+      comprobante: texto(datos, 'comprobante'),
+      efectivo: texto(datos, 'efectivo') || '0',
+      cheques: datos.getAll('cheque').map(String),
+    },
+    'Se registró el depósito y entró al libro banco de la cuenta.',
+    'No pudimos registrar el depósito.',
+  );
+}
+
+export async function anularDeposito(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${dia(datos)}/depositos/${id(datos, 'deposito')}/anular`,
+    'POST',
+    motivo(datos),
+    'Se anuló el depósito. Los cheques volvieron a la caja.',
+    'No pudimos anular el depósito.',
+  );
+}
+
+export async function cerrarCaja(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${dia(datos)}/cerrar`,
+    'POST',
+    { efectivo_contado: texto(datos, 'efectivo_contado'), motivo: texto(datos, 'observacion') },
+    'Se cerró la caja. Imprimí el parte diario.',
+    'No pudimos cerrar la caja.',
+  );
+}
