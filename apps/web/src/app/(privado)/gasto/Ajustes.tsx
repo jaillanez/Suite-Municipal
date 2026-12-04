@@ -41,11 +41,12 @@ export function EditarNumero({
   anio,
   proximo,
 }: {
-  tipo: 'preventiva' | 'intervencion';
+  tipo: 'preventiva' | 'intervencion' | 'compromiso';
   anio: number;
   proximo: number;
 }) {
-  const que = tipo === 'preventiva' ? 'preventiva' : 'intervención de Auditoría';
+  const que =
+    tipo === 'preventiva' ? 'preventiva' : tipo === 'compromiso' ? 'compromiso de gastos' : 'intervención de Auditoría';
   return (
     <Accion
       accion={fijarNumeracion}

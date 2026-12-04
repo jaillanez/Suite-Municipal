@@ -237,16 +237,32 @@ terminar, le da el pase a la oficina siguiente. El menú **Gasto** muestra las p
 5. **Intendencia: Registrar decreto.** Número del registro de decretos y fecha. Con eso el gasto
    queda autorizado.
 
+### Después del decreto: remito, factura y compromiso
+
+En el mismo pedido aparece la sección **Recepción y compromiso**:
+
+6. **Suministro: Agregar remito conformado.** Elegí el proveedor y escribí el número del remito
+   (por ejemplo, 0001-00010287), la fecha y las fojas. Va uno por cada proveedor.
+7. **Compras: Agregar factura.** Proveedor, tipo (A, B o C), punto de venta (por ejemplo, 00003),
+   número (por ejemplo, 00001509), fecha, importe total y CAE si lo tiene. El importe tiene que
+   ser el que autoriza el decreto para ese proveedor: si no coincide, el sistema avisa.
+8. **Contaduría: Emitir compromiso de gastos.** Cuando están el remito y la factura de todos los
+   proveedores. Imputa definitivamente lo facturado y deja el expediente listo para la orden de
+   pago.
+
+Si un remito o una factura se cargó mal, **Anular remito** (Suministro) o **Anular factura**
+(Compras), con un motivo, antes del compromiso; después se carga de nuevo.
+
 **Anular preventiva** (Contaduría, antes del decreto): con un motivo; libera el saldo y después se
 puede emitir otra.
 
 ### Saldos y configuración
 
-- **Gasto → Saldos por partida**: Contaduría carga una vez por partida lo que ya tenía afectado en
-  su sistema anterior; el saldo se calcula solo.
-- **Gasto → Configuración**: Contaduría y Auditoría fijan el próximo número de preventiva o de
-  intervención para seguir su numeración. Los administradores eligen qué oficina hace cada paso y
-  las formas de contratación.
+- **Gasto → Saldos por partida**: el saldo se calcula solo. Si hace falta, Contaduría puede cargar
+  por partida lo que ya tenía afectado en su sistema anterior (es opcional).
+- **Gasto → Configuración**: Contaduría fija el próximo número de preventiva y de compromiso, y
+  Auditoría el de intervención, para seguir su numeración (por ejemplo, el compromiso 3300). Los
+  administradores eligen qué oficina hace cada paso y las formas de contratación.
 
 ## Salir
 

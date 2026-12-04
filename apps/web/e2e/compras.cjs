@@ -148,8 +148,17 @@ async function confirmar(pagina, dialogo, textoBoton, aviso) {
 
 /** Abre una ventana por el botón y la devuelve. */
 async function abrir(pagina, boton, titulo) {
-  await pagina.getByRole('button', { name: boton, exact: true }).click();
-  return pagina.getByRole('dialog', { name: titulo });
+  // Si el botón se toca antes de que la página termine de cargar (hidratación), no abre nada:
+  // se vuelve a tocar una vez.
+  const dialogo = pagina.getByRole('dialog', { name: titulo });
+  const b = pagina.getByRole('button', { name: boton, exact: true });
+  await b.click();
+  try {
+    await dialogo.waitFor({ timeout: 5000 });
+  } catch {
+    await b.click();
+  }
+  return dialogo;
 }
 
 /** Celda del cuadro: fila del artículo y número de columna (0 = artículo). */
@@ -286,6 +295,8 @@ async function main() {
       [PROV.c, '1772,00', '37000'],
     ];
     for (const [prov, azucar, cafe] of cargas) {
+      // Que termine de refrescarse la página después del paso anterior antes de abrir la ventana.
+      await compras.waitForLoadState('networkidle');
       d = await abrir(compras, 'Cargar presupuesto', 'Cargar presupuesto');
       if (prov === PROV.a) {
         const opciones = await d.getByLabel('Proveedor').locator('option').allTextContents();

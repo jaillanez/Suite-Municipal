@@ -1,5 +1,5 @@
 """Autorización del gasto contra PostgreSQL real: preventiva con saldo, factibilidad, intervención
-de Auditoría, dictamen de Asesoría Letrada y decreto.
+de Auditoría, dictamen de Asesoría Letrada y decreto; después, remito, factura y compromiso.
 
 Datos de prueba identificables y separados de los reales: oficina «PRBA» (pide), integrantes
 `@prueba.test` en las oficinas del circuito, expedientes con letra «ZZZ», proveedor
@@ -44,6 +44,7 @@ OFICINAS = {
     "auditor": "AUD",
     "legal": "LEG",
     "intendencia": "INT",
+    "suministro": "SUM",
 }
 
 
@@ -83,6 +84,14 @@ def _limpiar() -> None:
     partidas = {"a": PARTIDA, "b": PARTIDA_SIN_CREDITO}
     _sql(
         [
+            (
+                "DELETE FROM gasto.compromiso_linea WHERE compromiso_id IN (SELECT id FROM "
+                f"gasto.compromiso WHERE preventiva_id IN ({prev}))",
+                {},
+            ),
+            (f"DELETE FROM gasto.compromiso WHERE preventiva_id IN ({prev})", {}),
+            (f"DELETE FROM gasto.factura WHERE preventiva_id IN ({prev})", {}),
+            (f"DELETE FROM gasto.remito WHERE preventiva_id IN ({prev})", {}),
             (f"DELETE FROM gasto.decreto WHERE preventiva_id IN ({prev})", {}),
             (f"DELETE FROM gasto.dictamen WHERE preventiva_id IN ({prev})", {}),
             (f"DELETE FROM gasto.intervencion WHERE preventiva_id IN ({prev})", {}),
@@ -92,6 +101,8 @@ def _limpiar() -> None:
                 "UPDATE gasto.numerador n SET ultimo = COALESCE(CASE n.tipo "
                 "WHEN 'preventiva' THEN (SELECT max(numero) FROM gasto.preventiva p "
                 "WHERE p.anio = n.anio) "
+                "WHEN 'compromiso' THEN (SELECT max(numero) FROM gasto.compromiso c "
+                "WHERE c.anio = n.anio) "
                 "ELSE (SELECT max(numero) FROM gasto.intervencion i WHERE i.anio = n.anio) END, 0)",
                 {},
             ),
@@ -99,7 +110,7 @@ def _limpiar() -> None:
             (
                 "UPDATE gasto.configuracion SET oficina_contaduria = 'CONT', "
                 "oficina_hacienda = 'SHAC', oficina_auditoria = 'AUD', oficina_legal = 'LEG', "
-                "oficina_intendencia = 'INT'",
+                "oficina_intendencia = 'INT', oficina_suministro = 'SUM'",
                 {},
             ),
             ("DELETE FROM gasto.forma_contratacion WHERE nombre LIKE 'PRUEBA-%'", {}),
@@ -399,6 +410,116 @@ def test_circuito_preventiva_a_decreto(cliente: TestClient) -> None:
     )
     assert r.status_code == 422
 
+    # --- Etapa 9: remito conformado, factura y compromiso -------------------------------------
+    assert fin["ejecucion"]["etapa"] == "recepcion"
+    prov = fin["ejecucion"]["proveedores"][0]["proveedor_id"]
+    remito = {
+        "proveedor_id": prov,
+        "numero": "0001-00010287",
+        "fecha": HOY.isoformat(),
+        "observaciones": "",
+        "fojas": 1,
+    }
+    # Contaduría no recibe los bienes; el compromiso todavía no corresponde.
+    assert cliente.post(f"{url}/remitos", json=remito, headers=_de("conta")).status_code == 403
+    r = cliente.post(f"{url}/compromiso", json={"fojas": 1}, headers=_de("conta"))
+    assert r.status_code == 422 and "remito conformado" in r.json()["mensaje"], r.text
+
+    _pase(cliente, exp_id, "conta", "suministro")
+    e = cliente.get(url, headers=_de("suministro")).json()
+    assert e["ejecucion"]["acciones"]["remito"] is True
+    r = cliente.post(f"{url}/remitos", json={**remito, "numero": "R#1"}, headers=_de("suministro"))
+    assert r.status_code == 422
+    r = cliente.post(
+        f"{url}/remitos",
+        json={**remito, "proveedor_id": str(uuid.uuid4())},
+        headers=_de("suministro"),
+    )
+    assert r.status_code == 422 and "decreto" in r.json()["mensaje"]
+    r = cliente.post(f"{url}/remitos", json=remito, headers=_de("suministro"))
+    assert r.status_code == 200, r.text
+    x = r.json()["ejecucion"]
+    assert x["etapa"] == "facturas" and x["proveedores"][0]["remito"]["numero"] == "0001-00010287"
+    assert cliente.post(f"{url}/remitos", json=remito, headers=_de("suministro")).status_code == 422
+    # Un remito equivocado se anula con motivo (constancia sin fojas) y se carga de nuevo.
+    rid = x["proveedores"][0]["remito"]["id"]
+    r = cliente.post(
+        f"{url}/remitos/{rid}/anular",
+        json={"motivo": "PRUEBA-Número de remito equivocado"},
+        headers=_de("suministro"),
+    )
+    assert r.status_code == 200 and r.json()["ejecucion"]["etapa"] == "recepcion", r.text
+    assert len(r.json()["ejecucion"]["remitos_anulados"]) == 1
+    r = cliente.post(f"{url}/remitos", json=remito, headers=_de("suministro"))
+    assert r.status_code == 200, r.text
+
+    # Compras agrega la factura: el importe es lo que autoriza el decreto para ese proveedor.
+    _pase(cliente, exp_id, "suministro", "compras")
+    factura = {
+        "proveedor_id": prov,
+        "tipo": "B",
+        "punto_venta": 3,
+        "numero": 99901509,
+        "fecha": HOY.isoformat(),
+        "importe": "49.999,99",
+        "cae": "86485234153348",
+        "fojas": 1,
+    }
+    r = cliente.post(f"{url}/facturas", json=factura, headers=_de("compras"))
+    assert r.status_code == 422 and "tienen que coincidir" in r.json()["mensaje"], r.text
+    r = cliente.post(
+        f"{url}/facturas",
+        json={**factura, "importe": "50.000", "cae": "123"},
+        headers=_de("compras"),
+    )
+    assert r.status_code == 422 and "CAE" in r.json()["mensaje"]
+    r = cliente.post(
+        f"{url}/facturas", json={**factura, "importe": "50.000,00"}, headers=_de("compras")
+    )
+    assert r.status_code == 200, r.text
+    x = r.json()["ejecucion"]
+    assert x["etapa"] == "compromiso"
+    assert x["proveedores"][0]["factura"]["comprobante"] == "Factura B 00003-99901509"
+    act = cliente.get(f"{EXP}/{exp_id}", headers=_de("compras")).json()["actuaciones"][-1]
+    assert "Factura B 00003-99901509 de PRUEBA-Gasto Proveedor" in act["texto"]
+
+    # Contaduría emite el compromiso de gastos con su numeración (por ejemplo, desde la 3300).
+    _pase(cliente, exp_id, "compras", "conta")
+    previo = cliente.get(f"{API}/numeracion?anio={ANIO}", headers=_de("conta")).json()
+    proximo_c = max(previo["compromiso"], 3300)
+    r = cliente.put(
+        f"{API}/numeracion",
+        json={"tipo": "compromiso", "anio": ANIO, "proximo": proximo_c},
+        headers=_de("conta"),
+    )
+    assert r.status_code == 200 and r.json()["compromiso"] == proximo_c, r.text
+    r = cliente.post(f"{url}/compromiso", json={"fojas": 1}, headers=_de("conta"))
+    assert r.status_code == 200, r.text
+    x = r.json()["ejecucion"]
+    assert x["etapa"] == "comprometido" and x["compromiso"]["numero"] == proximo_c
+    assert x["compromiso"]["importe"] == "50000.00"
+    assert x["acciones"] == {
+        "remito": False,
+        "anular_remito": False,
+        "factura": False,
+        "anular_factura": False,
+        "compromiso": False,
+    }
+    act = cliente.get(f"{EXP}/{exp_id}", headers=_de("conta")).json()["actuaciones"][-1]
+    assert f"compromiso de gastos n.º {proximo_c}/{ANIO}" in act["texto"]
+    assert "decreto n.º 999462" in act["texto"] and "imputan definitivamente" in act["texto"]
+    assert (
+        cliente.post(f"{url}/compromiso", json={"fojas": 1}, headers=_de("conta")).status_code
+        == 422
+    )
+    filas = cliente.get(f"{API}/preventivas", headers=_de("conta")).json()
+    fila = next(f for f in filas if f["pedido_id"] == pedido)
+    assert fila["etapa"] == "comprometido"
+    d = cliente.get(f"{EXP}/{exp_id}", headers=_de("conta")).json()
+    assert d["expediente"]["ultimo_folio"] == 21, d["expediente"]["ultimo_folio"]
+    # 13 + pase a Contaduría 1 + pase a Suministro 1 + remito 1 (+ anulación 0) + remito 1
+    # + pase a Compras 1 + factura 1 + pase a Contaduría 1 + compromiso 1 = 21.
+
 
 def test_anular_libera_saldo_y_visibilidad(cliente: TestClient) -> None:
     _, pedido = _pedido_adjudicado(cliente, 99971)
@@ -457,6 +578,7 @@ def test_anular_libera_saldo_y_visibilidad(cliente: TestClient) -> None:
         "oficina_auditoria": "AUD",
         "oficina_legal": "LEG",
         "oficina_intendencia": "INT",
+        "oficina_suministro": "SUM",
     }
     assert cliente.put(f"{API}/configuracion", json=conf, headers=_de("conta")).status_code == 403
     r = cliente.put(

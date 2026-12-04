@@ -59,6 +59,7 @@ from municipal.modules.gasto.domain.reglas import (
 )
 from municipal.modules.gasto.infrastructure.models import (
     AfectadoPrevioModel,
+    CompromisoModel,
     ConfiguracionModel,
     DecretoModel,
     DictamenModel,
@@ -86,7 +87,7 @@ class Repetido(ValueError):
     pass
 
 
-TIPOS_NUMERADOR = ("preventiva", "intervencion")
+TIPOS_NUMERADOR = ("preventiva", "intervencion", "compromiso")
 
 
 def _firma(actor: Actor) -> str:
@@ -136,12 +137,15 @@ class AccesoGasto:
     es_auditoria: bool
     es_legal: bool
     es_intendencia: bool
+    es_suministro: bool
+    es_compras: bool
     configura: bool
 
 
 async def acceso(session: AsyncSession, alcance: Alcance) -> AccesoGasto:
     cfg = await configuracion(session)
     mias = alcance.oficinas
+    oficina_compras = (await compras.configuracion(session)).oficina_compras
     return AccesoGasto(
         config=cfg,
         es_contaduria=cfg.oficina_contaduria in mias,
@@ -149,6 +153,8 @@ async def acceso(session: AsyncSession, alcance: Alcance) -> AccesoGasto:
         es_auditoria=cfg.oficina_auditoria in mias,
         es_legal=cfg.oficina_legal in mias,
         es_intendencia=cfg.oficina_intendencia in mias,
+        es_suministro=cfg.oficina_suministro in mias,
+        es_compras=oficina_compras in mias,
         configura=alcance.actor.puede(Permiso.CONFIGURAR),
     )
 
@@ -170,6 +176,7 @@ async def actualizar_configuracion(
         "oficina_auditoria",
         "oficina_legal",
         "oficina_intendencia",
+        "oficina_suministro",
     )
     anterior = {c: getattr(cfg, c) for c in campos}
     for campo in campos:
@@ -295,16 +302,25 @@ async def fijar_proximo_numero(
     if tipo not in TIPOS_NUMERADOR:
         raise GastoInvalido("Numeración no válida.")
     a = await acceso(session, alcance)
-    puede = a.configura or (a.es_contaduria if tipo == "preventiva" else a.es_auditoria)
+    de_auditoria = tipo == "intervencion"
+    puede = a.configura or (a.es_auditoria if de_auditoria else a.es_contaduria)
     if not puede:
-        quien = "Contaduría" if tipo == "preventiva" else "Auditoría"
+        quien = "Auditoría" if de_auditoria else "Contaduría"
         raise SinPermisoGasto(f"Este número lo fija {quien} o un administrador.")
     if not 2000 <= anio <= 2100:
         raise GastoInvalido("Año no válido.")
-    validar_numero(
-        proximo, "la próxima " + ("preventiva" if tipo == "preventiva" else "intervención")
-    )
-    modelo = PreventivaModel if tipo == "preventiva" else IntervencionModel
+    nombres = {
+        "preventiva": "preventiva",
+        "intervencion": "intervención",
+        "compromiso": "compromiso",
+    }
+    validar_numero(proximo, "el próximo " + nombres[tipo])
+    modelos: dict[str, Any] = {
+        "preventiva": PreventivaModel,
+        "intervencion": IntervencionModel,
+        "compromiso": CompromisoModel,
+    }
+    modelo = modelos[tipo]
     usado = await session.scalar(select(func.max(modelo.numero)).where(modelo.anio == anio)) or 0
     if proximo <= usado:
         raise GastoInvalido(

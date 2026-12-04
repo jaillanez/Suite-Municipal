@@ -201,13 +201,15 @@ Y la autorización del gasto:
 node apps/web/e2e/gasto.cjs
 ```
 
-Prepara por SQL siete oficinas de prueba (`PRBA` a `PRBG`, una por paso, cada una con un usuario
-de prueba), un proveedor ficticio `PRUEBA-E2E` y la partida ficticia 29999999901 con $ 100.000 de
+Prepara por SQL ocho oficinas de prueba (`PRBA` a `PRBH`, una por paso, cada una con un usuario
+de prueba; Suministro usa `revisor.prueba`), un proveedor ficticio `PRUEBA-E2E` y la partida ficticia 29999999901 con $ 100.000 de
 crédito vigente. El administrador asigna las oficinas; se carátula 99903-ZZZ y se adjudica un pedido
 de $ 50.000; Contaduría carga $ 30.000 afectados antes del sistema, fija el próximo número y emite la
 preventiva (primero con una suma mal, que la app rechaza sin borrar lo cargado); Hacienda da la
 factibilidad; Auditoría observa y después interviene favorable con salvedades; Asesoría Letrada
-dictamina y la Intendencia registra el decreto. Controla la foliatura en la base, la vista en celular
+dictamina y la Intendencia registra el decreto. Después Suministro agrega el remito, Compras la
+factura (primero con un importe que no coincide) y Contaduría emite el compromiso de gastos.
+Controla la foliatura en la base, la vista en celular
 y la consola. Se niega a correr si ya hay datos de prueba y al terminar los borra y deja la
 configuración y la numeración como estaban.
 

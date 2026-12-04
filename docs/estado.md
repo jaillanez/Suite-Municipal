@@ -1,6 +1,6 @@
 # Estado de lo implementado
 
-Actualizado: 01/12/2026 (registro de proveedores, contabilidad, presupuesto, expedientes y compras: 02/12/2026; autorización del gasto: 03/12/2026).
+Actualizado: 01/12/2026 (registro de proveedores, contabilidad, presupuesto, expedientes y compras: 02/12/2026; autorización del gasto, recepción y compromiso: 03/12/2026).
 
 | Pieza | Estado |
 | --- | --- |
@@ -55,6 +55,9 @@ Actualizado: 01/12/2026 (registro de proveedores, contabilidad, presupuesto, exp
 | Gasto: imputación preventiva con número correlativo, una o varias partidas, control de saldo (crédito vigente − afectado antes del sistema − preventivas) | Implementado y probado contra PostgreSQL y de punta a punta |
 | Gasto: factibilidad financiera de Hacienda, intervención de Auditoría (favorable, con salvedades u observada), dictamen de Asesoría Letrada y decreto | Implementado y probado contra PostgreSQL y de punta a punta |
 | Gasto: anulación de la preventiva con motivo (libera el saldo); qué oficina hace cada paso, formas de contratación y numeración configurables | Implementado y probado contra PostgreSQL y de punta a punta |
-| Gasto: lo afectado de cada partida en el sistema actual de Contaduría | Pendiente: lo carga Contaduría desde **Gasto → Saldos por partida** |
-| Gasto: dato «Cuenta 617301-0032» que aparece en la preventiva real | Pendiente: falta saber qué es; no se registra |
-| Módulos funcionales siguientes | Pendientes, según el orden de etapas (sigue recepción y compromiso; después, compulsa inversa) |
+| Gasto: lo afectado de cada partida antes del sistema | Opcional: el saldo sale de lo registrado en el sistema; si hace falta, Contaduría lo carga en **Gasto → Saldos por partida** |
+| Gasto: dato «Cuenta 617301-0032 RIVADAVIA CAPACITA» de la preventiva real | Es el código de la partida en el sistema contable actual (mismo nombre que la partida 02/01/02/01/02/32); no se registra aparte |
+| Gasto: remito conformado por proveedor (Suministro), factura (Compras, por lo autorizado en el decreto) y compromiso de gastos con numeración propia (Contaduría) | Implementado y probado contra PostgreSQL y de punta a punta |
+| Gasto: anulación de remito y factura con motivo antes del compromiso | Implementado y probado contra PostgreSQL |
+| Compras: norma 3322/2022 (montos por tipo de compra) | Pendiente: no está publicada en internet; se busca en el Boletín Oficial de San Juan (las ordenanzas 3305 a 3315 salieron en febrero de 2023) |
+| Módulos funcionales siguientes | Pendientes, según el orden de etapas (sigue orden de pago y tesorería; la compulsa inversa queda para después del circuito de compra) |

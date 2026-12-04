@@ -1,17 +1,19 @@
-/* Prueba de punta a punta de la autorización del gasto (etapa 8), en un navegador real.
+/* Prueba de punta a punta de la autorización del gasto (etapas 8 y 9), en un navegador real.
  *
  * Requiere los servicios de desarrollo, la API en :8000 y el frontend en :3000, con el realm de
  * Keycloak que trae los usuarios de prueba. Usa Playwright (ver docs/desarrollo.md).
  *
  *   node apps/web/e2e/gasto.cjs
  *
- * Todo con datos ficticios marcados PRUEBA-E2E. Prepara por SQL siete oficinas de prueba (una por
+ * Todo con datos ficticios marcados PRUEBA-E2E. Prepara por SQL ocho oficinas de prueba (una por
  * paso del circuito, cada una con un usuario de prueba), un proveedor inscripto ficticio y la
  * partida ficticia 29999999901 con $ 100.000 de crédito vigente. Por la pantalla: el
  * administrador asigna las oficinas de prueba a cada paso; se arma, cotiza y adjudica un pedido
  * de $ 50.000; Contaduría carga lo afectado antes del sistema, fija la numeración y emite la
  * preventiva; Hacienda da la factibilidad; Auditoría observa y después interviene favorable con
- * salvedades; Asesoría Letrada dictamina y la Intendencia registra el decreto.
+ * salvedades; Asesoría Letrada dictamina y la Intendencia registra el decreto. Después Suministro
+ * agrega el remito conformado, Compras la factura (primero con un importe que no coincide) y
+ * Contaduría, con su numeración, emite el compromiso de gastos.
  *
  * Solo corre si la base no tiene ya datos PRUEBA-E2E, expedientes ZZZ ni la partida ficticia. Al
  * terminar los borra y deja la configuración y la numeración como estaban. Para borrar usa psql:
@@ -47,6 +49,7 @@ const OF = {
   auditoria: ['PRBE', 'PRUEBA-E2E Auditoría', 'mesa.prueba', 'Prueba-Mesa-2026'],
   legal: ['PRBF', 'PRUEBA-E2E Asesoría Letrada', 'usuario.prueba', 'Prueba-Usuario-2026'],
   intendencia: ['PRBG', 'PRUEBA-E2E Intendencia', 'admin.prueba', 'Prueba-Admin-2026'],
+  suministro: ['PRBH', 'PRUEBA-E2E Suministro', 'revisor.prueba', 'Prueba-Revisor-2026'],
 };
 const CODIGOS = Object.values(OF)
   .map(([c]) => `'${c}'`)
@@ -79,7 +82,8 @@ function limpiar() {
   const exp = "SELECT id FROM expedientes.expediente WHERE letra = 'ZZZ'";
   const ped = `SELECT id FROM compras.pedido WHERE expediente_id IN (${exp})`;
   const prev = `SELECT id FROM gasto.preventiva WHERE pedido_id IN (${ped})`;
-  for (const tabla of ['decreto', 'dictamen', 'intervencion', 'preventiva_linea']) {
+  sql(`DELETE FROM gasto.compromiso_linea WHERE compromiso_id IN (SELECT id FROM gasto.compromiso WHERE preventiva_id IN (${prev}))`);
+  for (const tabla of ['compromiso', 'factura', 'remito', 'decreto', 'dictamen', 'intervencion', 'preventiva_linea']) {
     sql(`DELETE FROM gasto.${tabla} WHERE preventiva_id IN (${prev})`);
   }
   sql(`DELETE FROM gasto.preventiva WHERE pedido_id IN (${ped})`);
@@ -122,8 +126,9 @@ function preparar() {
   previo = {
     gasto: sql(
       "SELECT format('oficina_contaduria = %L, oficina_hacienda = %L, oficina_auditoria = %L, " +
-        "oficina_legal = %L, oficina_intendencia = %L', oficina_contaduria, oficina_hacienda, " +
-        'oficina_auditoria, oficina_legal, oficina_intendencia) FROM gasto.configuracion WHERE id = 1',
+        "oficina_legal = %L, oficina_intendencia = %L, oficina_suministro = %L', oficina_contaduria, " +
+        'oficina_hacienda, oficina_auditoria, oficina_legal, oficina_intendencia, oficina_suministro) ' +
+        'FROM gasto.configuracion WHERE id = 1',
     ),
     compras: sql('SELECT oficina_compras FROM compras.configuracion WHERE id = 1'),
     numeros: sql(`SELECT tipo || '|' || ultimo FROM gasto.numerador WHERE anio = ${ANIO}`)
@@ -177,8 +182,17 @@ async function confirmar(pagina, dialogo, textoBoton, aviso) {
 }
 
 async function abrir(pagina, boton, titulo) {
-  await pagina.getByRole('button', { name: boton, exact: true }).click();
-  return pagina.getByRole('dialog', { name: titulo });
+  // Si el botón se toca antes de que la página termine de cargar (hidratación), no abre nada:
+  // se vuelve a tocar una vez.
+  const dialogo = pagina.getByRole('dialog', { name: titulo });
+  const b = pagina.getByRole('button', { name: boton, exact: true });
+  await b.click();
+  try {
+    await dialogo.waitFor({ timeout: 5000 });
+  } catch {
+    await b.click();
+  }
+  return dialogo;
 }
 
 async function main() {
@@ -214,7 +228,7 @@ async function main() {
       paginas[clave] = await nueva();
       await ingresar(paginas[clave], usuario, contrasena);
     }
-    const { pide, compras, conta, hacienda, auditoria, legal, intendencia } = paginas;
+    const { pide, compras, conta, hacienda, auditoria, legal, intendencia, suministro } = paginas;
     const admin = intendencia; // admin.prueba integra la Intendencia de prueba
 
     // --- El administrador asigna las oficinas de prueba a cada paso ---
@@ -228,6 +242,7 @@ async function main() {
       ['Intervención preventiva (Auditoría)', 'auditoria'],
       ['Dictamen (Asesoría Letrada)', 'legal'],
       ['Decreto (Intendencia)', 'intendencia'],
+      ['Remito conformado (Suministro)', 'suministro'],
     ]) {
       await d.getByLabel(etiqueta).selectOption({ label: OF[clave][1] });
     }
@@ -352,20 +367,67 @@ async function main() {
     ok('la Intendencia registra el decreto: el gasto queda autorizado');
     await intendencia.screenshot({ path: path.join(CAPTURAS, 'gasto-tramite.png'), fullPage: true });
 
+    await intendencia.getByRole('status').filter({ hasText: 'Falta el remito conformado (Suministro)' }).waitFor();
+    await pase('intendencia', 'suministro');
+
+    // --- Etapa 9: remito conformado, factura y compromiso ---
+    await suministro.goto(urlPedido);
+    d = await abrir(suministro, 'Agregar remito conformado', 'Remito conformado');
+    await d.getByLabel('Número de remito').fill('0001-00010287');
+    await confirmar(suministro, d, 'Agregar', 'Se agregó el remito conformado al expediente.');
+    await suministro.getByRole('cell', { name: /n\.º 0001-00010287 del/ }).waitFor();
+    await suministro.getByRole('status').filter({ hasText: 'Faltan las facturas (Compras)' }).waitFor();
+    ok('Suministro agrega el remito conformado del proveedor');
+    await pase('suministro', 'compras');
+
+    await compras.goto(urlPedido);
+    d = await abrir(compras, 'Agregar factura', 'Factura del proveedor');
+    assert.equal(await d.getByLabel('Importe total').inputValue(), '50000,00');
+    await d.getByLabel('Tipo').selectOption('B');
+    await d.getByLabel('Punto de venta').fill('3');
+    await d.getByLabel('Número', { exact: true }).fill('1509');
+    await d.getByLabel(/CAE/).fill('86485234153348');
+    await d.getByLabel('Importe total').fill('49.000');
+    await d.getByRole('button', { name: 'Agregar', exact: true }).click();
+    await d.getByRole('alert').filter({ hasText: 'tienen que coincidir' }).waitFor();
+    assert.equal(await d.getByLabel('Número', { exact: true }).inputValue(), '1509', 'no se borra lo cargado');
+    await d.getByLabel('Importe total').fill('50.000,00');
+    await confirmar(compras, d, 'Agregar', 'Se agregó la factura al expediente.');
+    await compras.getByRole('cell', { name: /Factura B 00003-00001509/ }).waitFor();
+    ok('Compras agrega la factura B 00003-00001509 (si no es lo autorizado por el decreto, avisa)');
+    await pase('compras', 'conta');
+
+    const usadoC = Number(sql(`SELECT COALESCE(max(numero), 0) FROM gasto.compromiso WHERE anio = ${ANIO}`));
+    const numeroC = Math.max(3300, usadoC + 1);
+    await conta.goto(`${WEB}/gasto/configuracion`);
+    await conta.getByRole('button', { name: /Cambiar.*compromiso/ }).click();
+    d = conta.getByRole('dialog', { name: /Próximo número de compromiso de gastos/ });
+    await d.getByLabel('Próximo número').fill(String(numeroC));
+    await confirmar(conta, d, 'Guardar', 'Se guardó el próximo número.');
+    await conta.goto(urlPedido);
+    d = await abrir(conta, 'Emitir compromiso de gastos', 'Afectación presupuestaria: compromiso de gastos');
+    await d.getByText(`Se emite con el n.º ${numeroC}`).waitFor();
+    await confirmar(conta, d, 'Emitir', 'Se emitió el compromiso de gastos');
+    await conta.getByRole('heading', { name: new RegExp(`Compromiso de gastos n\\.º ${numeroC}/${ANIO}`) }).waitFor();
+    await conta.getByRole('status').filter({ hasText: 'Gasto comprometido: listo para la orden de pago' }).waitFor();
+    ok(`Contaduría emite el compromiso de gastos n.º ${numeroC}: el gasto queda listo para la orden de pago`);
+    await conta.screenshot({ path: path.join(CAPTURAS, 'gasto-compromiso.png'), fullPage: true });
+
     // --- Listado, base y celular ---
     await conta.goto(`${WEB}/gasto`);
     await conta
       .getByRole('link', { name: new RegExp(`Preventiva n\\.º ${numero}/${ANIO}`) })
-      .filter({ hasText: 'Gasto autorizado por decreto' })
+      .filter({ hasText: 'Gasto comprometido' })
       .waitFor();
     const enBase = sql(
       "SELECT e.ultimo_folio || '/' || (SELECT count(*) FROM gasto.intervencion i WHERE i.preventiva_id = p.id) " +
+        "|| '/' || (SELECT c.importe FROM gasto.compromiso c WHERE c.preventiva_id = p.id) " +
         "FROM gasto.preventiva p JOIN expedientes.expediente e ON e.id = p.expediente_id WHERE e.letra = 'ZZZ'",
     );
-    // Fojas: carátula 1, pedido 1, 6 pases, cuadro 1, preventiva 1, factibilidad 0, 2 intervenciones,
-    // dictamen 1, decreto 1 = 14.
-    assert.equal(enBase, '14/2');
-    ok('en la base: el expediente llega a la foja 14 con todas las actuaciones; 2 intervenciones');
+    // Fojas: carátula 1, pedido 1, 9 pases, cuadro 1, preventiva 1, factibilidad 0, 2 intervenciones,
+    // dictamen 1, decreto 1, remito 1, factura 1, compromiso 1 = 20.
+    assert.equal(enBase, '20/2/50000.00');
+    ok('en la base: el expediente llega a la foja 20; 2 intervenciones; compromiso por $ 50.000');
 
     const m = await nueva({ ...devices['iPhone 13'], locale: 'es-AR' });
     await ingresar(m, 'contador.prueba', 'Prueba-Contador-2026');

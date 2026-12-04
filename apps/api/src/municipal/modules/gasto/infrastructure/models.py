@@ -27,6 +27,7 @@ class ConfiguracionModel(Base):
     oficina_auditoria: Mapped[str] = mapped_column(String(12))
     oficina_legal: Mapped[str] = mapped_column(String(12))
     oficina_intendencia: Mapped[str] = mapped_column(String(12))
+    oficina_suministro: Mapped[str] = mapped_column(String(12))  # recepción de bienes
     actualizado_en: Mapped[datetime] = mapped_column(TS)
     actualizado_por: Mapped[str] = mapped_column(String(120))
 
@@ -155,3 +156,94 @@ class DecretoModel(Base):
     texto: Mapped[str] = mapped_column(Text)  # lo que autoriza, por proveedor y monto
     creado_por: Mapped[str] = mapped_column(String(120))
     creado_en: Mapped[datetime] = mapped_column(TS)
+
+
+# --- Etapa 9: recepción, facturas y compromiso --------------------------------------------------
+
+
+class RemitoModel(Base):
+    """Remito conformado por Suministro, uno vigente por proveedor adjudicado."""
+
+    __tablename__ = "remito"
+    __table_args__ = {"schema": ESQUEMA}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    preventiva_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.preventiva.id")
+    )
+    proveedor_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("proveedores.proveedor.id")
+    )
+    proveedor_nombre: Mapped[str] = mapped_column(String(200))
+    numero: Mapped[str] = mapped_column(String(30))
+    fecha: Mapped[date] = mapped_column(Date)
+    observaciones: Mapped[str] = mapped_column(Text)
+    anulado: Mapped[bool] = mapped_column(Boolean)
+    motivo_anulacion: Mapped[str] = mapped_column(Text)
+    anulado_por: Mapped[str | None] = mapped_column(String(120))
+    anulado_en: Mapped[datetime | None] = mapped_column(TS)
+    creado_por: Mapped[str] = mapped_column(String(120))
+    creado_en: Mapped[datetime] = mapped_column(TS)
+
+
+class FacturaModel(Base):
+    """Factura del proveedor, agregada por Compras. Una vigente por proveedor adjudicado."""
+
+    __tablename__ = "factura"
+    __table_args__ = {"schema": ESQUEMA}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    preventiva_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.preventiva.id")
+    )
+    proveedor_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("proveedores.proveedor.id")
+    )
+    proveedor_nombre: Mapped[str] = mapped_column(String(200))
+    tipo: Mapped[str] = mapped_column(String(1))
+    punto_venta: Mapped[int] = mapped_column(Integer)
+    numero: Mapped[int] = mapped_column(Integer)
+    fecha: Mapped[date] = mapped_column(Date)
+    importe: Mapped[Decimal] = mapped_column(Importe)
+    cae: Mapped[str] = mapped_column(String(14))
+    anulada: Mapped[bool] = mapped_column(Boolean)
+    motivo_anulacion: Mapped[str] = mapped_column(Text)
+    anulada_por: Mapped[str | None] = mapped_column(String(120))
+    anulada_en: Mapped[datetime | None] = mapped_column(TS)
+    creada_por: Mapped[str] = mapped_column(String(120))
+    creada_en: Mapped[datetime] = mapped_column(TS)
+
+
+class CompromisoModel(Base):
+    """Afectación presupuestaria: compromiso de gastos (Contaduría). Uno por preventiva."""
+
+    __tablename__ = "compromiso"
+    __table_args__ = {"schema": ESQUEMA}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    anio: Mapped[int] = mapped_column(Integer)
+    numero: Mapped[int] = mapped_column(Integer)
+    fecha: Mapped[date] = mapped_column(Date)
+    preventiva_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.preventiva.id")
+    )
+    importe: Mapped[Decimal] = mapped_column(Importe)
+    texto: Mapped[str] = mapped_column(Text)
+    creado_por: Mapped[str] = mapped_column(String(120))
+    creado_en: Mapped[datetime] = mapped_column(TS)
+
+
+class LineaCompromisoModel(Base):
+    """Lo que el compromiso imputa definitivamente, por factura (proveedor)."""
+
+    __tablename__ = "compromiso_linea"
+    __table_args__ = {"schema": ESQUEMA}
+
+    compromiso_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.compromiso.id"), primary_key=True
+    )
+    factura_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.factura.id"), primary_key=True
+    )
+    proveedor_nombre: Mapped[str] = mapped_column(String(200))
+    importe: Mapped[Decimal] = mapped_column(Importe)

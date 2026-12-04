@@ -127,6 +127,93 @@ export async function registrarDecreto(_a: EstadoAccion | null, datos: FormData)
   );
 }
 
+// --- Después del decreto: remito, factura y compromiso -----------------------------------------
+
+export async function registrarRemito(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const f = fojas(datos);
+  if (f === null) return { ok: false, mensaje: 'Las fojas del remito van de 1 a 500.' };
+  const proveedor = texto(datos, 'proveedor');
+  if (!proveedor) return { ok: false, mensaje: 'Elegí el proveedor.' };
+  const numero = texto(datos, 'numero');
+  if (!numero) return { ok: false, mensaje: 'Escribí el número del remito (por ejemplo, 0001-00010287).' };
+  return ejecutar(
+    `${pedido(datos)}/remitos`,
+    'POST',
+    {
+      proveedor_id: proveedor,
+      numero,
+      fecha: texto(datos, 'fecha'),
+      observaciones: texto(datos, 'observaciones'),
+      fojas: f,
+    },
+    'Se agregó el remito conformado al expediente.',
+    'No pudimos registrar el remito.',
+  );
+}
+
+export async function anularRemito(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${pedido(datos)}/remitos/${encodeURIComponent(texto(datos, 'remito'))}/anular`,
+    'POST',
+    { motivo: texto(datos, 'observacion') },
+    'Se anuló el remito. Ya se puede cargar de nuevo.',
+    'No pudimos anular el remito.',
+  );
+}
+
+export async function registrarFactura(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const f = fojas(datos);
+  if (f === null) return { ok: false, mensaje: 'Las fojas de la factura van de 1 a 500.' };
+  const proveedor = texto(datos, 'proveedor');
+  if (!proveedor) return { ok: false, mensaje: 'Elegí el proveedor.' };
+  const tipo = texto(datos, 'tipo');
+  if (!tipo) return { ok: false, mensaje: 'Elegí el tipo de factura.' };
+  const puntoVenta = Number(texto(datos, 'punto_venta'));
+  const numero = Number(texto(datos, 'numero'));
+  if (!Number.isInteger(puntoVenta) || puntoVenta < 1)
+    return { ok: false, mensaje: 'Escribí el punto de venta (por ejemplo, 00003).' };
+  if (!Number.isInteger(numero) || numero < 1)
+    return { ok: false, mensaje: 'Escribí el número de factura (por ejemplo, 00001509).' };
+  return ejecutar(
+    `${pedido(datos)}/facturas`,
+    'POST',
+    {
+      proveedor_id: proveedor,
+      tipo,
+      punto_venta: puntoVenta,
+      numero,
+      fecha: texto(datos, 'fecha'),
+      importe: texto(datos, 'importe'),
+      cae: texto(datos, 'cae'),
+      fojas: f,
+    },
+    'Se agregó la factura al expediente.',
+    'No pudimos registrar la factura.',
+  );
+}
+
+export async function anularFactura(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${pedido(datos)}/facturas/${encodeURIComponent(texto(datos, 'factura'))}/anular`,
+    'POST',
+    { motivo: texto(datos, 'observacion') },
+    'Se anuló la factura. Ya se puede cargar de nuevo.',
+    'No pudimos anular la factura.',
+  );
+}
+
+export async function emitirCompromiso(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const f = fojas(datos);
+  if (f === null) return { ok: false, mensaje: 'Las fojas del compromiso van de 1 a 500.' };
+  return ejecutar(
+    `${pedido(datos)}/compromiso`,
+    'POST',
+    { fojas: f },
+    'Se emitió el compromiso de gastos: el expediente queda listo para la orden de pago.',
+    'No pudimos emitir el compromiso.',
+  );
+}
+
 // --- Saldos, numeración y configuración --------------------------------------------------------
 
 export async function fijarAfectado(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
@@ -158,6 +245,7 @@ export async function configurar(_a: EstadoAccion | null, datos: FormData): Prom
     'oficina_auditoria',
     'oficina_legal',
     'oficina_intendencia',
+    'oficina_suministro',
   ];
   return ejecutar(
     `${API}/configuracion`,
