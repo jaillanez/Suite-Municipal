@@ -1,29 +1,34 @@
-import type { Metadata } from 'next';
-import Link from 'next/link';
+import type { Metadata } from "next";
+import Link from "next/link";
 
-import { llamarApi } from '@/lib/api';
-import { nombreOficina } from '@/lib/expedientes';
-import { porGrupo, type ItemCajaApi, type VinculosApi } from '@/lib/bancos';
-import { pesos } from '@/lib/presupuesto';
+import { llamarApi } from "@/lib/api";
+import { nombreOficina } from "@/lib/expedientes";
+import { porGrupo, type ItemCajaApi, type VinculosApi } from "@/lib/bancos";
+import { pesos } from "@/lib/presupuesto";
 import {
   porcentaje,
   type CuentaApi,
   type NumeracionTesoreriaApi,
   type TipoRetencionApi,
-} from '@/lib/tesoreria';
+} from "@/lib/tesoreria";
 
-import { oficinas } from '../../compras/datos';
-import { EditarConfiguracion, EditarNumero, FormularioCuenta, FormularioRetencion } from '../Ajustes';
+import { oficinas } from "../../compras/datos";
+import {
+  EditarConfiguracion,
+  EditarNumero,
+  FormularioCuenta,
+  FormularioRetencion,
+} from "../Ajustes";
 import {
   FijarRecibo,
   FormularioCaja,
   FormularioConcepto,
   Tolerancia,
   VincularCuentasContables,
-} from '../FormulariosFondos';
-import { accesoBancos, accesoCaja, accesoTesoreria, leer } from '../datos';
+} from "../FormulariosFondos";
+import { accesoBancos, accesoCaja, accesoTesoreria, leer } from "../datos";
 
-export const metadata: Metadata = { title: 'Configuración de Tesorería' };
+export const metadata: Metadata = { title: "Configuración de Tesorería" };
 
 export default async function Configuracion() {
   const resultado = await accesoTesoreria();
@@ -36,46 +41,85 @@ export default async function Configuracion() {
       </p>
     );
   }
-  const [todas, tipos, cuentas, numeracion, bancos, caja, cajas, conceptos, vinculos] = await Promise.all([
+  const [
+    todas,
+    tipos,
+    cuentas,
+    numeracion,
+    bancos,
+    caja,
+    cajas,
+    conceptos,
+    vinculos,
+  ] = await Promise.all([
     oficinas(),
-    llamarApi<TipoRetencionApi[]>('/api/v1/tesoreria/retenciones/tipos').catch(() => null),
-    llamarApi<CuentaApi[]>('/api/v1/tesoreria/cuentas').catch(() => null),
-    llamarApi<NumeracionTesoreriaApi>(`/api/v1/tesoreria/numeracion?anio=${acceso.anio}`).catch(() => null),
+    llamarApi<TipoRetencionApi[]>("/api/v1/tesoreria/retenciones/tipos").catch(
+      () => null,
+    ),
+    llamarApi<CuentaApi[]>("/api/v1/tesoreria/cuentas").catch(() => null),
+    llamarApi<NumeracionTesoreriaApi>(
+      `/api/v1/tesoreria/numeracion?anio=${acceso.anio}`,
+    ).catch(() => null),
     accesoBancos(),
     accesoCaja(),
-    leer<ItemCajaApi[]>('/api/v1/caja/configuracion/cajas', 'No pudimos cargar las cajas.'),
-    leer<ItemCajaApi[]>('/api/v1/caja/configuracion/conceptos', 'No pudimos cargar los conceptos de cobro.'),
-    leer<VinculosApi>('/api/v1/bancos/vinculos-contables', 'No pudimos cargar las cuentas contables.'),
+    leer<ItemCajaApi[]>(
+      "/api/v1/caja/configuracion/cajas",
+      "No pudimos cargar las cajas.",
+    ),
+    leer<ItemCajaApi[]>(
+      "/api/v1/caja/configuracion/conceptos",
+      "No pudimos cargar los conceptos de cobro.",
+    ),
+    leer<VinculosApi>(
+      "/api/v1/bancos/vinculos-contables",
+      "No pudimos cargar las cuentas contables.",
+    ),
   ]);
   const anioCaja = caja.ok ? Number(caja.datos.hoy.slice(0, 4)) : acceso.anio;
   return (
     <div className="space-y-5">
-      <section aria-labelledby="t-numeros" className="rounded-lg border border-borde bg-white p-4">
+      <section
+        aria-labelledby="t-numeros"
+        className="rounded-lg border border-borde bg-white p-4"
+      >
         <h2 id="t-numeros" className="font-semibold">
           Numeración {acceso.anio}
         </h2>
         <p className="mt-1 text-sm text-suave">
-          Para seguir la numeración que se usa hoy (por ejemplo, la orden de pago 4487). La intervención concomitante usa
-          la misma numeración que la preventiva: se fija en Gasto → Configuración.
+          Para seguir la numeración que se usa hoy (por ejemplo, la orden de
+          pago 4487). La intervención concomitante usa la misma numeración que
+          la preventiva: se fija en Gasto → Configuración.
         </p>
         {numeracion ? (
           <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
             <div className="flex items-center justify-between gap-2 rounded-md border border-borde p-3">
               <div>
                 <dt className="text-suave">Próxima orden de pago</dt>
-                <dd className="text-lg font-medium">n.º {numeracion.orden_pago}</dd>
+                <dd className="text-lg font-medium">
+                  n.º {numeracion.orden_pago}
+                </dd>
               </div>
               {(acceso.es_contaduria || acceso.configura) && (
-                <EditarNumero tipo="orden_pago" anio={acceso.anio} proximo={numeracion.orden_pago} />
+                <EditarNumero
+                  tipo="orden_pago"
+                  anio={acceso.anio}
+                  proximo={numeracion.orden_pago}
+                />
               )}
             </div>
             <div className="flex items-center justify-between gap-2 rounded-md border border-borde p-3">
               <div>
                 <dt className="text-suave">Próximo certificado de retención</dt>
-                <dd className="text-lg font-medium">n.º {numeracion.certificado}</dd>
+                <dd className="text-lg font-medium">
+                  n.º {numeracion.certificado}
+                </dd>
               </div>
               {acceso.administra && (
-                <EditarNumero tipo="certificado" anio={acceso.anio} proximo={numeracion.certificado} />
+                <EditarNumero
+                  tipo="certificado"
+                  anio={acceso.anio}
+                  proximo={numeracion.certificado}
+                />
               )}
             </div>
           </dl>
@@ -88,7 +132,10 @@ export default async function Configuracion() {
 
       {acceso.administra && (
         <>
-          <section aria-labelledby="t-retenciones" className="rounded-lg border border-borde bg-white p-4">
+          <section
+            aria-labelledby="t-retenciones"
+            className="rounded-lg border border-borde bg-white p-4"
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 id="t-retenciones" className="font-semibold">
                 Retenciones
@@ -96,8 +143,9 @@ export default async function Configuracion() {
               <FormularioRetencion />
             </div>
             <p className="mt-1 text-sm text-suave">
-              Las que Tesorería practica al pagar. Se calculan sobre lo que el proveedor cobra en el mes: (acumulado del
-              mes − mínimo) × alícuota − lo ya retenido en el mes.
+              Las que Tesorería practica al pagar. Se calculan sobre lo que el
+              proveedor cobra en el mes: (acumulado del mes − mínimo) × alícuota
+              − lo ya retenido en el mes.
             </p>
             {tipos === null ? (
               <p role="alert" className="mt-3 text-sm text-error">
@@ -105,21 +153,31 @@ export default async function Configuracion() {
               </p>
             ) : tipos.length === 0 ? (
               <p className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-                Todavía no hay retenciones cargadas: los pagos se registran sin retener. Cargalas con la alícuota y el
-                mínimo que usa Tesorería hoy.
+                Todavía no hay retenciones cargadas: los pagos se registran sin
+                retener. Cargalas con la alícuota y el mínimo que usa Tesorería
+                hoy.
               </p>
             ) : (
               <ul className="mt-3 divide-y divide-borde rounded-md border border-borde">
                 {tipos.map((t) => (
-                  <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+                  <li
+                    key={t.id}
+                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm"
+                  >
                     <span>
                       <span className="block font-medium">
                         {t.nombre}
-                        {!t.activa && <span className="ml-2 text-xs font-normal text-suave">(dada de baja)</span>}
+                        {!t.activa && (
+                          <span className="ml-2 text-xs font-normal text-suave">
+                            (dada de baja)
+                          </span>
+                        )}
                       </span>
                       <span className="block text-xs text-suave">
-                        {t.organismo} · {porcentaje(t.alicuota)} ·{' '}
-                        {Number(t.minimo_mensual) > 0 ? `mínimo mensual ${pesos(t.minimo_mensual)}` : 'sin mínimo'}
+                        {t.organismo} · {porcentaje(t.alicuota)} ·{" "}
+                        {Number(t.minimo_mensual) > 0
+                          ? `mínimo mensual ${pesos(t.minimo_mensual)}`
+                          : "sin mínimo"}
                       </span>
                     </span>
                     <FormularioRetencion tipo={t} />
@@ -129,7 +187,10 @@ export default async function Configuracion() {
             )}
           </section>
 
-          <section aria-labelledby="t-cuentas" className="rounded-lg border border-borde bg-white p-4">
+          <section
+            aria-labelledby="t-cuentas"
+            className="rounded-lg border border-borde bg-white p-4"
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 id="t-cuentas" className="font-semibold">
                 Cuentas del municipio para pagar
@@ -142,18 +203,30 @@ export default async function Configuracion() {
               </p>
             ) : cuentas.length === 0 ? (
               <p className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-                Todavía no hay cuentas: sin al menos una, Tesorería no puede registrar pagos.
+                Todavía no hay cuentas: sin al menos una, Tesorería no puede
+                registrar pagos.
               </p>
             ) : (
               <ul className="mt-3 divide-y divide-borde rounded-md border border-borde">
                 {cuentas.map((c) => (
-                  <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+                  <li
+                    key={c.id}
+                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm"
+                  >
                     <span>
                       <span className="block font-medium">
                         {c.banco} n.º {c.numero}
-                        {!c.activa && <span className="ml-2 text-xs font-normal text-suave">(dada de baja)</span>}
+                        {!c.activa && (
+                          <span className="ml-2 text-xs font-normal text-suave">
+                            (dada de baja)
+                          </span>
+                        )}
                       </span>
-                      {c.denominacion && <span className="block text-xs text-suave">{c.denominacion}</span>}
+                      {c.denominacion && (
+                        <span className="block text-xs text-suave">
+                          {c.denominacion}
+                        </span>
+                      )}
                     </span>
                     <FormularioCuenta cuenta={c} />
                   </li>
@@ -162,13 +235,17 @@ export default async function Configuracion() {
             )}
           </section>
 
-          <section aria-labelledby="t-caja" className="rounded-lg border border-borde bg-white p-4">
+          <section
+            aria-labelledby="t-caja"
+            className="rounded-lg border border-borde bg-white p-4"
+          >
             <h2 id="t-caja" className="font-semibold">
               Caja
             </h2>
             <p className="mt-1 text-sm text-suave">
-              Las cajas donde se cobra y los conceptos que se cobran (por ejemplo, «Tasa de comercio» o «Derecho de
-              cementerio»). Lo que se da de baja deja de ofrecerse, pero sigue en los recibos ya hechos.
+              Las cajas donde se cobra y los conceptos que se cobran (por
+              ejemplo, «Tasa de comercio» o «Derecho de cementerio»). Lo que se
+              da de baja deja de ofrecerse, pero sigue en los recibos ya hechos.
             </p>
             <div className="mt-3 grid gap-4 md:grid-cols-3">
               <div className="rounded-md border border-borde p-3">
@@ -181,14 +258,23 @@ export default async function Configuracion() {
                     {cajas.mensaje}
                   </p>
                 ) : cajas.datos.length === 0 ? (
-                  <p className="mt-2 text-sm text-amber-900">Todavía no hay cajas: sin una, no se puede cobrar.</p>
+                  <p className="mt-2 text-sm text-amber-900">
+                    Todavía no hay cajas: sin una, no se puede cobrar.
+                  </p>
                 ) : (
                   <ul className="mt-2 divide-y divide-borde text-sm">
                     {cajas.datos.map((c) => (
-                      <li key={c.id} className="flex items-center justify-between gap-2 py-1.5">
+                      <li
+                        key={c.id}
+                        className="flex items-center justify-between gap-2 py-1.5"
+                      >
                         <span>
                           {c.nombre}
-                          {!c.activo && <span className="ml-2 text-xs text-suave">(dada de baja)</span>}
+                          {!c.activo && (
+                            <span className="ml-2 text-xs text-suave">
+                              (dada de baja)
+                            </span>
+                          )}
                         </span>
                         <FormularioCaja caja={c} />
                       </li>
@@ -206,14 +292,23 @@ export default async function Configuracion() {
                     {conceptos.mensaje}
                   </p>
                 ) : conceptos.datos.length === 0 ? (
-                  <p className="mt-2 text-sm text-amber-900">Todavía no hay conceptos: sin uno, no se puede cobrar.</p>
+                  <p className="mt-2 text-sm text-amber-900">
+                    Todavía no hay conceptos: sin uno, no se puede cobrar.
+                  </p>
                 ) : (
                   <ul className="mt-2 divide-y divide-borde text-sm">
                     {conceptos.datos.map((c) => (
-                      <li key={c.id} className="flex items-center justify-between gap-2 py-1.5">
+                      <li
+                        key={c.id}
+                        className="flex items-center justify-between gap-2 py-1.5"
+                      >
                         <span>
                           {c.nombre}
-                          {!c.activo && <span className="ml-2 text-xs text-suave">(dado de baja)</span>}
+                          {!c.activo && (
+                            <span className="ml-2 text-xs text-suave">
+                              (dado de baja)
+                            </span>
+                          )}
                         </span>
                         <FormularioConcepto concepto={c} />
                       </li>
@@ -222,13 +317,21 @@ export default async function Configuracion() {
                 )}
               </div>
               <div className="rounded-md border border-borde p-3 text-sm">
-                <h3 className="font-medium">Numeración de recibos {anioCaja}</h3>
+                <h3 className="font-medium">
+                  Numeración de recibos {anioCaja}
+                </h3>
                 {caja.ok ? (
                   <div className="mt-2 flex items-center justify-between gap-2">
                     <p>
-                      Próximo recibo: <span className="text-lg font-medium">n.º {caja.datos.proximo_recibo}</span>
+                      Próximo recibo:{" "}
+                      <span className="text-lg font-medium">
+                        n.º {caja.datos.proximo_recibo}
+                      </span>
                     </p>
-                    <FijarRecibo anio={anioCaja} proximo={caja.datos.proximo_recibo} />
+                    <FijarRecibo
+                      anio={anioCaja}
+                      proximo={caja.datos.proximo_recibo}
+                    />
                   </div>
                 ) : (
                   <p role="alert" className="mt-2 text-error">
@@ -239,15 +342,19 @@ export default async function Configuracion() {
             </div>
           </section>
 
-          <section aria-labelledby="t-conciliacion" className="rounded-lg border border-borde bg-white p-4">
+          <section
+            aria-labelledby="t-conciliacion"
+            className="rounded-lg border border-borde bg-white p-4"
+          >
             <h2 id="t-conciliacion" className="font-semibold">
               Conciliación bancaria
             </h2>
             {bancos.ok ? (
               <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm">
                 <p>
-                  Al conciliar solo, se aparea un renglón del extracto con un movimiento del libro del mismo importe si
-                  sus fechas difieren hasta <strong>{bancos.datos.tolerancia_dias} días</strong>.
+                  Al conciliar solo, se aparea un renglón del extracto con un
+                  movimiento del libro del mismo importe si sus fechas difieren
+                  hasta <strong>{bancos.datos.tolerancia_dias} días</strong>.
                 </p>
                 <Tolerancia dias={bancos.datos.tolerancia_dias} />
               </div>
@@ -258,7 +365,10 @@ export default async function Configuracion() {
             )}
           </section>
 
-          <section aria-labelledby="t-datos" className="rounded-lg border border-borde bg-white p-4">
+          <section
+            aria-labelledby="t-datos"
+            className="rounded-lg border border-borde bg-white p-4"
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 id="t-datos" className="font-semibold">
                 Tesorería y agente de retención
@@ -272,30 +382,41 @@ export default async function Configuracion() {
               </div>
               <div>
                 <dt className="text-suave">CUIT del municipio</dt>
-                <dd>{acceso.cuit_agente || <span className="text-amber-900">Falta cargarlo</span>}</dd>
+                <dd>
+                  {acceso.cuit_agente || (
+                    <span className="text-amber-900">Falta cargarlo</span>
+                  )}
+                </dd>
               </div>
               <div>
                 <dt className="text-suave">N.º de agente en Rentas</dt>
-                <dd>{acceso.inscripcion_agente || '—'}</dd>
+                <dd>{acceso.inscripcion_agente || "—"}</dd>
               </div>
             </dl>
           </section>
         </>
       )}
 
-      <section aria-labelledby="t-contables" className="rounded-lg border border-borde bg-white p-4">
+      <section
+        aria-labelledby="t-contables"
+        className="rounded-lg border border-borde bg-white p-4"
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 id="t-contables" className="font-semibold">
             Cuentas contables
           </h2>
-          {vinculos.ok && vinculos.datos.puede_editar && vinculos.datos.cuentas.length > 0 && (
-            <VincularCuentasContables vinculos={vinculos.datos} />
-          )}
+          {vinculos.ok &&
+            vinculos.datos.puede_editar &&
+            vinculos.datos.cuentas.length > 0 && (
+              <VincularCuentasContables vinculos={vinculos.datos} />
+            )}
         </div>
         <p className="mt-1 text-sm text-suave">
-          La cuenta patrimonial de cada cuenta bancaria, la contrapartida de cada tipo de movimiento y la cuenta de cada
-          retención. Con esto cada conciliación propone sus asientos. Las transferencias entre cuentas del municipio usan
-          la cuenta contable de cada banco.
+          La cuenta de cada cuenta bancaria, la contrapartida de cada tipo de
+          movimiento y la de cada retención: una cuenta patrimonial o una
+          partida de recursos o de gastos. Con esto cada conciliación propone
+          sus asientos. Las transferencias entre cuentas del municipio usan la
+          cuenta contable de cada banco.
         </p>
         {!vinculos.ok ? (
           <p role="alert" className="mt-3 text-sm text-error">
@@ -305,8 +426,13 @@ export default async function Configuracion() {
           <>
             {vinculos.datos.cuentas.length === 0 && (
               <p className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-                Todavía no hay cuentas patrimoniales imputables para elegir. Se cargan con una planilla en{' '}
-                <Link href="/contabilidad/cuentas-patrimoniales" className="underline">
+                Todavía no hay cuentas patrimoniales imputables ni partidas
+                activas para elegir. Las cuentas patrimoniales se cargan con una
+                planilla en{" "}
+                <Link
+                  href="/contabilidad/cuentas-patrimoniales"
+                  className="underline"
+                >
                   Contabilidad → Cuentas patrimoniales
                 </Link>
                 .
@@ -317,14 +443,20 @@ export default async function Configuracion() {
                 <div key={grupo} className="rounded-md border border-borde p-3">
                   <h3 className="text-sm font-medium">{grupo}</h3>
                   {filas.length === 0 ? (
-                    <p className="mt-2 text-sm text-suave">No hay ninguna cargada.</p>
+                    <p className="mt-2 text-sm text-suave">
+                      No hay ninguna cargada.
+                    </p>
                   ) : (
                     <ul className="mt-2 divide-y divide-borde text-sm">
                       {filas.map((f) => (
                         <li key={f.clave} className="py-1.5">
                           <span className="block">{f.nombre}</span>
-                          <span className={`block text-xs ${f.cuenta ? 'text-suave' : 'text-amber-900'}`}>
-                            {f.cuenta ? `${f.cuenta.codigo} ${f.cuenta.nombre}` : 'Sin vincular'}
+                          <span
+                            className={`block text-xs ${f.cuenta ? "text-suave" : "text-amber-900"}`}
+                          >
+                            {f.cuenta
+                              ? `${f.cuenta.codigo} ${f.cuenta.nombre}`
+                              : "Sin vincular"}
                           </span>
                         </li>
                       ))}

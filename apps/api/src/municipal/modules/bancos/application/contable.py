@@ -38,6 +38,7 @@ from municipal.modules.bancos.infrastructure.models import (
 from municipal.modules.contabilidad.infrastructure.models import (
     CuentaModel as CuentaContableModel,
 )
+from municipal.modules.contabilidad.infrastructure.models import PartidaModel
 from municipal.modules.expedientes.application.servicio import Alcance
 from municipal.modules.gasto.application.servicio import _evento, _firma
 from municipal.modules.tesoreria.infrastructure.models import (
@@ -57,29 +58,74 @@ def nombre_banco(c: CuentaModel) -> str:
     return f"{c.banco} n.º {c.numero}"
 
 
+GRUPO_PATRIMONIALES = "Cuentas patrimoniales"
+GRUPO_RECURSOS = "Partidas de recursos"
+GRUPO_GASTOS = "Partidas de gastos"
+
+
+@dataclass(frozen=True, slots=True)
+class OpcionContable:
+    """Una cuenta que se puede vincular: patrimonial o partida presupuestaria.
+
+    `id`: ``cuenta:<uuid>`` o ``partida:<código>``. `vigente`: se puede elegir hoy (imputable y
+    activa); una que dejó de serlo se sigue mostrando en el vínculo que ya la tenía.
+    """
+
+    id: str
+    grupo: str
+    codigo: str
+    nombre: str
+    vigente: bool
+
+
+def _de_cuenta(c: CuentaContableModel) -> OpcionContable:
+    return OpcionContable(
+        f"cuenta:{c.id}", GRUPO_PATRIMONIALES, c.codigo, c.nombre, c.imputable and c.activo
+    )
+
+
+def _de_partida(p: PartidaModel) -> OpcionContable:
+    grupo = GRUPO_RECURSOS if p.tipo == "recurso" else GRUPO_GASTOS
+    return OpcionContable(f"partida:{p.codigo}", grupo, p.codigo, p.descripcion, p.activo)
+
+
 @dataclass(frozen=True, slots=True)
 class FilaVinculo:
     clave: str
     grupo: str
     nombre: str
-    cuenta: CuentaContableModel | None
+    cuenta: OpcionContable | None
 
 
 @dataclass(frozen=True, slots=True)
 class Vinculos:
     filas: list[FilaVinculo]
-    cuentas: list[CuentaContableModel]  # imputables y activas, para elegir
+    cuentas: list[OpcionContable]  # vigentes, para elegir: patrimoniales, recursos y gastos
     puede_editar: bool
 
 
-async def _guardados(session: AsyncSession) -> dict[str, CuentaContableModel]:
+def _id_vinculo(v: VinculoContableModel) -> str:
+    return (
+        f"cuenta:{v.cuenta_contable_id}" if v.cuenta_contable_id else f"partida:{v.partida_codigo}"
+    )
+
+
+async def _guardados(session: AsyncSession) -> dict[str, OpcionContable]:
     filas = await session.execute(
-        select(VinculoContableModel.clave, CuentaContableModel).join(
+        select(VinculoContableModel, CuentaContableModel, PartidaModel)
+        .outerjoin(
             CuentaContableModel,
             CuentaContableModel.id == VinculoContableModel.cuenta_contable_id,
         )
+        .outerjoin(PartidaModel, PartidaModel.codigo == VinculoContableModel.partida_codigo)
     )
-    return {clave: cuenta for clave, cuenta in filas.tuples()}
+    salida: dict[str, OpcionContable] = {}
+    for v, cuenta, partida in filas.tuples():
+        if cuenta is not None:
+            salida[v.clave] = _de_cuenta(cuenta)
+        elif partida is not None:
+            salida[v.clave] = _de_partida(partida)
+    return salida
 
 
 async def _claves(session: AsyncSession) -> list[tuple[str, str, str]]:
@@ -100,29 +146,54 @@ async def _claves(session: AsyncSession) -> list[tuple[str, str, str]]:
     return salida
 
 
+async def _opciones(session: AsyncSession) -> list[OpcionContable]:
+    cuentas = (
+        await session.execute(
+            select(CuentaContableModel)
+            .where(CuentaContableModel.imputable, CuentaContableModel.activo)
+            .order_by(CuentaContableModel.codigo)
+        )
+    ).scalars()
+    partidas = (
+        await session.execute(
+            select(PartidaModel).where(PartidaModel.activo).order_by(PartidaModel.codigo)
+        )
+    ).scalars()
+    return [_de_cuenta(c) for c in cuentas] + [_de_partida(p) for p in partidas]
+
+
 async def vinculos(session: AsyncSession, alcance: Alcance) -> Vinculos:
     a = await exigir_ve(session, alcance)
     guardados = await _guardados(session)
-    cuentas = list(
-        (
-            await session.execute(
-                select(CuentaContableModel)
-                .where(CuentaContableModel.imputable, CuentaContableModel.activo)
-                .order_by(CuentaContableModel.codigo)
-            )
-        ).scalars()
-    )
     filas = [
         FilaVinculo(clave, grupo, nombre, guardados.get(clave))
         for clave, grupo, nombre in await _claves(session)
     ]
-    return Vinculos(filas, cuentas, a.vincula)
+    return Vinculos(filas, await _opciones(session), a.vincula)
+
+
+async def _opcion(session: AsyncSession, id_opcion: str) -> tuple[OpcionContable, str] | None:
+    """La cuenta elegida y su campo (``cuenta`` o ``partida``); None si no existe."""
+    tipo, _, valor = id_opcion.partition(":")
+    if tipo == "cuenta":
+        try:
+            cuenta = await session.get(CuentaContableModel, uuid.UUID(valor))
+        except ValueError:
+            return None
+        return (_de_cuenta(cuenta), tipo) if cuenta is not None else None
+    if tipo == "partida":
+        partida = await session.get(PartidaModel, valor)
+        return (_de_partida(partida), tipo) if partida is not None else None
+    return None
 
 
 async def fijar_vinculos(
-    session: AsyncSession, alcance: Alcance, cambios: dict[str, uuid.UUID | None]
+    session: AsyncSession, alcance: Alcance, cambios: dict[str, str | None]
 ) -> int:
-    """Guarda los vínculos que cambiaron (None = quitar). Devuelve cuántos cambiaron."""
+    """Guarda los vínculos que cambiaron (None = quitar). Devuelve cuántos cambiaron.
+
+    Cada valor es ``cuenta:<uuid>`` (cuenta patrimonial) o ``partida:<código>``.
+    """
     a = await acceso(session, alcance)
     if not a.vincula:
         raise SinPermisoBancos(
@@ -142,51 +213,45 @@ async def fijar_vinculos(
             )
         ).scalars()
     }
-    elegidas: dict[uuid.UUID, CuentaContableModel] = {}
-    ids = {i for i in cambios.values() if i is not None}
-    if ids:
-        elegidas = {
-            c.id: c
-            for c in (
-                await session.execute(
-                    select(CuentaContableModel).where(CuentaContableModel.id.in_(ids))
-                )
-            ).scalars()
-        }
-    for clave, id_cuenta in cambios.items():
+    elegidas: dict[str, tuple[OpcionContable, str]] = {}
+    for clave, id_opcion in cambios.items():
         actual = actuales.get(clave)
-        if id_cuenta is None or (actual is not None and actual.cuenta_contable_id == id_cuenta):
+        if id_opcion is None or (actual is not None and _id_vinculo(actual) == id_opcion):
             continue  # sin cambios: una cuenta que después se dio de baja no traba el resto
-        cuenta = elegidas.get(id_cuenta)
-        if cuenta is None:
-            raise NoExiste("La cuenta contable elegida no existe.")
-        if not cuenta.imputable or not cuenta.activo:
+        if id_opcion not in elegidas:
+            hallada = await _opcion(session, id_opcion)
+            if hallada is None:
+                raise NoExiste("La cuenta contable elegida no existe.")
+            elegidas[id_opcion] = hallada
+        opcion = elegidas[id_opcion][0]
+        if not opcion.vigente:
+            que = (
+                "una cuenta imputable y activa"
+                if opcion.id.startswith("cuenta:")
+                else ("una partida activa")
+            )
             raise BancoInvalido(
-                f"{validas[clave]}: elegí una cuenta imputable y activa "
-                f"({cuenta.codigo} {cuenta.nombre} no lo es)."
+                f"{validas[clave]}: elegí {que} ({opcion.codigo} {opcion.nombre} no lo es)."
             )
     ahora = ahora_utc()
     firma = _firma(alcance.actor)
     cambiados = 0
-    for clave, id_cuenta in cambios.items():
+    for clave, id_opcion in cambios.items():
         actual = actuales.get(clave)
-        anterior = actual.cuenta_contable_id if actual else None
-        if anterior == id_cuenta:
+        anterior = _id_vinculo(actual) if actual else None
+        if anterior == id_opcion:
             continue
-        if id_cuenta is None:
+        if id_opcion is None:
             assert actual is not None
             await session.delete(actual)
-        elif actual is None:
-            session.add(
-                VinculoContableModel(
-                    clave=clave,
-                    cuenta_contable_id=id_cuenta,
-                    actualizado_en=ahora,
-                    actualizado_por=firma,
-                )
-            )
         else:
-            actual.cuenta_contable_id = id_cuenta
+            opcion, campo = elegidas[id_opcion]
+            valor = opcion.id.partition(":")[2]
+            if actual is None:
+                actual = VinculoContableModel(clave=clave)
+                session.add(actual)
+            actual.cuenta_contable_id = uuid.UUID(valor) if campo == "cuenta" else None
+            actual.partida_codigo = valor if campo == "partida" else None
             actual.actualizado_en = ahora
             actual.actualizado_por = firma
         _evento(
@@ -195,11 +260,7 @@ async def fijar_vinculos(
             "bancos.vinculo_contable",
             "vinculo_contable",
             clave,
-            {
-                "que": validas[clave],
-                "anterior": str(anterior) if anterior else None,
-                "cuenta_contable_id": str(id_cuenta) if id_cuenta else None,
-            },
+            {"que": validas[clave], "anterior": anterior, "cuenta": id_opcion},
         )
         cambiados += 1
     await session.commit()

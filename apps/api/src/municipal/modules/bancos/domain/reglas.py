@@ -54,6 +54,9 @@ class Tipo(StrEnum):
     TRANSFERENCIA_SALIDA = "transferencia_salida"
     TRANSFERENCIA_ENTRADA = "transferencia_entrada"
     CHEQUE_ANTERIOR = "cheque_anterior"
+    # Importados del libro banco del sistema anterior (su tipo original queda en el concepto).
+    INGRESO_ANTERIOR = "ingreso_anterior"
+    EGRESO_ANTERIOR = "egreso_anterior"
 
 
 SENTIDO: dict[Tipo, Sentido] = {
@@ -65,6 +68,8 @@ SENTIDO: dict[Tipo, Sentido] = {
     Tipo.TRANSFERENCIA_SALIDA: Sentido.EGRESO,
     Tipo.TRANSFERENCIA_ENTRADA: Sentido.INGRESO,
     Tipo.CHEQUE_ANTERIOR: Sentido.EGRESO,
+    Tipo.INGRESO_ANTERIOR: Sentido.INGRESO,
+    Tipo.EGRESO_ANTERIOR: Sentido.EGRESO,
 }
 
 ETIQUETA_TIPO: dict[Tipo, str] = {
@@ -76,6 +81,8 @@ ETIQUETA_TIPO: dict[Tipo, str] = {
     Tipo.TRANSFERENCIA_SALIDA: "Transferencia a otra cuenta del municipio",
     Tipo.TRANSFERENCIA_ENTRADA: "Transferencia desde otra cuenta del municipio",
     Tipo.CHEQUE_ANTERIOR: "Cheque emitido antes del sistema, sin debitar",
+    Tipo.INGRESO_ANTERIOR: "Ingreso del libro banco anterior",
+    Tipo.EGRESO_ANTERIOR: "Egreso del libro banco anterior",
 }
 
 # Los que Tesorería carga a mano en el libro (los pagos y los depósitos de caja entran solos; la
@@ -95,6 +102,7 @@ class Origen(StrEnum):
     CAJA = "caja"
     EXTRACTO = "extracto"
     TRANSFERENCIA = "transferencia"
+    IMPORTADO = "importado"  # del Excel del libro banco del sistema anterior
 
 
 LARGO_CONCEPTO = 200
@@ -257,7 +265,7 @@ def _normalizar(encabezado: str) -> str:
     return " ".join(re.sub(r"[^a-z0-9 ]", " ", sin_tildes).split())
 
 
-def _fecha(valor: str) -> date:
+def leer_fecha_celda(valor: str) -> date:
     limpio = valor.strip()
     if _SERIE_EXCEL.match(limpio):
         # Fecha guardada como número de serie de Excel (días desde el 30/12/1899).
@@ -305,6 +313,8 @@ def leer_extracto(texto: str) -> list[RenglonLeido]:
         if linea.count(separador) == 0:
             continue
         celdas = next(csv.reader([linea], delimiter=separador))
+        if es_libro_anterior(celdas):
+            raise BancoInvalido(_NO_ES_EXTRACTO)
         if _indice_columnas(celdas) is not None:
             filas = list(csv.reader(io.StringIO("\n".join(lineas[n:])), delimiter=separador))
             return leer_filas(filas, primera=n + 1)
@@ -314,6 +324,18 @@ def leer_extracto(texto: str) -> list[RenglonLeido]:
     )
 
 
+_NO_ES_EXTRACTO = (
+    "Este archivo es el libro banco del sistema anterior, no el extracto del banco: se importa "
+    "en Bancos, en el libro de la cuenta, con «Importar libro banco»."
+)
+
+
+def es_libro_anterior(celdas: list[str]) -> bool:
+    """La fila de títulos del libro banco que exporta el sistema anterior (Debe y Haber)."""
+    titulos = {_normalizar(t) for t in celdas}
+    return {"fecha pago", "debe", "haber"} <= titulos
+
+
 def leer_filas(filas: list[list[str]], *, primera: int = 1) -> list[RenglonLeido]:
     """Lee renglones de filas ya separadas en celdas (texto). Busca la fila de títulos.
 
@@ -321,6 +343,8 @@ def leer_filas(filas: list[list[str]], *, primera: int = 1) -> list[RenglonLeido
     como la ve el usuario en su planilla.
     """
     for k, fila in enumerate(filas[:FILAS_ENCABEZADO]):
+        if es_libro_anterior(fila):
+            raise BancoInvalido(_NO_ES_EXTRACTO)
         indice = _indice_columnas(fila)
         if indice is not None:
             return _renglones(filas[k + 1 :], indice, primera + k + 1)
@@ -349,7 +373,7 @@ def _renglones(filas: list[list[str]], indice: dict[str, int], primera: int) -> 
         ):
             continue  # «Saldo anterior», «SALDO_FINAL», totales: no son movimientos
         try:
-            fecha = _fecha(celda("fecha"))
+            fecha = leer_fecha_celda(celda("fecha"))
             if con_importe:
                 monto = leer_importe_firmado(celda("importe"))
             else:
@@ -417,6 +441,45 @@ class Candidato:
     fecha: date
     importe: Decimal  # con signo
     comprobante: str
+    texto: str = ""  # concepto: para desempatar por el nombre de quién cobra o paga
+
+
+# Palabras del banco o del libro que no identifican a nadie.
+_GENERICAS = frozenset(
+    """
+    var db cr tr bee propio propia hon fact transferencia transf trans cta ctas cuenta debin
+    pago pagos por de del la las los el sa srl sas sociedad anonima hnos varios debitos
+    creditos inm home banking interbanking proveedor municipalidad municipal exp nro con para
+    """.split()  # noqa: SIM905
+)
+
+
+def _nombres(texto: str) -> frozenset[str]:
+    return frozenset(
+        p for p in _normalizar(texto).split() if len(p) >= 3 and p.isalpha() and p not in _GENERICAS
+    )
+
+
+def _por_nombre(r: Candidato, candidatos: list[Candidato]) -> list[Candidato]:
+    """Los candidatos cuyo concepto nombra a la misma persona o empresa que el renglón."""
+    del_banco = _nombres(r.texto)
+    if not del_banco:
+        return []
+    salida = []
+    for m in candidatos:
+        propios = _nombres(m.texto)
+        if propios and len(propios & del_banco) >= min(2, len(propios)):
+            salida.append(m)
+    return salida
+
+
+def _intercambiables(candidatos: list[Candidato]) -> bool:
+    """Misma fecha y mismo concepto: elegir uno u otro da lo mismo."""
+    primero = candidatos[0]
+    return all(
+        m.fecha == primero.fecha and _normalizar(m.texto) == _normalizar(primero.texto)
+        for m in candidatos
+    )
 
 
 def _solo_digitos(texto: str) -> str:
@@ -435,8 +498,9 @@ def proponer_pares(
     """Pares (renglón, movimiento) sin ambigüedad.
 
     Para cada renglón, los movimientos libres con el mismo importe (con signo) y fecha a no más de
-    `tolerancia_dias`. Si uno solo tiene el mismo número de comprobante, va ese; si no, solo si hay
-    un único candidato. Lo ambiguo queda para que Tesorería elija.
+    `tolerancia_dias`. Si uno solo tiene el mismo número de comprobante, va ese; si no, si hay un
+    único candidato, o uno solo que nombra a la misma persona o empresa que el detalle del banco.
+    Lo ambiguo queda para que Tesorería elija.
     """
     usados: set[object] = set()
     pares: list[tuple[object, object]] = []
@@ -454,8 +518,16 @@ def proponer_pares(
         elegido = None
         if len(por_numero) == 1:
             elegido = por_numero[0]
-        elif len(candidatos) == 1 and not por_numero:
+        elif por_numero:
+            pass  # el mismo número en más de uno: que elija Tesorería
+        elif len(candidatos) == 1:
             elegido = candidatos[0]
+        else:
+            # Varios con el mismo importe: desempata el nombre de quién cobra (el banco lo pone
+            # en el detalle y el libro en «Proveedor»), si señala uno solo o varios iguales.
+            nombrados = _por_nombre(r, candidatos)
+            if nombrados and (len(nombrados) == 1 or _intercambiables(nombrados)):
+                elegido = nombrados[0]
         if elegido is not None:
             usados.add(elegido.id)
             pares.append((r.id, elegido.id))
@@ -474,22 +546,42 @@ _SUGERENCIAS: tuple[tuple[re.Pattern[str], Tipo], ...] = (
     ),
     (re.compile(r"\b(deposito|dep|boleta)\b"), Tipo.DEPOSITO),
     (re.compile(_TRANSF), Tipo.TRANSFERENCIA_RECIBIDA),
+    # Como los escribe el Banco San Juan en su resumen (octubre de 2026): cobros que entran por
+    # DEBIN, Interbanking, botón de pago, Red Link o recaudadoras.
+    (
+        re.compile(r"\b(debin|interbanking|interba|boton pago|red link|pagos link|recaud)\b"),
+        Tipo.TRANSFERENCIA_RECIBIDA,
+    ),
 )
+# Con el CUIT del municipio en el detalle, son movimientos entre sus propias cuentas solo si el
+# banco los describe como transferencia (un pago a un proveedor también puede nombrar al municipio).
+_ENTRE_CUENTAS = re.compile(r"\b(transf|trans|tr|transferencia|debin|interba|interbanking)\b")
 
 
-def transferencia_propia(concepto: str) -> bool:
-    """El banco la describe como transferencia entre cuentas del mismo titular. No es un ingreso
-    ni un gasto: se carga con «Transferir entre cuentas», para que entre en las dos cuentas."""
-    return bool(_PROPIA.search(_normalizar(concepto)))
+def transferencia_propia(concepto: str, cuit_municipio: str = "") -> bool:
+    """El banco la describe como transferencia entre cuentas del mismo titular, o el detalle trae
+    el CUIT del propio municipio. No es un ingreso ni un gasto: se carga con «Transferir entre
+    cuentas», para que entre en las dos cuentas."""
+    texto = _normalizar(concepto)
+    if _PROPIA.search(texto):
+        return True
+    cuit = re.sub(r"\D", "", cuit_municipio)
+    return (
+        len(cuit) == 11
+        and cuit in re.sub(r"\D", "", concepto)
+        and bool(_ENTRE_CUENTAS.search(texto))
+    )
 
 
-def sugerir_tipo(concepto: str, importe_con_signo: Decimal) -> Tipo | None:
+def sugerir_tipo(
+    concepto: str, importe_con_signo: Decimal, cuit_municipio: str = ""
+) -> Tipo | None:
     """Tipo de movimiento probable para registrar en el libro un renglón del banco.
 
     Es solo una sugerencia para el formulario: Tesorería elige. Los débitos solo pueden ser
     «débito del banco»; una transferencia entre cuentas propias no se sugiere (va por otro lado).
     """
-    if transferencia_propia(concepto):
+    if transferencia_propia(concepto, cuit_municipio):
         return None
     if importe_con_signo < 0:
         return Tipo.DEBITO_BANCARIO
@@ -503,15 +595,21 @@ GRUPO_MAXIMO = 4
 CANDIDATOS_MAXIMOS = 25
 
 
-def _unica_combinacion(objetivo: Decimal, candidatos: list[Candidato]) -> list[Candidato] | None:
-    """La única combinación de 2 a GRUPO_MAXIMO candidatos que suma exactamente `objetivo`.
+# Con el mismo nombre (proveedor) los candidatos son pocos: se prueban grupos más grandes.
+NOMBRADOS_MAXIMOS = 12
+
+
+def _unica_combinacion(
+    objetivo: Decimal, candidatos: list[Candidato], tamano_maximo: int = GRUPO_MAXIMO
+) -> list[Candidato] | None:
+    """La única combinación de 2 a `tamano_maximo` candidatos que suma exactamente `objetivo`.
 
     Si hay más de una (o ninguna), None: un agrupamiento dudoso no se propone.
     """
     if len(candidatos) < 2 or len(candidatos) > CANDIDATOS_MAXIMOS:
         return None
     encontrada: list[Candidato] | None = None
-    for tamano in range(2, min(GRUPO_MAXIMO, len(candidatos)) + 1):
+    for tamano in range(2, min(tamano_maximo, len(candidatos)) + 1):
         for combo in combinations(candidatos, tamano):
             if sum((c.importe for c in combo), Decimal("0")) == objetivo:
                 if encontrada is not None:
@@ -525,9 +623,10 @@ def proponer_grupos(
 ) -> list[tuple[list[object], list[object]]]:
     """Agrupamientos sin ambigüedad, para lo que quedó suelto después de los pares.
 
-    Primero un renglón del banco con varios movimientos del libro (por ejemplo, varios pagos
-    debitados juntos); después varios renglones con un movimiento (por ejemplo, un depósito que el
-    banco acredita en partes). Mismo signo, fechas a no más de `tolerancia_dias` y suma exacta,
+    Primero un renglón del banco con varios movimientos del libro del mismo proveedor (el banco
+    debita en uno solo varios pagos), después cualquier renglón con varios movimientos y por
+    último varios renglones con un movimiento (por ejemplo, un depósito que el banco acredita en
+    partes). Mismo signo, fechas a no más de `tolerancia_dias` y suma exacta,
     con una sola combinación posible.
     """
     grupos: list[tuple[list[object], list[object]]] = []
@@ -540,7 +639,21 @@ def proponer_grupos(
     def parte(a: Candidato, total: Candidato) -> bool:
         return (a.importe > 0) == (total.importe > 0) and abs(a.importe) < abs(total.importe)
 
+    # Un débito del banco por varios pagos al mismo proveedor: el nombre del detalle del banco
+    # acota los candidatos a los movimientos del libro de ese proveedor.
     for r in sorted(renglones, key=lambda x: (x.fecha, str(x.id))):
+        libres = [m for m in movimientos if m.id not in usados_m and parte(m, r) and cerca(m, r)]
+        nombrados = _por_nombre(r, libres)
+        if not 2 <= len(nombrados) <= NOMBRADOS_MAXIMOS:
+            continue
+        combo = _unica_combinacion(r.importe, nombrados, len(nombrados))
+        if combo:
+            usados_r.add(r.id)
+            usados_m.update(m.id for m in combo)
+            grupos.append(([r.id], [m.id for m in combo]))
+    for r in sorted(renglones, key=lambda x: (x.fecha, str(x.id))):
+        if r.id in usados_r:
+            continue
         libres = [m for m in movimientos if m.id not in usados_m and parte(m, r) and cerca(m, r)]
         combo = _unica_combinacion(r.importe, libres)
         if combo:

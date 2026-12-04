@@ -7,6 +7,8 @@ consultan. Todo queda en `auditoria.evento`, en la misma transacción.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import uuid
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -16,6 +18,8 @@ from sqlalchemy import ColumnElement, case, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from municipal.modules.bancos.application import registro
+from municipal.modules.bancos.domain.libro_anterior import leer_libro_anterior
+from municipal.modules.bancos.domain.planilla import leer_xlsx
 from municipal.modules.bancos.domain.reglas import (
     SENTIDO,
     BancoInvalido,
@@ -543,3 +547,109 @@ async def anular(
 def describir(mov: MovimientoModel) -> str:
     signo = "+" if SENTIDO[Tipo(mov.tipo)] == Sentido.INGRESO else "−"
     return f"{formatear_fecha(mov.fecha)} {mov.concepto} {signo}{formatear_pesos(mov.importe)}"
+
+
+# --- Libro banco del sistema anterior ----------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class LibroImportado:
+    importados: int
+    repetidos: int  # ya estaban (de una importación anterior): no se duplican
+    ingresos: Decimal
+    egresos: Decimal
+
+
+async def importar_libro(
+    session: AsyncSession, alcance: Alcance, id_cuenta: uuid.UUID, *, xlsx: str
+) -> LibroImportado:
+    """Carga en el libro los movimientos del Excel que exporta el sistema anterior. Todo o nada.
+
+    Se pueden importar varias veces (por ejemplo, cada mes): lo que ya está, con la misma fecha,
+    comprobante, sentido e importe, no se vuelve a cargar, aunque se haya anulado.
+    """
+    await exigir_opera(session, alcance)
+    cuenta = await _cuenta(session, id_cuenta)
+    if not cuenta.activa:
+        raise BancoInvalido("La cuenta está dada de baja.")
+    try:
+        datos = base64.b64decode(xlsx, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise BancoInvalido("No se pudo leer el archivo de Excel.") from exc
+    leidos = leer_libro_anterior(leer_xlsx(datos))
+    await _bloquear_cuenta(session, cuenta.id)
+    lib = await _libro(session, cuenta.id)
+    cerrada = await session.scalar(
+        select(func.max(ExtractoModel.hasta)).where(
+            ExtractoModel.cuenta_id == cuenta.id, ExtractoModel.cerrado.is_(True)
+        )
+    )
+    hoy = _hoy()
+    for r in leidos:
+        if r.fecha > hoy:
+            raise BancoInvalido(f"Fila {r.fila}: la fecha no puede ser posterior a hoy.")
+        if r.fecha < lib.fecha_inicio:
+            raise BancoInvalido(
+                f"Fila {r.fila}: el libro de la cuenta empieza el "
+                f"{formatear_fecha(lib.fecha_inicio)} y el movimiento es del "
+                f"{formatear_fecha(r.fecha)}. Abrí el libro con el saldo a una fecha anterior."
+            )
+        if cerrada is not None and r.fecha <= cerrada:
+            raise BancoInvalido(
+                f"Fila {r.fila}: la cuenta está conciliada hasta el {formatear_fecha(cerrada)}."
+            )
+    existentes = {
+        (m.fecha, m.comprobante, m.sentido, m.importe)
+        for m in (
+            await session.execute(
+                select(MovimientoModel).where(
+                    MovimientoModel.cuenta_id == cuenta.id,
+                    MovimientoModel.origen == Origen.IMPORTADO.value,
+                    MovimientoModel.fecha >= min(r.fecha for r in leidos),
+                    MovimientoModel.fecha <= max(r.fecha for r in leidos),
+                )
+            )
+        ).scalars()
+    }
+    firma, ahora = _firma(alcance.actor), ahora_utc()
+    nuevos, repetidos = [], 0
+    for r in leidos:
+        if (r.fecha, r.comprobante, r.sentido.value, r.importe) in existentes:
+            repetidos += 1
+            continue
+        tipo = Tipo.INGRESO_ANTERIOR if r.sentido == Sentido.INGRESO else Tipo.EGRESO_ANTERIOR
+        nuevos.append(
+            registro.nuevo(
+                cuenta_id=cuenta.id,
+                fecha=r.fecha,
+                tipo=tipo,
+                importe=r.importe,
+                concepto=r.concepto,
+                comprobante=r.comprobante,
+                origen=Origen.IMPORTADO,
+                firma=firma,
+                ahora=ahora,
+            )
+        )
+    session.add_all(nuevos)
+    resultado = LibroImportado(
+        len(nuevos),
+        repetidos,
+        sum((m.importe for m in nuevos if m.sentido == Sentido.INGRESO.value), CERO),
+        sum((m.importe for m in nuevos if m.sentido == Sentido.EGRESO.value), CERO),
+    )
+    _evento(
+        session,
+        alcance.actor,
+        "bancos.libro.importado",
+        "cuenta",
+        str(cuenta.id),
+        {
+            "importados": resultado.importados,
+            "repetidos": repetidos,
+            "ingresos": str(resultado.ingresos),
+            "egresos": str(resultado.egresos),
+        },
+    )
+    await session.commit()
+    return resultado

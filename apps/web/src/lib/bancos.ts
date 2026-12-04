@@ -4,7 +4,7 @@
 export interface OpcionTipoApi {
   valor: string;
   etiqueta: string;
-  sentido: 'ingreso' | 'egreso';
+  sentido: "ingreso" | "egreso";
 }
 
 export interface AccesoBancosApi {
@@ -15,7 +15,7 @@ export interface AccesoBancosApi {
   vincula: boolean;
   tolerancia_dias: number;
   tipos_manuales: OpcionTipoApi[];
-  tipos_desde_renglon: Record<'ingreso' | 'egreso', OpcionTipoApi[]>;
+  tipos_desde_renglon: Record<"ingreso" | "egreso", OpcionTipoApi[]>;
 }
 
 export interface CuentaBancoApi {
@@ -39,12 +39,12 @@ export interface MovimientoApi {
   fecha: string;
   tipo: string;
   tipo_etiqueta: string;
-  sentido: 'ingreso' | 'egreso';
+  sentido: "ingreso" | "egreso";
   importe: string;
   importe_con_signo: string;
   concepto: string;
   comprobante: string;
-  origen: 'manual' | 'pago' | 'caja' | 'extracto' | 'transferencia';
+  origen: "manual" | "pago" | "caja" | "extracto" | "transferencia";
   anulado: boolean;
   motivo_anulacion: string;
   conciliado: boolean;
@@ -184,7 +184,7 @@ export interface CobroApi {
   fecha: string;
   contribuyente: string;
   documento: string;
-  medio: 'efectivo' | 'cheque';
+  medio: "efectivo" | "cheque";
   medio_etiqueta: string;
   cheque_banco: string;
   cheque_numero: string;
@@ -194,7 +194,12 @@ export interface CobroApi {
   motivo_anulacion: string;
   creado_por: string;
   creado_en: string;
-  lineas: { concepto_id: string; concepto: string; detalle: string; importe: string }[];
+  lineas: {
+    concepto_id: string;
+    concepto: string;
+    detalle: string;
+    importe: string;
+  }[];
 }
 
 export interface ReciboApi extends CobroApi {
@@ -241,16 +246,23 @@ export interface JornadaApi {
   cobrado_cheques: string;
   cobrado_total: string;
   por_concepto: { concepto: string; importe: string }[];
-  cartera: { cobro_id: string; recibo: string; fecha: string; banco: string; numero: string; importe: string }[];
+  cartera: {
+    cobro_id: string;
+    recibo: string;
+    fecha: string;
+    banco: string;
+    numero: string;
+    importe: string;
+  }[];
 }
 
 // --- Funciones puras -----------------------------------------------------------------------------
 
 /** Importe de la API («-1500.00») a centavos, sin coma flotante. */
 export function aCentavos(valor: string): bigint {
-  const negativo = valor.trim().startsWith('-');
-  const [e = '0', d = ''] = valor.trim().replace('-', '').split('.');
-  const c = BigInt(e || '0') * 100n + BigInt(`${d}00`.slice(0, 2));
+  const negativo = valor.trim().startsWith("-");
+  const [e = "0", d = ""] = valor.trim().replace("-", "").split(".");
+  const c = BigInt(e || "0") * 100n + BigInt(`${d}00`.slice(0, 2));
   return negativo ? -c : c;
 }
 
@@ -259,12 +271,12 @@ export function sumar(valores: string[]): string {
   const total = valores.reduce((acc, v) => acc + aCentavos(v), 0n);
   const negativo = total < 0n;
   const abs = negativo ? -total : total;
-  return `${negativo ? '-' : ''}${abs / 100n}.${(abs % 100n).toString().padStart(2, '0')}`;
+  return `${negativo ? "-" : ""}${abs / 100n}.${(abs % 100n).toString().padStart(2, "0")}`;
 }
 
 /** Color del importe: verde si entra plata, rojo si sale. */
 export function claseSentido(valor: string): string {
-  return valor.trim().startsWith('-') ? 'text-error' : 'text-exito';
+  return valor.trim().startsWith("-") ? "text-error" : "text-exito";
 }
 
 /** Primer día del mes de una fecha `aaaa-mm-dd`. */
@@ -276,15 +288,21 @@ export function primeroDelMes(fecha: string): string {
 export function fechaValida(texto: string | undefined): string | null {
   if (!texto || !/^\d{4}-\d{2}-\d{2}$/.test(texto)) return null;
   const d = new Date(`${texto}T12:00:00Z`);
-  return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== texto ? null : texto;
+  return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== texto
+    ? null
+    : texto;
 }
 
 // --- Vínculos contables y asientos propuestos --------------------------------------------------
 
 export interface CuentaContableApi {
+  /** `cuenta:<uuid>` (cuenta patrimonial) o `partida:<código>` (partida presupuestaria). */
   id: string;
+  /** «Cuentas patrimoniales», «Partidas de recursos» o «Partidas de gastos». */
+  grupo: string;
   codigo: string;
   nombre: string;
+  vigente: boolean;
 }
 
 export interface VinculoApi {
@@ -297,7 +315,7 @@ export interface VinculoApi {
 
 export interface VinculosApi {
   filas: VinculoApi[];
-  /** Cuentas patrimoniales imputables y activas, para elegir. */
+  /** Para elegir: cuentas patrimoniales imputables y activas, y partidas activas. */
   cuentas: CuentaContableApi[];
   puede_editar: boolean;
 }
@@ -330,8 +348,11 @@ export interface AsientosApi {
 }
 
 /** Agrupa las filas en el orden en que llegan (cuentas bancarias, movimientos, retenciones). */
-export function porGrupo(filas: VinculoApi[]): [string, VinculoApi[]][] {
-  const grupos = new Map<string, VinculoApi[]>();
-  for (const f of filas) grupos.set(f.grupo, [...(grupos.get(f.grupo) ?? []), f]);
+export function porGrupo<T extends { grupo: string }>(
+  filas: T[],
+): [string, T[]][] {
+  const grupos = new Map<string, T[]>();
+  for (const f of filas)
+    grupos.set(f.grupo, [...(grupos.get(f.grupo) ?? []), f]);
   return [...grupos.entries()];
 }

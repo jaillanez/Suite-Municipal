@@ -11,7 +11,7 @@ import base64
 import binascii
 import uuid
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from sqlalchemy import func, select
@@ -29,6 +29,7 @@ from municipal.modules.bancos.application.servicio import (
     exigir_ve,
     saldo_al,
 )
+from municipal.modules.bancos.domain.pdf import texto_pdf
 from municipal.modules.bancos.domain.planilla import leer_xlsx
 from municipal.modules.bancos.domain.reglas import (
     LARGO_COMPROBANTE,
@@ -53,6 +54,7 @@ from municipal.modules.bancos.domain.reglas import (
     validar_grupo,
     validar_periodo,
 )
+from municipal.modules.bancos.domain.resumen_banco import elegir, leer_resumenes
 from municipal.modules.bancos.infrastructure.models import (
     ExtractoModel,
     GrupoModel,
@@ -63,6 +65,7 @@ from municipal.modules.bancos.infrastructure.models import (
 )
 from municipal.modules.expedientes.application.servicio import Alcance
 from municipal.modules.gasto.application.servicio import _evento, _firma, _hoy
+from municipal.modules.tesoreria.infrastructure.models import ConfiguracionModel as TesoreriaConfig
 from municipal.modules.tesoreria.infrastructure.models import CuentaModel
 from municipal.shared.domain.dinero import formatear_pesos
 from municipal.shared.domain.tiempo import ahora_utc, formatear_fecha
@@ -224,10 +227,17 @@ async def _siguiente_orden(session: AsyncSession, ext: ExtractoModel) -> int:
     return int(ultimo or 0) + 1
 
 
-def _exigir_en_periodo(ext: ExtractoModel, fecha: date, que: str = "La fecha del renglón") -> None:
-    if not ext.desde <= fecha <= ext.hasta:
+async def _primer_dia(session: AsyncSession, ext: ExtractoModel) -> date:
+    """El banco a veces trae en el resumen movimientos de días anteriores al período (por ejemplo,
+    del 30/09 en el de octubre): se aceptan hasta los días de tolerancia de la conciliación."""
+    return ext.desde - timedelta(days=(await configuracion(session)).tolerancia_dias)
+
+
+async def _exigir_en_periodo(session: AsyncSession, ext: ExtractoModel, fecha: date) -> None:
+    primero = await _primer_dia(session, ext)
+    if not primero <= fecha <= ext.hasta:
         raise BancoInvalido(
-            f"{que} tiene que estar entre el {formatear_fecha(ext.desde)} y el "
+            f"La fecha del renglón tiene que estar entre el {formatear_fecha(primero)} y el "
             f"{formatear_fecha(ext.hasta)}."
         )
 
@@ -243,7 +253,7 @@ async def agregar_renglon(
     importe: str,
 ) -> RenglonModel:
     ext, _ = await _abierto(session, alcance, id_extracto)
-    _exigir_en_periodo(ext, fecha)
+    await _exigir_en_periodo(session, ext, fecha)
     r = RenglonModel(
         id=uuid.uuid4(),
         extracto_id=ext.id,
@@ -266,6 +276,13 @@ async def agregar_renglon(
     return r
 
 
+def _base64(valor: str, mensaje: str) -> bytes:
+    try:
+        return base64.b64decode(valor, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise BancoInvalido(mensaje) from exc
+
+
 async def importar_renglones(
     session: AsyncSession,
     alcance: Alcance,
@@ -273,21 +290,39 @@ async def importar_renglones(
     *,
     texto: str = "",
     xlsx: str = "",
+    pdf: str = "",
 ) -> int:
-    """Renglones pegados de una planilla, o el archivo del banco (CSV o Excel). Todo o nada."""
+    """Renglones pegados de una planilla, o el archivo del banco (CSV, Excel o el resumen en PDF
+    del Banco San Juan). Todo o nada."""
     ext, _ = await _abierto(session, alcance, id_extracto)
-    if xlsx:
-        try:
-            datos = base64.b64decode(xlsx, validate=True)
-        except (binascii.Error, ValueError) as exc:
-            raise BancoInvalido("No se pudo leer el archivo de Excel.") from exc
-        leidos = leer_filas(leer_xlsx(datos))
+    que = "Fila"
+    if pdf:
+        datos = _base64(pdf, "No se pudo leer el PDF.")
+        resumen = elegir(
+            leer_resumenes(texto_pdf(datos)),
+            numero_cuenta=(await _cuenta(session, ext.cuenta_id)).numero,
+            desde=ext.desde,
+            hasta=ext.hasta,
+        )
+        if (resumen.saldo_inicial, resumen.saldo_final) != (ext.saldo_inicial, ext.saldo_final):
+            raise BancoInvalido(
+                f"Según el PDF, del {formatear_fecha(resumen.desde)} al "
+                f"{formatear_fecha(resumen.hasta)} el saldo inicial es "
+                f"{formatear_pesos(resumen.saldo_inicial)} y el final "
+                f"{formatear_pesos(resumen.saldo_final)}; la conciliación tiene "
+                f"{formatear_pesos(ext.saldo_inicial)} y {formatear_pesos(ext.saldo_final)}. "
+                "Corregí los saldos de la conciliación o subí el PDF que corresponde."
+            )
+        leidos, que = resumen.renglones, "Renglón"
+    elif xlsx:
+        leidos = leer_filas(leer_xlsx(_base64(xlsx, "No se pudo leer el archivo de Excel.")))
     else:
         leidos = leer_extracto(texto)
+    primero = await _primer_dia(session, ext)
     for r in leidos:
-        if not ext.desde <= r.fecha <= ext.hasta:
+        if not primero <= r.fecha <= ext.hasta:
             raise BancoInvalido(
-                f"Fila {r.fila}: la fecha {formatear_fecha(r.fecha)} está fuera del período del "
+                f"{que} {r.fila}: la fecha {formatear_fecha(r.fecha)} está fuera del período del "
                 f"extracto ({formatear_fecha(ext.desde)} al {formatear_fecha(ext.hasta)})."
             )
     orden = await _siguiente_orden(session, ext)
@@ -456,8 +491,8 @@ async def conciliar_automatico(
     firma = _firma(alcance.actor)
     ahora = ahora_utc()
     pares = proponer_pares(
-        [Candidato(r.id, r.fecha, r.importe, r.comprobante) for r in sueltos.values()],
-        [Candidato(m.id, m.fecha, _signo(m), m.comprobante) for m in libres.values()],
+        [Candidato(r.id, r.fecha, r.importe, r.comprobante, r.concepto) for r in sueltos.values()],
+        [Candidato(m.id, m.fecha, _signo(m), m.comprobante, m.concepto) for m in libres.values()],
         tolerancia,
     )
     grupos: list[tuple[list[object], list[object]]] = [([a], [b]) for a, b in pares]
@@ -465,8 +500,8 @@ async def conciliar_automatico(
         sueltos.pop(id_r)  # type: ignore[call-overload]
         libres.pop(id_m)  # type: ignore[call-overload]
     grupos += proponer_grupos(
-        [Candidato(r.id, r.fecha, r.importe, r.comprobante) for r in sueltos.values()],
-        [Candidato(m.id, m.fecha, _signo(m), m.comprobante) for m in libres.values()],
+        [Candidato(r.id, r.fecha, r.importe, r.comprobante, r.concepto) for r in sueltos.values()],
+        [Candidato(m.id, m.fecha, _signo(m), m.comprobante, m.concepto) for m in libres.values()],
         tolerancia,
     )
     conciliados = 0
@@ -642,6 +677,7 @@ class Detalle:
     resumen: Resumen
     tolerancia_dias: int
     puede_operar: bool
+    cuit_municipio: str  # para reconocer transferencias entre sus propias cuentas
 
 
 async def _pendientes_guardados(session: AsyncSession, ext: ExtractoModel) -> list[MovimientoModel]:
@@ -745,7 +781,13 @@ async def detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUI
         await _resumen(session, ext, lib, renglones, pendientes),
         (await configuracion(session)).tolerancia_dias,
         a.opera and not ext.cerrado,
+        await _cuit_municipio(session),
     )
+
+
+async def _cuit_municipio(session: AsyncSession) -> str:
+    cfg = await session.get(TesoreriaConfig, 1)
+    return cfg.cuit_agente if cfg else ""
 
 
 async def cerrar(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUID) -> ExtractoModel:

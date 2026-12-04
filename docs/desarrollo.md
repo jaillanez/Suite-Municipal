@@ -239,8 +239,21 @@ Crea las oficinas `PRBI` (Tesorería, `hacienda.prueba`) y `PRBC` (Contaduría, 
 dos cuentas «PRUEBA-E2E». Tesorería configura una caja y dos conceptos, abre los libros, transfiere y
 carga una comisión; abre la caja, cobra en efectivo y con cheque, anula un recibo, deposita y cierra
 con un faltante; concilia la cuenta con un extracto pegado (pares automáticos e intereses desde el
-renglón) y la cierra. Contaduría consulta sin operar. Al terminar borra todo y restaura la
-configuración, la tolerancia y la numeración de recibos.
+renglón) y la cierra. Contaduría consulta sin operar y vincula cuentas patrimoniales y una partida
+de recursos. Al terminar borra todo y restaura la configuración, la tolerancia, la numeración de
+recibos y los vínculos de los tipos de movimiento.
+
+Y los archivos del Banco San Juan y del sistema anterior:
+
+```bash
+node apps/web/e2e/extractos-banco.cjs
+```
+
+Tesorería abre el libro de una cuenta «PRUEBA-E2E», importa dos veces el libro banco en Excel
+(`e2e/datos/libro-banco-prueba.xlsx`; la segunda no repite nada), crea la conciliación de octubre,
+sube el resumen en PDF (`e2e/datos/resumen-banco-prueba.pdf`: dos quincenas y un renglón del 30/09)
+y concilia sola. Los dos archivos son **ficticios**: copian el formato de los reales de octubre de
+2026, que no se suben al repositorio. Se arman desde `tests/unit/test_bancos_resumen_pdf.py`.
 
 `recorrido.cjs` recorre en un navegador real: página pública, protección del área privada, mostrar/ocultar
 contraseña, ingreso de cada usuario de prueba, edición de la configuración (administrador), modo

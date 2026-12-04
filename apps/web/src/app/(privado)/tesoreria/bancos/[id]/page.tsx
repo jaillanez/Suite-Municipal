@@ -7,7 +7,7 @@ import { fechaCalendario } from '@/lib/fechas';
 import { pesos } from '@/lib/presupuesto';
 
 import { parametro, type Parametros } from '../../../expedientes/datos';
-import { AnularMovimiento, NuevoMovimiento } from '../../FormulariosFondos';
+import { AnularMovimiento, ImportarLibro, NuevoMovimiento } from '../../FormulariosFondos';
 import { Imprimir } from '../../Imprimir';
 import { accesoBancos, accesoCaja, leer } from '../../datos';
 
@@ -54,6 +54,7 @@ export default async function LibroBanco({
           Volver a Bancos
         </Link>
         <div className="flex flex-wrap gap-2">
+          {opera && <ImportarLibro cuenta={l.cuenta_id} />}
           {opera && acceso.ok && <NuevoMovimiento cuenta={l.cuenta_id} tipos={acceso.datos.tipos_manuales} hoy={hoy} />}
           <Imprimir />
         </div>

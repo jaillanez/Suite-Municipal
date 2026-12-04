@@ -15,6 +15,7 @@ Se alinean con suite-tarjeta (rama `produccion`, 29/11/2026). El lock exacto est
 | pydantic-settings | 2.15.0 | |
 | Alembic | 1.19.1 | |
 | httpx | 0.28.1 | |
+| pypdf | 7.2.0 | lectura del resumen en PDF del Banco San Juan; pura Python, sin dependencias, mantenida activamente; los avisos de seguridad revisados afectan versiones anteriores a 6.21 |
 | ruff / mypy / pytest | 0.16.5 / 2.3.1 / 9.1.1 | desarrollo |
 | Keycloak | 26.8.2 | Docker de desarrollo (imagen de Docker Hub) |
 | Mailpit | 1.29.1 | solo desarrollo |
