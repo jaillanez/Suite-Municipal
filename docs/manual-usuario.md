@@ -264,6 +264,38 @@ puede emitir otra.
   Auditoría el de intervención, para seguir su numeración (por ejemplo, el compromiso 3300). Los
   administradores eligen qué oficina hace cada paso y las formas de contratación.
 
+## Tesorería: orden de pago, intervención y pago
+
+Después del compromiso, en el mismo pedido aparece la sección **Orden de pago y pago**. Igual que
+antes, cada oficina ve el botón de su paso cuando tiene el expediente recibido.
+
+9. **Contaduría: Emitir orden de pago.** El importe es el del compromiso. Para cada proveedor se
+   elige cheque o transferencia; el vencimiento es opcional. Con **Ver para imprimir y firmar** sale
+   la orden como en papel (importe en letras y lugar para las firmas del Contador, el Secretario de
+   Hacienda y el Intendente). Después se da el pase a Auditoría.
+10. **Auditoría: Registrar intervención concomitante.** Favorable, favorable con salvedades u
+    observada (con observaciones obligatorias si no es favorable). Usa la misma numeración que la
+    intervención de la preventiva. Después se da el pase a Tesorería.
+11. **Tesorería: Pagar.** Por cada proveedor: fecha, cuenta del municipio, número de cheque o de
+    transferencia, y las retenciones. El sistema **sugiere** cada retención según lo que ya se le
+    pagó a ese proveedor en el mes y el mínimo de la retención; si cambiás un importe, tenés que
+    escribir el motivo. Se ve el neto a pagar. Cada retención mayor a cero recibe su número de
+    certificado (por ejemplo, 000015/2026), que se puede imprimir.
+    Después, **Agregar recibo**: número y fecha del recibo del proveedor. Con todos los recibos la
+    orden queda pagada y el expediente se puede archivar.
+
+Si algo se cargó mal: **Anular pago** (Tesorería, antes del recibo) o **Anular orden de pago**
+(Contaduría, si no tiene pagos), siempre con un motivo.
+
+En el menú **Tesorería**:
+
+- **Órdenes de pago**: todas las del año, con su estado (falta intervención, falta pagar, pagada…).
+- **Retenciones**: las practicadas en el mes, con su certificado (solo Tesorería y administradores).
+- **Configuración**: Tesorería carga las cuentas del municipio, los tipos de retención (nombre,
+  organismo, alícuota y mínimo mensual) y el CUIT y la inscripción del municipio como agente de
+  retención; también el próximo número de certificado. Contaduría fija el próximo número de orden
+  de pago. Los administradores eligen la oficina de Tesorería.
+
 ## Salir
 
 Botón **Salir**, arriba a la derecha. Cierra la sesión en este sistema y en el ingreso único.

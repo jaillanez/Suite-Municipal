@@ -15,9 +15,11 @@ import { nombreOficina, type DetalleExpedienteApi } from '@/lib/expedientes';
 import { fechaCalendario, fechaHora } from '@/lib/fechas';
 import type { AccesoGastoApi, EstadoGastoApi, FormaApi, NumeracionApi, SaldoApi } from '@/lib/gasto';
 import { pesos } from '@/lib/presupuesto';
+import type { AccesoTesoreriaApi, CircuitoApi, NumeracionTesoreriaApi } from '@/lib/tesoreria';
 
 import { Ejecucion } from '../../../gasto/Ejecucion';
 import { Tramite } from '../../../gasto/Tramite';
+import { Circuito } from '../../../tesoreria/Circuito';
 import { accesoCompras, oficinas } from '../../datos';
 import {
   Adjudicar,
@@ -109,6 +111,23 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
       }
     } catch {
       gasto = null; // si falla, el cuadro se sigue viendo; la sección avisa abajo
+    }
+  }
+  // Orden de pago y pago (etapa 10): solo con el compromiso de gastos.
+  let pago: { circuito: CircuitoApi; acceso: AccesoTesoreriaApi; numeroOrden: number } | null = null;
+  let errorPago = false;
+  if (gasto?.estado.ejecucion.compromiso) {
+    try {
+      const [circuito, accesoTesoreria] = await Promise.all([
+        llamarApi<CircuitoApi>(`/api/v1/tesoreria/pedidos/${encodeURIComponent(pedido.id)}`),
+        llamarApi<AccesoTesoreriaApi>('/api/v1/tesoreria/acceso'),
+      ]);
+      const numeroOrden = circuito.acciones.orden
+        ? (await llamarApi<NumeracionTesoreriaApi>('/api/v1/tesoreria/numeracion')).orden_pago
+        : 0;
+      pago = { circuito, acceso: accesoTesoreria, numeroOrden };
+    } catch {
+      errorPago = true;
     }
   }
   const conPresupuestos = pedido.presupuestos.length > 0;
@@ -354,6 +373,21 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
           numeroCompromiso={numeros.compromiso}
           hoy={hoy}
         />
+      )}
+
+      {pago && (
+        <Circuito
+          pedido={pedido.id}
+          circuito={pago.circuito}
+          acceso={pago.acceso}
+          oficinas={todas}
+          numeroOrden={pago.numeroOrden}
+        />
+      )}
+      {errorPago && (
+        <p role="alert" className="rounded-md border border-borde bg-white p-4 text-error">
+          No pudimos cargar la orden de pago. Probá de nuevo en unos minutos.
+        </p>
       )}
 
       <Link href="/compras" className="inline-block text-sm text-marca-700 underline">

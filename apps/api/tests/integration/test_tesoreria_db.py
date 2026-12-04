@@ -1,0 +1,336 @@
+"""Orden de pago, intervención concomitante, pago con retenciones y recibo contra PostgreSQL real.
+
+Usa los mismos datos de prueba que `test_gasto_db` (oficina «PRBA», integrantes `@prueba.test`,
+expedientes «ZZZ», proveedor «PRUEBA-Gasto …», partida ficticia 29999999901) y además una cuenta
+«PRUEBA-Banco» y retenciones «PRUEBA-…» con alícuotas ficticias (no son las del municipio). Todo
+se borra al terminar; la configuración de Tesorería vuelve a como estaba.
+"""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+from fastapi.testclient import TestClient
+
+from tests.integration.test_gasto_db import (
+    ANIO,
+    API,
+    EXP,
+    HOY,
+    PARTIDA,
+    _admin,
+    _de,
+    _forma,
+    _pase,
+    _pedido_adjudicado,
+    _sql,
+    cliente,  # noqa: F401 (fixture)
+)
+
+TES = "/api/v1/tesoreria"
+
+
+def _comprometido(c: TestClient) -> tuple[str, str]:
+    """Pedido de $ 50.000 con decreto, remito, factura y compromiso; el expediente en Contaduría."""
+    exp_id, pedido = _pedido_adjudicado(c, 99971)
+    url = f"{API}/pedidos/{pedido}"
+    r = c.post(
+        f"{url}/preventiva",
+        json={
+            "forma_id": _forma(c),
+            "lineas": [{"partida": PARTIDA, "importe": "50000"}],
+            "fojas": 1,
+        },
+        headers=_de("conta"),
+    )
+    assert r.status_code == 200, r.text
+    _pase(c, exp_id, "conta", "hacienda")
+    assert c.post(f"{url}/factibilidad", json={"fojas": 0}, headers=_de("hacienda")).is_success
+    _pase(c, exp_id, "hacienda", "auditor")
+    r = c.post(
+        f"{url}/intervencion",
+        json={"resultado": "favorable", "observaciones": "", "fojas": 1},
+        headers=_de("auditor"),
+    )
+    assert r.status_code == 200, r.text
+    _pase(c, exp_id, "auditor", "legal")
+    r = c.post(
+        f"{url}/dictamen",
+        json={"conforme": True, "texto": "PRUEBA-Conforme la normativa.", "fojas": 1},
+        headers=_de("legal"),
+    )
+    assert r.status_code == 200, r.text
+    _pase(c, exp_id, "legal", "intendencia")
+    r = c.post(
+        f"{url}/decreto",
+        json={"numero": 999462, "fecha": HOY.isoformat(), "fojas": 1},
+        headers=_de("intendencia"),
+    )
+    assert r.status_code == 200, r.text
+    prov = r.json()["ejecucion"]["proveedores"][0]["proveedor_id"]
+    _pase(c, exp_id, "intendencia", "suministro")
+    r = c.post(
+        f"{url}/remitos",
+        json={"proveedor_id": prov, "numero": "0001-1", "fecha": HOY.isoformat(), "fojas": 1},
+        headers=_de("suministro"),
+    )
+    assert r.status_code == 200, r.text
+    _pase(c, exp_id, "suministro", "compras")
+    r = c.post(
+        f"{url}/facturas",
+        json={
+            "proveedor_id": prov,
+            "tipo": "A",
+            "punto_venta": 13,
+            "numero": 99937005,
+            "fecha": HOY.isoformat(),
+            "importe": "50000",
+            "fojas": 1,
+        },
+        headers=_de("compras"),
+    )
+    assert r.status_code == 200, r.text
+    _pase(c, exp_id, "compras", "conta")
+    r = c.post(f"{url}/compromiso", json={"fojas": 1}, headers=_de("conta"))
+    assert r.status_code == 200 and r.json()["ejecucion"]["etapa"] == "comprometido", r.text
+    return exp_id, pedido
+
+
+def _configuracion_original() -> tuple[str, str]:
+    fila = _sql([("SELECT cuit_agente, inscripcion_agente FROM tesoreria.configuracion", {})])
+    return fila[0][0][0], fila[0][0][1]
+
+
+def test_circuito_orden_de_pago_a_recibo(cliente: TestClient) -> None:  # noqa: F811
+    original = _configuracion_original()
+    try:
+        _circuito(cliente)
+    finally:
+        _sql(
+            [
+                (
+                    "UPDATE tesoreria.configuracion SET cuit_agente = :c, inscripcion_agente = :i",
+                    {"c": original[0], "i": original[1]},
+                )
+            ]
+        )
+
+
+def _circuito(c: TestClient) -> None:
+    exp_id, pedido = _comprometido(c)
+    url = f"{TES}/pedidos/{pedido}"
+
+    # Con el compromiso, falta la orden de pago (Contaduría).
+    e = c.get(url, headers=_de("conta")).json()
+    assert e["etapa"] == "orden" and e["acciones"]["orden"] is True, e
+    linea_comp = e["lineas_compromiso"][0]
+    assert linea_comp["importe"] == "50000.00"
+    medios = {linea_comp["factura_id"]: "cheque"}
+    orden = {"medios": medios, "vencimiento": None, "fojas": 1}
+    assert c.post(f"{url}/orden", json=orden, headers=_de("auditor")).status_code == 403
+
+    # Tesorería carga sus cuentas y retenciones (otra oficina no puede).
+    cuenta = {"banco": "PRUEBA-Banco San Juan", "numero": "617301/2", "denominacion": "Rentas"}
+    assert c.post(f"{TES}/cuentas", json=cuenta, headers=_de("pide")).status_code == 403
+    r = c.post(f"{TES}/cuentas", json=cuenta, headers=_de("tesoreria"))
+    assert r.status_code == 201, r.text
+    id_cuenta = r.json()["id"]
+    assert c.post(f"{TES}/cuentas", json=cuenta, headers=_de("tesoreria")).status_code == 409
+    iibb = {"nombre": "PRUEBA-IIBB", "organismo": "DGR San Juan", "alicuota": "2,5"}
+    r = c.post(f"{TES}/retenciones/tipos", json=iibb, headers=_de("tesoreria"))
+    assert r.status_code == 201 and r.json()["alicuota"] == "2.5000", r.text
+    gan = {
+        "nombre": "PRUEBA-Ganancias",
+        "organismo": "ARCA",
+        "alicuota": "2",
+        "minimo_mensual": "100.000",
+    }
+    assert c.post(f"{TES}/retenciones/tipos", json=gan, headers=_de("tesoreria")).is_success
+    malo = {**iibb, "nombre": "PRUEBA-Mala", "alicuota": "0"}
+    assert (
+        c.post(f"{TES}/retenciones/tipos", json=malo, headers=_de("tesoreria")).status_code == 422
+    )
+
+    # Datos del agente de retención: Tesorería los carga; la oficina solo la cambia un admin.
+    cfg = {"oficina_tesoreria": "TES", "cuit_agente": "30-99999999-7", "inscripcion_agente": "1"}
+    r = c.put(f"{TES}/configuracion", json=cfg, headers=_de("tesoreria"))
+    assert r.status_code == 200 and r.json()["cuit_agente"] == "30999999997", r.text
+    r = c.put(
+        f"{TES}/configuracion", json={**cfg, "oficina_tesoreria": "CONT"}, headers=_de("tesoreria")
+    )
+    assert r.status_code == 403
+
+    # Contaduría sigue su numeración (por ejemplo, desde la 4487) y emite la orden.
+    previo = c.get(f"{TES}/numeracion?anio={ANIO}", headers=_de("conta")).json()
+    proximo = max(previo["orden_pago"], 4487)
+    r = c.put(
+        f"{TES}/numeracion",
+        json={"tipo": "orden_pago", "anio": ANIO, "proximo": proximo},
+        headers=_de("tesoreria"),
+    )
+    assert r.status_code == 403
+    r = c.put(
+        f"{TES}/numeracion",
+        json={"tipo": "orden_pago", "anio": ANIO, "proximo": proximo},
+        headers=_de("conta"),
+    )
+    assert r.status_code == 200 and r.json()["orden_pago"] == proximo, r.text
+    r = c.post(f"{url}/orden", json={**orden, "medios": {}}, headers=_de("conta"))
+    assert r.status_code == 422 and "medio de pago" in r.json()["mensaje"]
+    pasado = (HOY - timedelta(days=1)).isoformat()
+    r = c.post(f"{url}/orden", json={**orden, "vencimiento": pasado}, headers=_de("conta"))
+    assert r.status_code == 422
+    r = c.post(f"{url}/orden", json=orden, headers=_de("conta"))
+    assert r.status_code == 200, r.text
+    e = r.json()
+    assert e["etapa"] == "intervencion" and e["orden"]["numero"] == proximo
+    act = c.get(f"{EXP}/{exp_id}", headers=_de("conta")).json()["actuaciones"][-1]
+    assert f"orden de pago n.º {proximo}/{ANIO}" in act["texto"]
+    assert "CINCUENTA MIL CON 00/100 ($ 50.000,00)" in act["texto"]
+    assert "decreto n.º 999462" in act["texto"] and "CUIT 30-99999999-1" in act["texto"]
+    assert c.post(f"{url}/orden", json=orden, headers=_de("conta")).status_code == 422
+
+    # Sin pagos, Contaduría puede anularla con motivo y emitir otra.
+    r = c.post(f"{url}/orden/anular", json={"motivo": "corto"}, headers=_de("conta"))
+    assert r.status_code == 422
+    r = c.post(
+        f"{url}/orden/anular",
+        json={"motivo": "PRUEBA-Medio de pago equivocado"},
+        headers=_de("conta"),
+    )
+    assert r.status_code == 200 and r.json()["etapa"] == "orden", r.text
+    medios = {linea_comp["factura_id"]: "transferencia"}
+    r = c.post(f"{url}/orden", json={**orden, "medios": medios}, headers=_de("conta"))
+    assert r.status_code == 200, r.text
+    e = r.json()
+    assert e["orden"]["numero"] == proximo + 1 and len(e["anuladas"]) == 1
+    id_orden = e["orden"]["id"]
+
+    # Auditoría: intervención concomitante. Observada vuelve a pedir intervención.
+    _pase(c, exp_id, "conta", "auditor")
+    preventiva = c.get(f"{API}/pedidos/{pedido}", headers=_de("auditor")).json()
+    n_prev = preventiva["intervenciones"][-1]["numero"]
+    obs = {
+        "resultado": "observada",
+        "observaciones": "PRUEBA-Falta firma del Intendente.",
+        "fojas": 1,
+    }
+    r = c.post(f"{url}/intervencion", json=obs, headers=_de("auditor"))
+    assert r.status_code == 200 and r.json()["etapa"] == "intervencion", r.text
+    fav = {
+        "resultado": "favorable_salvedades",
+        "observaciones": "PRUEBA-Tesorería rinde dentro de las 48 h y retiene IIBB.",
+        "fojas": 1,
+    }
+    r = c.post(f"{url}/intervencion", json=fav, headers=_de("auditor"))
+    assert r.status_code == 200 and r.json()["etapa"] == "pago", r.text
+    inter = r.json()["intervenciones"]
+    assert [i["numero"] for i in inter] == [n_prev + 1, n_prev + 2]
+    # La concomitante no cambia el trámite de la preventiva.
+    g = c.get(f"{API}/pedidos/{pedido}", headers=_de("auditor")).json()
+    assert g["paso"] == "autorizado" and len(g["intervenciones"]) == 1
+
+    # Tesorería paga: ve las retenciones calculadas para hoy.
+    assert c.post(f"{url}/pagos", json={}, headers=_de("auditor")).status_code == 422
+    _pase(c, exp_id, "auditor", "tesoreria")
+    e = c.get(url, headers=_de("tesoreria")).json()
+    assert e["acciones"]["pagar"] is True
+    assert any(x["id"] == id_cuenta for x in e["cuentas"])
+    fila = e["filas"][0]
+    assert fila["cuit"] == "30-99999999-1" and fila["factura"] == "Factura A 00013-99937005"
+    sug = {s["nombre"]: s for s in fila["sugeridas"]}
+    assert sug["PRUEBA-IIBB"]["importe"] == "1250.00"
+    assert sug["PRUEBA-Ganancias"]["importe"] == "0.00"  # debajo del mínimo mensual
+    id_iibb = sug["PRUEBA-IIBB"]["tipo_id"]
+    pago = {
+        "linea_id": fila["linea_id"],
+        "fecha": HOY.isoformat(),
+        "medio": "transferencia",
+        "cuenta_id": id_cuenta,
+        "comprobante": "TRF-000123",
+        "retenciones": {},
+        "fojas": 1,
+    }
+    futuro = (HOY + timedelta(days=1)).isoformat()
+    assert (
+        c.post(f"{url}/pagos", json={**pago, "fecha": futuro}, headers=_de("tesoreria")).status_code
+        == 422
+    )
+    con_cambio = {**pago, "retenciones": {id_iibb: "1000"}}
+    r = c.post(f"{url}/pagos", json=con_cambio, headers=_de("tesoreria"))
+    assert r.status_code == 422 and "motivo" in r.json()["mensaje"], r.text
+    r = c.post(f"{url}/pagos", json=pago, headers=_de("tesoreria"))
+    assert r.status_code == 200, r.text
+    e = r.json()
+    p = e["filas"][0]["pago"]
+    assert e["etapa"] == "recibos"
+    assert (p["importe"], p["retenciones"], p["neto"]) == ("50000.00", "1250.00", "48750.00")
+    certificados = [x["certificado"] for x in p["detalle_retenciones"] if x["certificado"]]
+    assert len(certificados) == 1  # Ganancias en cero no lleva certificado
+    act = c.get(f"{EXP}/{exp_id}", headers=_de("tesoreria")).json()["actuaciones"][-1]
+    assert "neto pagado $ 48.750,00 con transferencia n.º TRF-000123" in act["texto"]
+    assert "PRUEBA-IIBB: $ 1.250,00 (certificado n.º" in act["texto"]
+    assert c.post(f"{url}/pagos", json=pago, headers=_de("tesoreria")).status_code == 422
+
+    # Un pago sin recibo se anula con motivo y se vuelve a cargar (acá con ajuste y motivo).
+    r = c.post(
+        f"{url}/pagos/{p['id']}/anular",
+        json={"motivo": "PRUEBA-Transferencia rechazada por el banco"},
+        headers=_de("tesoreria"),
+    )
+    assert r.status_code == 200 and r.json()["etapa"] == "pago", r.text
+    assert len(r.json()["pagos_anulados"]) == 1
+    ajuste = {
+        **con_cambio,
+        "comprobante": "TRF-000124",
+        "motivo_ajuste": "PRUEBA-Certificado de exclusión parcial",
+    }
+    r = c.post(f"{url}/pagos", json=ajuste, headers=_de("tesoreria"))
+    assert r.status_code == 200, r.text
+    p = r.json()["filas"][0]["pago"]
+    assert (p["retenciones"], p["neto"]) == ("1000.00", "49000.00")
+    ret = next(x for x in p["detalle_retenciones"] if x["tipo_nombre"] == "PRUEBA-IIBB")
+    assert ret["calculado"] == "1250.00" and ret["motivo_ajuste"].startswith("PRUEBA-Certificado")
+
+    # Listado del mes y certificado: solo Tesorería o un administrador.
+    mes = f"anio={HOY.year}&mes={HOY.month}"
+    assert c.get(f"{TES}/retenciones?{mes}", headers=_de("conta")).status_code == 403
+    lista = c.get(f"{TES}/retenciones?{mes}", headers=_de("tesoreria")).json()
+    mias = [x for x in lista if x["tipo_nombre"].startswith("PRUEBA-")]
+    assert len(mias) == 1 and mias[0]["importe"] == "1000.00"  # el anulado no cuenta
+    cert = c.get(f"{TES}/retenciones/{mias[0]['id']}/certificado", headers=_de("tesoreria"))
+    assert cert.status_code == 200, cert.text
+    assert cert.json()["cuit_agente"] == "30-99999999-7"
+    assert cert.json()["acumulado_previo"] == "0.00"  # el pago anulado no suma al mes
+    assert c.get(f"{TES}/retenciones/{mias[0]['id']}/certificado", headers=_admin()).is_success
+
+    # Recibo del proveedor: cierra la orden.
+    recibo = {"numero": "0001-00000123", "fecha": (HOY - timedelta(days=1)).isoformat(), "fojas": 1}
+    r = c.post(f"{url}/pagos/{p['id']}/recibo", json=recibo, headers=_de("tesoreria"))
+    assert r.status_code == 422  # anterior al pago
+    r = c.post(
+        f"{url}/pagos/{p['id']}/recibo",
+        json={**recibo, "fecha": HOY.isoformat()},
+        headers=_de("tesoreria"),
+    )
+    assert r.status_code == 200, r.text
+    e = r.json()
+    assert e["etapa"] == "pagada" and not any(e["acciones"].values())
+    act = c.get(f"{EXP}/{exp_id}", headers=_de("tesoreria")).json()["actuaciones"][-1]
+    assert "recibo n.º 0001-00000123" in act["texto"] and "queda cumplida" in act["texto"]
+    r = c.post(
+        f"{url}/pagos/{p['id']}/anular",
+        json={"motivo": "PRUEBA-Ya no se puede anular"},
+        headers=_de("tesoreria"),
+    )
+    assert r.status_code == 422
+
+    # Listado de órdenes y documento para imprimir.
+    filas = c.get(f"{TES}/ordenes?anio={ANIO}", headers=_de("conta")).json()
+    mias_o = {f["numero"]: f for f in filas if f["pedido_id"] == pedido}
+    assert mias_o[proximo]["anulada"] and mias_o[proximo]["etapa"] is None
+    assert mias_o[proximo + 1]["etapa"] == "pagada"
+    d = c.get(f"{TES}/ordenes/{id_orden}", headers=_de("conta")).json()
+    assert d["importe_letras"] == "CINCUENTA MIL CON 00/100"
+    assert d["lineas"][0]["cuit"] == "30-99999999-1" and d["decreto"] == f"999462/{ANIO}"
+    assert c.get(f"{TES}/ordenes/{id_orden}", headers=_de("sin-oficina")).status_code == 403

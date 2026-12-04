@@ -116,11 +116,14 @@ class IntervencionModel(Base):
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     anio: Mapped[int] = mapped_column(Integer)
     numero: Mapped[int] = mapped_column(Integer)
-    caracter: Mapped[str] = mapped_column(String(20))  # preventiva (la concomitante, en tesorería)
+    caracter: Mapped[str] = mapped_column(String(20))  # preventiva o concomitante
     fecha: Mapped[date] = mapped_column(Date)
     preventiva_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.preventiva.id")
     )
+    # Solo la concomitante: la orden de pago intervenida (tesoreria.orden_pago; la clave foránea
+    # está en la base, acá no se declara para no atar este módulo al de tesorería).
+    orden_pago_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     resultado: Mapped[str] = mapped_column(String(30))
     observaciones: Mapped[str] = mapped_column(Text)
     creada_por: Mapped[str] = mapped_column(String(120))

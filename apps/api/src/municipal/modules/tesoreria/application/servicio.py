@@ -1,0 +1,1252 @@
+"""Casos de uso de la orden de pago, la intervención concomitante y el pago (etapa 10).
+Ver `domain/reglas.py`.
+
+Quién hace qué, siempre con el expediente recibido en su oficina (igual que el resto del
+circuito): Contaduría emite la orden de pago desde el compromiso, Auditoría hace la intervención
+concomitante y Tesorería paga a cada beneficiario, practica las retenciones y agrega el recibo.
+Cada paso agrega su actuación foliada al expediente y queda en `auditoria.evento`, en la misma
+transacción. Una orden de pago sin pagos se anula con motivo; un pago sin recibo, también.
+"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass, field
+from datetime import date
+from decimal import Decimal
+
+from sqlalchemy import extract, func, select, text
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from municipal.modules.compras.infrastructure.models import PedidoModel
+from municipal.modules.expedientes.application import servicio as expedientes
+from municipal.modules.expedientes.application.servicio import Alcance
+from municipal.modules.expedientes.domain.reglas import (
+    ExpedienteInvalido,
+    SinPermisoExpediente,
+    identificacion,
+)
+from municipal.modules.expedientes.infrastructure.models import ExpedienteModel
+from municipal.modules.gasto.application import servicio as gasto
+from municipal.modules.gasto.application.servicio import _evento, _firma, _hoy
+from municipal.modules.gasto.domain.recepcion import comprobante
+from municipal.modules.gasto.domain.reglas import (
+    ETIQUETA_RESULTADO,
+    LARGO_TEXTO,
+    MINIMO_MOTIVO,
+    NUMERO_MAXIMO,
+    GastoInvalido,
+    ResultadoIntervencion,
+    validar_motivo,
+    validar_texto,
+)
+from municipal.modules.gasto.infrastructure.models import (
+    CompromisoModel,
+    DecretoModel,
+    FacturaModel,
+    IntervencionModel,
+    LineaCompromisoModel,
+    PreventivaModel,
+)
+from municipal.modules.identidad.domain.actor import Permiso
+from municipal.modules.proveedores.infrastructure.models import ProveedorModel
+from municipal.modules.tesoreria.domain.letras import pesos_en_letras
+from municipal.modules.tesoreria.domain.reglas import (
+    ETIQUETA_ETAPA,
+    ETIQUETA_MEDIO,
+    EstadoLinea,
+    Etapa,
+    Medio,
+    TesoreriaInvalida,
+    calcular_retencion,
+    etapa_actual,
+    exigir_neto,
+    formatear_cuit,
+    leer_medio,
+    leer_monto,
+    numero_certificado,
+    validar_comprobante,
+    validar_recibo,
+)
+from municipal.modules.tesoreria.infrastructure.models import (
+    ConfiguracionModel,
+    CuentaModel,
+    LineaOrdenModel,
+    NumeradorModel,
+    OrdenPagoModel,
+    PagoModel,
+    RetencionModel,
+    TipoRetencionModel,
+)
+from municipal.shared.domain.dinero import formatear_pesos
+from municipal.shared.domain.tiempo import ahora_utc, formatear_fecha
+
+
+class NoExiste(LookupError):
+    pass
+
+
+class SinPermisoTesoreria(PermissionError):
+    pass
+
+
+class Repetido(ValueError):
+    pass
+
+
+TIPOS_NUMERADOR = ("orden_pago", "certificado")
+
+
+# --- Configuración y acceso --------------------------------------------------------------------
+
+
+async def configuracion(session: AsyncSession) -> ConfiguracionModel:
+    fila = await session.get(ConfiguracionModel, 1)
+    if fila is None:  # la migración siembra la fila
+        raise NoExiste("Falta la configuración de Tesorería.")
+    return fila
+
+
+@dataclass(frozen=True, slots=True)
+class AccesoTesoreria:
+    config: ConfiguracionModel
+    oficina_contaduria: str
+    oficina_auditoria: str
+    es_contaduria: bool
+    es_auditoria: bool
+    es_tesoreria: bool
+    configura: bool
+
+    @property
+    def administra(self) -> bool:
+        """Carga retenciones, cuentas y datos del agente: Tesorería o un administrador."""
+        return self.es_tesoreria or self.configura
+
+
+async def acceso(session: AsyncSession, alcance: Alcance) -> AccesoTesoreria:
+    cfg = await configuracion(session)
+    g = await gasto.configuracion(session)
+    mias = alcance.oficinas
+    return AccesoTesoreria(
+        config=cfg,
+        oficina_contaduria=g.oficina_contaduria,
+        oficina_auditoria=g.oficina_auditoria,
+        es_contaduria=g.oficina_contaduria in mias,
+        es_auditoria=g.oficina_auditoria in mias,
+        es_tesoreria=cfg.oficina_tesoreria in mias,
+        configura=alcance.actor.puede(Permiso.CONFIGURAR),
+    )
+
+
+def _exigir_participa(alcance: Alcance) -> None:
+    if not alcance.participa:
+        raise SinPermisoTesoreria(expedientes.SIN_ACCESO)
+
+
+# --- Numeración --------------------------------------------------------------------------------
+
+
+async def siguiente_numero(session: AsyncSession, tipo: str, anio: int) -> int:
+    await session.execute(
+        pg_insert(NumeradorModel).values(tipo=tipo, anio=anio, ultimo=0).on_conflict_do_nothing()
+    )
+    fila = await session.get(
+        NumeradorModel, (tipo, anio), with_for_update=True, populate_existing=True
+    )
+    assert fila is not None
+    fila.ultimo += 1
+    if fila.ultimo > NUMERO_MAXIMO:
+        raise TesoreriaInvalida("Se agotó la numeración del año: revisá el próximo número.")
+    return fila.ultimo
+
+
+async def proximo_numero(session: AsyncSession, tipo: str, anio: int) -> int:
+    fila = await session.get(NumeradorModel, (tipo, anio))
+    return (fila.ultimo if fila else 0) + 1
+
+
+# --- Lectura del circuito de un pedido ---------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Sugerencia:
+    tipo: TipoRetencionModel
+    base: Decimal
+    acumulado_previo: Decimal
+    retenido_previo: Decimal
+    importe: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class FilaPago:
+    linea: LineaOrdenModel
+    factura: FacturaModel
+    cuit: str
+    pago: PagoModel | None
+    retenciones: list[RetencionModel]
+    sugeridas: list[Sugerencia]  # para pagar hoy, solo si el usuario puede pagar
+
+
+@dataclass(frozen=True, slots=True)
+class AccionesPago:
+    orden: bool = False
+    anular_orden: bool = False
+    intervencion: bool = False
+    pagar: bool = False
+    anular_pago: bool = False
+    recibo: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Circuito:
+    etapa: Etapa | None  # None mientras no haya compromiso
+    compromiso: CompromisoModel | None
+    lineas_compromiso: list[LineaCompromisoModel]
+    orden: OrdenPagoModel | None
+    anuladas: list[OrdenPagoModel]
+    intervenciones: list[IntervencionModel]
+    filas: list[FilaPago]
+    pagos_anulados: list[PagoModel]
+    acciones: AccionesPago
+    cuentas: list[CuentaModel] = field(default_factory=list)
+
+
+async def _compromiso(
+    session: AsyncSession, prev: PreventivaModel
+) -> tuple[CompromisoModel | None, list[LineaCompromisoModel]]:
+    comp = (
+        await session.execute(
+            select(CompromisoModel).where(CompromisoModel.preventiva_id == prev.id)
+        )
+    ).scalar_one_or_none()
+    if comp is None:
+        return None, []
+    lineas = list(
+        (
+            await session.execute(
+                select(LineaCompromisoModel)
+                .where(LineaCompromisoModel.compromiso_id == comp.id)
+                .order_by(LineaCompromisoModel.proveedor_nombre)
+            )
+        ).scalars()
+    )
+    return comp, lineas
+
+
+async def _ordenes(
+    session: AsyncSession, comp: CompromisoModel, para_actualizar: bool = False
+) -> tuple[OrdenPagoModel | None, list[OrdenPagoModel]]:
+    consulta = (
+        select(OrdenPagoModel)
+        .where(OrdenPagoModel.compromiso_id == comp.id)
+        .order_by(OrdenPagoModel.creada_en)
+    )
+    if para_actualizar:
+        consulta = consulta.with_for_update()
+    todas = list((await session.execute(consulta)).scalars())
+    vigente = next((o for o in todas if not o.anulada), None)
+    return vigente, [o for o in todas if o.anulada]
+
+
+async def _intervenciones(session: AsyncSession, orden: OrdenPagoModel) -> list[IntervencionModel]:
+    return list(
+        (
+            await session.execute(
+                select(IntervencionModel)
+                .where(
+                    IntervencionModel.orden_pago_id == orden.id,
+                    IntervencionModel.caracter == "concomitante",
+                )
+                .order_by(IntervencionModel.creada_en)
+            )
+        ).scalars()
+    )
+
+
+async def _lineas(
+    session: AsyncSession, orden: OrdenPagoModel
+) -> list[tuple[LineaOrdenModel, FacturaModel, str]]:
+    filas = (
+        await session.execute(
+            select(LineaOrdenModel, FacturaModel, ProveedorModel.cuit)
+            .join(FacturaModel, FacturaModel.id == LineaOrdenModel.factura_id)
+            .join(ProveedorModel, ProveedorModel.id == LineaOrdenModel.proveedor_id)
+            .where(LineaOrdenModel.orden_pago_id == orden.id)
+            .order_by(LineaOrdenModel.proveedor_nombre)
+        )
+    ).all()
+    return [(linea, fac, cuit) for linea, fac, cuit in filas]
+
+
+async def _pagos(session: AsyncSession, orden: OrdenPagoModel) -> list[PagoModel]:
+    return list(
+        (
+            await session.execute(
+                select(PagoModel)
+                .where(PagoModel.orden_pago_id == orden.id)
+                .order_by(PagoModel.creado_en)
+            )
+        ).scalars()
+    )
+
+
+async def _retenciones(session: AsyncSession, pagos: list[PagoModel]) -> list[RetencionModel]:
+    if not pagos:
+        return []
+    return list(
+        (
+            await session.execute(
+                select(RetencionModel)
+                .where(RetencionModel.pago_id.in_([p.id for p in pagos]))
+                .order_by(RetencionModel.tipo_nombre)
+            )
+        ).scalars()
+    )
+
+
+def _favorable(intervenciones: list[IntervencionModel]) -> bool:
+    return bool(intervenciones) and intervenciones[-1].resultado != ResultadoIntervencion.OBSERVADA
+
+
+def _etapa(
+    orden: OrdenPagoModel | None,
+    intervenciones: list[IntervencionModel],
+    vigentes: dict[uuid.UUID, PagoModel],
+    lineas: list[LineaOrdenModel],
+) -> Etapa:
+    return etapa_actual(
+        hay_orden=orden is not None,
+        intervencion_favorable=_favorable(intervenciones),
+        lineas=[
+            EstadoLinea(
+                pagada=linea.id in vigentes,
+                con_recibo=linea.id in vigentes and bool(vigentes[linea.id].recibo_numero),
+            )
+            for linea in lineas
+        ],
+    )
+
+
+async def tipos_activos(session: AsyncSession) -> list[TipoRetencionModel]:
+    return list(
+        (
+            await session.execute(
+                select(TipoRetencionModel)
+                .where(TipoRetencionModel.activa.is_(True))
+                .order_by(TipoRetencionModel.nombre)
+            )
+        ).scalars()
+    )
+
+
+async def _del_mes(
+    session: AsyncSession, proveedor: uuid.UUID, fecha: date
+) -> tuple[Decimal, dict[uuid.UUID, Decimal]]:
+    """Lo pagado al proveedor en el mes de `fecha` y lo retenido por cada retención."""
+    del_mes = (
+        PagoModel.proveedor_id == proveedor,
+        PagoModel.anulado.is_(False),
+        extract("year", PagoModel.fecha) == fecha.year,
+        extract("month", PagoModel.fecha) == fecha.month,
+    )
+    pagado = await session.scalar(
+        select(func.coalesce(func.sum(PagoModel.importe), 0)).where(*del_mes)
+    )
+    retenido = {
+        tipo: Decimal(total)
+        for tipo, total in (
+            await session.execute(
+                select(RetencionModel.tipo_id, func.sum(RetencionModel.importe))
+                .join(PagoModel, PagoModel.id == RetencionModel.pago_id)
+                .where(*del_mes)
+                .group_by(RetencionModel.tipo_id)
+            )
+        ).all()
+    }
+    return Decimal(pagado or 0), retenido
+
+
+async def sugerir(
+    session: AsyncSession,
+    proveedor: uuid.UUID,
+    fecha: date,
+    base: Decimal,
+    tipos: list[TipoRetencionModel],
+) -> list[Sugerencia]:
+    pagado, retenido = await _del_mes(session, proveedor, fecha)
+    salida = []
+    for t in tipos:
+        r = calcular_retencion(
+            base=base,
+            acumulado_previo=pagado,
+            retenido_previo=retenido.get(t.id, Decimal("0.00")),
+            alicuota=t.alicuota,
+            minimo=t.minimo_mensual,
+        )
+        salida.append(Sugerencia(t, base, r.acumulado_previo, r.retenido_previo, r.importe))
+    return salida
+
+
+async def circuito(session: AsyncSession, alcance: Alcance, id_pedido: uuid.UUID) -> Circuito:
+    """Lo que pasó después del compromiso. Controla que el usuario pueda ver el pedido."""
+    e = await _estado_gasto(session, alcance, id_pedido)
+    prev = e.preventiva
+    vacio = Circuito(None, None, [], None, [], [], [], [], AccionesPago())
+    if prev is None:
+        return vacio
+    comp, lineas_comp = await _compromiso(session, prev)
+    if comp is None:
+        return vacio
+    orden, anuladas = await _ordenes(session, comp)
+    a = await acceso(session, alcance)
+    oficina, actua = await expedientes.donde_esta(session, alcance, e.expediente.id)
+    inter: list[IntervencionModel] = []
+    filas: list[FilaPago] = []
+    pagos_anulados: list[PagoModel] = []
+    vigentes: dict[uuid.UUID, PagoModel] = {}
+    lineas: list[LineaOrdenModel] = []
+    rets: list[RetencionModel] = []
+    datos: list[tuple[LineaOrdenModel, FacturaModel, str]] = []
+    if orden is not None:
+        inter = await _intervenciones(session, orden)
+        pagos = await _pagos(session, orden)
+        vigentes = {p.linea_id: p for p in pagos if not p.anulado}
+        pagos_anulados = [p for p in pagos if p.anulado]
+        rets = await _retenciones(session, list(vigentes.values()))
+        datos = await _lineas(session, orden)
+        lineas = [linea for linea, _, _ in datos]
+    etapa = _etapa(orden, inter, vigentes, lineas)
+    en_tesoreria = actua and oficina == a.config.oficina_tesoreria
+    puede_pagar = en_tesoreria and etapa == Etapa.PAGO
+    cuentas: list[CuentaModel] = []
+    if orden is not None:
+        tipos = await tipos_activos(session) if puede_pagar else []
+        hoy = _hoy()
+        for linea, fac, cuit in datos:
+            pago = vigentes.get(linea.id)
+            sugeridas = (
+                await sugerir(session, linea.proveedor_id, hoy, linea.importe, tipos)
+                if puede_pagar and pago is None
+                else []
+            )
+            filas.append(
+                FilaPago(
+                    linea,
+                    fac,
+                    cuit,
+                    pago,
+                    [r for r in rets if pago is not None and r.pago_id == pago.id],
+                    sugeridas,
+                )
+            )
+        if puede_pagar:
+            cuentas = await cuentas_activas(session)
+    acciones = AccionesPago(
+        orden=actua and oficina == a.oficina_contaduria and etapa == Etapa.ORDEN,
+        anular_orden=actua
+        and oficina == a.oficina_contaduria
+        and orden is not None
+        and not vigentes,
+        intervencion=actua and oficina == a.oficina_auditoria and etapa == Etapa.INTERVENCION,
+        pagar=puede_pagar,
+        anular_pago=en_tesoreria and any(not p.recibo_numero for p in vigentes.values()),
+        recibo=en_tesoreria and any(not p.recibo_numero for p in vigentes.values()),
+    )
+    return Circuito(
+        etapa,
+        comp,
+        lineas_comp,
+        orden,
+        anuladas,
+        inter,
+        filas,
+        pagos_anulados,
+        acciones,
+        cuentas,
+    )
+
+
+async def _estado_gasto(
+    session: AsyncSession, alcance: Alcance, id_pedido: uuid.UUID
+) -> gasto.EstadoGasto:
+    try:
+        return await gasto.estado(session, alcance, id_pedido)
+    except gasto.NoExiste as exc:
+        raise NoExiste(str(exc)) from exc
+    except gasto.SinPermisoGasto as exc:
+        raise SinPermisoTesoreria(str(exc)) from exc
+
+
+async def cuentas_activas(session: AsyncSession) -> list[CuentaModel]:
+    return list(
+        (
+            await session.execute(
+                select(CuentaModel)
+                .where(CuentaModel.activa.is_(True))
+                .order_by(CuentaModel.banco, CuentaModel.numero)
+            )
+        ).scalars()
+    )
+
+
+# --- Pasos -------------------------------------------------------------------------------------
+
+
+@dataclass(slots=True)
+class _Contexto:
+    pedido: PedidoModel
+    expediente: ExpedienteModel
+    preventiva: PreventivaModel
+    decreto: DecretoModel
+    compromiso: CompromisoModel
+    lineas_compromiso: list[LineaCompromisoModel]
+    orden: OrdenPagoModel | None
+    intervenciones: list[IntervencionModel]
+    lineas: list[tuple[LineaOrdenModel, FacturaModel, str]]
+    pagos: list[PagoModel]
+
+    @property
+    def vigentes(self) -> dict[uuid.UUID, PagoModel]:
+        return {p.linea_id: p for p in self.pagos if not p.anulado}
+
+    @property
+    def etapa(self) -> Etapa:
+        return _etapa(self.orden, self.intervenciones, self.vigentes, [x[0] for x in self.lineas])
+
+
+async def _tomar(
+    session: AsyncSession, alcance: Alcance, id_pedido: uuid.UUID, oficina: str, quien: str
+) -> _Contexto:
+    """Bloquea pedido, expediente y orden de pago y exige que el expediente esté recibido en la
+    oficina del paso y que el usuario la integre. Exige el compromiso de gastos."""
+    _exigir_participa(alcance)
+    pedido = await session.get(PedidoModel, id_pedido, with_for_update=True, populate_existing=True)
+    if pedido is None:
+        raise NoExiste("El pedido no existe.")
+    try:
+        exp = await expedientes.tomar_en_oficina(session, alcance, pedido.expediente_id)
+    except expedientes.NoExiste as exc:
+        raise NoExiste(str(exc)) from exc
+    except SinPermisoExpediente as exc:
+        raise SinPermisoTesoreria(f"Esto lo hace {quien} con el expediente en su oficina.") from exc
+    except ExpedienteInvalido as exc:
+        raise TesoreriaInvalida(str(exc)) from exc
+    if exp.oficina_actual != oficina:
+        raise SinPermisoTesoreria(f"Esto lo hace {quien} con el expediente en su oficina.")
+    prev = (
+        await session.execute(
+            select(PreventivaModel).where(
+                PreventivaModel.pedido_id == pedido.id, PreventivaModel.anulada.is_(False)
+            )
+        )
+    ).scalar_one_or_none()
+    comp, lineas_comp = (None, []) if prev is None else await _compromiso(session, prev)
+    if prev is None or comp is None:
+        raise TesoreriaInvalida(
+            "Todavía no corresponde este paso: falta el compromiso de gastos (Contaduría)."
+        )
+    dec = (
+        await session.execute(select(DecretoModel).where(DecretoModel.preventiva_id == prev.id))
+    ).scalar_one()
+    orden, _ = await _ordenes(session, comp, para_actualizar=True)
+    inter = await _intervenciones(session, orden) if orden else []
+    lineas = await _lineas(session, orden) if orden else []
+    pagos = await _pagos(session, orden) if orden else []
+    return _Contexto(pedido, exp, prev, dec, comp, lineas_comp, orden, inter, lineas, pagos)
+
+
+def _anotar(
+    session: AsyncSession,
+    alcance: Alcance,
+    exp: ExpedienteModel,
+    contenido: str,
+    fojas: int,
+    minimo: int = 1,
+) -> None:
+    try:
+        gasto._anotar(session, alcance, exp, contenido, fojas, minimo)
+    except GastoInvalido as exc:
+        raise TesoreriaInvalida(str(exc)) from exc
+
+
+def _exigir_etapa(actual: Etapa, esperada: Etapa) -> None:
+    if actual != esperada:
+        raise TesoreriaInvalida(
+            f"Todavía no corresponde este paso: {ETIQUETA_ETAPA[actual].lower()}."
+        )
+
+
+def _ref_orden(o: OrdenPagoModel) -> str:
+    return f"orden de pago n.º {o.numero}/{o.anio} por {formatear_pesos(o.importe)}"
+
+
+async def emitir_orden(
+    session: AsyncSession,
+    alcance: Alcance,
+    id_pedido: uuid.UUID,
+    *,
+    medios: dict[uuid.UUID, str],
+    vencimiento: date | None,
+    fojas: int,
+) -> OrdenPagoModel:
+    g = await gasto.configuracion(session)
+    ctx = await _tomar(session, alcance, id_pedido, g.oficina_contaduria, "Contaduría")
+    _exigir_etapa(ctx.etapa, Etapa.ORDEN)
+    hoy = _hoy()
+    if vencimiento is not None and vencimiento < hoy:
+        raise TesoreriaInvalida("La fecha de vencimiento de la obligación no puede ser pasada.")
+    facturas = {
+        f.id: f
+        for f in (
+            await session.execute(
+                select(FacturaModel).where(
+                    FacturaModel.id.in_([lc.factura_id for lc in ctx.lineas_compromiso])
+                )
+            )
+        ).scalars()
+    }
+    cuits = {
+        p.id: p.cuit
+        for p in (
+            await session.execute(
+                select(ProveedorModel).where(
+                    ProveedorModel.id.in_([f.proveedor_id for f in facturas.values()])
+                )
+            )
+        ).scalars()
+    }
+    elegidos: dict[uuid.UUID, Medio] = {}
+    for lc in ctx.lineas_compromiso:
+        if lc.factura_id not in medios:
+            raise TesoreriaInvalida(f"Elegí el medio de pago de {lc.proveedor_nombre}.")
+        elegidos[lc.factura_id] = leer_medio(medios[lc.factura_id])
+    total = sum((lc.importe for lc in ctx.lineas_compromiso), Decimal("0.00"))
+    if total != ctx.compromiso.importe:
+        raise TesoreriaInvalida("El compromiso no cuadra con sus renglones: avisá a sistemas.")
+    numero = await siguiente_numero(session, "orden_pago", hoy.year)
+    e = ctx.expediente
+    renglones = []
+    for lc in ctx.lineas_compromiso:
+        f = facturas[lc.factura_id]
+        renglones.append(
+            f"{lc.proveedor_nombre} (CUIT {formatear_cuit(cuits.get(f.proveedor_id, ''))}, "
+            f"{comprobante(f.tipo, f.punto_venta, f.numero)}): {formatear_pesos(lc.importe)}, "
+            f"{ETIQUETA_MEDIO[elegidos[lc.factura_id]].lower()}"
+        )
+    detalle = "\n".join(renglones)
+    cuerpo = (
+        f"Afectación presupuestaria: orden de pago n.º {numero}/{hoy.year} del "
+        f"{formatear_fecha(hoy)}. Expediente {identificacion(e.numero, e.letra, e.anio)}, "
+        f"preventiva n.º {ctx.preventiva.numero}/{ctx.preventiva.anio}, compromiso n.º "
+        f"{ctx.compromiso.numero}/{ctx.compromiso.anio}.\n"
+        f"Por intermedio de Tesorería, páguese a los beneficiarios la cantidad de pesos "
+        f"{pesos_en_letras(total)} ({formatear_pesos(total)}), de conformidad con lo dispuesto "
+        f"por el decreto n.º {ctx.decreto.numero}/{ctx.decreto.anio}. El gasto se imputa a las "
+        f"partidas presupuestarias que figuran en el expediente."
+        + (
+            f" Fecha de vencimiento de la obligación: {formatear_fecha(vencimiento)}."
+            if vencimiento
+            else ""
+        )
+        + f"\n{detalle}"
+    )
+    orden = OrdenPagoModel(
+        id=uuid.uuid4(),
+        anio=hoy.year,
+        numero=numero,
+        fecha=hoy,
+        vencimiento=vencimiento,
+        expediente_id=e.id,
+        preventiva_id=ctx.preventiva.id,
+        compromiso_id=ctx.compromiso.id,
+        importe=total,
+        texto=cuerpo[:LARGO_TEXTO],
+        anulada=False,
+        motivo_anulacion="",
+        creada_por=_firma(alcance.actor),
+        creada_en=ahora_utc(),
+    )
+    session.add(orden)
+    await session.flush()
+    for lc in ctx.lineas_compromiso:
+        fac = facturas[lc.factura_id]
+        session.add(
+            LineaOrdenModel(
+                id=uuid.uuid4(),
+                orden_pago_id=orden.id,
+                factura_id=fac.id,
+                proveedor_id=fac.proveedor_id,
+                proveedor_nombre=lc.proveedor_nombre,
+                medio=elegidos[lc.factura_id].value,
+                importe=lc.importe,
+            )
+        )
+    _anotar(session, alcance, e, cuerpo, fojas)
+    _evento(
+        session,
+        alcance.actor,
+        "tesoreria.orden_pago",
+        "orden_pago",
+        str(orden.id),
+        {
+            "numero": f"{numero}/{hoy.year}",
+            "compromiso": str(ctx.compromiso.id),
+            "importe": str(total),
+        },
+    )
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise Repetido("El compromiso ya tiene una orden de pago vigente.") from exc
+    return orden
+
+
+async def anular_orden(
+    session: AsyncSession, alcance: Alcance, id_pedido: uuid.UUID, *, motivo: str
+) -> OrdenPagoModel:
+    g = await gasto.configuracion(session)
+    ctx = await _tomar(session, alcance, id_pedido, g.oficina_contaduria, "Contaduría")
+    orden = ctx.orden
+    if orden is None:
+        raise TesoreriaInvalida("El expediente no tiene una orden de pago vigente.")
+    if ctx.vigentes:
+        raise TesoreriaInvalida(
+            "Tesorería ya pagó parte de la orden: primero tiene que anular esos pagos."
+        )
+    try:
+        m = validar_motivo(motivo)
+    except GastoInvalido as exc:
+        raise TesoreriaInvalida(str(exc)) from exc
+    orden.anulada = True
+    orden.motivo_anulacion = m
+    orden.anulada_por = _firma(alcance.actor)
+    orden.anulada_en = ahora_utc()
+    _anotar(
+        session,
+        alcance,
+        ctx.expediente,
+        f"Se anula la {_ref_orden(orden)}. Motivo: {m}",
+        0,
+        minimo=0,
+    )
+    _evento(
+        session,
+        alcance.actor,
+        "tesoreria.orden_pago.anulada",
+        "orden_pago",
+        str(orden.id),
+        {"numero": f"{orden.numero}/{orden.anio}", "motivo": m},
+    )
+    await session.commit()
+    return orden
+
+
+async def intervenir(
+    session: AsyncSession,
+    alcance: Alcance,
+    id_pedido: uuid.UUID,
+    *,
+    resultado: str,
+    observaciones: str,
+    fojas: int,
+) -> IntervencionModel:
+    g = await gasto.configuracion(session)
+    ctx = await _tomar(session, alcance, id_pedido, g.oficina_auditoria, "Auditoría")
+    _exigir_etapa(ctx.etapa, Etapa.INTERVENCION)
+    orden = ctx.orden
+    assert orden is not None
+    try:
+        res = ResultadoIntervencion(resultado)
+    except ValueError as exc:
+        raise TesoreriaInvalida("Elegí el dictamen de la intervención.") from exc
+    obs = (observaciones or "").strip()
+    try:
+        if res != ResultadoIntervencion.FAVORABLE:
+            obs = validar_texto(obs, "las observaciones", MINIMO_MOTIVO)
+        elif len(obs) > LARGO_TEXTO:
+            raise TesoreriaInvalida(
+                f"Las observaciones no pueden superar {LARGO_TEXTO} caracteres."
+            )
+        hoy = _hoy()
+        # Misma numeración que la intervención preventiva (en el expediente: 7301 y 7550).
+        numero = await gasto._siguiente_numero(session, "intervencion", hoy.year)
+    except GastoInvalido as exc:
+        raise TesoreriaInvalida(str(exc)) from exc
+    inter = IntervencionModel(
+        id=uuid.uuid4(),
+        anio=hoy.year,
+        numero=numero,
+        caracter="concomitante",
+        fecha=hoy,
+        preventiva_id=ctx.preventiva.id,
+        orden_pago_id=orden.id,
+        resultado=res.value,
+        observaciones=obs,
+        creada_por=_firma(alcance.actor),
+        creada_en=ahora_utc(),
+    )
+    session.add(inter)
+    _anotar(
+        session,
+        alcance,
+        ctx.expediente,
+        f"Auditoría Municipal: intervención n.º {numero} del {formatear_fecha(hoy)}, de carácter "
+        f"concomitante, sobre la {_ref_orden(orden)}. Dictamen: {ETIQUETA_RESULTADO[res]}."
+        + (f"\nObservaciones: {obs}" if obs else ""),
+        fojas,
+    )
+    _evento(
+        session,
+        alcance.actor,
+        "tesoreria.intervencion",
+        "intervencion",
+        str(inter.id),
+        {"numero": f"{numero}/{hoy.year}", "orden_pago": str(orden.id), "resultado": res.value},
+    )
+    await session.commit()
+    return inter
+
+
+async def _bloquear_proveedor(session: AsyncSession, proveedor: uuid.UUID) -> None:
+    """Dos pagos al mismo proveedor a la vez no pueden calcular el acumulado del mes con el
+    mismo dato."""
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext(:clave))"),
+        {"clave": f"tesoreria.proveedor.{proveedor}"},
+    )
+
+
+def _linea(ctx: _Contexto, id_linea: uuid.UUID) -> tuple[LineaOrdenModel, FacturaModel, str]:
+    for x in ctx.lineas:
+        if x[0].id == id_linea:
+            return x
+    raise TesoreriaInvalida("Elegí uno de los beneficiarios de la orden de pago.")
+
+
+async def registrar_pago(
+    session: AsyncSession,
+    alcance: Alcance,
+    id_pedido: uuid.UUID,
+    *,
+    id_linea: uuid.UUID,
+    fecha: date,
+    medio: str,
+    id_cuenta: uuid.UUID,
+    comprobante_pago: str,
+    retenciones: dict[uuid.UUID, str],
+    motivo_ajuste: str,
+    fojas: int,
+) -> PagoModel:
+    cfg = await configuracion(session)
+    ctx = await _tomar(session, alcance, id_pedido, cfg.oficina_tesoreria, "Tesorería")
+    _exigir_etapa(ctx.etapa, Etapa.PAGO)
+    orden = ctx.orden
+    assert orden is not None
+    linea, fac, cuit = _linea(ctx, id_linea)
+    if linea.id in ctx.vigentes:
+        raise TesoreriaInvalida(
+            f"Ya está el pago a {linea.proveedor_nombre}: si hay un error, anulalo primero."
+        )
+    if fecha > _hoy():
+        raise TesoreriaInvalida("La fecha del pago no puede ser posterior a hoy.")
+    if fecha < orden.fecha:
+        raise TesoreriaInvalida(
+            f"La fecha del pago no puede ser anterior a la orden ({formatear_fecha(orden.fecha)})."
+        )
+    m = leer_medio(medio)
+    nro = validar_comprobante(comprobante_pago, m)
+    cuenta = await session.get(CuentaModel, id_cuenta)
+    if cuenta is None or not cuenta.activa:
+        raise TesoreriaInvalida("Elegí la cuenta del municipio desde la que se paga.")
+    tipos = await tipos_activos(session)
+    conocidos = {t.id for t in tipos}
+    if any(t not in conocidos for t in retenciones):
+        raise TesoreriaInvalida("Una de las retenciones ya no está activa: recargá la página.")
+    await _bloquear_proveedor(session, linea.proveedor_id)
+    sugeridas = await sugerir(session, linea.proveedor_id, fecha, linea.importe, tipos)
+    finales: list[tuple[Sugerencia, Decimal]] = []
+    ajustada = False
+    for s in sugeridas:
+        valor = retenciones.get(s.tipo.id)
+        monto = s.importe if valor is None else leer_monto(valor, f"la retención {s.tipo.nombre}")
+        ajustada = ajustada or monto != s.importe
+        finales.append((s, monto))
+    motivo = (motivo_ajuste or "").strip()
+    if ajustada:
+        try:
+            motivo = validar_motivo(motivo)
+        except GastoInvalido as exc:
+            raise TesoreriaInvalida(
+                "Cambiaste el importe de una retención: escribí el motivo (por ejemplo, "
+                "certificado de exclusión)."
+            ) from exc
+    total_ret = sum((monto for _, monto in finales), Decimal("0.00"))
+    neto = exigir_neto(linea.importe, total_ret)
+    pago = PagoModel(
+        id=uuid.uuid4(),
+        linea_id=linea.id,
+        orden_pago_id=orden.id,
+        proveedor_id=linea.proveedor_id,
+        fecha=fecha,
+        medio=m.value,
+        cuenta_id=cuenta.id,
+        comprobante=nro,
+        importe=linea.importe,
+        retenciones=total_ret,
+        neto=neto,
+        recibo_numero="",
+        anulado=False,
+        motivo_anulacion="",
+        creado_por=_firma(alcance.actor),
+        creado_en=ahora_utc(),
+    )
+    session.add(pago)
+    await session.flush()
+    detalle_ret = []
+    for s, monto in finales:
+        cert = await siguiente_numero(session, "certificado", fecha.year) if monto > 0 else None
+        session.add(
+            RetencionModel(
+                id=uuid.uuid4(),
+                pago_id=pago.id,
+                tipo_id=s.tipo.id,
+                tipo_nombre=s.tipo.nombre,
+                organismo=s.tipo.organismo,
+                alicuota=s.tipo.alicuota,
+                minimo_mensual=s.tipo.minimo_mensual,
+                base=s.base,
+                acumulado_previo=s.acumulado_previo,
+                retenido_previo=s.retenido_previo,
+                calculado=s.importe,
+                importe=monto,
+                motivo_ajuste=motivo if monto != s.importe else "",
+                anio=fecha.year,
+                certificado=cert,
+            )
+        )
+        if monto > 0 and cert is not None:
+            detalle_ret.append(
+                f"{s.tipo.nombre}: {formatear_pesos(monto)} "
+                f"(certificado n.º {numero_certificado(fecha.year, cert)})"
+            )
+        elif s.importe > 0:
+            detalle_ret.append(f"{s.tipo.nombre}: sin retención")
+    medio_txt = f"cheque n.º {nro}" if m == Medio.CHEQUE else f"transferencia n.º {nro}"
+    cuerpo = (
+        f"Tesorería: pago a {linea.proveedor_nombre} (CUIT {formatear_cuit(cuit)}) del "
+        f"{formatear_fecha(fecha)} por la {_ref_orden(orden)}, "
+        f"{comprobante(fac.tipo, fac.punto_venta, fac.numero)}. Importe "
+        f"{formatear_pesos(linea.importe)}; retenciones {formatear_pesos(total_ret)}; neto "
+        f"pagado {formatear_pesos(neto)} con {medio_txt} de la cuenta {cuenta.banco} "
+        f"n.º {cuenta.numero}."
+        + (f"\nRetenciones: {'; '.join(detalle_ret)}." if detalle_ret else "")
+        + (f"\nMotivo del ajuste de retenciones: {motivo}" if ajustada else "")
+    )
+    _anotar(session, alcance, ctx.expediente, cuerpo, fojas)
+    _evento(
+        session,
+        alcance.actor,
+        "tesoreria.pago",
+        "pago",
+        str(pago.id),
+        {
+            "orden_pago": str(orden.id),
+            "proveedor": str(linea.proveedor_id),
+            "importe": str(linea.importe),
+            "retenciones": str(total_ret),
+            "neto": str(neto),
+            "medio": m.value,
+        },
+    )
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise Repetido(f"Ya está el pago a {linea.proveedor_nombre}.") from exc
+    return pago
+
+
+async def _pago_vigente(ctx: _Contexto, id_pago: uuid.UUID) -> PagoModel:
+    for p in ctx.pagos:
+        if p.id == id_pago and not p.anulado:
+            return p
+    raise NoExiste("El pago no existe o ya está anulado.")
+
+
+async def anular_pago(
+    session: AsyncSession,
+    alcance: Alcance,
+    id_pedido: uuid.UUID,
+    *,
+    id_pago: uuid.UUID,
+    motivo: str,
+) -> PagoModel:
+    cfg = await configuracion(session)
+    ctx = await _tomar(session, alcance, id_pedido, cfg.oficina_tesoreria, "Tesorería")
+    pago = await _pago_vigente(ctx, id_pago)
+    if pago.recibo_numero:
+        raise TesoreriaInvalida("El pago ya tiene el recibo del proveedor: no se puede anular.")
+    try:
+        m = validar_motivo(motivo)
+    except GastoInvalido as exc:
+        raise TesoreriaInvalida(str(exc)) from exc
+    linea = next(x[0] for x in ctx.lineas if x[0].id == pago.linea_id)
+    pago.anulado = True
+    pago.motivo_anulacion = m
+    pago.anulado_por = _firma(alcance.actor)
+    pago.anulado_en = ahora_utc()
+    _anotar(
+        session,
+        alcance,
+        ctx.expediente,
+        f"Tesorería: se anula el pago a {linea.proveedor_nombre} del "
+        f"{formatear_fecha(pago.fecha)} ({pago.medio} n.º {pago.comprobante}) y sus "
+        f"certificados de retención. Motivo: {m}",
+        0,
+        minimo=0,
+    )
+    _evento(
+        session,
+        alcance.actor,
+        "tesoreria.pago.anulado",
+        "pago",
+        str(pago.id),
+        {"motivo": m},
+    )
+    await session.commit()
+    return pago
+
+
+async def registrar_recibo(
+    session: AsyncSession,
+    alcance: Alcance,
+    id_pedido: uuid.UUID,
+    *,
+    id_pago: uuid.UUID,
+    numero: str,
+    fecha: date,
+    fojas: int,
+) -> PagoModel:
+    cfg = await configuracion(session)
+    ctx = await _tomar(session, alcance, id_pedido, cfg.oficina_tesoreria, "Tesorería")
+    pago = await _pago_vigente(ctx, id_pago)
+    if pago.recibo_numero:
+        raise TesoreriaInvalida("Ese pago ya tiene su recibo.")
+    nro = validar_recibo(numero)
+    if fecha > _hoy():
+        raise TesoreriaInvalida("La fecha del recibo no puede ser posterior a hoy.")
+    if fecha < pago.fecha:
+        raise TesoreriaInvalida(
+            f"La fecha del recibo no puede ser anterior al pago ({formatear_fecha(pago.fecha)})."
+        )
+    linea = next(x[0] for x in ctx.lineas if x[0].id == pago.linea_id)
+    pago.recibo_numero = nro
+    pago.recibo_fecha = fecha
+    pago.recibo_por = _firma(alcance.actor)
+    pago.recibo_en = ahora_utc()
+    quedan = [
+        x[0].proveedor_nombre
+        for x in ctx.lineas
+        if x[0].id != linea.id
+        and (x[0].id not in ctx.vigentes or not ctx.vigentes[x[0].id].recibo_numero)
+    ]
+    _anotar(
+        session,
+        alcance,
+        ctx.expediente,
+        f"Tesorería: recibo n.º {nro} del {formatear_fecha(fecha)} de {linea.proveedor_nombre} "
+        f"por el pago de {formatear_pesos(pago.importe)}."
+        + (
+            "" if quedan else f" Con este recibo queda cumplida la {_ref_orden(ctx.orden)}."  # type: ignore[arg-type]
+        ),
+        fojas,
+    )
+    _evento(
+        session,
+        alcance.actor,
+        "tesoreria.recibo",
+        "pago",
+        str(pago.id),
+        {"recibo": nro},
+    )
+    await session.commit()
+    return pago
+
+
+# --- Listados ----------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class FilaOrden:
+    orden: OrdenPagoModel
+    expediente: ExpedienteModel
+    pedido_id: uuid.UUID
+    etapa: Etapa | None  # None si está anulada
+
+
+async def listar_ordenes(
+    session: AsyncSession, alcance: Alcance, *, anio: int, limite: int = 300
+) -> list[FilaOrden]:
+    _exigir_participa(alcance)
+    consulta = (
+        select(OrdenPagoModel, ExpedienteModel, PreventivaModel.pedido_id)
+        .join(ExpedienteModel, ExpedienteModel.id == OrdenPagoModel.expediente_id)
+        .join(PreventivaModel, PreventivaModel.id == OrdenPagoModel.preventiva_id)
+        .where(OrdenPagoModel.anio == anio)
+        .order_by(OrdenPagoModel.numero.desc())
+        .limit(limite)
+    )
+    condicion = expedientes.condicion_visibles(alcance)
+    if condicion is not None:
+        consulta = consulta.where(condicion)
+    salida = []
+    for orden, exp, pedido_id in (await session.execute(consulta)).all():
+        etapa = None
+        if not orden.anulada:
+            inter = await _intervenciones(session, orden)
+            pagos = await _pagos(session, orden)
+            lineas = [x[0] for x in await _lineas(session, orden)]
+            etapa = _etapa(orden, inter, {p.linea_id: p for p in pagos if not p.anulado}, lineas)
+        salida.append(FilaOrden(orden, exp, pedido_id, etapa))
+    return salida
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentoOrden:
+    """La orden de pago para imprimir y firmar."""
+
+    orden: OrdenPagoModel
+    expediente: ExpedienteModel
+    pedido_id: uuid.UUID
+    preventiva: PreventivaModel
+    compromiso: CompromisoModel
+    decreto: DecretoModel
+    lineas: list[tuple[LineaOrdenModel, FacturaModel, str]]
+    letras: str
+
+
+async def documento_orden(
+    session: AsyncSession, alcance: Alcance, id_orden: uuid.UUID
+) -> DocumentoOrden:
+    _exigir_participa(alcance)
+    orden = await session.get(OrdenPagoModel, id_orden)
+    if orden is None:
+        raise NoExiste("La orden de pago no existe.")
+    try:
+        await expedientes.exigir_visible(session, alcance, orden.expediente_id)
+    except expedientes.NoExiste as exc:
+        raise NoExiste(
+            "La orden de pago no existe o su expediente no pasó por tu oficina."
+        ) from exc
+    exp = await session.get(ExpedienteModel, orden.expediente_id)
+    prev = await session.get(PreventivaModel, orden.preventiva_id)
+    comp = await session.get(CompromisoModel, orden.compromiso_id)
+    assert exp is not None and prev is not None and comp is not None
+    dec = (
+        await session.execute(select(DecretoModel).where(DecretoModel.preventiva_id == prev.id))
+    ).scalar_one()
+    return DocumentoOrden(
+        orden,
+        exp,
+        prev.pedido_id,
+        prev,
+        comp,
+        dec,
+        await _lineas(session, orden),
+        pesos_en_letras(orden.importe),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class FilaRetencion:
+    retencion: RetencionModel
+    pago: PagoModel
+    proveedor_nombre: str
+    cuit: str
+    orden: OrdenPagoModel
+    expediente: ExpedienteModel
+
+
+def _exigir_administra(a: AccesoTesoreria, que: str) -> None:
+    if not a.administra:
+        raise SinPermisoTesoreria(f"{que} lo ve Tesorería o un administrador.")
+
+
+async def retenciones_practicadas(
+    session: AsyncSession, alcance: Alcance, *, anio: int, mes: int
+) -> list[FilaRetencion]:
+    """Retenciones con certificado del mes (pagos vigentes): base de la declaración jurada."""
+    a = await acceso(session, alcance)
+    _exigir_administra(a, "El listado de retenciones")
+    if not 1 <= mes <= 12:
+        raise TesoreriaInvalida("Mes no válido.")
+    filas = (
+        await session.execute(
+            select(
+                RetencionModel,
+                PagoModel,
+                LineaOrdenModel.proveedor_nombre,
+                ProveedorModel.cuit,
+                OrdenPagoModel,
+                ExpedienteModel,
+            )
+            .join(PagoModel, PagoModel.id == RetencionModel.pago_id)
+            .join(LineaOrdenModel, LineaOrdenModel.id == PagoModel.linea_id)
+            .join(ProveedorModel, ProveedorModel.id == PagoModel.proveedor_id)
+            .join(OrdenPagoModel, OrdenPagoModel.id == PagoModel.orden_pago_id)
+            .join(ExpedienteModel, ExpedienteModel.id == OrdenPagoModel.expediente_id)
+            .where(
+                PagoModel.anulado.is_(False),
+                RetencionModel.importe > 0,
+                extract("year", PagoModel.fecha) == anio,
+                extract("month", PagoModel.fecha) == mes,
+            )
+            .order_by(RetencionModel.tipo_nombre, RetencionModel.certificado)
+        )
+    ).all()
+    return [FilaRetencion(r, p, n, c, o, e) for r, p, n, c, o, e in filas]
+
+
+async def certificado(
+    session: AsyncSession, alcance: Alcance, id_retencion: uuid.UUID
+) -> tuple[FilaRetencion, ConfiguracionModel, FacturaModel]:
+    a = await acceso(session, alcance)
+    _exigir_administra(a, "El certificado de retención")
+    fila = (
+        await session.execute(
+            select(
+                RetencionModel,
+                PagoModel,
+                LineaOrdenModel.proveedor_nombre,
+                ProveedorModel.cuit,
+                OrdenPagoModel,
+                ExpedienteModel,
+                FacturaModel,
+            )
+            .join(PagoModel, PagoModel.id == RetencionModel.pago_id)
+            .join(LineaOrdenModel, LineaOrdenModel.id == PagoModel.linea_id)
+            .join(FacturaModel, FacturaModel.id == LineaOrdenModel.factura_id)
+            .join(ProveedorModel, ProveedorModel.id == PagoModel.proveedor_id)
+            .join(OrdenPagoModel, OrdenPagoModel.id == PagoModel.orden_pago_id)
+            .join(ExpedienteModel, ExpedienteModel.id == OrdenPagoModel.expediente_id)
+            .where(RetencionModel.id == id_retencion, RetencionModel.certificado.is_not(None))
+        )
+    ).one_or_none()
+    if fila is None:
+        raise NoExiste("El certificado no existe.")
+    r, p, n, c, o, e, f = fila
+    return FilaRetencion(r, p, n, c, o, e), a.config, f
+
+
+__all__ = [
+    "AccesoTesoreria",
+    "Circuito",
+    "FilaPago",
+    "NoExiste",
+    "Repetido",
+    "SinPermisoTesoreria",
+    "Sugerencia",
+]

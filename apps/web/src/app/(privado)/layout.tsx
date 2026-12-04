@@ -34,7 +34,7 @@ export default async function LayoutPrivado({ children }: { children: React.Reac
   const menu = menuPara(sesion.permisos);
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="border-b border-borde bg-white">
+      <header className="border-b border-borde bg-white print:hidden">
         <div className="flex items-center justify-between gap-3 px-4 py-3">
           <div className="flex items-center gap-3">
             <MenuMovil items={menu} />
@@ -54,7 +54,7 @@ export default async function LayoutPrivado({ children }: { children: React.Reac
       </header>
       <div className="flex flex-1">
         <MenuEscritorio items={menu} />
-        <main className="min-w-0 flex-1 p-4 sm:p-6">{children}</main>
+        <main className="min-w-0 flex-1 p-4 sm:p-6 print:p-0">{children}</main>
       </div>
     </div>
   );

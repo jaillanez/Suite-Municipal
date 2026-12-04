@@ -1,6 +1,6 @@
 # Estado de lo implementado
 
-Actualizado: 01/12/2026 (registro de proveedores, contabilidad, presupuesto, expedientes y compras: 02/12/2026; autorización del gasto, recepción y compromiso: 03/12/2026).
+Actualizado: 01/12/2026 (registro de proveedores, contabilidad, presupuesto, expedientes y compras: 02/12/2026; autorización del gasto, recepción y compromiso: 03/12/2026; orden de pago y tesorería: 04/12/2026).
 
 | Pieza | Estado |
 | --- | --- |
@@ -60,4 +60,14 @@ Actualizado: 01/12/2026 (registro de proveedores, contabilidad, presupuesto, exp
 | Gasto: remito conformado por proveedor (Suministro), factura (Compras, por lo autorizado en el decreto) y compromiso de gastos con numeración propia (Contaduría) | Implementado y probado contra PostgreSQL y de punta a punta |
 | Gasto: anulación de remito y factura con motivo antes del compromiso | Implementado y probado contra PostgreSQL |
 | Compras: norma 3322/2022 (montos por tipo de compra) | Pendiente: no está publicada en internet; se busca en el Boletín Oficial de San Juan (las ordenanzas 3305 a 3315 salieron en febrero de 2023) |
-| Módulos funcionales siguientes | Pendientes, según el orden de etapas (sigue orden de pago y tesorería; la compulsa inversa queda para después del circuito de compra) |
+| Tesorería: orden de pago desde el compromiso (Contaduría), con numeración propia que sigue la actual (por ejemplo, 4487), importe en letras, cheque o transferencia por beneficiario y vencimiento | Implementado y probado contra PostgreSQL y de punta a punta |
+| Tesorería: orden de pago imprimible para firmar (Contador, Secretario de Hacienda, Intendente) | Implementado y probado de punta a punta; la firma es en papel |
+| Tesorería: intervención concomitante de Auditoría sobre la orden de pago (misma numeración que la preventiva) | Implementado y probado contra PostgreSQL y de punta a punta |
+| Tesorería: pago por beneficiario con retenciones sugeridas según lo pagado en el mes, ajuste con motivo, neto, certificado de retención numerado y recibo del proveedor | Implementado y probado contra PostgreSQL y de punta a punta |
+| Tesorería: anulación de la orden (sin pagos) y del pago (antes del recibo), con motivo | Implementado y probado contra PostgreSQL |
+| Tesorería: listado de órdenes, retenciones del mes y configuración (cuentas del municipio, tipos de retención, CUIT de agente, numeración) | Implementado y probado de punta a punta |
+| Tesorería: alícuotas y mínimos reales de cada retención (Ingresos Brutos, Ganancias y las demás provinciales) | Pendiente: los carga Tesorería en **Tesorería → Configuración**; no se inventaron |
+| Tesorería: base de la retención de Ganancias neta de IVA | Pendiente de definir; hoy la base es el total de la factura |
+| Tesorería: «pagado» de la partida en la ejecución presupuestaria | Pendiente; hoy el pago no modifica la ejecución |
+| Bancos, caja y conciliaciones bancarias | Pendientes (siguiente etapa) |
+| Módulos funcionales siguientes | Pendientes, según el orden de etapas (siguen bancos, caja y conciliaciones; la compulsa inversa queda para después del circuito de compra) |

@@ -239,3 +239,26 @@ Etapa 9, después del decreto. Código en `modules/gasto` (`domain/recepcion.py`
   proveedores y que las facturas sumen la preventiva. Con el compromiso no se anulan más remitos ni
   facturas y el expediente queda listo para la orden de pago (etapa 10).
 
+## Tesorería: orden de pago, intervención concomitante y pago
+
+Etapas 10 y 11 del circuito, después del compromiso. Código en `modules/tesoreria`; pantallas en
+`app/(privado)/tesoreria` y la sección «Orden de pago y pago» del pedido. Migración `0011_tesoreria`.
+
+- Esquema `tesoreria`: `configuracion` (oficina de Tesorería, por defecto `TES`; CUIT e inscripción
+  del municipio como agente de retención), `numerador` (orden de pago y certificado, por año),
+  `cuenta` (cuentas del municipio), `tipo_retencion` (alícuota y mínimo mensual configurables),
+  `orden_pago` y `linea_orden` (una por factura del compromiso, con cheque o transferencia),
+  `pago` (uno vigente por línea; neto = importe − retenciones, controlado en la base) y `retencion`
+  (copia los parámetros del tipo al momento del pago; certificado numerado si el importe es mayor a
+  cero).
+- La intervención concomitante usa la tabla `gasto.intervencion` con `caracter = 'concomitante'` y
+  `orden_pago_id`, y la misma numeración que la preventiva.
+- **Quién**: Contaduría emite y anula la orden; Auditoría interviene; Tesorería paga, anula pagos y
+  agrega recibos. Siempre con el expediente recibido en su oficina y como actuación foliada.
+- **Retención sugerida**: (lo pagado al proveedor en el mes, incluido este pago, − mínimo) ×
+  alícuota − lo ya retenido en el mes, entre 0 y el importe del pago. Se calcula con un bloqueo por
+  proveedor (`pg_advisory_xact_lock`) para que dos pagos simultáneos no se pisen. Un importe distinto
+  del sugerido exige motivo y queda registrado.
+- El CUIT del agente no va al registro de eventos ni a los logs.
+- Pendiente: base neta de IVA para Ganancias, alícuotas reales y el «pagado» de la ejecución
+  presupuestaria.
