@@ -293,11 +293,29 @@ Bancos y Conciliaciones). Migraciones `0012_bancos` y `0013_caja`.
   que cada saldo sea el anterior más el importe (si no, no carga nada). El Excel se lee con la
   biblioteca estándar (ZIP + XML), sin dependencias nuevas, con límites de tamaño.
 - Sugerencias por el concepto del banco (`sugerir_tipo`, `transferencia_propia`): solo preseleccionan
-  el tipo en el formulario o avisan; Tesorería decide.
+  el tipo en el formulario o avisan; Tesorería decide. Transferencia propia: el detalle trae el CUIT
+  del municipio (`tesoreria.configuracion.cuit_agente`) y el concepto es de transferencia.
+- **Resumen en PDF del Banco San Juan** (`domain/pdf.py` y `domain/resumen_banco.py`): el texto se
+  saca con `pypdf` respetando columnas; se reconocen «Periodo del … al …», la cuenta, «SALDO DEL
+  PERIODO ANTERIOR», cada movimiento con su saldo (el signo sale de si el saldo sube o baja; si no
+  cierra, no se carga nada), la línea de detalle debajo y el saldo al cierre. Un PDF puede traer
+  varios resúmenes (quincenas): se toman los del período de la conciliación, encadenados, y sus
+  saldos tienen que coincidir con los de la conciliación. Límites: 20 MB, 400 hojas, sin cifrado.
+  Se aceptan renglones hasta la tolerancia de días antes del período (el banco pone el 30/09 en el
+  resumen de octubre).
+- **Libro banco del sistema anterior** (`domain/libro_anterior.py`, `servicio.importar_libro`,
+  migración `0016_libro_anterior`): Debe = ingreso, Haber = egreso; tipos «ingreso/egreso del libro
+  banco anterior» y origen `importado`. Lo ya importado (fecha, comprobante, sentido e importe) no se
+  repite; no entra nada antes del inicio del libro ni en un período conciliado.
+- Apareo con datos reales (`reglas.proponer_pares` y `proponer_grupos`): si hay varios candidatos,
+  desempata el nombre del proveedor (palabras en común entre el concepto del banco y el del libro);
+  primero arma grupos de pagos al mismo proveedor (hasta 12) que el banco debita juntos.
 - **Asientos propuestos** (`bancos/domain/asientos.py`, `application/contable.py`): las cuentas
   contables no están en el código. Salen de `bancos.vinculo_contable` (migración
   `0015_vinculos_contables`): una fila por clave `banco:<id>`, `tipo:<tipo>` o `retencion:<id>`
-  con una cuenta patrimonial imputable. Ingreso: Debe banco, Haber tipo; egreso: al revés; pago:
+  con una cuenta patrimonial imputable **o** una partida presupuestaria activa (migración
+  `0017_vinculos_partidas`, decidido el 04/12/2026 porque el municipio no tiene plan patrimonial; la
+  misma migración carga las 34 partidas de recursos de último nivel, sin importes). Ingreso: Debe banco, Haber tipo; egreso: al revés; pago:
   Debe «pago» por el bruto, Haber banco por el neto y cada retención; transferencia entre cuentas:
   Debe el banco que recibe, Haber el que manda (sale una vez, del lado que manda). Sin vínculo, la
   línea queda vacía y se avisa. No se guardan: no hay libro diario todavía. Vinculan Tesorería,

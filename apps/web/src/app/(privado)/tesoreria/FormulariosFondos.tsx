@@ -1,8 +1,8 @@
-'use client';
+"use client";
 
-import { useState } from 'react';
+import { useState } from "react";
 
-import { CLASE_CAMPO } from '@/components/Modal';
+import { CLASE_CAMPO } from "@/components/Modal";
 import {
   aCentavos,
   sumar,
@@ -14,12 +14,12 @@ import {
   type RenglonApi,
   type VinculosApi,
   porGrupo,
-} from '@/lib/bancos';
-import { fechaCalendario } from '@/lib/fechas';
-import { centavos } from '@/lib/gasto';
-import { aTexto, pesos } from '@/lib/presupuesto';
+} from "@/lib/bancos";
+import { fechaCalendario } from "@/lib/fechas";
+import { centavos } from "@/lib/gasto";
+import { aTexto, pesos } from "@/lib/presupuesto";
 
-import { Accion } from '../presupuesto/Accion';
+import { Accion } from "../presupuesto/Accion";
 import {
   abrirCaja,
   abrirLibro,
@@ -39,6 +39,7 @@ import {
   fijarRecibo,
   fijarTolerancia,
   guardarVinculos,
+  importarLibro,
   guardarCaja,
   guardarConcepto,
   importarRenglones,
@@ -47,10 +48,10 @@ import {
   registrarRenglon,
   transferir,
   vincular,
-} from './acciones-fondos';
+} from "./acciones-fondos";
 
-const ETIQUETA = 'mt-4 block text-sm font-medium';
-const AYUDA = 'mt-1 text-xs text-suave';
+const ETIQUETA = "mt-4 block text-sm font-medium";
+const AYUDA = "mt-1 text-xs text-suave";
 const OPCIONAL = <span className="font-normal text-suave">(opcional)</span>;
 
 function nombreCuenta(c: { banco: string; numero: string }): string {
@@ -93,8 +94,20 @@ function Campo({
   );
 }
 
-function Importe(props: { id: string; nombre?: string; etiqueta?: string; ayuda?: string; defaultValue?: string }) {
-  const { id, nombre = 'importe', etiqueta = 'Importe', ayuda, defaultValue } = props;
+function Importe(props: {
+  id: string;
+  nombre?: string;
+  etiqueta?: string;
+  ayuda?: string;
+  defaultValue?: string;
+}) {
+  const {
+    id,
+    nombre = "importe",
+    etiqueta = "Importe",
+    ayuda,
+    defaultValue,
+  } = props;
   return (
     <Campo
       id={id}
@@ -111,18 +124,24 @@ function Importe(props: { id: string; nombre?: string; etiqueta?: string; ayuda?
 
 // --- Bancos ------------------------------------------------------------------------------------
 
-export function AbrirLibro({ cuenta, hoy }: { cuenta: CuentaBancoApi; hoy: string }) {
+export function AbrirLibro({
+  cuenta,
+  hoy,
+}: {
+  cuenta: CuentaBancoApi;
+  hoy: string;
+}) {
   const k = cuenta.id;
   return (
     <Accion
       accion={abrirLibro}
       ocultos={{ cuenta: cuenta.id }}
-      texto={cuenta.libro_abierto ? 'Corregir saldo inicial' : 'Abrir libro'}
+      texto={cuenta.libro_abierto ? "Corregir saldo inicial" : "Abrir libro"}
       accesible={nombreCuenta(cuenta)}
       titulo={`Saldo inicial: ${nombreCuenta(cuenta)}`}
       descripcion="El saldo que informa el banco al comenzar ese día (el saldo final del día anterior, como figura en el extracto). Los cheques emitidos antes y todavía no debitados se cargan después como movimientos «Cheque emitido antes del sistema». Se puede corregir mientras la cuenta no tenga conciliaciones."
       textoConfirmar="Guardar"
-      variante={cuenta.libro_abierto ? 'secundario' : 'principal'}
+      variante={cuenta.libro_abierto ? "secundario" : "principal"}
     >
       <Campo
         id={`lb-fecha-${k}`}
@@ -138,13 +157,51 @@ export function AbrirLibro({ cuenta, hoy }: { cuenta: CuentaBancoApi; hoy: strin
         nombre="saldo_inicial"
         etiqueta="Saldo según el banco"
         ayuda="Si la cuenta está en descubierto, con signo menos (por ejemplo, -1.500,00)."
-        defaultValue={cuenta.saldo_inicial ? aTexto(cuenta.saldo_inicial) : ''}
+        defaultValue={cuenta.saldo_inicial ? aTexto(cuenta.saldo_inicial) : ""}
       />
     </Accion>
   );
 }
 
-export function NuevoMovimiento({ cuenta, tipos, hoy }: { cuenta: string; tipos: OpcionTipoApi[]; hoy: string }) {
+export function ImportarLibro({ cuenta }: { cuenta: string }) {
+  return (
+    <Accion
+      accion={importarLibro}
+      ocultos={{ cuenta }}
+      texto="Importar libro banco"
+      titulo="Importar el libro banco del sistema anterior"
+      descripcion="El Excel que exporta el sistema que se usa hoy (columnas Fecha Pago, Tipo, Comprob., Proveedor, Exped, Debe y Haber). Debe entra como ingreso y Haber como egreso. Se puede subir de nuevo: lo que ya estaba no se repite. Si una fila está mal, se avisa cuál y no se carga nada."
+      textoConfirmar="Importar"
+      ancho="40rem"
+    >
+      <label htmlFor="il-archivo" className={ETIQUETA}>
+        Libro banco (Excel)
+      </label>
+      <input
+        id="il-archivo"
+        name="archivo"
+        type="file"
+        required
+        accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        className="mt-1 text-sm"
+      />
+      <p className={AYUDA}>
+        Los movimientos tienen que ser desde la fecha en que se abrió el libro
+        de esta cuenta y posteriores a la última conciliación cerrada.
+      </p>
+    </Accion>
+  );
+}
+
+export function NuevoMovimiento({
+  cuenta,
+  tipos,
+  hoy,
+}: {
+  cuenta: string;
+  tipos: OpcionTipoApi[];
+  hoy: string;
+}) {
   return (
     <Accion
       accion={registrarMovimiento}
@@ -159,19 +216,32 @@ export function NuevoMovimiento({ cuenta, tipos, hoy }: { cuenta: string; tipos:
       <label htmlFor="mv-tipo" className={ETIQUETA}>
         Tipo
       </label>
-      <select id="mv-tipo" name="tipo" required defaultValue="" className={CLASE_CAMPO}>
+      <select
+        id="mv-tipo"
+        name="tipo"
+        required
+        defaultValue=""
+        className={CLASE_CAMPO}
+      >
         <option value="" disabled>
           Elegí
         </option>
         {tipos.map((t) => (
           <option key={t.valor} value={t.valor}>
-            {t.etiqueta} ({t.sentido === 'ingreso' ? 'entra' : 'sale'})
+            {t.etiqueta} ({t.sentido === "ingreso" ? "entra" : "sale"})
           </option>
         ))}
       </select>
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
-          <Campo id="mv-fecha" nombre="fecha" etiqueta="Fecha" type="date" max={hoy} defaultValue={hoy} />
+          <Campo
+            id="mv-fecha"
+            nombre="fecha"
+            etiqueta="Fecha"
+            type="date"
+            max={hoy}
+            defaultValue={hoy}
+          />
         </div>
         <div>
           <Importe id="mv-importe" />
@@ -213,14 +283,20 @@ function SelectorCuenta({
       <label htmlFor={id} className={ETIQUETA}>
         {etiqueta}
       </label>
-      <select id={id} name={nombre} required defaultValue="" className={CLASE_CAMPO}>
+      <select
+        id={id}
+        name={nombre}
+        required
+        defaultValue=""
+        className={CLASE_CAMPO}
+      >
         <option value="" disabled>
           Elegí la cuenta
         </option>
         {abiertas.map((c) => (
           <option key={c.id} value={c.id}>
             {nombreCuenta(c)}
-            {c.denominacion ? ` (${c.denominacion})` : ''}
+            {c.denominacion ? ` (${c.denominacion})` : ""}
           </option>
         ))}
       </select>
@@ -228,7 +304,13 @@ function SelectorCuenta({
   );
 }
 
-export function Transferencia({ cuentas, hoy }: { cuentas: CuentaBancoApi[]; hoy: string }) {
+export function Transferencia({
+  cuentas,
+  hoy,
+}: {
+  cuentas: CuentaBancoApi[];
+  hoy: string;
+}) {
   const abiertas = cuentas.filter((c) => c.activa && c.libro_abierto);
   if (abiertas.length < 2) return null;
   return (
@@ -241,23 +323,56 @@ export function Transferencia({ cuentas, hoy }: { cuentas: CuentaBancoApi[]; hoy
       textoConfirmar="Registrar"
       ancho="40rem"
     >
-      <SelectorCuenta id="tr-origen" nombre="origen" etiqueta="Sale de" abiertas={abiertas} />
-      <SelectorCuenta id="tr-destino" nombre="destino" etiqueta="Entra en" abiertas={abiertas} />
+      <SelectorCuenta
+        id="tr-origen"
+        nombre="origen"
+        etiqueta="Sale de"
+        abiertas={abiertas}
+      />
+      <SelectorCuenta
+        id="tr-destino"
+        nombre="destino"
+        etiqueta="Entra en"
+        abiertas={abiertas}
+      />
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
-          <Campo id="tr-fecha" nombre="fecha" etiqueta="Fecha" type="date" max={hoy} defaultValue={hoy} />
+          <Campo
+            id="tr-fecha"
+            nombre="fecha"
+            etiqueta="Fecha"
+            type="date"
+            max={hoy}
+            defaultValue={hoy}
+          />
         </div>
         <div>
           <Importe id="tr-importe" />
         </div>
       </div>
-      <Campo id="tr-concepto" nombre="concepto" etiqueta="Concepto" opcional maxLength={200} />
-      <Campo id="tr-comp" nombre="comprobante" etiqueta="Comprobante" opcional maxLength={40} />
+      <Campo
+        id="tr-concepto"
+        nombre="concepto"
+        etiqueta="Concepto"
+        opcional
+        maxLength={200}
+      />
+      <Campo
+        id="tr-comp"
+        nombre="comprobante"
+        etiqueta="Comprobante"
+        opcional
+        maxLength={40}
+      />
     </Accion>
   );
 }
 
-export function AnularMovimiento({ movimiento }: { movimiento: MovimientoApi }) {
+export function AnularMovimiento({
+  movimiento,
+}: {
+  movimiento: MovimientoApi;
+}) {
   return (
     <Accion
       accion={anularMovimiento}
@@ -265,7 +380,7 @@ export function AnularMovimiento({ movimiento }: { movimiento: MovimientoApi }) 
       texto="Anular"
       accesible={`el movimiento ${movimiento.concepto}`}
       titulo="Anular movimiento"
-      descripcion={`${fechaCalendario(movimiento.fecha)} · ${movimiento.concepto} · ${pesos(movimiento.importe_con_signo)}. Queda en el libro como anulado.${movimiento.origen === 'transferencia' ? ' Se anula también el movimiento de la otra cuenta.' : ''}`}
+      descripcion={`${fechaCalendario(movimiento.fecha)} · ${movimiento.concepto} · ${pesos(movimiento.importe_con_signo)}. Queda en el libro como anulado.${movimiento.origen === "transferencia" ? " Se anula también el movimiento de la otra cuenta." : ""}`}
       observacion="obligatoria"
       etiquetaObservacion="Motivo (10 caracteres o más)"
       textoConfirmar="Anular"
@@ -299,14 +414,18 @@ export function Tolerancia({ dias }: { dias: number }) {
   );
 }
 
-export function VincularCuentasContables({ vinculos }: { vinculos: VinculosApi }) {
+export function VincularCuentasContables({
+  vinculos,
+}: {
+  vinculos: VinculosApi;
+}) {
   return (
     <Accion
       accion={guardarVinculos}
       ocultos={{}}
       texto="Vincular cuentas contables"
       titulo="Cuentas contables de bancos, movimientos y retenciones"
-      descripcion="Elegí la cuenta patrimonial de cada cuenta bancaria, la contrapartida de cada tipo de movimiento y la cuenta de cada retención. Con esto la conciliación propone los asientos. «Sin vincular» deja la fila vacía."
+      descripcion="Elegí la cuenta de cada cuenta bancaria, la contrapartida de cada tipo de movimiento y la de cada retención: una cuenta patrimonial o una partida (los ingresos, con partidas de recursos; los gastos, con partidas de gastos). Con esto la conciliación propone los asientos. «Sin vincular» deja la fila vacía."
       textoConfirmar="Guardar"
       variante="principal"
       ancho="48rem"
@@ -317,26 +436,35 @@ export function VincularCuentasContables({ vinculos }: { vinculos: VinculosApi }
           {filas.map((f, i) => {
             const idCampo = `vc-${grupo.length}-${i}`;
             return (
-              <div key={f.clave} className="mt-2 grid gap-1 sm:grid-cols-2 sm:items-center sm:gap-3">
+              <div
+                key={f.clave}
+                className="mt-2 grid gap-1 sm:grid-cols-2 sm:items-center sm:gap-3"
+              >
                 <label htmlFor={idCampo} className="text-sm">
                   {f.nombre}
                 </label>
                 <select
                   id={idCampo}
                   name={`vinculo:${f.clave}`}
-                  defaultValue={f.cuenta?.id ?? ''}
+                  defaultValue={f.cuenta?.id ?? ""}
                   className={`${CLASE_CAMPO} sm:mt-0`}
                 >
                   <option value="">Sin vincular</option>
-                  {f.cuenta && !vinculos.cuentas.some((c) => c.id === f.cuenta?.id) && (
-                    <option value={f.cuenta.id}>
-                      {f.cuenta.codigo} {f.cuenta.nombre} (ya no es imputable o está de baja)
-                    </option>
-                  )}
-                  {vinculos.cuentas.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.codigo} {c.nombre}
-                    </option>
+                  {f.cuenta &&
+                    !vinculos.cuentas.some((c) => c.id === f.cuenta?.id) && (
+                      <option value={f.cuenta.id}>
+                        {f.cuenta.codigo} {f.cuenta.nombre} (ya no se puede
+                        elegir: está de baja o no es imputable)
+                      </option>
+                    )}
+                  {porGrupo(vinculos.cuentas).map(([g, opciones]) => (
+                    <optgroup key={g} label={g}>
+                      {opciones.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.codigo} {c.nombre}
+                        </option>
+                      ))}
+                    </optgroup>
                   ))}
                 </select>
               </div>
@@ -359,7 +487,9 @@ export function NuevaConciliacion({
   hoy: string;
   cuenta?: string;
 }) {
-  const disponibles = cuentas.filter((c) => c.libro_abierto && !c.conciliacion_abierta);
+  const disponibles = cuentas.filter(
+    (c) => c.libro_abierto && !c.conciliacion_abierta,
+  );
   if (disponibles.length === 0) return null;
   return (
     <Accion
@@ -375,23 +505,43 @@ export function NuevaConciliacion({
       <label htmlFor="cn-cuenta" className={ETIQUETA}>
         Cuenta
       </label>
-      <select id="cn-cuenta" name="cuenta" required defaultValue={cuenta ?? ''} className={CLASE_CAMPO}>
+      <select
+        id="cn-cuenta"
+        name="cuenta"
+        required
+        defaultValue={cuenta ?? ""}
+        className={CLASE_CAMPO}
+      >
         <option value="" disabled>
           Elegí la cuenta
         </option>
         {disponibles.map((c) => (
           <option key={c.id} value={c.id}>
             {nombreCuenta(c)}
-            {c.conciliada_hasta ? ` (conciliada hasta el ${fechaCalendario(c.conciliada_hasta)})` : ''}
+            {c.conciliada_hasta
+              ? ` (conciliada hasta el ${fechaCalendario(c.conciliada_hasta)})`
+              : ""}
           </option>
         ))}
       </select>
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
-          <Campo id="cn-desde" nombre="desde" etiqueta="Desde" type="date" max={hoy} />
+          <Campo
+            id="cn-desde"
+            nombre="desde"
+            etiqueta="Desde"
+            type="date"
+            max={hoy}
+          />
         </div>
         <div>
-          <Campo id="cn-hasta" nombre="hasta" etiqueta="Hasta" type="date" max={hoy} />
+          <Campo
+            id="cn-hasta"
+            nombre="hasta"
+            etiqueta="Hasta"
+            type="date"
+            max={hoy}
+          />
         </div>
         <div>
           <Importe
@@ -402,14 +552,26 @@ export function NuevaConciliacion({
           />
         </div>
         <div>
-          <Importe id="cn-sf" nombre="saldo_final" etiqueta="Saldo final del extracto" />
+          <Importe
+            id="cn-sf"
+            nombre="saldo_final"
+            etiqueta="Saldo final del extracto"
+          />
         </div>
       </div>
     </Accion>
   );
 }
 
-export function EditarSaldos({ extracto, inicial, final }: { extracto: string; inicial: string; final: string }) {
+export function EditarSaldos({
+  extracto,
+  inicial,
+  final,
+}: {
+  extracto: string;
+  inicial: string;
+  final: string;
+}) {
   return (
     <Accion
       accion={editarSaldos}
@@ -418,13 +580,31 @@ export function EditarSaldos({ extracto, inicial, final }: { extracto: string; i
       titulo="Saldos del extracto"
       textoConfirmar="Guardar"
     >
-      <Importe id="es-si" nombre="saldo_inicial" etiqueta="Saldo inicial" defaultValue={aTexto(inicial)} />
-      <Importe id="es-sf" nombre="saldo_final" etiqueta="Saldo final" defaultValue={aTexto(final)} />
+      <Importe
+        id="es-si"
+        nombre="saldo_inicial"
+        etiqueta="Saldo inicial"
+        defaultValue={aTexto(inicial)}
+      />
+      <Importe
+        id="es-sf"
+        nombre="saldo_final"
+        etiqueta="Saldo final"
+        defaultValue={aTexto(final)}
+      />
     </Accion>
   );
 }
 
-export function AgregarRenglon({ extracto, desde, hasta }: { extracto: string; desde: string; hasta: string }) {
+export function AgregarRenglon({
+  extracto,
+  desde,
+  hasta,
+}: {
+  extracto: string;
+  desde: string;
+  hasta: string;
+}) {
   return (
     <Accion
       accion={agregarRenglon}
@@ -437,13 +617,27 @@ export function AgregarRenglon({ extracto, desde, hasta }: { extracto: string; d
     >
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
-          <Campo id="ar-fecha" nombre="fecha" etiqueta="Fecha" type="date" min={desde} max={hasta} defaultValue={hasta} />
+          <Campo
+            id="ar-fecha"
+            nombre="fecha"
+            etiqueta="Fecha"
+            type="date"
+            min={desde}
+            max={hasta}
+            defaultValue={hasta}
+          />
         </div>
         <div>
           <label htmlFor="ar-sentido" className={ETIQUETA}>
             Débito o crédito
           </label>
-          <select id="ar-sentido" name="sentido" required defaultValue="" className={CLASE_CAMPO}>
+          <select
+            id="ar-sentido"
+            name="sentido"
+            required
+            defaultValue=""
+            className={CLASE_CAMPO}
+          >
             <option value="" disabled>
               Elegí
             </option>
@@ -452,8 +646,20 @@ export function AgregarRenglon({ extracto, desde, hasta }: { extracto: string; d
           </select>
         </div>
       </div>
-      <Campo id="ar-concepto" nombre="concepto" etiqueta="Concepto" maxLength={200} placeholder="COMISION MANT CTA" />
-      <Campo id="ar-comp" nombre="comprobante" etiqueta="Comprobante" opcional maxLength={40} />
+      <Campo
+        id="ar-concepto"
+        nombre="concepto"
+        etiqueta="Concepto"
+        maxLength={200}
+        placeholder="COMISION MANT CTA"
+      />
+      <Campo
+        id="ar-comp"
+        nombre="comprobante"
+        etiqueta="Comprobante"
+        opcional
+        maxLength={40}
+      />
       <Importe id="ar-importe" />
     </Accion>
   );
@@ -478,29 +684,42 @@ export function ImportarRenglones({ extracto }: { extracto: string }) {
         id="im-texto"
         name="texto"
         rows={8}
-        placeholder={'Fecha;Concepto;Comprobante;Débito;Crédito\n03/11/2026;TRANSF RECIBIDA;55;;20.000,00\n05/11/2026;COMISION MANT CTA;;1.500,00;'}
+        placeholder={
+          "Fecha;Concepto;Comprobante;Débito;Crédito\n03/11/2026;TRANSF RECIBIDA;55;;20.000,00\n05/11/2026;COMISION MANT CTA;;1.500,00;"
+        }
         className={`${CLASE_CAMPO} font-mono text-xs`}
       />
       <label htmlFor="im-archivo" className={ETIQUETA}>
-        O el archivo del banco (Excel, CSV o texto) {OPCIONAL}
+        O el archivo del banco (resumen en PDF del Banco San Juan, Excel, CSV o
+        texto) {OPCIONAL}
       </label>
       <input
         id="im-archivo"
         name="archivo"
         type="file"
-        accept=".xlsx,.csv,.txt,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        accept=".pdf,.xlsx,.csv,.txt,application/pdf,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         className="mt-1 text-sm"
       />
       <p className={AYUDA}>
-        Si elegís un archivo, se usa el archivo y no lo pegado. Puede traer arriba los datos del banco (titular, cuenta,
-        período): se buscan los títulos de las columnas. Si trae la columna Saldo, se controla que cada saldo cierre con el
-        anterior. Los PDF no se leen: copiá sus filas y pegalas.
+        Si elegís un archivo, se usa el archivo y no lo pegado. Puede traer
+        arriba los datos del banco (titular, cuenta, período): se buscan los
+        títulos de las columnas. Si trae la columna Saldo, se controla que cada
+        saldo cierre con el anterior. El resumen en PDF del Banco San Juan se
+        lee tal como lo baja el home banking (aunque traiga las dos quincenas):
+        sus saldos tienen que coincidir con los de la conciliación. Los PDF de
+        otros bancos todavía no se leen: copiá sus filas y pegalas.
       </p>
     </Accion>
   );
 }
 
-export function Automatico({ extracto, dias }: { extracto: string; dias: number }) {
+export function Automatico({
+  extracto,
+  dias,
+}: {
+  extracto: string;
+  dias: number;
+}) {
   return (
     <Accion
       accion={conciliarAutomatico}
@@ -514,7 +733,13 @@ export function Automatico({ extracto, dias }: { extracto: string; dias: number 
   );
 }
 
-export function Vincular({ extracto, renglon }: { extracto: string; renglon: RenglonApi }) {
+export function Vincular({
+  extracto,
+  renglon,
+}: {
+  extracto: string;
+  renglon: RenglonApi;
+}) {
   if (renglon.candidatos.length === 0) return null;
   return (
     <Accion
@@ -530,15 +755,26 @@ export function Vincular({ extracto, renglon }: { extracto: string; renglon: Ren
       <fieldset className="mt-3 space-y-2">
         <legend className="sr-only">Movimiento del libro</legend>
         {renglon.candidatos.map((m, i) => (
-          <label key={m.id} className="flex items-start gap-2 rounded-md border border-borde p-2 text-sm">
-            <input type="radio" name="movimiento" value={m.id} required defaultChecked={i === 0} className="mt-1" />
+          <label
+            key={m.id}
+            className="flex items-start gap-2 rounded-md border border-borde p-2 text-sm"
+          >
+            <input
+              type="radio"
+              name="movimiento"
+              value={m.id}
+              required
+              defaultChecked={i === 0}
+              className="mt-1"
+            />
             <span>
               <span className="block">
                 {fechaCalendario(m.fecha)} · {m.concepto}
               </span>
               <span className="block text-xs text-suave">
                 {m.tipo_etiqueta}
-                {m.comprobante ? ` · ${m.comprobante}` : ''} · {pesos(m.importe_con_signo)}
+                {m.comprobante ? ` · ${m.comprobante}` : ""} ·{" "}
+                {pesos(m.importe_con_signo)}
               </span>
             </span>
           </label>
@@ -574,22 +810,44 @@ export function ConciliarGrupo({
 }
 
 /** Dentro de la ventana: arranca sin nada marcado cada vez que se abre. */
-function CamposGrupo({ sueltos, libres }: { sueltos: RenglonApi[]; libres: MovimientoApi[] }) {
+function CamposGrupo({
+  sueltos,
+  libres,
+}: {
+  sueltos: RenglonApi[];
+  libres: MovimientoApi[];
+}) {
   const [renglones, setRenglones] = useState<string[]>([]);
   const [movimientos, setMovimientos] = useState<string[]>([]);
-  const banco = sumar(sueltos.filter((r) => renglones.includes(r.id)).map((r) => r.importe));
-  const libro = sumar(libres.filter((m) => movimientos.includes(m.id)).map((m) => m.importe_con_signo));
-  const diferencia = sumar([banco, libro.startsWith('-') ? libro.slice(1) : `-${libro}`]);
+  const banco = sumar(
+    sueltos.filter((r) => renglones.includes(r.id)).map((r) => r.importe),
+  );
+  const libro = sumar(
+    libres
+      .filter((m) => movimientos.includes(m.id))
+      .map((m) => m.importe_con_signo),
+  );
+  const diferencia = sumar([
+    banco,
+    libro.startsWith("-") ? libro.slice(1) : `-${libro}`,
+  ]);
   const alternar = (lista: string[], valor: string) =>
-    lista.includes(valor) ? lista.filter((x) => x !== valor) : [...lista, valor];
+    lista.includes(valor)
+      ? lista.filter((x) => x !== valor)
+      : [...lista, valor];
   return (
     <>
       <div className="mt-3 grid gap-4 md:grid-cols-2">
         <fieldset>
-          <legend className="text-sm font-medium">Renglones del banco sin conciliar</legend>
+          <legend className="text-sm font-medium">
+            Renglones del banco sin conciliar
+          </legend>
           <div className="mt-2 max-h-72 space-y-1 overflow-y-auto">
             {sueltos.map((r) => (
-              <label key={r.id} className="flex items-start gap-2 rounded-md border border-borde p-2 text-sm">
+              <label
+                key={r.id}
+                className="flex items-start gap-2 rounded-md border border-borde p-2 text-sm"
+              >
                 <input
                   type="checkbox"
                   name="renglon_grupo"
@@ -602,7 +860,9 @@ function CamposGrupo({ sueltos, libres }: { sueltos: RenglonApi[]; libres: Movim
                   <span className="block">
                     {fechaCalendario(r.fecha)} · {r.concepto}
                   </span>
-                  <span className="block text-xs text-suave">{pesos(r.importe)}</span>
+                  <span className="block text-xs text-suave">
+                    {pesos(r.importe)}
+                  </span>
                 </span>
               </label>
             ))}
@@ -612,10 +872,15 @@ function CamposGrupo({ sueltos, libres }: { sueltos: RenglonApi[]; libres: Movim
           </p>
         </fieldset>
         <fieldset>
-          <legend className="text-sm font-medium">Movimientos del libro sin conciliar</legend>
+          <legend className="text-sm font-medium">
+            Movimientos del libro sin conciliar
+          </legend>
           <div className="mt-2 max-h-72 space-y-1 overflow-y-auto">
             {libres.map((m) => (
-              <label key={m.id} className="flex items-start gap-2 rounded-md border border-borde p-2 text-sm">
+              <label
+                key={m.id}
+                className="flex items-start gap-2 rounded-md border border-borde p-2 text-sm"
+              >
                 <input
                   type="checkbox"
                   name="movimiento_grupo"
@@ -630,7 +895,8 @@ function CamposGrupo({ sueltos, libres }: { sueltos: RenglonApi[]; libres: Movim
                   </span>
                   <span className="block text-xs text-suave">
                     {m.tipo_etiqueta}
-                    {m.comprobante ? ` · ${m.comprobante}` : ''} · {pesos(m.importe_con_signo)}
+                    {m.comprobante ? ` · ${m.comprobante}` : ""} ·{" "}
+                    {pesos(m.importe_con_signo)}
                   </span>
                 </span>
               </label>
@@ -642,16 +908,29 @@ function CamposGrupo({ sueltos, libres }: { sueltos: RenglonApi[]; libres: Movim
         </fieldset>
       </div>
       {(renglones.length > 0 || movimientos.length > 0) && (
-        <p role="status" className={`mt-3 text-sm ${aCentavos(diferencia) === 0n ? 'text-exito' : 'text-amber-900'}`}>
-          {aCentavos(diferencia) === 0n ? 'Suman lo mismo.' : `Diferencia: ${pesos(diferencia)}.`}
-          {renglones.length > 1 && movimientos.length > 1 && ' No se concilian varios con varios: separalos en grupos.'}
+        <p
+          role="status"
+          className={`mt-3 text-sm ${aCentavos(diferencia) === 0n ? "text-exito" : "text-amber-900"}`}
+        >
+          {aCentavos(diferencia) === 0n
+            ? "Suman lo mismo."
+            : `Diferencia: ${pesos(diferencia)}.`}
+          {renglones.length > 1 &&
+            movimientos.length > 1 &&
+            " No se concilian varios con varios: separalos en grupos."}
         </p>
       )}
     </>
   );
 }
 
-export function Desvincular({ extracto, renglon }: { extracto: string; renglon: RenglonApi }) {
+export function Desvincular({
+  extracto,
+  renglon,
+}: {
+  extracto: string;
+  renglon: RenglonApi;
+}) {
   return (
     <Accion
       accion={desvincular}
@@ -665,7 +944,13 @@ export function Desvincular({ extracto, renglon }: { extracto: string; renglon: 
   );
 }
 
-export function QuitarRenglon({ extracto, renglon }: { extracto: string; renglon: RenglonApi }) {
+export function QuitarRenglon({
+  extracto,
+  renglon,
+}: {
+  extracto: string;
+  renglon: RenglonApi;
+}) {
   return (
     <Accion
       accion={quitarRenglon}
@@ -701,9 +986,14 @@ export function RegistrarRenglon({
       ancho="40rem"
     >
       {renglon.transferencia_propia && (
-        <p role="alert" className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">
-          Parece una transferencia entre cuentas del municipio. No es un ingreso ni un gasto: cargala con «Transferir
-          entre cuentas» en Bancos (así entra en las dos cuentas) y después conciliá este renglón con «Elegir del libro».
+        <p
+          role="alert"
+          className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900"
+        >
+          Parece una transferencia entre cuentas del municipio. No es un ingreso
+          ni un gasto: cargala con «Transferir entre cuentas» en Bancos (así
+          entra en las dos cuentas) y después conciliá este renglón con «Elegir
+          del libro».
         </p>
       )}
       <label htmlFor={`rr-tipo-${renglon.id}`} className={ETIQUETA}>
@@ -717,8 +1007,8 @@ export function RegistrarRenglon({
           tipos.length === 1
             ? tipos[0]?.valor
             : tipos.some((t) => t.valor === renglon.tipo_sugerido)
-              ? (renglon.tipo_sugerido ?? '')
-              : ''
+              ? (renglon.tipo_sugerido ?? "")
+              : ""
         }
         className={CLASE_CAMPO}
       >
@@ -759,51 +1049,73 @@ export function CerrarConciliacion({ extracto }: { extracto: string }) {
 
 // --- Caja: configuración -----------------------------------------------------------------------
 
-function Estado({ id, activo, femenino }: { id: string; activo: boolean; femenino: boolean }) {
+function Estado({
+  id,
+  activo,
+  femenino,
+}: {
+  id: string;
+  activo: boolean;
+  femenino: boolean;
+}) {
   return (
     <>
       <label htmlFor={id} className={ETIQUETA}>
         Estado
       </label>
-      <select id={id} name="activa" defaultValue={activo ? 'si' : 'no'} className={`${CLASE_CAMPO} max-w-48`}>
-        <option value="si">{femenino ? 'Activa' : 'Activo'}</option>
-        <option value="no">{femenino ? 'Dada de baja' : 'Dado de baja'}</option>
+      <select
+        id={id}
+        name="activa"
+        defaultValue={activo ? "si" : "no"}
+        className={`${CLASE_CAMPO} max-w-48`}
+      >
+        <option value="si">{femenino ? "Activa" : "Activo"}</option>
+        <option value="no">{femenino ? "Dada de baja" : "Dado de baja"}</option>
       </select>
     </>
   );
 }
 
 export function FormularioCaja({ caja }: { caja?: ItemCajaApi }) {
-  const k = caja?.id ?? 'nueva';
+  const k = caja?.id ?? "nueva";
   return (
     <Accion
       accion={guardarCaja}
       ocultos={caja ? { id: caja.id } : {}}
-      texto={caja ? 'Editar' : 'Agregar caja'}
+      texto={caja ? "Editar" : "Agregar caja"}
       accesible={caja ? `la caja ${caja.nombre}` : undefined}
-      titulo={caja ? `Caja: ${caja.nombre}` : 'Nueva caja'}
+      titulo={caja ? `Caja: ${caja.nombre}` : "Nueva caja"}
       descripcion="Cada puesto de cobro de Tesorería se abre y se cierra por separado."
       textoConfirmar="Guardar"
-      variante={caja ? 'secundario' : 'principal'}
+      variante={caja ? "secundario" : "principal"}
     >
-      <Campo id={`cj-nombre-${k}`} nombre="nombre" etiqueta="Nombre" maxLength={120} defaultValue={caja?.nombre} placeholder="Caja 1" />
+      <Campo
+        id={`cj-nombre-${k}`}
+        nombre="nombre"
+        etiqueta="Nombre"
+        maxLength={120}
+        defaultValue={caja?.nombre}
+        placeholder="Caja 1"
+      />
       {caja && <Estado id={`cj-estado-${k}`} activo={caja.activo} femenino />}
     </Accion>
   );
 }
 
 export function FormularioConcepto({ concepto }: { concepto?: ItemCajaApi }) {
-  const k = concepto?.id ?? 'nuevo';
+  const k = concepto?.id ?? "nuevo";
   return (
     <Accion
       accion={guardarConcepto}
       ocultos={concepto ? { id: concepto.id } : {}}
-      texto={concepto ? 'Editar' : 'Agregar concepto'}
+      texto={concepto ? "Editar" : "Agregar concepto"}
       accesible={concepto ? `el concepto ${concepto.nombre}` : undefined}
-      titulo={concepto ? `Concepto: ${concepto.nombre}` : 'Nuevo concepto de cobro'}
+      titulo={
+        concepto ? `Concepto: ${concepto.nombre}` : "Nuevo concepto de cobro"
+      }
       descripcion="Lo que se cobra en la caja, por ejemplo una tasa. El recibo lo muestra con este nombre."
       textoConfirmar="Guardar"
-      variante={concepto ? 'secundario' : 'principal'}
+      variante={concepto ? "secundario" : "principal"}
     >
       <Campo
         id={`co-nombre-${k}`}
@@ -813,12 +1125,24 @@ export function FormularioConcepto({ concepto }: { concepto?: ItemCajaApi }) {
         defaultValue={concepto?.nombre}
         placeholder="Tasa por inspección de comercios"
       />
-      {concepto && <Estado id={`co-estado-${k}`} activo={concepto.activo} femenino={false} />}
+      {concepto && (
+        <Estado
+          id={`co-estado-${k}`}
+          activo={concepto.activo}
+          femenino={false}
+        />
+      )}
     </Accion>
   );
 }
 
-export function FijarRecibo({ anio, proximo }: { anio: number; proximo: number }) {
+export function FijarRecibo({
+  anio,
+  proximo,
+}: {
+  anio: number;
+  proximo: number;
+}) {
   return (
     <Accion
       accion={fijarRecibo}
@@ -844,7 +1168,13 @@ export function FijarRecibo({ anio, proximo }: { anio: number; proximo: number }
 
 // --- Caja: operación ---------------------------------------------------------------------------
 
-export function AbrirCaja({ caja, sugerido }: { caja: { id: string; nombre: string }; sugerido: string | null }) {
+export function AbrirCaja({
+  caja,
+  sugerido,
+}: {
+  caja: { id: string; nombre: string };
+  sugerido: string | null;
+}) {
   return (
     <Accion
       accion={abrirCaja}
@@ -854,15 +1184,20 @@ export function AbrirCaja({ caja, sugerido }: { caja: { id: string; nombre: stri
       titulo={`Abrir ${caja.nombre}`}
       descripcion={
         sugerido === null
-          ? 'Con el efectivo con que arranca la caja hoy.'
+          ? "Con el efectivo con que arranca la caja hoy."
           : `Al cerrar la vez anterior quedaron ${pesos(sugerido)} en la caja. Si arranca con otro importe, escribí el motivo.`
       }
-      observacion={sugerido === null ? 'no' : 'opcional'}
+      observacion={sugerido === null ? "no" : "opcional"}
       etiquetaObservacion="Motivo, si el efectivo es otro"
       textoConfirmar="Abrir"
       variante="principal"
     >
-      <Importe id={`ab-fondo-${caja.id}`} nombre="fondo_inicial" etiqueta="Efectivo de apertura" defaultValue={sugerido ? aTexto(sugerido) : '0'} />
+      <Importe
+        id={`ab-fondo-${caja.id}`}
+        nombre="fondo_inicial"
+        etiqueta="Efectivo de apertura"
+        defaultValue={sugerido ? aTexto(sugerido) : "0"}
+      />
     </Accion>
   );
 }
@@ -872,7 +1207,13 @@ interface Renglon {
   importe: string;
 }
 
-export function Cobrar({ dia, conceptos }: { dia: string; conceptos: ItemCajaApi[] }) {
+export function Cobrar({
+  dia,
+  conceptos,
+}: {
+  dia: string;
+  conceptos: ItemCajaApi[];
+}) {
   const activos = conceptos.filter((c) => c.activo);
   if (activos.length === 0) {
     return (
@@ -899,8 +1240,10 @@ export function Cobrar({ dia, conceptos }: { dia: string; conceptos: ItemCajaApi
 
 /** Dentro de la ventana: se vuelve a armar vacío cada vez que se abre. */
 function CamposCobro({ activos }: { activos: ItemCajaApi[] }) {
-  const [renglones, setRenglones] = useState<Renglon[]>([{ clave: 1, importe: '' }]);
-  const [medio, setMedio] = useState('efectivo');
+  const [renglones, setRenglones] = useState<Renglon[]>([
+    { clave: 1, importe: "" },
+  ]);
+  const [medio, setMedio] = useState("efectivo");
   const total = renglones.reduce<number | null>((acc, r) => {
     if (acc === null) return null;
     if (!r.importe.trim()) return acc;
@@ -920,19 +1263,38 @@ function CamposCobro({ activos }: { activos: ItemCajaApi[] }) {
           />
         </div>
         <div>
-          <Campo id="cb-doc" nombre="documento" etiqueta="DNI o CUIT" opcional maxLength={13} inputMode="numeric" />
+          <Campo
+            id="cb-doc"
+            nombre="documento"
+            etiqueta="DNI o CUIT"
+            opcional
+            maxLength={13}
+            inputMode="numeric"
+          />
         </div>
       </div>
       <fieldset className="mt-4">
         <legend className="text-sm font-medium">Conceptos</legend>
         <div className="mt-2 space-y-2">
           {renglones.map((r, i) => (
-            <div key={r.clave} className="grid gap-2 rounded-md border border-borde p-2 sm:grid-cols-[1fr_1fr_9rem_auto] sm:items-end">
+            <div
+              key={r.clave}
+              className="grid gap-2 rounded-md border border-borde p-2 sm:grid-cols-[1fr_1fr_9rem_auto] sm:items-end"
+            >
               <div>
-                <label htmlFor={`cb-con-${r.clave}`} className="block text-xs text-suave">
+                <label
+                  htmlFor={`cb-con-${r.clave}`}
+                  className="block text-xs text-suave"
+                >
                   Concepto {i + 1}
                 </label>
-                <select id={`cb-con-${r.clave}`} name="concepto" required defaultValue="" className={CLASE_CAMPO}>
+                <select
+                  id={`cb-con-${r.clave}`}
+                  name="concepto"
+                  required
+                  defaultValue=""
+                  className={CLASE_CAMPO}
+                >
                   <option value="" disabled>
                     Elegí
                   </option>
@@ -944,7 +1306,10 @@ function CamposCobro({ activos }: { activos: ItemCajaApi[] }) {
                 </select>
               </div>
               <div>
-                <label htmlFor={`cb-det-${r.clave}`} className="block text-xs text-suave">
+                <label
+                  htmlFor={`cb-det-${r.clave}`}
+                  className="block text-xs text-suave"
+                >
                   Detalle (opcional)
                 </label>
                 <input
@@ -956,7 +1321,10 @@ function CamposCobro({ activos }: { activos: ItemCajaApi[] }) {
                 />
               </div>
               <div>
-                <label htmlFor={`cb-imp-${r.clave}`} className="block text-xs text-suave">
+                <label
+                  htmlFor={`cb-imp-${r.clave}`}
+                  className="block text-xs text-suave"
+                >
                   Importe
                 </label>
                 <input
@@ -966,7 +1334,13 @@ function CamposCobro({ activos }: { activos: ItemCajaApi[] }) {
                   inputMode="decimal"
                   value={r.importe}
                   onChange={(e) =>
-                    setRenglones((todos) => todos.map((x) => (x.clave === r.clave ? { ...x, importe: e.target.value } : x)))
+                    setRenglones((todos) =>
+                      todos.map((x) =>
+                        x.clave === r.clave
+                          ? { ...x, importe: e.target.value }
+                          : x,
+                      ),
+                    )
                   }
                   className={`${CLASE_CAMPO} text-right`}
                 />
@@ -974,7 +1348,11 @@ function CamposCobro({ activos }: { activos: ItemCajaApi[] }) {
               {renglones.length > 1 ? (
                 <button
                   type="button"
-                  onClick={() => setRenglones((todos) => todos.filter((x) => x.clave !== r.clave))}
+                  onClick={() =>
+                    setRenglones((todos) =>
+                      todos.filter((x) => x.clave !== r.clave),
+                    )
+                  }
                   className="rounded-md border border-borde px-2 py-2 text-sm"
                 >
                   Quitar<span className="sr-only"> concepto {i + 1}</span>
@@ -988,13 +1366,26 @@ function CamposCobro({ activos }: { activos: ItemCajaApi[] }) {
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
-            onClick={() => setRenglones((todos) => [...todos, { clave: Math.max(...todos.map((x) => x.clave)) + 1, importe: '' }])}
+            onClick={() =>
+              setRenglones((todos) => [
+                ...todos,
+                {
+                  clave: Math.max(...todos.map((x) => x.clave)) + 1,
+                  importe: "",
+                },
+              ])
+            }
             className="rounded-md border border-borde bg-white px-3 py-1.5 text-sm"
           >
             Agregar otro concepto
           </button>
           <p className="text-sm">
-            Total: <strong>{total === null ? 'revisá los importes' : pesos((total / 100).toFixed(2))}</strong>
+            Total:{" "}
+            <strong>
+              {total === null
+                ? "revisá los importes"
+                : pesos((total / 100).toFixed(2))}
+            </strong>
           </p>
         </div>
       </fieldset>
@@ -1011,13 +1402,23 @@ function CamposCobro({ activos }: { activos: ItemCajaApi[] }) {
         <option value="efectivo">Efectivo</option>
         <option value="cheque">Cheque</option>
       </select>
-      {medio === 'cheque' && (
+      {medio === "cheque" && (
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
-            <Campo id="cb-chb" nombre="cheque_banco" etiqueta="Banco del cheque" maxLength={80} />
+            <Campo
+              id="cb-chb"
+              nombre="cheque_banco"
+              etiqueta="Banco del cheque"
+              maxLength={80}
+            />
           </div>
           <div>
-            <Campo id="cb-chn" nombre="cheque_numero" etiqueta="Número del cheque" maxLength={30} />
+            <Campo
+              id="cb-chn"
+              nombre="cheque_numero"
+              etiqueta="Número del cheque"
+              maxLength={30}
+            />
           </div>
         </div>
       )}
@@ -1025,7 +1426,15 @@ function CamposCobro({ activos }: { activos: ItemCajaApi[] }) {
   );
 }
 
-export function AnularCobro({ dia, recibo, id }: { dia: string; recibo: string; id: string }) {
+export function AnularCobro({
+  dia,
+  recibo,
+  id,
+}: {
+  dia: string;
+  recibo: string;
+  id: string;
+}) {
   return (
     <Accion
       accion={anularCobro}
@@ -1042,11 +1451,20 @@ export function AnularCobro({ dia, recibo, id }: { dia: string; recibo: string; 
   );
 }
 
-export function Depositar({ jornada, cuentas }: { jornada: JornadaApi; cuentas: CuentaBancoApi[] }) {
+export function Depositar({
+  jornada,
+  cuentas,
+}: {
+  jornada: JornadaApi;
+  cuentas: CuentaBancoApi[];
+}) {
   const abiertas = cuentas.filter((c) => c.activa && c.libro_abierto);
   if (abiertas.length === 0) {
     return (
-      <p className="text-sm text-suave">Para depositar, primero abrí el libro de la cuenta en Tesorería → Bancos.</p>
+      <p className="text-sm text-suave">
+        Para depositar, primero abrí el libro de la cuenta en Tesorería →
+        Bancos.
+      </p>
     );
   }
   return (
@@ -1062,23 +1480,39 @@ export function Depositar({ jornada, cuentas }: { jornada: JornadaApi; cuentas: 
       <label htmlFor="dp-cuenta" className={ETIQUETA}>
         Cuenta
       </label>
-      <select id="dp-cuenta" name="cuenta" required defaultValue="" className={CLASE_CAMPO}>
+      <select
+        id="dp-cuenta"
+        name="cuenta"
+        required
+        defaultValue=""
+        className={CLASE_CAMPO}
+      >
         <option value="" disabled>
           Elegí la cuenta
         </option>
         {abiertas.map((c) => (
           <option key={c.id} value={c.id}>
             {nombreCuenta(c)}
-            {c.denominacion ? ` (${c.denominacion})` : ''}
+            {c.denominacion ? ` (${c.denominacion})` : ""}
           </option>
         ))}
       </select>
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
-          <Campo id="dp-boleta" nombre="comprobante" etiqueta="N.º de boleta de depósito" maxLength={40} />
+          <Campo
+            id="dp-boleta"
+            nombre="comprobante"
+            etiqueta="N.º de boleta de depósito"
+            maxLength={40}
+          />
         </div>
         <div>
-          <Importe id="dp-efectivo" nombre="efectivo" etiqueta="Efectivo a depositar" defaultValue={aTexto(jornada.arqueo.esperado)} />
+          <Importe
+            id="dp-efectivo"
+            nombre="efectivo"
+            etiqueta="Efectivo a depositar"
+            defaultValue={aTexto(jornada.arqueo.esperado)}
+          />
         </div>
       </div>
       {jornada.cartera.length > 0 && (
@@ -1086,9 +1520,17 @@ export function Depositar({ jornada, cuentas }: { jornada: JornadaApi; cuentas: 
           <legend className="text-sm font-medium">Cheques en la caja</legend>
           <div className="mt-2 space-y-1">
             {jornada.cartera.map((ch) => (
-              <label key={ch.cobro_id} className="flex items-center gap-2 text-sm">
-                <input type="checkbox" name="cheque" value={ch.cobro_id} defaultChecked />
-                {ch.banco} n.º {ch.numero} · {pesos(ch.importe)}{' '}
+              <label
+                key={ch.cobro_id}
+                className="flex items-center gap-2 text-sm"
+              >
+                <input
+                  type="checkbox"
+                  name="cheque"
+                  value={ch.cobro_id}
+                  defaultChecked
+                />
+                {ch.banco} n.º {ch.numero} · {pesos(ch.importe)}{" "}
                 <span className="text-suave">
                   (recibo {ch.recibo} del {fechaCalendario(ch.fecha)})
                 </span>
@@ -1101,7 +1543,15 @@ export function Depositar({ jornada, cuentas }: { jornada: JornadaApi; cuentas: 
   );
 }
 
-export function AnularDeposito({ dia, id, texto }: { dia: string; id: string; texto: string }) {
+export function AnularDeposito({
+  dia,
+  id,
+  texto,
+}: {
+  dia: string;
+  id: string;
+  texto: string;
+}) {
   return (
     <Accion
       accion={anularDeposito}
@@ -1157,12 +1607,26 @@ function CamposCierre({ esperado }: { esperado: string }) {
       {hayDiferencia && (
         <>
           <p role="status" className="mt-2 text-sm text-amber-900">
-            {diferencia > 0n ? 'Sobran' : 'Faltan'} {pesos((Number(diferencia < 0n ? -diferencia : diferencia) / 100).toFixed(2))}.
+            {diferencia > 0n ? "Sobran" : "Faltan"}{" "}
+            {pesos(
+              (
+                Number(diferencia < 0n ? -diferencia : diferencia) / 100
+              ).toFixed(2),
+            )}
+            .
           </p>
           <label htmlFor="cc-motivo" className={ETIQUETA}>
             Motivo de la diferencia
           </label>
-          <textarea id="cc-motivo" name="observacion" required minLength={3} maxLength={1000} rows={3} className={CLASE_CAMPO} />
+          <textarea
+            id="cc-motivo"
+            name="observacion"
+            required
+            minLength={3}
+            maxLength={1000}
+            rows={3}
+            className={CLASE_CAMPO}
+          />
         </>
       )}
     </>

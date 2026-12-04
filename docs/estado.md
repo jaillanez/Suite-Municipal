@@ -1,6 +1,6 @@
 # Estado de lo implementado
 
-Actualizado: 01/12/2026 (registro de proveedores, contabilidad, presupuesto, expedientes y compras: 02/12/2026; autorización del gasto, recepción y compromiso: 03/12/2026; orden de pago y tesorería: 04/12/2026).
+Actualizado: 01/12/2026 (registro de proveedores, contabilidad, presupuesto, expedientes y compras: 02/12/2026; autorización del gasto, recepción y compromiso: 03/12/2026; orden de pago y tesorería: 04/12/2026; extractos reales del Banco San Juan, libro banco anterior y asientos con partidas: 04/12/2026).
 
 | Pieza | Estado |
 | --- | --- |
@@ -32,7 +32,7 @@ Actualizado: 01/12/2026 (registro de proveedores, contabilidad, presupuesto, exp
 | Lista real de papeles y rubros del municipio | Pendiente: la carga el municipio desde Configuración |
 | Contabilidad: plan de cuentas (partidas del presupuesto), objetos del gasto y sectores, con datos reales de suite-tarjeta | Implementado y probado contra PostgreSQL y de punta a punta |
 | Contabilidad: cuentas patrimoniales para asientos (árbol, imputables, importación CSV) | Implementado y probado; vacío (no existen en suite-tarjeta), se usa con los asientos |
-| Partidas de recursos | Estructura lista; sin datos (suite-tarjeta no tiene sus denominaciones) |
+| Partidas de recursos | Cargadas las 34 de último nivel de la planilla «ejecutado al 27/11» (solo código y nombre, sin importes; migración 0017) |
 | Clasificadores económico, por finalidad y función, y por fuente de financiamiento | No están en suite-tarjeta; pendiente de definir con Hacienda |
 | Asientos, libro diario y mayor | Pendiente (siguiente parte de contabilidad) |
 | Presupuesto: ejercicio y pauta, responsables por sector, catálogos y sectores de las compartidas | Implementado y probado contra PostgreSQL y de punta a punta |
@@ -76,9 +76,14 @@ Actualizado: 01/12/2026 (registro de proveedores, contabilidad, presupuesto, exp
 | Conciliación bancaria: extracto por período con saldos, renglones pegados o subidos (CSV o texto copiado de la planilla), conciliación automática por importe y fecha (tolerancia configurable, 5 días al empezar), manual, registro en el libro desde el renglón, partidas pendientes y cierre imprimible | Implementado y probado contra PostgreSQL y de punta a punta |
 | Conciliación: lectura del extracto como lo manda el banco (encabezado con datos de la cuenta, títulos en cualquier fila, columna Saldo controlada renglón por renglón, pie con saldo final, formato 1.234,56 o 1,234.56) en CSV, texto pegado o Excel (.xlsx) | Implementado y probado con los extractos de ejemplo del taller de conciliaciones, contra PostgreSQL y de punta a punta |
 | Conciliación en grupos: un renglón del banco con varios movimientos del libro o varios renglones con un movimiento (automática si no hay dudas, y a mano), tipo sugerido según el concepto del banco, aviso de transferencias entre cuentas propias y resultado también desde el saldo del extracto | Implementado y probado contra PostgreSQL y de punta a punta |
-| Conciliación: formato real de los extractos del Banco San Juan y del BBVA | Pendiente: falta un extracto de ejemplo de cada banco (el usuario manda el del San Juan de noviembre). Los PDF no se leen: se copian sus filas |
+| Conciliación: resumen de cuenta corriente del Banco San Juan en PDF (mensual o por quincenas, con el detalle de quién transfirió; controla cada saldo, la cuenta y el período) | Implementado y probado con los 5 resúmenes reales de octubre de 2026 (fuera del repositorio), con copias ficticias contra PostgreSQL y de punta a punta |
+| Bancos: importar el libro banco del sistema actual (Excel con Fecha Pago, Tipo, Comprob., Proveedor, Exped, Debe y Haber), sin repetir lo ya importado | Implementado y probado con los 5 libros reales de octubre de 2026 (fuera del repositorio), con copias ficticias contra PostgreSQL y de punta a punta |
+| Conciliación automática con datos reales: desempate por el nombre del proveedor y pagos al mismo proveedor que el banco debita juntos | Implementado. Simulado en memoria con los archivos reales: la cuenta principal (1.593 renglones), 563 pares y 36 grupos; las otras cuentas, casi todo. Lo que queda son comisiones, IVA y recaudaciones que el libro no tiene |
+| Conciliación: extracto del BBVA | Pendiente: falta un extracto de ejemplo |
 | Vínculos contables (Tesorería → Configuración): cuenta patrimonial de cada cuenta bancaria, contrapartida de cada tipo de movimiento y cuenta de cada retención | Implementado y probado contra PostgreSQL y de punta a punta; vacíos hasta que se carguen las cuentas patrimoniales del municipio (no existen en suite-tarjeta) |
 | Conciliación: asientos contables propuestos (uno por movimiento del período; pagos con bruto, neto y retenciones; transferencias entre cuentas una sola vez; avisa qué vínculo falta) | Implementado y probado contra PostgreSQL y de punta a punta. Es una propuesta: no hay libro diario todavía |
+| Vínculos contables con partidas de recursos y de gastos (además de cuentas patrimoniales), decidido el 04/12/2026 | Implementado y probado contra PostgreSQL y de punta a punta |
+| Datos personales en los renglones del PDF (nombre y CUIT de quien transfiere) | Se guardan en el concepto del renglón y no van a los logs. Antes de producción: revisar acceso y conservación según la Ley 25.326 |
 | Caja: cobro por transferencia o tarjeta, y vínculo de los conceptos con las partidas de recursos | Pendiente: las transferencias recibidas se cargan en Bancos; no hay datos de recursos todavía |
 | Conciliación: reabrir una conciliación cerrada | Pendiente; hoy queda cerrada |
 | Módulos funcionales siguientes | Pendientes, según el orden de etapas (la compulsa inversa espera la norma 3322/2022) |

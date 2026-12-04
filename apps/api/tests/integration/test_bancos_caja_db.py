@@ -21,6 +21,7 @@ from tests.integration.test_gasto_db import (
     cliente,  # noqa: F401 (fixture)
 )
 from tests.unit.test_bancos_caja_reglas import _xlsx
+from tests.unit.test_bancos_resumen_pdf import LIBRO, PRIMERA, SEGUNDA, _pdf
 
 TES = "/api/v1/tesoreria"
 BAN = "/api/v1/bancos"
@@ -523,14 +524,15 @@ def test_vinculos_contables_y_asientos(cliente: TestClient) -> None:  # noqa: F8
     a = _cuenta(c, "PRUEBA-Banco Asientos", "999-5")
     b = _cuenta(c, "PRUEBA-Banco Destino", "999-6")
     ahora = datetime.now(UTC)
-    ids = {k: str(uuid.uuid4()) for k in ("ba", "bb", "deb", "tasas", "titulo")}
+    uuids = {k: str(uuid.uuid4()) for k in ("ba", "bb", "deb", "tasas", "titulo")}
+    ids = {k: f"cuenta:{v}" for k, v in uuids.items()}
     _sql(
         [
             (
                 "INSERT INTO contabilidad.cuenta (id, codigo, nombre, padre_id, imputable, activo, "
                 "actualizado_en, actualizado_por) VALUES (:id, :cod, :n, NULL, :imp, true, :t, "
                 "'PRUEBA')",
-                {"id": ids[k], "cod": cod, "n": n, "imp": imp, "t": ahora},
+                {"id": uuids[k], "cod": cod, "n": n, "imp": imp, "t": ahora},
             )
             for k, cod, n, imp in (
                 ("ba", "PRUEBA-1.1.1.02", "Banco A", True),
@@ -571,8 +573,12 @@ def test_vinculos_contables_y_asientos(cliente: TestClient) -> None:  # noqa: F8
     claves = {f["clave"]: f for f in v["filas"]}
     assert f"banco:{a}" in claves and "tipo:debito_bancario" in claves
     assert "tipo:transferencia_salida" not in claves  # usa la cuenta del otro banco
-    elegibles = {x["codigo"] for x in v["cuentas"]}
+    elegibles = {x["codigo"]: x for x in v["cuentas"]}
     assert "PRUEBA-1.1.1.02" in elegibles and "PRUEBA-1" not in elegibles
+    # También las partidas: las de recursos de la migración 0017 y las de gastos.
+    assert elegibles["10101010101"]["grupo"] == "Partidas de recursos"
+    assert elegibles["10101010101"]["id"] == "partida:10101010101"
+    assert any(x["grupo"] == "Partidas de gastos" for x in v["cuentas"])
     assert c.get(f"{BAN}/vinculos-contables", headers=_de("pide")).status_code == 403
 
     # Permisos y validaciones.
@@ -583,6 +589,12 @@ def test_vinculos_contables_y_asientos(cliente: TestClient) -> None:  # noqa: F8
     assert r.status_code == 422 and "imputable" in r.json()["mensaje"]
     rara = {"vinculos": [{"clave": "banco:otra-cosa", "cuenta_id": ids["ba"]}]}
     assert c.put(f"{BAN}/vinculos-contables", json=rara, headers=_de("conta")).status_code == 422
+    for mala in ("partida:19999999999", f"cuenta:{uuid.uuid4()}", "cuenta:no-es-uuid"):
+        sin = {"vinculos": [{"clave": f"banco:{a}", "cuenta_id": mala}]}
+        r = c.put(f"{BAN}/vinculos-contables", json=sin, headers=_de("conta"))
+        assert r.status_code == 404, (mala, r.text)
+    otra = {"vinculos": [{"clave": f"banco:{a}", "cuenta_id": uuids["ba"]}]}  # sin «cuenta:»
+    assert c.put(f"{BAN}/vinculos-contables", json=otra, headers=_de("conta")).status_code == 422
 
     # Sin vínculos: los asientos salen, pero dicen qué falta.
     ext = {
@@ -605,7 +617,8 @@ def test_vinculos_contables_y_asientos(cliente: TestClient) -> None:  # noqa: F8
             {"clave": f"banco:{a}", "cuenta_id": ids["ba"]},
             {"clave": f"banco:{b}", "cuenta_id": ids["bb"]},
             {"clave": "tipo:debito_bancario", "cuenta_id": ids["deb"]},
-            {"clave": "tipo:transferencia_recibida", "cuenta_id": ids["tasas"]},
+            # Un ingreso del banco contra una partida de recursos (decidido el 04/12/2026).
+            {"clave": "tipo:transferencia_recibida", "cuenta_id": "partida:10101010101"},
         ]
     }
     r = c.put(f"{BAN}/vinculos-contables", json=todo, headers=_de("conta"))
@@ -618,6 +631,11 @@ def test_vinculos_contables_y_asientos(cliente: TestClient) -> None:  # noqa: F8
     assert [(li["cuenta"], li["debe"], li["haber"]) for li in deb["lineas"]] == [
         ("PRUEBA-5.1.1 Gastos bancarios", "15.50", "0.00"),
         ("PRUEBA-1.1.1.02 Banco A", "0.00", "15.50"),
+    ]
+    rec = next(x for x in d["asientos"] if x["tipo"] == "Transferencia recibida")
+    assert [li["cuenta"] for li in rec["lineas"]] == [
+        "PRUEBA-1.1.1.02 Banco A",
+        "10101010101 INMUEBLES VIGENTE",
     ]
     tr = next(x for x in d["asientos"] if x["concepto"] == "PRUEBA-Entre cuentas")
     assert [li["cuenta"] for li in tr["lineas"]] == [
@@ -640,3 +658,65 @@ def test_vinculos_contables_y_asientos(cliente: TestClient) -> None:  # noqa: F8
     assert c.put(f"{BAN}/vinculos-contables", json=quitar, headers=_de("conta")).is_success
     d = c.get(url, headers=_de("conta")).json()
     assert d["faltan"] == ["Débito del banco"]
+
+
+def test_resumen_pdf_y_libro_anterior(cliente: TestClient) -> None:  # noqa: F811
+    """El libro banco del sistema anterior (Excel) y el resumen del Banco San Juan (PDF), con
+    datos ficticios en el formato de los reales de octubre de 2026."""
+    c = cliente
+    _integrantes()
+    cta = _cuenta(c, "PRUEBA-Banco San Juan PDF", "999/1")
+    libro = {"fecha_inicio": "2026-09-01", "saldo_inicial": "1.000"}
+    r = c.put(f"{BAN}/cuentas/{cta}/libro", json=libro, headers=_de("tesoreria"))
+    assert r.status_code == 204
+
+    # Libro del sistema anterior: solo Tesorería; se puede volver a subir sin duplicar.
+    planilla = {"xlsx": base64.b64encode(_xlsx(LIBRO)).decode()}
+    url_libro = f"{BAN}/cuentas/{cta}/libro/importar"
+    assert c.post(url_libro, json=planilla, headers=_de("conta")).status_code == 403
+    r = c.post(url_libro, json=planilla, headers=_de("tesoreria"))
+    assert r.status_code == 200, r.text
+    assert r.json() == {"importados": 4, "repetidos": 0, "ingresos": "500.00", "egresos": "1202.10"}
+    r = c.post(url_libro, json=planilla, headers=_de("tesoreria"))
+    assert r.json()["importados"] == 0 and r.json()["repetidos"] == 4
+    lib = c.get(
+        f"{BAN}/cuentas/{cta}/libro?desde=2026-09-01&hasta=2026-10-31", headers=_de("conta")
+    ).json()
+    tipos = {m["tipo_etiqueta"] for m in lib["movimientos"]}
+    assert tipos == {"Ingreso del libro banco anterior", "Egreso del libro banco anterior"}
+
+    # Conciliación de octubre con saldos equivocados: el PDF lo avisa.
+    ext = {
+        "cuenta_id": cta,
+        "desde": "2026-10-01",
+        "hasta": "2026-10-30",
+        "saldo_inicial": "1.000",
+        "saldo_final": "2.000",
+    }
+    r = c.post(f"{BAN}/conciliaciones", json=ext, headers=_de("tesoreria"))
+    assert r.status_code == 201, r.text
+    url = f"{BAN}/conciliaciones/{r.json()['id']}"
+    pdf = {"pdf": base64.b64encode(_pdf(PRIMERA + SEGUNDA)).decode()}
+    r = c.post(f"{url}/importar", json=pdf, headers=_de("tesoreria"))
+    assert r.status_code == 422 and "Según el PDF" in r.json()["mensaje"], r.text
+    saldos = {"saldo_inicial": "1.000", "saldo_final": "2.287,90"}
+    assert c.put(f"{url}/saldos", json=saldos, headers=_de("tesoreria")).status_code == 200
+    # El libro subido como extracto: se avisa dónde va.
+    r = c.post(f"{url}/importar", json=planilla, headers=_de("tesoreria"))
+    assert r.status_code == 422 and "libro banco" in r.json()["mensaje"]
+    assert (
+        c.post(f"{url}/importar", json={"pdf": "no!"}, headers=_de("tesoreria")).status_code == 422
+    )
+    # El renglón del 30/09 (antes del período) entra por la tolerancia de días.
+    r = c.post(f"{url}/importar", json=pdf, headers=_de("tesoreria"))
+    assert r.status_code == 200 and r.json()["cantidad"] == 5, r.text
+
+    # Automático: el ingreso, los dos pagos al mismo proveedor que el banco debitó juntos y la
+    # comisión; quedan la comisión del 30/09 y la transferencia entre cuentas propias.
+    r = c.post(f"{url}/automatico", headers=_de("tesoreria"))
+    assert r.json()["pares"] == 3, r.text
+    d = c.get(url, headers=_de("tesoreria")).json()
+    sueltos = [x for x in d["renglones"] if x["grupo_id"] is None]
+    assert sorted(x["importe"] for x in sueltos) == ["-10.00", "2000.00"]
+    debito = next(x for x in d["renglones"] if x["importe"] == "-1200.00")
+    assert len(debito["movimientos"]) == 2

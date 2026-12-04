@@ -283,6 +283,32 @@ class MovimientoIn(BaseModel):
     comprobante: str = Field(default="", max_length=80)
 
 
+class LibroAnteriorIn(BaseModel):
+    """El Excel del libro banco que exporta el sistema anterior, en base64."""
+
+    xlsx: str = Field(max_length=7_000_000)  # hasta 5 MB
+
+
+class LibroImportadoOut(BaseModel):
+    importados: int
+    repetidos: int
+    ingresos: Decimal
+    egresos: Decimal
+
+
+@router.post("/cuentas/{id_cuenta}/libro/importar", response_model=LibroImportadoOut)
+async def importar_libro(
+    id_cuenta: uuid.UUID, cuerpo: LibroAnteriorIn, alcance: AlcanceDep, session: SessionDep
+) -> LibroImportadoOut:
+    try:
+        r = await servicio.importar_libro(session, alcance, id_cuenta, xlsx=cuerpo.xlsx)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return LibroImportadoOut(
+        importados=r.importados, repetidos=r.repetidos, ingresos=r.ingresos, egresos=r.egresos
+    )
+
+
 @router.post("/cuentas/{id_cuenta}/movimientos", response_model=MovimientoOut, status_code=201)
 async def registrar(
     id_cuenta: uuid.UUID, cuerpo: MovimientoIn, alcance: AlcanceDep, session: SessionDep
@@ -455,8 +481,8 @@ class DetalleOut(BaseModel):
     resumen: ResumenOut
 
 
-def _sugerido(concepto: str, importe: Decimal) -> str | None:
-    t = sugerir_tipo(concepto, importe)
+def _sugerido(concepto: str, importe: Decimal, cuit: str) -> str | None:
+    t = sugerir_tipo(concepto, importe, cuit)
     return t.value if t else None
 
 
@@ -496,8 +522,8 @@ async def _detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UU
                 movimientos=[_movimiento(m, conciliado=True) for m in f.movimientos],
                 renglones_del_grupo=f.renglones_del_grupo,
                 candidatos=[_movimiento(m) for m in f.candidatos],
-                tipo_sugerido=_sugerido(f.renglon.concepto, f.renglon.importe),
-                transferencia_propia=transferencia_propia(f.renglon.concepto),
+                tipo_sugerido=_sugerido(f.renglon.concepto, f.renglon.importe, d.cuit_municipio),
+                transferencia_propia=transferencia_propia(f.renglon.concepto, d.cuit_municipio),
             )
             for f in d.renglones
         ],
@@ -556,10 +582,12 @@ async def agregar_renglon(
 
 
 class ImportarIn(BaseModel):
-    """Lo pegado o el archivo como texto (CSV), o una planilla .xlsx en base64."""
+    """Lo pegado o el archivo como texto (CSV), una planilla .xlsx o el resumen en PDF del banco,
+    en base64."""
 
     texto: str = Field(default="", max_length=1_000_000)
     xlsx: str = Field(default="", max_length=1_400_000)
+    pdf: str = Field(default="", max_length=14_000_000)  # hasta 10 MB
 
 
 class ImportadoOut(BaseModel):
@@ -572,7 +600,7 @@ async def importar(
 ) -> ImportadoOut:
     try:
         n = await conciliacion.importar_renglones(
-            session, alcance, id_extracto, texto=cuerpo.texto, xlsx=cuerpo.xlsx
+            session, alcance, id_extracto, texto=cuerpo.texto, xlsx=cuerpo.xlsx, pdf=cuerpo.pdf
         )
     except ERRORES as exc:
         raise _error(exc) from exc
@@ -706,9 +734,13 @@ async def cerrar(id_extracto: uuid.UUID, alcance: AlcanceDep, session: SessionDe
 
 
 class CuentaContableOut(BaseModel):
-    id: uuid.UUID
+    """Cuenta patrimonial o partida. `id`: ``cuenta:<uuid>`` o ``partida:<código>``."""
+
+    id: str
+    grupo: str
     codigo: str
     nombre: str
+    vigente: bool
 
 
 class VinculoOut(BaseModel):
@@ -750,7 +782,7 @@ async def vinculos(alcance: AlcanceDep, session: SessionDep) -> VinculosOut:
 
 class VinculoIn(BaseModel):
     clave: str = Field(max_length=80)
-    cuenta_id: uuid.UUID | None = None
+    cuenta_id: str | None = Field(default=None, max_length=60, pattern=r"^(cuenta|partida):\S+$")
 
 
 class VinculosIn(BaseModel):

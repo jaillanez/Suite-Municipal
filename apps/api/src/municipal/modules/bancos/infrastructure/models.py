@@ -151,7 +151,8 @@ class PendienteModel(Base):
 
 
 class VinculoContableModel(Base):
-    """Cuenta contable de una cuenta bancaria, un tipo de movimiento o una retención.
+    """Cuenta contable (patrimonial o partida) de una cuenta bancaria, un tipo de movimiento o una
+    retención.
 
     `clave`: ``banco:<id>``, ``tipo:<tipo>`` o ``retencion:<id>`` (ver `domain/asientos.py`).
     """
@@ -160,8 +161,12 @@ class VinculoContableModel(Base):
     __table_args__ = {"schema": ESQUEMA}
 
     clave: Mapped[str] = mapped_column(String(80), primary_key=True)
-    cuenta_contable_id: Mapped[uuid.UUID] = mapped_column(
+    # Una cuenta patrimonial o una partida presupuestaria: una sola.
+    cuenta_contable_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("contabilidad.cuenta.id")
+    )
+    partida_codigo: Mapped[str | None] = mapped_column(
+        String(11), ForeignKey("contabilidad.partida.codigo")
     )
     actualizado_en: Mapped[datetime] = mapped_column(TS)
     actualizado_por: Mapped[str] = mapped_column(String(120))

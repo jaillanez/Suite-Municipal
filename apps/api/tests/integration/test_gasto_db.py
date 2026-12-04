@@ -94,7 +94,8 @@ def _limpiar() -> None:
         [
             # Bancos y caja (etapas 12 a 14): todo cuelga de cuentas y cajas «PRUEBA-…».
             (
-                "DELETE FROM bancos.vinculo_contable WHERE cuenta_contable_id IN "
+                "DELETE FROM bancos.vinculo_contable WHERE actualizado_por LIKE 'PRUEBA%' "
+                "OR cuenta_contable_id IN "
                 "(SELECT id FROM contabilidad.cuenta WHERE codigo LIKE 'PRUEBA-%')",
                 {},
             ),

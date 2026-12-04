@@ -58,6 +58,7 @@ const CUENTAS_CONTABLES = [
   ['PRUEBA-E2E-5.1', 'Gastos bancarios'],
 ];
 const contable = (i) => `${CUENTAS_CONTABLES[i][0]} ${CUENTAS_CONTABLES[i][1]}`;
+const PARTIDA_RECURSO = '10101010101 INMUEBLES VIGENTE';
 fs.mkdirSync(CAPTURAS, { recursive: true });
 let pasos = 0;
 function ok(descripcion) {
@@ -104,13 +105,15 @@ function limpiar() {
       "(SELECT id FROM contabilidad.cuenta WHERE codigo LIKE 'PRUEBA-E2E%') " +
       `OR clave IN (SELECT 'banco:' || id FROM tesoreria.cuenta WHERE banco LIKE 'PRUEBA-E2E%')`,
   );
+  // Los vínculos de los tipos de movimiento vuelven a quedar exactamente como estaban.
+  if (previo) sql("DELETE FROM bancos.vinculo_contable WHERE clave LIKE 'tipo:%'");
   sql("DELETE FROM contabilidad.cuenta WHERE codigo LIKE 'PRUEBA-E2E%'");
   sql("DELETE FROM tesoreria.cuenta WHERE banco LIKE 'PRUEBA-E2E%'");
   if (previo) {
     if (previo.vinculos !== '') {
       sql(
-        'INSERT INTO bancos.vinculo_contable (clave, cuenta_contable_id, actualizado_en, actualizado_por) ' +
-          `VALUES ${previo.vinculos} ON CONFLICT (clave) DO NOTHING`,
+        'INSERT INTO bancos.vinculo_contable (clave, cuenta_contable_id, partida_codigo, actualizado_en, ' +
+          `actualizado_por) VALUES ${previo.vinculos} ON CONFLICT (clave) DO NOTHING`,
       );
     }
     sql(`UPDATE tesoreria.configuracion SET oficina_tesoreria = ${previo.tesoreria} WHERE id = 1`);
@@ -141,8 +144,8 @@ function preparar() {
     recibo: sql(`SELECT ultimo FROM caja.numerador WHERE tipo = 'recibo' AND anio = ${ANIO}`),
     // Vínculos de los tipos de movimiento: la prueba los cambia y al final se restauran.
     vinculos: sql(
-      "SELECT coalesce(string_agg(format('(%L, %L, %L, %L)', clave, cuenta_contable_id, actualizado_en, " +
-        "actualizado_por), ', '), '') FROM bancos.vinculo_contable WHERE clave LIKE 'tipo:%'",
+      "SELECT coalesce(string_agg(format('(%L, %L, %L, %L, %L)', clave, cuenta_contable_id, partida_codigo, " +
+        "actualizado_en, actualizado_por), ', '), '') FROM bancos.vinculo_contable WHERE clave LIKE 'tipo:%'",
     ),
   };
   const oficinas = Object.values(OF)
@@ -477,16 +480,18 @@ async function main() {
       [CUENTA_A, 0],
       [CUENTA_B, 1],
       ['Depósito', 2],
-      ['Crédito del banco', 3],
       ['Débito del banco', 4],
     ]) {
       await d.getByLabel(que, { exact: true }).selectOption({ label: contable(i) });
     }
+    // Un ingreso contra una partida de recursos (cargadas en la migración 0017).
+    await d.getByLabel('Crédito del banco', { exact: true }).selectOption({ label: PARTIDA_RECURSO });
     await confirmar(conta, d, 'Guardar', 'Se guardaron las cuentas contables (5 cambios).');
     await conta
       .getByRole('region', { name: 'Cuentas contables' })
       .getByText(contable(4), { exact: true })
       .waitFor();
+    await conta.getByRole('region', { name: 'Cuentas contables' }).getByText(PARTIDA_RECURSO, { exact: true }).waitFor();
     await conta.goto(urlConciliacion);
     await asientos.getByText(contable(4), { exact: true }).waitFor();
     assert.equal(await asientos.getByText(/^Falta vincular/).count(), 0, 'no falta ningún vínculo');
@@ -497,7 +502,7 @@ async function main() {
     );
     await asientos.getByText(contable(1), { exact: true }).waitFor(); // la transferencia al BBVA
     await conta.screenshot({ path: path.join(CAPTURAS, 'asientos-propuestos.png'), fullPage: true });
-    ok('Contaduría vincula cuentas contables en Configuración y la conciliación muestra los asientos completos');
+    ok('Contaduría vincula cuentas patrimoniales y una partida de recursos; la conciliación muestra los asientos completos');
 
     // --- Celular ---
     const m = await nueva({ ...devices['iPhone 13'], locale: 'es-AR' });

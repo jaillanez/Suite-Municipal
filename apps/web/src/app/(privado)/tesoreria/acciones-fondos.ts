@@ -44,6 +44,27 @@ export async function abrirLibro(_a: EstadoAccion | null, datos: FormData): Prom
   );
 }
 
+export async function importarLibro(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const archivo = datos.get('archivo');
+  if (!(archivo instanceof File) || archivo.size === 0) {
+    return { ok: false, mensaje: 'Elegí el Excel del libro banco.' };
+  }
+  if (archivo.size > 5_000_000) return { ok: false, mensaje: 'El archivo es demasiado grande (hasta 5 MB).' };
+  const bytes = new Uint8Array(await archivo.arrayBuffer());
+  if (!(bytes[0] === 0x50 && bytes[1] === 0x4b)) {
+    return { ok: false, mensaje: 'Tiene que ser el Excel (.xlsx) que exporta el sistema anterior.' };
+  }
+  return ejecutar<{ importados: number; repetidos: number }>(
+    `${BANCOS}/cuentas/${id(datos, 'cuenta')}/libro/importar`,
+    'POST',
+    { xlsx: Buffer.from(bytes).toString('base64') },
+    (r) =>
+      `Se cargaron ${r.importados} movimiento(s) en el libro.` +
+      (r.repetidos ? ` ${r.repetidos} ya estaban y no se repitieron.` : ''),
+    'No pudimos importar el libro banco.',
+  );
+}
+
 export async function registrarMovimiento(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
   return ejecutar(
     `${BANCOS}/cuentas/${id(datos, 'cuenta')}/movimientos`,
@@ -170,8 +191,19 @@ export async function importarRenglones(_a: EstadoAccion | null, datos: FormData
   let contenido = texto(datos, 'texto');
   const archivo = datos.get('archivo');
   if (archivo instanceof File && archivo.size > 0) {
-    if (archivo.size > 900_000) return { ok: false, mensaje: 'El archivo es demasiado grande (hasta 900 KB).' };
     const bytes = new Uint8Array(await archivo.arrayBuffer());
+    // El resumen en PDF del Banco San Juan: lo lee la API.
+    if (bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46) {
+      if (archivo.size > 10_000_000) return { ok: false, mensaje: 'El PDF es demasiado grande (hasta 10 MB).' };
+      return ejecutar<{ cantidad: number }>(
+        `${ext(datos)}/importar`,
+        'POST',
+        { pdf: Buffer.from(bytes).toString('base64') },
+        (r) => `Se cargaron ${r.cantidad} renglón(es) del resumen del banco.`,
+        'No pudimos cargar los renglones.',
+      );
+    }
+    if (archivo.size > 900_000) return { ok: false, mensaje: 'El archivo es demasiado grande (hasta 900 KB).' };
     // Una planilla de Excel (.xlsx) es un ZIP: la lee la API.
     if (bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) {
       return ejecutar<{ cantidad: number }>(

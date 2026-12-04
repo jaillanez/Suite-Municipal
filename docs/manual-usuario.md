@@ -308,6 +308,12 @@ próximo número de recibo para seguir la numeración actual. En **Bancos**, cad
 emitidos antes y todavía no debitados se cargan con **Registrar movimiento** → «Cheque emitido antes
 del sistema».
 
+**Traer el libro banco del sistema actual**: en el libro de la cuenta, **Importar libro banco** y
+elegir el Excel que exporta el sistema que se usa hoy (el que tiene las columnas Fecha Pago, Tipo,
+Comprob., Proveedor, Exped, Debe y Haber). Debe entra como ingreso y Haber como egreso. Se puede
+subir de nuevo el mismo archivo o uno más completo: lo que ya estaba no se repite. Si una fila está
+mal, el sistema dice cuál y no carga nada.
+
 **Caja, cada día**
 
 1. **Abrir caja** con el efectivo con que arranca (el sistema propone lo que quedó al cerrar).
@@ -326,10 +332,13 @@ transferencias entre cuentas del municipio.
 **Conciliaciones**: con el extracto que manda el banco.
 
 1. **Nueva conciliación**: la cuenta, el período y los saldos inicial y final del extracto.
-2. **Pegar o subir renglones**: subir el archivo del banco (Excel o CSV) tal como llega, o copiar
-   sus filas. El archivo puede traer arriba los datos de la cuenta; si trae la columna Saldo, el
-   sistema controla que cada saldo cierre y, si no, avisa la fila y no carga nada. Los PDF no se
-   leen: copiá sus filas y pegalas.
+2. **Pegar o subir renglones**: subir el archivo del banco (PDF del Banco San Juan, Excel o CSV)
+   tal como llega, o copiar sus filas. Del PDF del San Juan se toman los resúmenes del período (por
+   ejemplo, las dos quincenas de octubre) con el detalle de quién transfirió; sus saldos tienen que
+   coincidir con los de la conciliación. Si el archivo trae la columna Saldo, el sistema controla que
+   cada saldo cierre y, si no, avisa la fila y no carga nada. Los renglones de unos días antes del
+   período (por ejemplo, el 30/09 en el resumen de octubre) se aceptan, según los días de tolerancia.
+   PDF de otros bancos: copiá sus filas y pegalas.
 3. **Conciliar automáticamente**: aparea los renglones con los movimientos del libro del mismo
    importe y fecha cercana, y también los que el banco junta o separa (por ejemplo, un depósito de
    la caja acreditado en dos renglones). Los que quedan se resuelven con **Elegir del libro**, con
@@ -343,10 +352,11 @@ transferencias entre cuentas del municipio.
 **Asientos propuestos**: al final de cada conciliación, un asiento por cada movimiento del libro del
 período, con Debe y Haber. Para que salgan con sus cuentas, primero se vinculan en **Tesorería →
 Configuración → Cuentas contables → Vincular cuentas contables** (lo hacen Tesorería, Contaduría o
-un administrador): la cuenta patrimonial de cada cuenta bancaria (por ejemplo, «1.1.1.02 Banco San
-Juan cta. cte.»), la de cada tipo de movimiento (por ejemplo, el débito del banco a «Gastos
-bancarios») y la de cada retención. Las cuentas para elegir son las que se cargan en
-**Contabilidad → Cuentas patrimoniales**. Si falta un vínculo, el asiento lo dice en amarillo. Es
+un administrador): la cuenta de cada cuenta bancaria, la de cada tipo de movimiento y la de cada
+retención. Se puede elegir una cuenta patrimonial (las que se cargan en **Contabilidad → Cuentas
+patrimoniales**, por ejemplo «1.1.1.02 Banco San Juan cta. cte.») o una partida: los ingresos, con
+una partida de recursos (por ejemplo, «Transferencia recibida» con «10101010101 INMUEBLES
+VIGENTE») y los gastos, con una partida de gastos. Si falta un vínculo, el asiento lo dice en amarillo. Es
 una propuesta para pasar al sistema contable: todavía no hay libro diario.
 
 ## Salir
