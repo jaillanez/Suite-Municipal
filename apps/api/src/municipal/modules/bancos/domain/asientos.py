@@ -1,0 +1,168 @@
+"""Asientos contables propuestos a partir del libro banco.
+
+Cada movimiento del libro tiene su asiento. Las cuentas contables **no están en el código**: salen
+de los vínculos que Contaduría carga en la configuración de Tesorería, con estas claves:
+
+- ``banco:<id de la cuenta bancaria>``: la cuenta contable de esa cuenta bancaria.
+- ``tipo:<tipo de movimiento>``: la contrapartida de ese tipo (por ejemplo, el débito del banco).
+- ``retencion:<id del tipo de retención>``: a dónde van las retenciones practicadas al pagar.
+
+Reglas:
+
+- Ingreso: Debe la cuenta del banco, Haber la del tipo.
+- Egreso: Debe la del tipo, Haber la del banco.
+- Pago a proveedor: Debe la del tipo «pago» por el bruto, Haber el banco por el neto y cada
+  retención por su importe.
+- Transferencia entre cuentas del municipio: Debe el banco que recibe, Haber el que manda. El
+  asiento sale una sola vez, del lado que manda.
+
+Si falta un vínculo, la línea queda sin cuenta y dice cuál falta: el asiento no se inventa.
+
+Este módulo no importa SQLAlchemy ni FastAPI.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from decimal import Decimal
+
+from municipal.modules.bancos.domain.reglas import SENTIDO, Sentido, Tipo
+
+CERO = Decimal("0.00")
+
+# Tipos con contrapartida propia, configurable. Las transferencias entre cuentas usan la cuenta
+# contable del otro banco.
+TIPOS_CON_CUENTA = (
+    Tipo.TRANSFERENCIA_RECIBIDA,
+    Tipo.DEPOSITO,
+    Tipo.CREDITO_BANCARIO,
+    Tipo.PAGO,
+    Tipo.DEBITO_BANCARIO,
+    Tipo.CHEQUE_ANTERIOR,
+)
+
+
+def clave_banco(id_cuenta: object) -> str:
+    return f"banco:{id_cuenta}"
+
+
+def clave_tipo(tipo: Tipo) -> str:
+    return f"tipo:{tipo.value}"
+
+
+def clave_retencion(id_tipo: object) -> str:
+    return f"retencion:{id_tipo}"
+
+
+@dataclass(frozen=True, slots=True)
+class CuentaContable:
+    codigo: str
+    nombre: str
+
+
+@dataclass(frozen=True, slots=True)
+class Linea:
+    clave: str
+    que: str  # qué representa: «Banco San Juan n.º 123», «Débito del banco», «Retención IIBB»
+    cuenta: CuentaContable | None
+    debe: Decimal
+    haber: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class Asiento:
+    lineas: list[Linea] = field(default_factory=list)
+
+    @property
+    def debe(self) -> Decimal:
+        return sum((x.debe for x in self.lineas), CERO)
+
+    @property
+    def haber(self) -> Decimal:
+        return sum((x.haber for x in self.lineas), CERO)
+
+    @property
+    def balanceado(self) -> bool:
+        return self.debe == self.haber and self.debe > CERO
+
+    @property
+    def faltan(self) -> list[str]:
+        return [x.que for x in self.lineas if x.cuenta is None]
+
+    @property
+    def completo(self) -> bool:
+        return self.balanceado and not self.faltan
+
+
+@dataclass(frozen=True, slots=True)
+class Retencion:
+    id_tipo: object
+    nombre: str
+    importe: Decimal
+
+
+def _linea(
+    vinculos: dict[str, CuentaContable], clave: str, que: str, debe: Decimal, haber: Decimal
+) -> Linea:
+    return Linea(clave=clave, que=que, cuenta=vinculos.get(clave), debe=debe, haber=haber)
+
+
+def asiento_movimiento(
+    vinculos: dict[str, CuentaContable],
+    *,
+    tipo: Tipo,
+    importe: Decimal,
+    banco: tuple[object, str],
+    etiqueta_tipo: str,
+    otro_banco: tuple[object, str] | None = None,
+    bruto: Decimal | None = None,
+    retenciones: list[Retencion] | None = None,
+) -> Asiento | None:
+    """El asiento de un movimiento del libro, o None si sale del otro lado (transferencia).
+
+    ``banco`` y ``otro_banco`` son (id, nombre) de la cuenta bancaria. ``bruto`` y
+    ``retenciones`` solo para los pagos: ``importe`` es el neto que salió del banco.
+    """
+    id_banco, nombre_banco = banco
+    b = clave_banco(id_banco)
+    if tipo == Tipo.TRANSFERENCIA_ENTRADA:
+        return None
+    if tipo == Tipo.TRANSFERENCIA_SALIDA:
+        if otro_banco is None:
+            return None
+        id_otro, nombre_otro = otro_banco
+        return Asiento(
+            [
+                _linea(vinculos, clave_banco(id_otro), nombre_otro, importe, CERO),
+                _linea(vinculos, b, nombre_banco, CERO, importe),
+            ]
+        )
+    t = clave_tipo(tipo)
+    if tipo == Tipo.PAGO and bruto is not None:
+        lineas = [_linea(vinculos, t, etiqueta_tipo, bruto, CERO)]
+        lineas.append(_linea(vinculos, b, nombre_banco, CERO, importe))
+        for r in retenciones or []:
+            if r.importe > CERO:
+                lineas.append(
+                    _linea(
+                        vinculos,
+                        clave_retencion(r.id_tipo),
+                        f"Retención {r.nombre}",
+                        CERO,
+                        r.importe,
+                    )
+                )
+        return Asiento(lineas)
+    if SENTIDO[tipo] == Sentido.INGRESO:
+        return Asiento(
+            [
+                _linea(vinculos, b, nombre_banco, importe, CERO),
+                _linea(vinculos, t, etiqueta_tipo, CERO, importe),
+            ]
+        )
+    return Asiento(
+        [
+            _linea(vinculos, t, etiqueta_tipo, importe, CERO),
+            _linea(vinculos, b, nombre_banco, CERO, importe),
+        ]
+    )

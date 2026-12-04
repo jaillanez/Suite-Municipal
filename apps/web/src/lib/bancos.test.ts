@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { aCentavos, claseSentido, fechaValida, primeroDelMes, sumar } from './bancos';
+import { aCentavos, claseSentido, fechaValida, porGrupo, primeroDelMes, sumar } from './bancos';
 
 describe('bancos y caja', () => {
   it('suma importes con signo sin coma flotante', () => {
@@ -21,5 +21,20 @@ describe('bancos y caja', () => {
     expect(fechaValida('2026-02-31')).toBeNull();
     expect(fechaValida('04/12/2026')).toBeNull();
     expect(fechaValida(undefined)).toBeNull();
+  });
+});
+
+describe('porGrupo', () => {
+  it('agrupa las filas de vínculos contables sin cambiar su orden', () => {
+    const fila = (clave: string, grupo: string) => ({ clave, grupo, nombre: clave, cuenta: null });
+    const grupos = porGrupo([
+      fila('banco:1', 'Cuentas bancarias'),
+      fila('tipo:pago', 'Movimientos del libro banco'),
+      fila('banco:2', 'Cuentas bancarias'),
+    ]);
+    expect(grupos.map(([g, f]) => [g, f.map((x) => x.clave)])).toEqual([
+      ['Cuentas bancarias', ['banco:1', 'banco:2']],
+      ['Movimientos del libro banco', ['tipo:pago']],
+    ]);
   });
 });

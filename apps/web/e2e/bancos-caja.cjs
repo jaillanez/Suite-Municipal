@@ -50,6 +50,14 @@ const CUENTA_B = `${BANCO_B} n.º 700002/2`;
 const CAJA = 'PRUEBA-E2E Caja 1';
 const CONCEPTOS = ['PRUEBA-E2E Tasa de comercio', 'PRUEBA-E2E Derecho de cementerio'];
 const CAPTURAS = path.join(__dirname, 'resultados');
+const CUENTAS_CONTABLES = [
+  ['PRUEBA-E2E-1.1.1.02', 'Banco San Juan cta. cte.'],
+  ['PRUEBA-E2E-1.1.1.03', 'BBVA cta. cte.'],
+  ['PRUEBA-E2E-1.1.2', 'Valores a depositar'],
+  ['PRUEBA-E2E-4.1', 'Intereses ganados'],
+  ['PRUEBA-E2E-5.1', 'Gastos bancarios'],
+];
+const contable = (i) => `${CUENTAS_CONTABLES[i][0]} ${CUENTAS_CONTABLES[i][1]}`;
 fs.mkdirSync(CAPTURAS, { recursive: true });
 let pasos = 0;
 function ok(descripcion) {
@@ -79,6 +87,8 @@ function limpiar() {
   const cajas = "SELECT id FROM caja.caja WHERE nombre LIKE 'PRUEBA-E2E%'";
   const sesiones = `SELECT id FROM caja.sesion WHERE caja_id IN (${cajas})`;
   sql(`DELETE FROM bancos.renglon WHERE extracto_id IN (${extractos})`);
+  sql(`UPDATE bancos.movimiento SET grupo_id = NULL WHERE cuenta_id IN (${cuentas})`);
+  sql(`DELETE FROM bancos.grupo WHERE extracto_id IN (${extractos})`);
   sql(`DELETE FROM bancos.extracto_pendiente WHERE extracto_id IN (${extractos})`);
   sql(`DELETE FROM bancos.extracto WHERE cuenta_id IN (${cuentas})`);
   sql(`DELETE FROM bancos.movimiento WHERE cuenta_id IN (${cuentas})`);
@@ -89,8 +99,20 @@ function limpiar() {
   sql(`DELETE FROM caja.sesion WHERE caja_id IN (${cajas})`);
   sql("DELETE FROM caja.caja WHERE nombre LIKE 'PRUEBA-E2E%'");
   sql("DELETE FROM caja.concepto WHERE nombre LIKE 'PRUEBA-E2E%'");
+  sql(
+    'DELETE FROM bancos.vinculo_contable WHERE cuenta_contable_id IN ' +
+      "(SELECT id FROM contabilidad.cuenta WHERE codigo LIKE 'PRUEBA-E2E%') " +
+      `OR clave IN (SELECT 'banco:' || id FROM tesoreria.cuenta WHERE banco LIKE 'PRUEBA-E2E%')`,
+  );
+  sql("DELETE FROM contabilidad.cuenta WHERE codigo LIKE 'PRUEBA-E2E%'");
   sql("DELETE FROM tesoreria.cuenta WHERE banco LIKE 'PRUEBA-E2E%'");
   if (previo) {
+    if (previo.vinculos !== '') {
+      sql(
+        'INSERT INTO bancos.vinculo_contable (clave, cuenta_contable_id, actualizado_en, actualizado_por) ' +
+          `VALUES ${previo.vinculos} ON CONFLICT (clave) DO NOTHING`,
+      );
+    }
     sql(`UPDATE tesoreria.configuracion SET oficina_tesoreria = ${previo.tesoreria} WHERE id = 1`);
     sql(`UPDATE gasto.configuracion SET oficina_contaduria = ${previo.contaduria} WHERE id = 1`);
     sql(`UPDATE bancos.configuracion SET tolerancia_dias = ${previo.tolerancia} WHERE id = 1`);
@@ -108,7 +130,8 @@ function preparar() {
     `SELECT (SELECT count(*) FROM expedientes.oficina WHERE codigo IN (${CODIGOS})) + ` +
       "(SELECT count(*) FROM tesoreria.cuenta WHERE banco LIKE 'PRUEBA-E2E%') + " +
       "(SELECT count(*) FROM caja.caja WHERE nombre LIKE 'PRUEBA-E2E%') + " +
-      "(SELECT count(*) FROM caja.concepto WHERE nombre LIKE 'PRUEBA-E2E%')",
+      "(SELECT count(*) FROM caja.concepto WHERE nombre LIKE 'PRUEBA-E2E%') + " +
+      "(SELECT count(*) FROM contabilidad.cuenta WHERE codigo LIKE 'PRUEBA-E2E%')",
   );
   if (ya !== '0') throw new Error('La base ya tiene datos de prueba PRUEBA-E2E: esta prueba no corre.');
   previo = {
@@ -116,6 +139,11 @@ function preparar() {
     contaduria: sql("SELECT coalesce(quote_literal(oficina_contaduria), 'NULL') FROM gasto.configuracion WHERE id = 1"),
     tolerancia: sql('SELECT tolerancia_dias FROM bancos.configuracion WHERE id = 1'),
     recibo: sql(`SELECT ultimo FROM caja.numerador WHERE tipo = 'recibo' AND anio = ${ANIO}`),
+    // Vínculos de los tipos de movimiento: la prueba los cambia y al final se restauran.
+    vinculos: sql(
+      "SELECT coalesce(string_agg(format('(%L, %L, %L, %L)', clave, cuenta_contable_id, actualizado_en, " +
+        "actualizado_por), ', '), '') FROM bancos.vinculo_contable WHERE clave LIKE 'tipo:%'",
+    ),
   };
   const oficinas = Object.values(OF)
     .map(([c, n]) => `('${c}', '${n}', true, now(), 'PRUEBA-E2E')`)
@@ -130,6 +158,14 @@ function preparar() {
   );
   sql(`UPDATE tesoreria.configuracion SET oficina_tesoreria = '${OF.tesoreria[0]}' WHERE id = 1`);
   sql(`UPDATE gasto.configuracion SET oficina_contaduria = '${OF.conta[0]}' WHERE id = 1`);
+  // Cuentas patrimoniales ficticias (no son las del municipio, que todavía no las cargó).
+  sql(
+    'INSERT INTO contabilidad.cuenta (id, codigo, nombre, padre_id, imputable, activo, actualizado_en, ' +
+      'actualizado_por) VALUES ' +
+      CUENTAS_CONTABLES.map(([c, n]) => `(gen_random_uuid(), '${c}', '${n}', NULL, true, true, now(), 'PRUEBA-E2E')`).join(
+        ', ',
+      ),
+  );
   // Cuentas ficticias (el alta de cuentas ya la recorre tesoreria.cjs).
   sql(
     'INSERT INTO tesoreria.cuenta (id, banco, numero, denominacion, activa, actualizado_en, actualizado_por) VALUES ' +
@@ -336,22 +372,53 @@ async function main() {
     await tes.getByRole('link', { name: CUENTA_A }).first().click();
     await tes.getByRole('heading', { name: 'Conciliación bancaria', exact: true }).waitFor();
     d = await abrir(tes, 'Pegar o subir renglones', 'Cargar renglones del extracto');
+    // Como lo manda el banco: encabezado con los datos de la cuenta, columna Saldo y pie. El
+    // depósito de la caja ($ 12.000 + el cheque de $ 8.000) el banco lo acredita en dos renglones.
     await d.locator('textarea[name="texto"]').fill(
       [
-        'Fecha;Concepto;Comprobante;Importe',
-        `${HOY_AR};TRANSF CTA PROPIA;TR-E2E-1;-20.000,00`,
-        `${HOY_AR};COMISION MANT CTA;;-1.500,00`,
-        `${HOY_AR};DEPOSITO;0000E2E-778;20.000,00`,
-        `${HOY_AR};INTERESES;;250,00`,
+        'BANCO DE PRUEBA - EXTRACTO',
+        'TITULAR;PRUEBA-E2E',
+        `SALDO_INICIAL;100000,00`,
+        '',
+        'FECHA;CONCEPTO;COMPROBANTE;IMPORTE;SALDO',
+        `${HOY_AR};TRANSF CTA PROPIA;TR-E2E-1;-20.000,00;80.000,00`,
+        `${HOY_AR};COMISION MANT CTA;;-1.500,00;78.500,00`,
+        `${HOY_AR};DEPOSITO EFECTIVO;0000E2E-778;12.000,00;90.500,00`,
+        `${HOY_AR};ACREDITACION CHEQUE 12345678;;8.000,00;98.500,00`,
+        `${HOY_AR};INTERESES;;250,00;98.750,00`,
+        'SALDO_FINAL;98750,00',
       ].join('\n'),
     );
-    await confirmar(tes, d, 'Cargar', 'Se cargaron 4 renglón(es) del extracto.');
+    await confirmar(tes, d, 'Cargar', 'Se cargaron 5 renglón(es) del extracto.');
     d = await abrir(tes, 'Conciliar automáticamente', 'Conciliar automáticamente');
-    await confirmar(tes, d, 'Conciliar', 'Se conciliaron 3 renglón(es).');
+    await confirmar(tes, d, 'Conciliar', 'Se conciliaron 4 renglón(es).');
+    await tes
+      .getByRole('row')
+      .filter({ hasText: 'ACREDITACION CHEQUE' })
+      .getByText('Conciliado (automático) junto con otros 1 renglón(es)')
+      .waitFor();
+    // Se deshace el grupo y se vuelve a armar a mano.
+    d = await abrir(
+      tes,
+      tes.getByRole('row').filter({ hasText: 'ACREDITACION CHEQUE' }).getByRole('button', { name: /^Desconciliar/ }),
+      'Desconciliar renglón',
+    );
+    await confirmar(tes, d, 'Desconciliar', 'Se desconcilió el renglón.');
+    d = await abrir(tes, 'Conciliar en grupo', 'Conciliar en grupo');
+    await d.getByRole('checkbox', { name: /DEPOSITO EFECTIVO/ }).check();
+    await d.getByRole('checkbox', { name: /ACREDITACION CHEQUE/ }).check();
+    await d.getByRole('checkbox', { name: /Depósito de PRUEBA-E2E Caja 1/ }).check();
+    await d.getByText('Suman lo mismo.').waitFor();
+    await confirmar(tes, d, 'Conciliar', 'Se concilió el grupo.');
+    await tes
+      .getByRole('row')
+      .filter({ hasText: 'ACREDITACION CHEQUE' })
+      .getByText('Conciliado junto con otros 1 renglón(es)')
+      .waitFor();
     const intereses = tes.getByRole('row').filter({ hasText: 'INTERESES' });
     await intereses.getByText('Sin conciliar: no está en el libro').waitFor();
     d = await abrir(tes, intereses.getByRole('button', { name: /^Registrar en el libro/ }), 'Registrar en el libro');
-    await d.getByLabel('Tipo').selectOption({ label: 'Crédito del banco' });
+    assert.equal(await d.getByLabel('Tipo').inputValue(), 'credito_bancario', 'sugiere el tipo por el concepto');
     await confirmar(tes, d, 'Registrar', 'Se registró en el libro y quedó conciliado.');
     await tes.getByText('El libro y el banco coinciden.').waitFor();
     d = await abrir(tes, 'Cerrar conciliación', 'Cerrar conciliación');
@@ -359,7 +426,11 @@ async function main() {
     await tes.getByText(/Cerrada por/).waitFor();
     await tes.screenshot({ path: path.join(CAPTURAS, 'conciliacion-cerrada.png'), fullPage: true });
     const urlConciliacion = tes.url();
-    ok('concilia el San Juan: pega el extracto, 3 pares automáticos, registra los intereses desde el renglón y la cierra');
+    await tes.getByText('Saldo conciliado (tiene que dar el del libro)').waitFor();
+    ok(
+      'concilia el San Juan: pega el extracto con encabezado y saldos, concilia solo 4 renglones (el depósito en dos ' +
+        'partes, agrupado; se deshace y se rearma a mano), registra los intereses con el tipo sugerido y la cierra',
+    );
 
     const enBase = sql(
       "SELECT (SELECT string_agg(m.tipo || ':' || m.importe, ',' ORDER BY m.tipo, m.importe) FROM bancos.movimiento m " +
@@ -368,7 +439,7 @@ async function main() {
         "' AND NOT m.anulado) || '/' || (SELECT count(*) FROM bancos.renglon r JOIN bancos.extracto e ON e.id = r.extracto_id " +
         "JOIN tesoreria.cuenta c ON c.id = e.cuenta_id WHERE c.banco = '" +
         BANCO_A +
-        "' AND r.movimiento_id IS NOT NULL) || '/' || (SELECT e.saldo_libro || ':' || e.cerrado FROM bancos.extracto e " +
+        "' AND r.grupo_id IS NOT NULL) || '/' || (SELECT e.saldo_libro || ':' || e.cerrado FROM bancos.extracto e " +
         "JOIN tesoreria.cuenta c ON c.id = e.cuenta_id WHERE c.banco = '" +
         BANCO_A +
         "') || '/' || (SELECT s.efectivo_contado || ':' || s.diferencia FROM caja.sesion s JOIN caja.caja j ON j.id = s.caja_id " +
@@ -376,9 +447,9 @@ async function main() {
     );
     assert.equal(
       enBase,
-      'credito_bancario:250.00,debito_bancario:1500.00,deposito:20000.00,transferencia_salida:20000.00/4/98750.00:true/4900.00:-100.00',
+      'credito_bancario:250.00,debito_bancario:1500.00,deposito:20000.00,transferencia_salida:20000.00/5/98750.00:true/4900.00:-100.00',
     );
-    ok('en la base: 4 movimientos vigentes en el San Juan, 4 renglones conciliados, saldo $ 98.750 y la caja con -$ 100');
+    ok('en la base: 4 movimientos vigentes en el San Juan, 5 renglones conciliados, saldo $ 98.750 y la caja con -$ 100');
 
     // --- Contaduría consulta sin operar ---
     await conta.goto(`${WEB}/tesoreria/bancos`);
@@ -395,6 +466,38 @@ async function main() {
     const respuesta = await conta.request.get(`${WEB}/tesoreria/caja`);
     assert.equal(respuesta.status(), 200);
     ok('Contaduría ve bancos, la conciliación cerrada y la caja, sin botones para operar');
+
+    // --- Contaduría vincula las cuentas contables y la conciliación propone los asientos ---
+    await conta.goto(urlConciliacion);
+    const asientos = conta.getByRole('region', { name: 'Asientos propuestos' });
+    await asientos.getByText(/^Falta vincular la cuenta contable de:/).waitFor();
+    await conta.goto(`${WEB}/tesoreria/configuracion`);
+    d = await abrir(conta, 'Vincular cuentas contables', 'Cuentas contables de bancos, movimientos y retenciones');
+    for (const [que, i] of [
+      [CUENTA_A, 0],
+      [CUENTA_B, 1],
+      ['Depósito', 2],
+      ['Crédito del banco', 3],
+      ['Débito del banco', 4],
+    ]) {
+      await d.getByLabel(que, { exact: true }).selectOption({ label: contable(i) });
+    }
+    await confirmar(conta, d, 'Guardar', 'Se guardaron las cuentas contables (5 cambios).');
+    await conta
+      .getByRole('region', { name: 'Cuentas contables' })
+      .getByText(contable(4), { exact: true })
+      .waitFor();
+    await conta.goto(urlConciliacion);
+    await asientos.getByText(contable(4), { exact: true }).waitFor();
+    assert.equal(await asientos.getByText(/^Falta vincular/).count(), 0, 'no falta ningún vínculo');
+    const debito = asientos.getByRole('rowgroup').filter({ hasText: 'Débito del banco' });
+    assert.deepEqual(
+      (await debito.getByRole('row').allInnerTexts()).slice(1).map((t) => t.replace(/\s+/g, ' ').trim()),
+      [`${contable(4)} $ 1.500,00`, `${contable(0)} $ 1.500,00`],
+    );
+    await asientos.getByText(contable(1), { exact: true }).waitFor(); // la transferencia al BBVA
+    await conta.screenshot({ path: path.join(CAPTURAS, 'asientos-propuestos.png'), fullPage: true });
+    ok('Contaduría vincula cuentas contables en Configuración y la conciliación muestra los asientos completos');
 
     // --- Celular ---
     const m = await nueva({ ...devices['iPhone 13'], locale: 'es-AR' });

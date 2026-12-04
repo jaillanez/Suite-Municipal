@@ -17,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from municipal.modules.bancos.domain.reglas import ETIQUETA_TIPO, SENTIDO, Origen, Tipo
-from municipal.modules.bancos.infrastructure.models import MovimientoModel, RenglonModel
+from municipal.modules.bancos.infrastructure.models import MovimientoModel
 
 
 class MovimientoConciliado(ValueError):
@@ -63,7 +63,7 @@ def nuevo(
 async def conciliado(session: AsyncSession, id_movimiento: uuid.UUID) -> bool:
     return (
         await session.scalar(
-            select(RenglonModel.id).where(RenglonModel.movimiento_id == id_movimiento).limit(1)
+            select(MovimientoModel.grupo_id).where(MovimientoModel.id == id_movimiento)
         )
     ) is not None
 

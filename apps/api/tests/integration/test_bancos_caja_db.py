@@ -7,6 +7,7 @@ Datos de prueba identificables: cuentas «PRUEBA-…», cajas y conceptos «PRUE
 
 from __future__ import annotations
 
+import base64
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -19,6 +20,7 @@ from tests.integration.test_gasto_db import (
     _sql,
     cliente,  # noqa: F401 (fixture)
 )
+from tests.unit.test_bancos_caja_reglas import _xlsx
 
 TES = "/api/v1/tesoreria"
 BAN = "/api/v1/bancos"
@@ -348,7 +350,7 @@ def test_libro_caja_y_conciliacion(cliente: TestClient) -> None:  # noqa: F811
 
     d = c.get(url_ext, headers=_de("conta")).json()
     assert d["puede_operar"] is False  # Contaduría consulta
-    suelto = next(x for x in d["renglones"] if x["movimiento"] is None)
+    suelto = next(x for x in d["renglones"] if x["grupo_id"] is None)
     assert suelto["importe"] == "-350.00" and suelto["candidatos"] == []
     url_r = f"{url_ext}/renglones/{suelto['id']}"
     r = c.post(
@@ -372,7 +374,7 @@ def test_libro_caja_y_conciliacion(cliente: TestClient) -> None:  # noqa: F811
     assert [p["tipo"] for p in d["pendientes"]] == ["cheque_anterior"]
 
     # Un movimiento conciliado no se anula.
-    imp = next(x for x in d["renglones"] if x["importe"] == "-350.00")["movimiento"]
+    imp = next(x for x in d["renglones"] if x["importe"] == "-350.00")["movimientos"][0]
     r = c.post(
         f"{BAN}/movimientos/{imp['id']}/anular",
         json={"motivo": "PRUEBA-No se puede anular"},
@@ -397,3 +399,244 @@ def test_libro_caja_y_conciliacion(cliente: TestClient) -> None:  # noqa: F811
     assert filas["999-1"]["conciliada_hasta"] == HOY.isoformat()
     lista = c.get(f"{BAN}/conciliaciones?cuenta={a}", headers=_de("conta")).json()
     assert len(lista) == 1 and lista[0]["cerrado"] and lista[0]["sueltos"] == 0
+
+
+def test_conciliacion_en_grupos(cliente: TestClient) -> None:  # noqa: F811
+    """Un renglón con varios movimientos (dos cobros acreditados juntos) y varios renglones con un
+    movimiento (un débito que el banco hizo en dos partes): automático y a mano."""
+    c = cliente
+    _integrantes()
+    cta = _cuenta(c, "PRUEBA-Banco Grupos", "999-3")
+    libro = {"fecha_inicio": INICIO.isoformat(), "saldo_inicial": "0"}
+    assert (
+        c.put(f"{BAN}/cuentas/{cta}/libro", json=libro, headers=_de("tesoreria")).status_code == 204
+    )
+    for tipo, dias, monto in (
+        ("transferencia_recibida", 10, "1.000"),
+        ("transferencia_recibida", 10, "500"),
+        ("debito_bancario", 5, "300"),
+    ):
+        r = c.post(
+            f"{BAN}/cuentas/{cta}/movimientos",
+            json={"tipo": tipo, "fecha": _dia(dias), "importe": monto, "concepto": "PRUEBA-G"},
+            headers=_de("tesoreria"),
+        )
+        assert r.status_code == 201, r.text
+    ext = {
+        "cuenta_id": cta,
+        "desde": INICIO.isoformat(),
+        "hasta": HOY.isoformat(),
+        "saldo_inicial": "0",
+        "saldo_final": "1.200",
+    }
+    r = c.post(f"{BAN}/conciliaciones", json=ext, headers=_de("tesoreria"))
+    assert r.status_code == 201, r.text
+    url = f"{BAN}/conciliaciones/{r.json()['id']}"
+
+    def f(dias: int) -> str:
+        return (HOY - timedelta(days=dias)).strftime("%d/%m/%Y")
+
+    texto = "\n".join(
+        [
+            "BANCO DE PRUEBA - EXTRACTO",
+            "",
+            "Fecha;Concepto;Importe;Saldo",
+            f"{f(9)};CREDITOS VARIOS;1500,00;1500,00",
+            f"{f(5)};DEBITO PARTE 1;-100,00;1400,00",
+            f"{f(5)};DEBITO PARTE 2;-200,00;1200,00",
+        ]
+    )
+    # Excel: la planilla se lee igual; una fecha fuera del período se informa con su fila.
+    planilla = _xlsx(
+        [
+            ["BANCO DE PRUEBA"],
+            ["Fecha", "Descripción", "Débito", "Crédito"],
+            [f(1), "OK", None, 10],
+            ["01/01/2020", "FUERA", None, 10],
+        ]
+    )
+    r = c.post(
+        f"{url}/importar",
+        json={"xlsx": base64.b64encode(planilla).decode()},
+        headers=_de("tesoreria"),
+    )
+    assert r.status_code == 422 and r.json()["mensaje"].startswith("Fila 4:"), r.text
+    r = c.post(f"{url}/importar", json={"xlsx": "no es base64!"}, headers=_de("tesoreria"))
+    assert r.status_code == 422
+    r = c.post(f"{url}/importar", json={"texto": texto}, headers=_de("tesoreria"))
+    assert r.status_code == 200 and r.json()["cantidad"] == 3, r.text
+    r = c.post(f"{url}/automatico", headers=_de("tesoreria"))
+    assert r.json()["pares"] == 3, r.text
+    d = c.get(url, headers=_de("tesoreria")).json()
+    assert d["resumen"]["concilia"] is True
+    por_concepto = {x["concepto"]: x for x in d["renglones"]}
+    credito = por_concepto["CREDITOS VARIOS"]
+    assert sorted(m["importe_con_signo"] for m in credito["movimientos"]) == ["1000.00", "500.00"]
+    parte = por_concepto["DEBITO PARTE 1"]
+    assert parte["renglones_del_grupo"] == 2 and parte["automatico"] is True
+    assert parte["grupo_id"] == por_concepto["DEBITO PARTE 2"]["grupo_id"]
+
+    # Desconciliar deshace todo el grupo; a mano se vuelve a armar, y tiene que sumar lo mismo.
+    r = c.post(f"{url}/renglones/{credito['id']}/desvincular", headers=_de("tesoreria"))
+    assert r.status_code == 200, r.text
+    libres = {m["importe_con_signo"]: m["id"] for m in r.json()["pendientes"]}
+    assert set(libres) == {"1000.00", "500.00"}
+    r = c.post(
+        f"{url}/renglones/{credito['id']}/vincular",
+        json={"movimientos": [libres["1000.00"]]},
+        headers=_de("tesoreria"),
+    )
+    assert r.status_code == 422 and "No suman lo mismo" in r.json()["mensaje"]
+    r = c.post(
+        f"{url}/grupos",
+        json={"renglones": [credito["id"]], "movimientos": list(libres.values())},
+        headers=_de("conta"),
+    )
+    assert r.status_code == 403
+    r = c.post(
+        f"{url}/grupos",
+        json={"renglones": [credito["id"]], "movimientos": list(libres.values())},
+        headers=_de("tesoreria"),
+    )
+    assert r.status_code == 200, r.text
+    r = c.post(f"{url}/renglones/{parte['id']}/desvincular", headers=_de("tesoreria"))
+    d = r.json()
+    assert [x["grupo_id"] for x in d["renglones"] if x["concepto"].startswith("DEBITO")] == [
+        None,
+        None,
+    ]
+    debito = d["pendientes"][0]["id"]
+    ids = [x["id"] for x in d["renglones"] if x["concepto"].startswith("DEBITO")]
+    r = c.post(
+        f"{url}/grupos", json={"renglones": ids, "movimientos": [debito]}, headers=_de("tesoreria")
+    )
+    assert r.status_code == 200 and r.json()["resumen"]["concilia"] is True, r.text
+    r = c.post(f"{url}/cerrar", headers=_de("tesoreria"))
+    assert r.status_code == 200, r.text
+
+
+def test_vinculos_contables_y_asientos(cliente: TestClient) -> None:  # noqa: F811
+    """Cada cuenta bancaria y tipo de movimiento con su cuenta contable (cuentas «PRUEBA-…»), y
+    los asientos que propone la conciliación con esos vínculos."""
+    c = cliente
+    _integrantes()
+    a = _cuenta(c, "PRUEBA-Banco Asientos", "999-5")
+    b = _cuenta(c, "PRUEBA-Banco Destino", "999-6")
+    ahora = datetime.now(UTC)
+    ids = {k: str(uuid.uuid4()) for k in ("ba", "bb", "deb", "tasas", "titulo")}
+    _sql(
+        [
+            (
+                "INSERT INTO contabilidad.cuenta (id, codigo, nombre, padre_id, imputable, activo, "
+                "actualizado_en, actualizado_por) VALUES (:id, :cod, :n, NULL, :imp, true, :t, "
+                "'PRUEBA')",
+                {"id": ids[k], "cod": cod, "n": n, "imp": imp, "t": ahora},
+            )
+            for k, cod, n, imp in (
+                ("ba", "PRUEBA-1.1.1.02", "Banco A", True),
+                ("bb", "PRUEBA-1.1.1.03", "Banco B", True),
+                ("deb", "PRUEBA-5.1.1", "Gastos bancarios", True),
+                ("tasas", "PRUEBA-4.1.1", "Tasas", True),
+                ("titulo", "PRUEBA-1", "Activo", False),
+            )
+        ]
+    )
+    for cta in (a, b):
+        libro = {"fecha_inicio": INICIO.isoformat(), "saldo_inicial": "1.000"}
+        r = c.put(f"{BAN}/cuentas/{cta}/libro", json=libro, headers=_de("tesoreria"))
+        assert r.status_code == 204
+    for tipo, monto in (("transferencia_recibida", "200"), ("debito_bancario", "15,50")):
+        r = c.post(
+            f"{BAN}/cuentas/{a}/movimientos",
+            json={"tipo": tipo, "fecha": _dia(5), "importe": monto, "concepto": "PRUEBA-A"},
+            headers=_de("tesoreria"),
+        )
+        assert r.status_code == 201, r.text
+    r = c.post(
+        f"{BAN}/transferencias",
+        json={
+            "origen": a,
+            "destino": b,
+            "fecha": _dia(4),
+            "importe": "100",
+            "concepto": "PRUEBA-Entre cuentas",
+        },
+        headers=_de("tesoreria"),
+    )
+    assert r.status_code == 201, r.text
+
+    # La lista: cuentas bancarias, tipos y retenciones; solo cuentas imputables para elegir.
+    v = c.get(f"{BAN}/vinculos-contables", headers=_de("conta")).json()
+    assert v["puede_editar"]
+    claves = {f["clave"]: f for f in v["filas"]}
+    assert f"banco:{a}" in claves and "tipo:debito_bancario" in claves
+    assert "tipo:transferencia_salida" not in claves  # usa la cuenta del otro banco
+    elegibles = {x["codigo"] for x in v["cuentas"]}
+    assert "PRUEBA-1.1.1.02" in elegibles and "PRUEBA-1" not in elegibles
+    assert c.get(f"{BAN}/vinculos-contables", headers=_de("pide")).status_code == 403
+
+    # Permisos y validaciones.
+    cambio = {"vinculos": [{"clave": f"banco:{a}", "cuenta_id": ids["ba"]}]}
+    assert c.put(f"{BAN}/vinculos-contables", json=cambio, headers=_de("pide")).status_code == 403
+    titulo = {"vinculos": [{"clave": f"banco:{a}", "cuenta_id": ids["titulo"]}]}
+    r = c.put(f"{BAN}/vinculos-contables", json=titulo, headers=_de("conta"))
+    assert r.status_code == 422 and "imputable" in r.json()["mensaje"]
+    rara = {"vinculos": [{"clave": "banco:otra-cosa", "cuenta_id": ids["ba"]}]}
+    assert c.put(f"{BAN}/vinculos-contables", json=rara, headers=_de("conta")).status_code == 422
+
+    # Sin vínculos: los asientos salen, pero dicen qué falta.
+    ext = {
+        "cuenta_id": a,
+        "desde": INICIO.isoformat(),
+        "hasta": HOY.isoformat(),
+        "saldo_inicial": "1.000",
+        "saldo_final": "1.084,50",
+    }
+    r = c.post(f"{BAN}/conciliaciones", json=ext, headers=_de("tesoreria"))
+    assert r.status_code == 201, r.text
+    url = f"{BAN}/conciliaciones/{r.json()['id']}/asientos"
+    d = c.get(url, headers=_de("conta")).json()
+    assert len(d["asientos"]) == 3 and not any(x["completo"] for x in d["asientos"])
+    assert "PRUEBA-Banco Asientos n.º 999-5" in d["faltan"]
+
+    # Contaduría vincula todo y los asientos quedan completos.
+    todo = {
+        "vinculos": [
+            {"clave": f"banco:{a}", "cuenta_id": ids["ba"]},
+            {"clave": f"banco:{b}", "cuenta_id": ids["bb"]},
+            {"clave": "tipo:debito_bancario", "cuenta_id": ids["deb"]},
+            {"clave": "tipo:transferencia_recibida", "cuenta_id": ids["tasas"]},
+        ]
+    }
+    r = c.put(f"{BAN}/vinculos-contables", json=todo, headers=_de("conta"))
+    assert r.status_code == 200 and r.json()["cambiados"] == 4, r.text
+    r = c.put(f"{BAN}/vinculos-contables", json=todo, headers=_de("tesoreria"))
+    assert r.json()["cambiados"] == 0  # nada cambió: no se registra de nuevo
+    d = c.get(url, headers=_de("tesoreria")).json()
+    assert d["faltan"] == [] and all(x["completo"] for x in d["asientos"]), d
+    deb = next(x for x in d["asientos"] if x["tipo"] == "Débito del banco")
+    assert [(li["cuenta"], li["debe"], li["haber"]) for li in deb["lineas"]] == [
+        ("PRUEBA-5.1.1 Gastos bancarios", "15.50", "0.00"),
+        ("PRUEBA-1.1.1.02 Banco A", "0.00", "15.50"),
+    ]
+    tr = next(x for x in d["asientos"] if x["concepto"] == "PRUEBA-Entre cuentas")
+    assert [li["cuenta"] for li in tr["lineas"]] == [
+        "PRUEBA-1.1.1.03 Banco B",
+        "PRUEBA-1.1.1.02 Banco A",
+    ]
+    eventos = _sql(
+        [
+            (
+                "SELECT count(*) FROM auditoria.evento WHERE accion = 'bancos.vinculo_contable' "
+                "AND entidad_id = :b",
+                {"b": f"banco:{a}"},
+            )
+        ]
+    )
+    assert eventos[0][0][0] == 1
+
+    # Quitar un vínculo: el asiento vuelve a avisar.
+    quitar = {"vinculos": [{"clave": "tipo:debito_bancario", "cuenta_id": None}]}
+    assert c.put(f"{BAN}/vinculos-contables", json=quitar, headers=_de("conta")).is_success
+    d = c.get(url, headers=_de("conta")).json()
+    assert d["faltan"] == ["Débito del banco"]

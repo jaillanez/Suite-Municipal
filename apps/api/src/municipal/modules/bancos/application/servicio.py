@@ -34,7 +34,6 @@ from municipal.modules.bancos.infrastructure.models import (
     ExtractoModel,
     LibroModel,
     MovimientoModel,
-    RenglonModel,
 )
 from municipal.modules.expedientes.application.servicio import Alcance
 from municipal.modules.gasto.application.servicio import _evento, _firma, _hoy
@@ -61,6 +60,7 @@ class AccesoBancos:
     ve: bool  # Tesorería, Contaduría, Auditoría o un administrador
     opera: bool  # carga movimientos y concilia: la oficina de Tesorería
     administra: bool  # saldo inicial y tolerancia: Tesorería o un administrador
+    vincula: bool  # cuentas contables (bancos, tipos, retenciones): Tesorería, Contaduría o admin
 
 
 async def acceso(session: AsyncSession, alcance: Alcance) -> AccesoBancos:
@@ -69,6 +69,7 @@ async def acceso(session: AsyncSession, alcance: Alcance) -> AccesoBancos:
         ve=a.administra or a.es_contaduria or a.es_auditoria,
         opera=a.es_tesoreria,
         administra=a.administra,
+        vincula=a.administra or a.es_contaduria,
     )
 
 
@@ -177,7 +178,6 @@ class ResumenCuenta:
 
 
 async def _cheques_sin_debitar(session: AsyncSession, libro: LibroModel) -> tuple[int, Decimal]:
-    conciliados = select(RenglonModel.movimiento_id).where(RenglonModel.movimiento_id.is_not(None))
     fila = (
         await session.execute(
             select(func.count(), func.coalesce(func.sum(MovimientoModel.importe), 0)).where(
@@ -187,7 +187,7 @@ async def _cheques_sin_debitar(session: AsyncSession, libro: LibroModel) -> tupl
                 MovimientoModel.tipo.in_([Tipo.PAGO.value, Tipo.CHEQUE_ANTERIOR.value]),
                 MovimientoModel.comprobante.ilike("cheque%")
                 | (MovimientoModel.tipo == Tipo.CHEQUE_ANTERIOR.value),
-                MovimientoModel.id.not_in(conciliados),
+                MovimientoModel.grupo_id.is_(None),
             )
         )
     ).one()
@@ -341,15 +341,7 @@ async def libro(
             )
         ).scalars()
     )
-    conciliados = set(
-        (
-            await session.execute(
-                select(RenglonModel.movimiento_id).where(
-                    RenglonModel.movimiento_id.in_([m.id for m in movs])
-                )
-            )
-        ).scalars()
-    )
+    conciliados = {m.id for m in movs if m.grupo_id is not None}
     filas = []
     ingresos = egresos = CERO
     for m in movs:

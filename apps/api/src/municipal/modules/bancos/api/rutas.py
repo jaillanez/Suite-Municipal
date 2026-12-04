@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from municipal.modules.bancos.application import conciliacion, servicio
+from municipal.modules.bancos.application import conciliacion, contable, servicio
 from municipal.modules.bancos.application.servicio import NoExiste, SinPermisoBancos
 from municipal.modules.bancos.domain.reglas import (
     ETIQUETA_TIPO,
@@ -24,6 +24,8 @@ from municipal.modules.bancos.domain.reglas import (
     BancoInvalido,
     Tipo,
     con_signo,
+    sugerir_tipo,
+    transferencia_propia,
 )
 from municipal.modules.bancos.infrastructure.models import MovimientoModel
 from municipal.modules.expedientes.application import servicio as expedientes
@@ -71,6 +73,7 @@ class AccesoOut(BaseModel):
     ve: bool
     opera: bool
     administra: bool
+    vincula: bool
     tolerancia_dias: int
     tipos_manuales: list[OpcionOut]
     tipos_desde_renglon: dict[str, list[OpcionOut]]
@@ -88,6 +91,7 @@ async def acceso(alcance: AlcanceDep, session: SessionDep) -> AccesoOut:
         ve=a.ve,
         opera=a.opera,
         administra=a.administra,
+        vincula=a.vincula,
         tolerancia_dias=cfg.tolerancia_dias,
         tipos_manuales=[_opcion(t) for t in TIPOS_MANUALES],
         tipos_desde_renglon={
@@ -405,10 +409,17 @@ class RenglonOut(BaseModel):
     concepto: str
     comprobante: str
     importe: Decimal
+    # Conciliación: el grupo con sus movimientos del libro (vacío si está suelto). Si el grupo
+    # tiene varios renglones, cada uno muestra los mismos movimientos.
+    grupo_id: uuid.UUID | None
     automatico: bool
     conciliado_por: str | None
-    movimiento: MovimientoOut | None
+    movimientos: list[MovimientoOut]
+    renglones_del_grupo: int
     candidatos: list[MovimientoOut]
+    # Para registrar en el libro lo que el banco tiene y el libro no.
+    tipo_sugerido: str | None
+    transferencia_propia: bool
 
 
 class ResumenOut(BaseModel):
@@ -444,6 +455,11 @@ class DetalleOut(BaseModel):
     resumen: ResumenOut
 
 
+def _sugerido(concepto: str, importe: Decimal) -> str | None:
+    t = sugerir_tipo(concepto, importe)
+    return t.value if t else None
+
+
 async def _detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUID) -> DetalleOut:
     try:
         d = await conciliacion.detalle(session, alcance, id_extracto)
@@ -474,10 +490,14 @@ async def _detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UU
                 concepto=f.renglon.concepto,
                 comprobante=f.renglon.comprobante,
                 importe=f.renglon.importe,
-                automatico=f.renglon.automatico,
-                conciliado_por=f.renglon.conciliado_por,
-                movimiento=_movimiento(f.movimiento, conciliado=True) if f.movimiento else None,
+                grupo_id=f.grupo.id if f.grupo else None,
+                automatico=f.grupo.automatico if f.grupo else False,
+                conciliado_por=f.grupo.conciliado_por if f.grupo else None,
+                movimientos=[_movimiento(m, conciliado=True) for m in f.movimientos],
+                renglones_del_grupo=f.renglones_del_grupo,
                 candidatos=[_movimiento(m) for m in f.candidatos],
+                tipo_sugerido=_sugerido(f.renglon.concepto, f.renglon.importe),
+                transferencia_propia=transferencia_propia(f.renglon.concepto),
             )
             for f in d.renglones
         ],
@@ -536,7 +556,10 @@ async def agregar_renglon(
 
 
 class ImportarIn(BaseModel):
-    texto: str = Field(max_length=1_000_000)
+    """Lo pegado o el archivo como texto (CSV), o una planilla .xlsx en base64."""
+
+    texto: str = Field(default="", max_length=1_000_000)
+    xlsx: str = Field(default="", max_length=1_400_000)
 
 
 class ImportadoOut(BaseModel):
@@ -548,7 +571,9 @@ async def importar(
     id_extracto: uuid.UUID, cuerpo: ImportarIn, alcance: AlcanceDep, session: SessionDep
 ) -> ImportadoOut:
     try:
-        n = await conciliacion.importar_renglones(session, alcance, id_extracto, texto=cuerpo.texto)
+        n = await conciliacion.importar_renglones(
+            session, alcance, id_extracto, texto=cuerpo.texto, xlsx=cuerpo.xlsx
+        )
     except ERRORES as exc:
         raise _error(exc) from exc
     return ImportadoOut(cantidad=n)
@@ -581,7 +606,10 @@ async def automatico(
 
 
 class VincularIn(BaseModel):
-    movimiento_id: uuid.UUID
+    """Uno o varios movimientos del libro que suman lo que dice el renglón."""
+
+    movimiento_id: uuid.UUID | None = None
+    movimientos: list[uuid.UUID] = Field(default_factory=list, max_length=200)
 
 
 @router.post(
@@ -594,8 +622,35 @@ async def vincular(
     alcance: AlcanceDep,
     session: SessionDep,
 ) -> DetalleOut:
+    ids = [*cuerpo.movimientos, *([cuerpo.movimiento_id] if cuerpo.movimiento_id else [])]
     try:
-        await conciliacion.vincular(session, alcance, id_extracto, id_renglon, cuerpo.movimiento_id)
+        await conciliacion.conciliar(
+            session, alcance, id_extracto, renglones=[id_renglon], movimientos=ids
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return await _detalle(session, alcance, id_extracto)
+
+
+class GrupoIn(BaseModel):
+    """Un renglón con varios movimientos, o varios renglones con un movimiento."""
+
+    renglones: list[uuid.UUID] = Field(max_length=200)
+    movimientos: list[uuid.UUID] = Field(max_length=200)
+
+
+@router.post("/conciliaciones/{id_extracto}/grupos", response_model=DetalleOut)
+async def conciliar_grupo(
+    id_extracto: uuid.UUID, cuerpo: GrupoIn, alcance: AlcanceDep, session: SessionDep
+) -> DetalleOut:
+    try:
+        await conciliacion.conciliar(
+            session,
+            alcance,
+            id_extracto,
+            renglones=cuerpo.renglones,
+            movimientos=cuerpo.movimientos,
+        )
     except ERRORES as exc:
         raise _error(exc) from exc
     return await _detalle(session, alcance, id_extracto)
@@ -645,3 +700,136 @@ async def cerrar(id_extracto: uuid.UUID, alcance: AlcanceDep, session: SessionDe
     except ERRORES as exc:
         raise _error(exc) from exc
     return await _detalle(session, alcance, id_extracto)
+
+
+# --- Vínculos contables y asientos propuestos --------------------------------------------------
+
+
+class CuentaContableOut(BaseModel):
+    id: uuid.UUID
+    codigo: str
+    nombre: str
+
+
+class VinculoOut(BaseModel):
+    clave: str
+    grupo: str
+    nombre: str
+    cuenta: CuentaContableOut | None
+
+
+class VinculosOut(BaseModel):
+    filas: list[VinculoOut]
+    cuentas: list[CuentaContableOut]
+    puede_editar: bool
+
+
+def _cuenta_contable(c: object | None) -> CuentaContableOut | None:
+    if c is None:
+        return None
+    return CuentaContableOut.model_validate(c, from_attributes=True)
+
+
+@router.get("/vinculos-contables", response_model=VinculosOut)
+async def vinculos(alcance: AlcanceDep, session: SessionDep) -> VinculosOut:
+    try:
+        v = await contable.vinculos(session, alcance)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return VinculosOut(
+        filas=[
+            VinculoOut(
+                clave=f.clave, grupo=f.grupo, nombre=f.nombre, cuenta=_cuenta_contable(f.cuenta)
+            )
+            for f in v.filas
+        ],
+        cuentas=[CuentaContableOut.model_validate(c, from_attributes=True) for c in v.cuentas],
+        puede_editar=v.puede_editar,
+    )
+
+
+class VinculoIn(BaseModel):
+    clave: str = Field(max_length=80)
+    cuenta_id: uuid.UUID | None = None
+
+
+class VinculosIn(BaseModel):
+    vinculos: list[VinculoIn] = Field(max_length=500)
+
+
+class VinculosGuardadosOut(BaseModel):
+    cambiados: int
+
+
+@router.put("/vinculos-contables", response_model=VinculosGuardadosOut)
+async def fijar_vinculos(
+    cuerpo: VinculosIn, alcance: AlcanceDep, session: SessionDep
+) -> VinculosGuardadosOut:
+    try:
+        n = await contable.fijar_vinculos(
+            session, alcance, {v.clave: v.cuenta_id for v in cuerpo.vinculos}
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return VinculosGuardadosOut(cambiados=n)
+
+
+class LineaAsientoOut(BaseModel):
+    que: str
+    cuenta: str | None  # «1.1.1.02 Banco San Juan cta. cte.»; None si falta el vínculo
+    debe: Decimal
+    haber: Decimal
+
+
+class AsientoOut(BaseModel):
+    movimiento_id: uuid.UUID
+    fecha: date
+    concepto: str
+    tipo: str
+    conciliado: bool
+    completo: bool
+    balanceado: bool
+    debe: Decimal
+    haber: Decimal
+    lineas: list[LineaAsientoOut]
+
+
+class AsientosOut(BaseModel):
+    asientos: list[AsientoOut]
+    sin_asiento: list[str]  # transferencias recibidas: su asiento sale de la cuenta que mandó
+    faltan: list[str]
+
+
+@router.get("/conciliaciones/{id_extracto}/asientos", response_model=AsientosOut)
+async def asientos(id_extracto: uuid.UUID, alcance: AlcanceDep, session: SessionDep) -> AsientosOut:
+    try:
+        a = await contable.asientos(session, alcance, id_extracto)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return AsientosOut(
+        asientos=[
+            AsientoOut(
+                movimiento_id=x.movimiento.id,
+                fecha=x.movimiento.fecha,
+                concepto=x.movimiento.concepto,
+                tipo=ETIQUETA_TIPO[Tipo(x.movimiento.tipo)],
+                conciliado=x.movimiento.grupo_id is not None,
+                completo=x.asiento.completo,
+                balanceado=x.asiento.balanceado,
+                debe=x.asiento.debe,
+                haber=x.asiento.haber,
+                lineas=[
+                    LineaAsientoOut(
+                        que=li.que,
+                        cuenta=f"{li.cuenta.codigo} {li.cuenta.nombre}" if li.cuenta else None,
+                        debe=li.debe,
+                        haber=li.haber,
+                    )
+                    for li in x.asiento.lineas
+                ],
+            )
+            for x in a.asientos
+        ],
+        sin_asiento=[servicio.describir(m) for m in a.sin_asiento],
+        faltan=a.faltan,
+    )

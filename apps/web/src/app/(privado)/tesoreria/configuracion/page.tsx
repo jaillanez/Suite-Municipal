@@ -1,8 +1,9 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 
 import { llamarApi } from '@/lib/api';
 import { nombreOficina } from '@/lib/expedientes';
-import type { ItemCajaApi } from '@/lib/bancos';
+import { porGrupo, type ItemCajaApi, type VinculosApi } from '@/lib/bancos';
 import { pesos } from '@/lib/presupuesto';
 import {
   porcentaje,
@@ -13,7 +14,13 @@ import {
 
 import { oficinas } from '../../compras/datos';
 import { EditarConfiguracion, EditarNumero, FormularioCuenta, FormularioRetencion } from '../Ajustes';
-import { FijarRecibo, FormularioCaja, FormularioConcepto, Tolerancia } from '../FormulariosFondos';
+import {
+  FijarRecibo,
+  FormularioCaja,
+  FormularioConcepto,
+  Tolerancia,
+  VincularCuentasContables,
+} from '../FormulariosFondos';
 import { accesoBancos, accesoCaja, accesoTesoreria, leer } from '../datos';
 
 export const metadata: Metadata = { title: 'Configuración de Tesorería' };
@@ -29,7 +36,7 @@ export default async function Configuracion() {
       </p>
     );
   }
-  const [todas, tipos, cuentas, numeracion, bancos, caja, cajas, conceptos] = await Promise.all([
+  const [todas, tipos, cuentas, numeracion, bancos, caja, cajas, conceptos, vinculos] = await Promise.all([
     oficinas(),
     llamarApi<TipoRetencionApi[]>('/api/v1/tesoreria/retenciones/tipos').catch(() => null),
     llamarApi<CuentaApi[]>('/api/v1/tesoreria/cuentas').catch(() => null),
@@ -38,6 +45,7 @@ export default async function Configuracion() {
     accesoCaja(),
     leer<ItemCajaApi[]>('/api/v1/caja/configuracion/cajas', 'No pudimos cargar las cajas.'),
     leer<ItemCajaApi[]>('/api/v1/caja/configuracion/conceptos', 'No pudimos cargar los conceptos de cobro.'),
+    leer<VinculosApi>('/api/v1/bancos/vinculos-contables', 'No pudimos cargar las cuentas contables.'),
   ]);
   const anioCaja = caja.ok ? Number(caja.datos.hoy.slice(0, 4)) : acceso.anio;
   return (
@@ -274,6 +282,60 @@ export default async function Configuracion() {
           </section>
         </>
       )}
+
+      <section aria-labelledby="t-contables" className="rounded-lg border border-borde bg-white p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="t-contables" className="font-semibold">
+            Cuentas contables
+          </h2>
+          {vinculos.ok && vinculos.datos.puede_editar && vinculos.datos.cuentas.length > 0 && (
+            <VincularCuentasContables vinculos={vinculos.datos} />
+          )}
+        </div>
+        <p className="mt-1 text-sm text-suave">
+          La cuenta patrimonial de cada cuenta bancaria, la contrapartida de cada tipo de movimiento y la cuenta de cada
+          retención. Con esto cada conciliación propone sus asientos. Las transferencias entre cuentas del municipio usan
+          la cuenta contable de cada banco.
+        </p>
+        {!vinculos.ok ? (
+          <p role="alert" className="mt-3 text-sm text-error">
+            {vinculos.mensaje}
+          </p>
+        ) : (
+          <>
+            {vinculos.datos.cuentas.length === 0 && (
+              <p className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+                Todavía no hay cuentas patrimoniales imputables para elegir. Se cargan con una planilla en{' '}
+                <Link href="/contabilidad/cuentas-patrimoniales" className="underline">
+                  Contabilidad → Cuentas patrimoniales
+                </Link>
+                .
+              </p>
+            )}
+            <div className="mt-3 grid gap-4 md:grid-cols-3">
+              {porGrupo(vinculos.datos.filas).map(([grupo, filas]) => (
+                <div key={grupo} className="rounded-md border border-borde p-3">
+                  <h3 className="text-sm font-medium">{grupo}</h3>
+                  {filas.length === 0 ? (
+                    <p className="mt-2 text-sm text-suave">No hay ninguna cargada.</p>
+                  ) : (
+                    <ul className="mt-2 divide-y divide-borde text-sm">
+                      {filas.map((f) => (
+                        <li key={f.clave} className="py-1.5">
+                          <span className="block">{f.nombre}</span>
+                          <span className={`block text-xs ${f.cuenta ? 'text-suave' : 'text-amber-900'}`}>
+                            {f.cuenta ? `${f.cuenta.codigo} ${f.cuenta.nombre}` : 'Sin vincular'}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </section>
     </div>
   );
 }

@@ -93,8 +93,20 @@ def _limpiar() -> None:
     _sql(
         [
             # Bancos y caja (etapas 12 a 14): todo cuelga de cuentas y cajas «PRUEBA-…».
+            (
+                "DELETE FROM bancos.vinculo_contable WHERE cuenta_contable_id IN "
+                "(SELECT id FROM contabilidad.cuenta WHERE codigo LIKE 'PRUEBA-%')",
+                {},
+            ),
+            ("DELETE FROM contabilidad.cuenta WHERE codigo LIKE 'PRUEBA-%'", {}),
             (f"DELETE FROM bancos.extracto_pendiente WHERE extracto_id IN ({extractos})", {}),
             (f"DELETE FROM bancos.renglon WHERE extracto_id IN ({extractos})", {}),
+            (
+                "UPDATE bancos.movimiento SET grupo_id = NULL WHERE grupo_id IN "
+                f"(SELECT id FROM bancos.grupo WHERE extracto_id IN ({extractos}))",
+                {},
+            ),
+            (f"DELETE FROM bancos.grupo WHERE extracto_id IN ({extractos})", {}),
             (f"DELETE FROM bancos.extracto WHERE cuenta_id IN ({cuentas})", {}),
             (
                 f"DELETE FROM bancos.movimiento WHERE cuenta_id IN ({cuentas}) "
