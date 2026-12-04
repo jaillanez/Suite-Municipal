@@ -25,6 +25,7 @@ from municipal.modules.presupuesto.api.rutas import router as presupuesto_router
 from municipal.modules.proveedores.api.inscripcion import router as inscripcion_router
 from municipal.modules.proveedores.api.inscripcion import router_publico as proveedores_publico
 from municipal.modules.proveedores.api.rutas import router as proveedores_router
+from municipal.modules.tesoreria.api.rutas import router as tesoreria_router
 from municipal.shared.api.errores import registrar_manejadores
 from municipal.shared.infrastructure.database import cerrar_engine, get_session
 from municipal.shared.infrastructure.logging import configurar_logging
@@ -70,6 +71,7 @@ def crear_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(expedientes_config_router)
     app.include_router(compras_router)
     app.include_router(gasto_router)
+    app.include_router(tesoreria_router)
 
     @app.get("/health", tags=["salud"])
     async def salud() -> dict[str, str]:

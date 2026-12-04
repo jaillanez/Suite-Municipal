@@ -516,7 +516,10 @@ async def _historial(
         (
             await session.execute(
                 select(IntervencionModel)
-                .where(IntervencionModel.preventiva_id == prev.id)
+                .where(
+                    IntervencionModel.preventiva_id == prev.id,
+                    IntervencionModel.caracter == "preventiva",
+                )
                 .order_by(IntervencionModel.creada_en)
             )
         ).scalars()

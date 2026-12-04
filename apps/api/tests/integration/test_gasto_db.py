@@ -45,6 +45,7 @@ OFICINAS = {
     "legal": "LEG",
     "intendencia": "INT",
     "suministro": "SUM",
+    "tesoreria": "TES",
 }
 
 
@@ -82,8 +83,29 @@ def _limpiar() -> None:
     prev = f"SELECT id FROM gasto.preventiva WHERE pedido_id IN ({ped})"
     pres = f"SELECT id FROM compras.presupuesto WHERE pedido_id IN ({ped})"
     partidas = {"a": PARTIDA, "b": PARTIDA_SIN_CREDITO}
+    ordenes = f"SELECT id FROM tesoreria.orden_pago WHERE preventiva_id IN ({prev})"
+    pagos = f"SELECT id FROM tesoreria.pago WHERE orden_pago_id IN ({ordenes})"
     _sql(
         [
+            (f"DELETE FROM tesoreria.retencion WHERE pago_id IN ({pagos})", {}),
+            (f"DELETE FROM tesoreria.pago WHERE orden_pago_id IN ({ordenes})", {}),
+            (f"DELETE FROM gasto.intervencion WHERE orden_pago_id IN ({ordenes})", {}),
+            (f"DELETE FROM tesoreria.orden_pago_linea WHERE orden_pago_id IN ({ordenes})", {}),
+            (f"DELETE FROM tesoreria.orden_pago WHERE preventiva_id IN ({prev})", {}),
+            ("DELETE FROM tesoreria.tipo_retencion WHERE nombre LIKE 'PRUEBA-%'", {}),
+            ("DELETE FROM tesoreria.cuenta WHERE banco LIKE 'PRUEBA-%'", {}),
+            (
+                "UPDATE tesoreria.numerador n SET ultimo = COALESCE(CASE n.tipo "
+                "WHEN 'orden_pago' THEN (SELECT max(numero) FROM tesoreria.orden_pago o "
+                "WHERE o.anio = n.anio) "
+                "ELSE (SELECT max(certificado) FROM tesoreria.retencion r "
+                "WHERE r.anio = n.anio) END, 0)",
+                {},
+            ),
+            (
+                "UPDATE tesoreria.configuracion SET oficina_tesoreria = 'TES'",
+                {},
+            ),
             (
                 "DELETE FROM gasto.compromiso_linea WHERE compromiso_id IN (SELECT id FROM "
                 f"gasto.compromiso WHERE preventiva_id IN ({prev}))",
