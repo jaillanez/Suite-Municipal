@@ -1,0 +1,194 @@
+'use server';
+
+import { revalidatePath } from 'next/cache';
+
+import { ErrorApi, llamarApi } from '@/lib/api';
+import { leerFojas } from '@/lib/expedientes';
+import type { EstadoAccion } from '@/lib/presupuesto';
+
+const API = '/api/v1/tesoreria';
+
+function texto(datos: FormData, campo: string): string {
+  return String(datos.get(campo) ?? '').trim();
+}
+
+async function ejecutar(
+  ruta: string,
+  metodo: string,
+  cuerpo: unknown,
+  exito: string,
+  generico: string,
+): Promise<EstadoAccion> {
+  try {
+    await llamarApi(ruta, { method: metodo, body: JSON.stringify(cuerpo) });
+    revalidatePath('/tesoreria', 'layout');
+    revalidatePath('/compras', 'layout');
+    revalidatePath('/expedientes', 'layout');
+    return { ok: true, mensaje: exito };
+  } catch (e) {
+    return { ok: false, mensaje: e instanceof ErrorApi ? e.message : generico };
+  }
+}
+
+const pedido = (datos: FormData) => `${API}/pedidos/${encodeURIComponent(texto(datos, 'pedido'))}`;
+
+function fojas(datos: FormData, minimo = 1): number | null {
+  return leerFojas(texto(datos, 'fojas'), minimo);
+}
+
+// --- Circuito del pedido -----------------------------------------------------------------------
+
+export async function emitirOrden(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const f = fojas(datos);
+  if (f === null) return { ok: false, mensaje: 'Las fojas de la orden de pago van de 1 a 500.' };
+  const medios: Record<string, string> = {};
+  for (const [clave, valor] of datos.entries()) {
+    if (clave.startsWith('medio_') && typeof valor === 'string') medios[clave.slice(6)] = valor;
+  }
+  const vencimiento = texto(datos, 'vencimiento');
+  return ejecutar(
+    `${pedido(datos)}/orden`,
+    'POST',
+    { medios, vencimiento: vencimiento || null, fojas: f },
+    'Se emitió la orden de pago y quedó en el expediente. Imprimila para las firmas y dale pase a Auditoría.',
+    'No pudimos emitir la orden de pago.',
+  );
+}
+
+export async function anularOrden(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${pedido(datos)}/orden/anular`,
+    'POST',
+    { motivo: texto(datos, 'observacion') },
+    'Se anuló la orden de pago. Ya se puede emitir otra.',
+    'No pudimos anular la orden de pago.',
+  );
+}
+
+export async function intervenir(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const f = fojas(datos);
+  if (f === null) return { ok: false, mensaje: 'Las fojas de la intervención van de 1 a 500.' };
+  const resultado = texto(datos, 'resultado');
+  if (!resultado) return { ok: false, mensaje: 'Elegí el dictamen de la intervención.' };
+  return ejecutar(
+    `${pedido(datos)}/intervencion`,
+    'POST',
+    { resultado, observaciones: texto(datos, 'observaciones'), fojas: f },
+    resultado === 'observada'
+      ? 'Se registró la intervención observada. Cuando se corrija, intervení de nuevo.'
+      : 'Se registró la intervención concomitante. Ahora dale pase a Tesorería.',
+    'No pudimos registrar la intervención.',
+  );
+}
+
+export async function pagar(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const f = fojas(datos);
+  if (f === null) return { ok: false, mensaje: 'Las fojas del pago van de 1 a 500.' };
+  const retenciones: Record<string, string> = {};
+  for (const [clave, valor] of datos.entries()) {
+    if (clave.startsWith('retencion_') && typeof valor === 'string') {
+      retenciones[clave.slice(10)] = valor.trim() === '' ? '0' : valor.trim();
+    }
+  }
+  return ejecutar(
+    `${pedido(datos)}/pagos`,
+    'POST',
+    {
+      linea_id: texto(datos, 'linea'),
+      fecha: texto(datos, 'fecha'),
+      medio: texto(datos, 'medio'),
+      cuenta_id: texto(datos, 'cuenta'),
+      comprobante: texto(datos, 'comprobante'),
+      retenciones,
+      motivo_ajuste: texto(datos, 'motivo_ajuste'),
+      fojas: f,
+    },
+    'Se registró el pago y quedó en el expediente. Entregá los certificados de retención y pedí el recibo.',
+    'No pudimos registrar el pago.',
+  );
+}
+
+export async function anularPago(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${pedido(datos)}/pagos/${encodeURIComponent(texto(datos, 'pago'))}/anular`,
+    'POST',
+    { motivo: texto(datos, 'observacion') },
+    'Se anuló el pago y sus certificados. Ya se puede cargar de nuevo.',
+    'No pudimos anular el pago.',
+  );
+}
+
+export async function registrarRecibo(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const f = fojas(datos);
+  if (f === null) return { ok: false, mensaje: 'Las fojas del recibo van de 1 a 500.' };
+  return ejecutar(
+    `${pedido(datos)}/pagos/${encodeURIComponent(texto(datos, 'pago'))}/recibo`,
+    'POST',
+    { numero: texto(datos, 'numero'), fecha: texto(datos, 'fecha'), fojas: f },
+    'Se agregó el recibo al expediente.',
+    'No pudimos agregar el recibo.',
+  );
+}
+
+// --- Configuración -----------------------------------------------------------------------------
+
+export async function configurar(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${API}/configuracion`,
+    'PUT',
+    {
+      oficina_tesoreria: texto(datos, 'oficina_tesoreria'),
+      cuit_agente: texto(datos, 'cuit_agente'),
+      inscripcion_agente: texto(datos, 'inscripcion_agente'),
+    },
+    'Se guardó la configuración de Tesorería.',
+    'No pudimos guardar la configuración.',
+  );
+}
+
+export async function guardarCuenta(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const id = texto(datos, 'id');
+  const activa = texto(datos, 'activa') !== 'no';
+  return ejecutar(
+    id ? `${API}/cuentas/${encodeURIComponent(id)}` : `${API}/cuentas`,
+    id ? 'PUT' : 'POST',
+    {
+      banco: texto(datos, 'banco'),
+      numero: texto(datos, 'numero'),
+      denominacion: texto(datos, 'denominacion'),
+      activa,
+    },
+    id ? (activa ? 'Se guardó la cuenta.' : 'La cuenta quedó dada de baja.') : 'Se agregó la cuenta.',
+    'No pudimos guardar la cuenta.',
+  );
+}
+
+export async function guardarRetencion(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const id = texto(datos, 'id');
+  const activa = texto(datos, 'activa') !== 'no';
+  return ejecutar(
+    id ? `${API}/retenciones/tipos/${encodeURIComponent(id)}` : `${API}/retenciones/tipos`,
+    id ? 'PUT' : 'POST',
+    {
+      nombre: texto(datos, 'nombre'),
+      organismo: texto(datos, 'organismo'),
+      alicuota: texto(datos, 'alicuota'),
+      minimo_mensual: texto(datos, 'minimo_mensual') || '0',
+      activa,
+    },
+    id ? (activa ? 'Se guardó la retención.' : 'La retención quedó dada de baja.') : 'Se agregó la retención.',
+    'No pudimos guardar la retención.',
+  );
+}
+
+export async function fijarNumeracion(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const proximo = Number(texto(datos, 'proximo'));
+  if (!Number.isInteger(proximo) || proximo < 1) return { ok: false, mensaje: 'Escribí el próximo número.' };
+  return ejecutar(
+    `${API}/numeracion`,
+    'PUT',
+    { tipo: texto(datos, 'tipo'), anio: Number(texto(datos, 'anio')), proximo },
+    'Se guardó el próximo número.',
+    'No pudimos guardar el número.',
+  );
+}

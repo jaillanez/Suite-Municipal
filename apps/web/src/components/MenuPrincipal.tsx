@@ -1,6 +1,18 @@
 'use client';
 
-import { BookOpen, Calculator, FolderOpen, House, Menu, Settings, ShoppingCart, Stamp, Store, X } from 'lucide-react';
+import {
+  BookOpen,
+  Calculator,
+  FolderOpen,
+  House,
+  Landmark,
+  Menu,
+  Settings,
+  ShoppingCart,
+  Stamp,
+  Store,
+  X,
+} from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState } from 'react';
@@ -12,6 +24,7 @@ const ICONOS = {
   expedientes: FolderOpen,
   compras: ShoppingCart,
   gasto: Stamp,
+  tesoreria: Landmark,
   proveedores: Store,
   contabilidad: BookOpen,
   presupuesto: Calculator,
@@ -47,7 +60,7 @@ function Enlaces({ items, alElegir }: { items: ItemMenu[]; alElegir?: () => void
 
 export function MenuEscritorio({ items }: { items: ItemMenu[] }) {
   return (
-    <nav aria-label="Menú principal" className="hidden w-56 shrink-0 border-r border-borde bg-white p-3 md:block">
+    <nav aria-label="Menú principal" className="hidden w-56 shrink-0 border-r border-borde bg-white p-3 md:block print:hidden">
       <Enlaces items={items} />
     </nav>
   );

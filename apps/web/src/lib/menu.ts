@@ -1,7 +1,7 @@
 export interface ItemMenu {
   ruta: string;
   etiqueta: string;
-  icono: 'inicio' | 'expedientes' | 'compras' | 'gasto' | 'proveedores' | 'contabilidad' | 'presupuesto' | 'configuracion';
+  icono: 'inicio' | 'expedientes' | 'compras' | 'gasto' | 'tesoreria' | 'proveedores' | 'contabilidad' | 'presupuesto' | 'configuracion';
   permiso: string;
 }
 
@@ -14,6 +14,8 @@ export const MENU: ItemMenu[] = [
   { ruta: '/compras', etiqueta: 'Compras', icono: 'compras', permiso: 'ingresar' },
   // Preventiva, intervenciones y decreto: cada oficina actúa desde el pedido de compra.
   { ruta: '/gasto', etiqueta: 'Gasto', icono: 'gasto', permiso: 'ingresar' },
+  // Órdenes de pago, pagos y retenciones: cada oficina actúa desde el pedido de compra.
+  { ruta: '/tesoreria', etiqueta: 'Tesorería', icono: 'tesoreria', permiso: 'ingresar' },
   { ruta: '/registro-proveedores', etiqueta: 'Proveedores', icono: 'proveedores', permiso: 'revisar_proveedores' },
   { ruta: '/contabilidad', etiqueta: 'Contabilidad', icono: 'contabilidad', permiso: 'ingresar' },
   // Lo ven todos: adentro se explica si la persona no participa (Hacienda habilita a cada sector).

@@ -1,0 +1,346 @@
+'use client';
+
+import { useState } from 'react';
+
+import { CLASE_CAMPO } from '@/components/Modal';
+import { centavos, importeParaCampo, RESULTADOS } from '@/lib/gasto';
+import { pesos } from '@/lib/presupuesto';
+import { MEDIOS, netoEnCentavos, porcentaje, type CircuitoApi, type FilaPagoApi, type PagoApi } from '@/lib/tesoreria';
+
+import { Fojas } from '../gasto/Formularios';
+import { Accion } from '../presupuesto/Accion';
+import { anularOrden, anularPago, emitirOrden, intervenir, pagar, registrarRecibo } from './acciones';
+
+const ETIQUETA = 'mt-4 block text-sm font-medium';
+
+function Fecha({ id, hoy, nombre = 'fecha', etiqueta = 'Fecha' }: { id: string; hoy: string; nombre?: string; etiqueta?: string }) {
+  return (
+    <>
+      <label htmlFor={id} className={ETIQUETA}>
+        {etiqueta}
+      </label>
+      <input id={id} name={nombre} type="date" required max={hoy} defaultValue={hoy} className={CLASE_CAMPO} />
+    </>
+  );
+}
+
+export function EmitirOrden({
+  pedido,
+  circuito,
+  numero,
+}: {
+  pedido: string;
+  circuito: CircuitoApi;
+  numero: number;
+}) {
+  const total = circuito.lineas_compromiso.reduce((acc, l) => acc + (centavos(importeParaCampo(l.importe)) ?? 0), 0);
+  return (
+    <Accion
+      accion={emitirOrden}
+      ocultos={{ pedido }}
+      texto="Emitir orden de pago"
+      titulo="Afectación presupuestaria: orden de pago"
+      descripcion={`Se emite con el n.º ${numero} por ${pesos((total / 100).toFixed(2))}, un renglón por cada factura del compromiso. Se agrega al expediente; después se imprime para las firmas.`}
+      textoConfirmar="Emitir"
+      variante="exito"
+      ancho="44rem"
+    >
+      <fieldset className="mt-4">
+        <legend className="text-sm font-medium">Medio de pago de cada beneficiario</legend>
+        <div className="mt-2 space-y-2">
+          {circuito.lineas_compromiso.map((l) => (
+            <div key={l.factura_id} className="grid gap-2 sm:grid-cols-[1fr_12rem] sm:items-center">
+              <label htmlFor={`op-medio-${l.factura_id}`} className="text-sm">
+                {l.proveedor_nombre} <span className="text-suave">({pesos(l.importe)})</span>
+              </label>
+              <select
+                id={`op-medio-${l.factura_id}`}
+                name={`medio_${l.factura_id}`}
+                required
+                defaultValue=""
+                className={CLASE_CAMPO}
+              >
+                <option value="" disabled>
+                  Elegí
+                </option>
+                {MEDIOS.map((m) => (
+                  <option key={m.valor} value={m.valor}>
+                    {m.etiqueta}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ))}
+        </div>
+      </fieldset>
+      <label htmlFor="op-vence" className={ETIQUETA}>
+        Fecha de vencimiento de la obligación <span className="font-normal text-suave">(opcional)</span>
+      </label>
+      <input id="op-vence" name="vencimiento" type="date" min={circuito.hoy} className={`${CLASE_CAMPO} max-w-56`} />
+      <Fojas id="op-fojas" />
+    </Accion>
+  );
+}
+
+export function AnularOrden({ pedido, numero }: { pedido: string; numero: string }) {
+  return (
+    <Accion
+      accion={anularOrden}
+      ocultos={{ pedido }}
+      texto="Anular orden de pago"
+      titulo={`Anular la orden de pago n.º ${numero}`}
+      descripcion="Solo si Tesorería todavía no pagó. Queda constancia en el expediente y después se puede emitir otra."
+      observacion="obligatoria"
+      etiquetaObservacion="Motivo"
+      textoConfirmar="Anular"
+      variante="peligro"
+    />
+  );
+}
+
+export function Intervenir({ pedido, numero }: { pedido: string; numero: string }) {
+  return (
+    <Accion
+      accion={intervenir}
+      ocultos={{ pedido }}
+      texto="Registrar intervención concomitante"
+      titulo={`Intervención concomitante sobre la orden n.º ${numero}`}
+      descripcion="Lleva el número que sigue en la numeración de Auditoría (la misma de la preventiva)."
+      textoConfirmar="Registrar"
+      variante="principal"
+      ancho="40rem"
+    >
+      <fieldset className="mt-4">
+        <legend className="text-sm font-medium">Dictamen</legend>
+        <div className="mt-2 space-y-1">
+          {RESULTADOS.map((r) => (
+            <label key={r.valor} className="flex items-center gap-2 text-sm">
+              <input type="radio" name="resultado" value={r.valor} required />
+              {r.etiqueta}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <label htmlFor="ic-obs" className={ETIQUETA}>
+        Observaciones <span className="font-normal text-suave">(obligatorias si no es favorable)</span>
+      </label>
+      <textarea
+        id="ic-obs"
+        name="observaciones"
+        rows={4}
+        maxLength={4000}
+        placeholder="Tesorería procederá al pago con los medios habilitados y rendirá dentro de las 48 h…"
+        className={CLASE_CAMPO}
+      />
+      <Fojas id="ic-fojas" />
+    </Accion>
+  );
+}
+
+function CamposRetenciones({ fila }: { fila: FilaPagoApi }) {
+  const inicial = Object.fromEntries(fila.sugeridas.map((s) => [s.tipo_id, importeParaCampo(s.importe)]));
+  const [valores, setValores] = useState<Record<string, string>>(inicial);
+  const neto = netoEnCentavos(fila.importe, Object.values(valores));
+  const cambiada = fila.sugeridas.some((s) => (centavos(valores[s.tipo_id] || '0') ?? -1) !== centavos(importeParaCampo(s.importe)));
+  if (fila.sugeridas.length === 0) {
+    return (
+      <p className="mt-4 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">
+        No hay retenciones cargadas: el pago se registra sin retener. Se cargan en Tesorería → Configuración.
+      </p>
+    );
+  }
+  return (
+    <fieldset className="mt-4">
+      <legend className="text-sm font-medium">Retenciones</legend>
+      <p className="text-xs text-suave">
+        Calculadas sobre lo que el proveedor cobró este mes. Si cambiás un importe, escribí el motivo.
+      </p>
+      <div className="mt-2 space-y-2">
+        {fila.sugeridas.map((s) => (
+          <div key={s.tipo_id} className="grid gap-2 sm:grid-cols-[1fr_10rem] sm:items-center">
+            <label htmlFor={`pa-ret-${s.tipo_id}`} className="text-sm">
+              {s.nombre} <span className="text-suave">({porcentaje(s.alicuota)})</span>
+              <span className="block text-xs text-suave">
+                Cobrado antes este mes: {pesos(s.acumulado_previo)} · calculado: {pesos(s.importe)}
+              </span>
+            </label>
+            <input
+              id={`pa-ret-${s.tipo_id}`}
+              name={`retencion_${s.tipo_id}`}
+              inputMode="decimal"
+              value={valores[s.tipo_id] ?? ''}
+              onChange={(e) => setValores({ ...valores, [s.tipo_id]: e.target.value })}
+              className={`${CLASE_CAMPO} text-right`}
+            />
+          </div>
+        ))}
+      </div>
+      {cambiada && (
+        <>
+          <label htmlFor="pa-motivo" className={ETIQUETA}>
+            Motivo del cambio
+          </label>
+          <textarea
+            id="pa-motivo"
+            name="motivo_ajuste"
+            required
+            minLength={10}
+            rows={2}
+            maxLength={1000}
+            placeholder="Certificado de exclusión de Rentas n.º …"
+            className={CLASE_CAMPO}
+          />
+        </>
+      )}
+      <p className="mt-3 text-right text-sm" role="status">
+        Neto a pagar: <strong>{neto === null ? '—' : pesos((neto / 100).toFixed(2))}</strong>
+      </p>
+    </fieldset>
+  );
+}
+
+export function Pagar({
+  pedido,
+  fila,
+  circuito,
+}: {
+  pedido: string;
+  fila: FilaPagoApi;
+  circuito: CircuitoApi;
+}) {
+  const sinCuentas = circuito.cuentas.length === 0;
+  return (
+    <Accion
+      accion={pagar}
+      ocultos={{ pedido, linea: fila.linea_id }}
+      texto="Registrar pago"
+      accesible={`a ${fila.proveedor_nombre}`}
+      titulo={`Pago a ${fila.proveedor_nombre}`}
+      descripcion={`${fila.factura} · ${pesos(fila.importe)}. Se agrega al expediente con las retenciones y sus certificados.`}
+      textoConfirmar="Registrar pago"
+      variante="exito"
+      ancho="46rem"
+    >
+      {sinCuentas ? (
+        <p role="alert" className="mt-4 text-sm text-error">
+          No hay cuentas del municipio cargadas. Agregalas en Tesorería → Configuración.
+        </p>
+      ) : (
+        <>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <Fecha id={`pa-fecha-${fila.linea_id}`} hoy={circuito.hoy} etiqueta="Fecha del pago" />
+            </div>
+            <div>
+              <label htmlFor={`pa-medio-${fila.linea_id}`} className={ETIQUETA}>
+                Medio
+              </label>
+              <select
+                id={`pa-medio-${fila.linea_id}`}
+                name="medio"
+                required
+                defaultValue={fila.medio}
+                className={CLASE_CAMPO}
+              >
+                {MEDIOS.map((m) => (
+                  <option key={m.valor} value={m.valor}>
+                    {m.etiqueta}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor={`pa-cuenta-${fila.linea_id}`} className={ETIQUETA}>
+                Cuenta del municipio
+              </label>
+              <select
+                id={`pa-cuenta-${fila.linea_id}`}
+                name="cuenta"
+                required
+                defaultValue={circuito.cuentas.length === 1 ? circuito.cuentas[0]?.id : ''}
+                className={CLASE_CAMPO}
+              >
+                <option value="" disabled>
+                  Elegí la cuenta
+                </option>
+                {circuito.cuentas.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.nombre}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor={`pa-comp-${fila.linea_id}`} className={ETIQUETA}>
+                N.º de cheque o de transferencia
+              </label>
+              <input
+                id={`pa-comp-${fila.linea_id}`}
+                name="comprobante"
+                required
+                maxLength={40}
+                className={CLASE_CAMPO}
+              />
+            </div>
+          </div>
+          <CamposRetenciones fila={fila} />
+          <Fojas id={`pa-fojas-${fila.linea_id}`} />
+        </>
+      )}
+    </Accion>
+  );
+}
+
+export function AnularPago({ pedido, pago }: { pedido: string; pago: PagoApi }) {
+  return (
+    <Accion
+      accion={anularPago}
+      ocultos={{ pedido, pago: pago.id }}
+      texto="Anular pago"
+      accesible={`a ${pago.proveedor_nombre}`}
+      titulo={`Anular el pago a ${pago.proveedor_nombre}`}
+      descripcion={`${pago.medio_etiqueta} n.º ${pago.comprobante}. Se anulan también sus certificados de retención. Queda constancia en el expediente.`}
+      observacion="obligatoria"
+      etiquetaObservacion="Motivo"
+      textoConfirmar="Anular"
+      variante="peligro"
+    />
+  );
+}
+
+export function Recibo({ pedido, pago, hoy }: { pedido: string; pago: PagoApi; hoy: string }) {
+  return (
+    <Accion
+      accion={registrarRecibo}
+      ocultos={{ pedido, pago: pago.id }}
+      texto="Agregar recibo"
+      accesible={`de ${pago.proveedor_nombre}`}
+      titulo={`Recibo de ${pago.proveedor_nombre}`}
+      descripcion={`Por el pago de ${pesos(pago.importe)} del ${pago.fecha.split('-').reverse().join('/')}.`}
+      textoConfirmar="Agregar"
+      variante="principal"
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <label htmlFor={`rc-num-${pago.id}`} className={ETIQUETA}>
+            Número del recibo
+          </label>
+          <input
+            id={`rc-num-${pago.id}`}
+            name="numero"
+            required
+            maxLength={40}
+            placeholder="0001-00000123"
+            className={CLASE_CAMPO}
+          />
+        </div>
+        <div>
+          <Fecha id={`rc-fecha-${pago.id}`} hoy={hoy} />
+        </div>
+      </div>
+      <Fojas id={`rc-fojas-${pago.id}`} />
+    </Accion>
+  );
+}
