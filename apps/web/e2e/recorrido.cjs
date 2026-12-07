@@ -122,7 +122,7 @@ async function main() {
     await p.context().close();
   }
 
-  console.log('Administrador: dashboard y edición de configuración');
+  console.log('Administrador: dashboard y configuración');
   {
     const p = await nuevaPagina();
     await ingresar(p, 'admin.prueba', 'Prueba-Admin-2026');
@@ -137,31 +137,14 @@ async function main() {
 
     await p.getByRole('link', { name: 'Configuración' }).first().click();
     await p.waitForURL(`${WEB}/configuracion`);
-    const fila = p.locator('li').filter({ has: p.getByText('Nombre del municipio', { exact: true }) });
-    const original = (await fila.locator('p.font-medium').innerText()).trim();
-    const nuevo = `${original} (prueba e2e)`;
-    await fila.getByRole('button', { name: 'Modificar' }).click();
-    const dialogo = p.getByRole('dialog');
-    await dialogo.getByRole('textbox').fill('   ');
-    await dialogo.getByRole('button', { name: 'Guardar' }).click();
-    await dialogo.getByRole('alert').filter({ hasText: 'El valor es obligatorio.' }).waitFor();
-    ok('un valor vacío no se guarda');
-    await dialogo.getByRole('textbox').fill(nuevo);
-    await dialogo.getByRole('button', { name: 'Guardar' }).click();
-    await fila.getByRole('status').waitFor();
-    await fila.locator('p.font-medium', { hasText: nuevo }).waitFor();
-    ok('modifica el nombre del municipio y ve la confirmación');
+    await p.getByRole('heading', { name: 'Documentación exigida a proveedores' }).waitFor();
+    assert.equal(await p.getByText('Nombre del municipio', { exact: true }).count(), 0);
+    ok('la configuración ya no ofrece cambiar el municipio ni la provincia');
     await p.screenshot({ path: path.join(CAPTURAS, 'configuracion-admin.png'), fullPage: true });
 
     const publico = await (await fetch(`${WEB.replace(':3000', ':8000')}/api/v1/publico/municipio`)).json();
-    assert.equal(publico.municipio_nombre, nuevo);
-    ok('el cambio quedó guardado en la base');
-
-    await fila.getByRole('button', { name: 'Modificar' }).click();
-    await dialogo.getByRole('textbox').fill(original);
-    await dialogo.getByRole('button', { name: 'Guardar' }).click();
-    await fila.locator('p.font-medium', { hasText: new RegExp(`^${original}$`) }).waitFor();
-    ok('vuelve al valor original');
+    assert.deepEqual(publico, { municipio_nombre: 'Rivadavia', municipio_provincia: 'San Juan' });
+    ok('el municipio y la provincia siguen fijos: Rivadavia, San Juan');
 
     await salir(p);
     await p.goto(`${WEB}/inicio`);
@@ -176,7 +159,7 @@ async function main() {
     await ingresar(p, 'usuario.prueba', 'Prueba-Usuario-2026');
     await p.waitForURL(`${WEB}/inicio`);
     await p.goto(`${WEB}/configuracion`);
-    await p.getByText('Solo los administradores pueden modificarlos.').waitFor();
+    await p.getByText('Solo los administradores pueden modificarlas.').waitFor();
     assert.equal(await p.getByRole('button', { name: 'Modificar' }).count(), 0);
     ok('ve la configuración en modo lectura');
     await p.screenshot({ path: path.join(CAPTURAS, 'configuracion-usuario.png'), fullPage: true });
