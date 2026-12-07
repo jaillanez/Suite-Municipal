@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from municipal.modules.bancos.application import registro
 from municipal.modules.bancos.domain.libro_anterior import leer_libro_anterior
-from municipal.modules.bancos.domain.planilla import leer_xlsx
+from municipal.modules.bancos.domain.planilla import leer_planilla
 from municipal.modules.bancos.domain.reglas import (
     SENTIDO,
     BancoInvalido,
@@ -576,7 +576,7 @@ async def importar_libro(
         datos = base64.b64decode(xlsx, validate=True)
     except (binascii.Error, ValueError) as exc:
         raise BancoInvalido("No se pudo leer el archivo de Excel.") from exc
-    leidos = leer_libro_anterior(leer_xlsx(datos))
+    leidos = leer_libro_anterior(leer_planilla(datos))
     await _bloquear_cuenta(session, cuenta.id)
     lib = await _libro(session, cuenta.id)
     cerrada = await session.scalar(

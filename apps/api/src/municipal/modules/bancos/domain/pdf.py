@@ -27,7 +27,10 @@ def es_pdf(datos: bytes) -> bool:
     return datos[:5] == b"%PDF-"
 
 
-def texto_pdf(datos: bytes) -> str:
+def texto_pdf(datos: bytes, *, columnas: bool = True) -> str:
+    """Con `columnas`, el texto respeta la posición de cada columna (resumen del Banco San Juan).
+    Sin `columnas`, el texto plano: algunos PDF (el resumen del BBVA) no se pueden sacar por
+    columnas y sí así."""
     if not es_pdf(datos):
         raise BancoInvalido("El archivo no es un PDF.")
     if len(datos) > TAMANO_MAXIMO:
@@ -38,7 +41,9 @@ def texto_pdf(datos: bytes) -> str:
             raise BancoInvalido("El PDF tiene contraseña: subí uno sin contraseña.")
         if len(lector.pages) > HOJAS_MAXIMAS:
             raise BancoInvalido(f"El PDF tiene más de {HOJAS_MAXIMAS} hojas.")
-        return "\n".join(h.extract_text(extraction_mode="layout") for h in lector.pages)
+        if columnas:
+            return "\n".join(h.extract_text(extraction_mode="layout") for h in lector.pages)
+        return "\n".join(h.extract_text(extraction_mode="plain") for h in lector.pages)
     except BancoInvalido:
         raise
     except (PdfReadError, PyPdfError, ValueError, KeyError, TypeError) as exc:

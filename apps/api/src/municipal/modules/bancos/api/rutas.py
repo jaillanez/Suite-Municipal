@@ -284,7 +284,7 @@ class MovimientoIn(BaseModel):
 
 
 class LibroAnteriorIn(BaseModel):
-    """El Excel del libro banco que exporta el sistema anterior, en base64."""
+    """El Excel del libro banco que exporta el sistema anterior, en base64 (.xlsx o .xls)."""
 
     xlsx: str = Field(max_length=7_000_000)  # hasta 5 MB
 
@@ -582,8 +582,8 @@ async def agregar_renglon(
 
 
 class ImportarIn(BaseModel):
-    """Lo pegado o el archivo como texto (CSV), una planilla .xlsx o el resumen en PDF del banco,
-    en base64."""
+    """Lo pegado o el archivo como texto (CSV), una planilla de Excel (.xlsx o .xls, en el campo
+    `xlsx`) o el resumen en PDF del banco, en base64."""
 
     texto: str = Field(default="", max_length=1_000_000)
     xlsx: str = Field(default="", max_length=1_400_000)

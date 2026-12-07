@@ -27,6 +27,7 @@ import csv
 import io
 import re
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
@@ -254,6 +255,8 @@ _COLUMNAS = {
 FILAS_ENCABEZADO = 40
 _SERIE_EXCEL = re.compile(r"^\d{5}(\.\d+)?$")
 _SALDO_SUELTO = re.compile(r"^(saldo|total|subtotal)( |$)")
+_ENTERO = re.compile(r"^(\d+)\.0+$")
+_CUENTA_EN_TITULO = re.compile(r"\b(?:nro|n[º°o]|numero|cuenta)\.?\s*:?\s*(\d[\d\-/]{3,}\d)", re.I)
 
 
 def _normalizar(encabezado: str) -> str:
@@ -336,6 +339,18 @@ def es_libro_anterior(celdas: list[str]) -> bool:
     return {"fecha pago", "debe", "haber"} <= titulos
 
 
+def cuenta_del_encabezado(filas: list[list[str]]) -> str:
+    """El número de cuenta que algunos bancos ponen arriba de la planilla, antes de los títulos
+    (por ejemplo «Cuenta corriente en Pesos Nro. 999-000000/1»). Vacío si no lo trae."""
+    for fila in filas[:FILAS_ENCABEZADO]:
+        if _indice_columnas(fila) is not None:
+            break
+        for celda in fila:
+            if (m := _CUENTA_EN_TITULO.search(celda)) is not None:
+                return m.group(1)
+    return ""
+
+
 def leer_filas(filas: list[list[str]], *, primera: int = 1) -> list[RenglonLeido]:
     """Lee renglones de filas ya separadas en celdas (texto). Busca la fila de títulos.
 
@@ -367,6 +382,8 @@ def _renglones(filas: list[list[str]], indice: dict[str, int], primera: int) -> 
             return fila[i].strip() if i is not None and i < len(fila) else ""
 
         sin_importe = not (celda("importe") or celda("debito") or celda("credito"))
+        if sin_importe and not celda("concepto") and not celda("saldo"):
+            continue  # solo una fecha y hora: el momento en que se bajó el archivo (Santander)
         if _SALDO_SUELTO.match(_normalizar(celda("fecha"))) or (
             sin_importe
             and (not celda("fecha") or _SALDO_SUELTO.match(_normalizar(celda("concepto"))))
@@ -388,6 +405,8 @@ def _renglones(filas: list[list[str]], indice: dict[str, int], primera: int) -> 
             saldos.append(_numero(saldo, "el saldo") if saldo else None)
             concepto = " ".join(celda("concepto").split())[:LARGO_CONCEPTO] or "Sin concepto"
             comp = " ".join(celda("comprobante").split())[:LARGO_COMPROBANTE]
+            if (entero := _ENTERO.match(comp)) is not None:
+                comp = entero.group(1)  # en Excel el número llega como «17494315.00»
             if comp and not _COMPROBANTE.match(comp):
                 comp = re.sub(r"[^0-9A-Za-z .\-/#]", "", comp).strip()
         except BancoInvalido as exc:
@@ -405,27 +424,31 @@ def _controlar_saldos(renglones: list[RenglonLeido], saldos: list[Decimal | None
     """Si el extracto trae la columna «Saldo», cada saldo tiene que ser el anterior más el
     importe del renglón. Si no cierra, la lectura está mal (o falta un renglón) y no se carga.
 
-    Acepta el orden del más viejo al más nuevo y también el inverso.
+    Acepta el orden del más viejo al más nuevo y también el inverso. Y acepta que el saldo de
+    cada fila sea el de antes del movimiento: así lo muestra el Excel del Banco Nación (del más
+    nuevo al más viejo, el saldo de una fila es el de la siguiente más el importe de la
+    siguiente).
     """
     if len(renglones) < 2 or any(s is None for s in saldos):
         return
-    valores = [s for s in saldos if s is not None]
-    adelante = next(
-        (i for i in range(1, len(valores)) if valores[i] != valores[i - 1] + renglones[i].importe),
-        None,
-    )
+    v = [s for s in saldos if s is not None]
+    imp = [r.importe for r in renglones]
+    rango = range(1, len(v))
+    adelante = next((i for i in rango if v[i] != v[i - 1] + imp[i]), None)
     if adelante is None:
         return
-    atras = any(
-        valores[i - 1] != valores[i] + renglones[i - 1].importe for i in range(1, len(valores))
+    formas: tuple[Callable[[int], bool], ...] = (
+        lambda i: v[i - 1] == v[i] + imp[i - 1],  # del más nuevo al más viejo
+        lambda i: v[i] == v[i - 1] + imp[i - 1],  # del más viejo al más nuevo, saldo de antes
+        lambda i: v[i - 1] == v[i] + imp[i],  # del más nuevo al más viejo, saldo de antes
     )
-    if not atras:
+    if any(all(cierra(i) for i in rango) for cierra in formas):
         return
     r = renglones[adelante]
     raise BancoInvalido(
         f"Fila {r.fila}: el saldo no cierra con el anterior más el importe "
-        f"({formatear_pesos(valores[adelante - 1])} + {formatear_pesos(r.importe)} no da "
-        f"{formatear_pesos(valores[adelante])}). Revisá si falta un renglón o si se leyó mal un "
+        f"({formatear_pesos(v[adelante - 1])} + {formatear_pesos(r.importe)} no da "
+        f"{formatear_pesos(v[adelante])}). Revisá si falta un renglón o si se leyó mal un "
         "importe; no se cargó nada."
     )
 

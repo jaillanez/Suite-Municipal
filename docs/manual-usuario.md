@@ -332,13 +332,16 @@ transferencias entre cuentas del municipio.
 **Conciliaciones**: con el extracto que manda el banco.
 
 1. **Nueva conciliación**: la cuenta, el período y los saldos inicial y final del extracto.
-2. **Pegar o subir renglones**: subir el archivo del banco (PDF del Banco San Juan, Excel o CSV)
+2. **Pegar o subir renglones**: subir el archivo del banco (PDF del Banco San Juan o del BBVA, el
+   Excel «Últimos movimientos» del Santander o del Banco Nación, otro Excel o CSV)
    tal como llega, o copiar sus filas. Del PDF del San Juan se toman los resúmenes del período (por
    ejemplo, las dos quincenas de octubre) con el detalle de quién transfirió; sus saldos tienen que
    coincidir con los de la conciliación. Si el archivo trae la columna Saldo, el sistema controla que
    cada saldo cierre y, si no, avisa la fila y no carga nada. Los renglones de unos días antes del
    período (por ejemplo, el 30/09 en el resumen de octubre) se aceptan, según los días de tolerancia.
-   PDF de otros bancos: copiá sus filas y pegalas.
+   El PDF del BBVA también tiene que coincidir con los saldos de la conciliación. Si el Excel del
+   Santander es de otra cuenta, el sistema avisa y no carga nada. PDF de otros bancos: copiá sus
+   filas y pegalas.
 3. **Conciliar automáticamente**: aparea los renglones con los movimientos del libro del mismo
    importe y fecha cercana, y también los que el banco junta o separa (por ejemplo, un depósito de
    la caja acreditado en dos renglones). Los que quedan se resuelven con **Elegir del libro**, con
