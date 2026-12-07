@@ -4,9 +4,7 @@ import Link from "next/link";
 import { llamarApi } from "@/lib/api";
 import { nombreOficina } from "@/lib/expedientes";
 import { porGrupo, type ItemCajaApi, type VinculosApi } from "@/lib/bancos";
-import { pesos } from "@/lib/presupuesto";
 import {
-  porcentaje,
   type CuentaApi,
   type NumeracionTesoreriaApi,
   type TipoRetencionApi,
@@ -17,8 +15,8 @@ import {
   EditarConfiguracion,
   EditarNumero,
   FormularioCuenta,
-  FormularioRetencion,
 } from "../Ajustes";
+import { ListaRetenciones } from "../ListaRetenciones";
 import {
   FijarRecibo,
   FormularioCaja,
@@ -130,63 +128,10 @@ export default async function Configuracion() {
         )}
       </section>
 
+      <ListaRetenciones tipos={tipos} acceso={acceso} />
+
       {acceso.administra && (
         <>
-          <section
-            aria-labelledby="t-retenciones"
-            className="rounded-lg border border-borde bg-white p-4"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 id="t-retenciones" className="font-semibold">
-                Retenciones
-              </h2>
-              <FormularioRetencion />
-            </div>
-            <p className="mt-1 text-sm text-suave">
-              Las que Tesorería practica al pagar. Se calculan sobre lo que el
-              proveedor cobra en el mes: (acumulado del mes − mínimo) × alícuota
-              − lo ya retenido en el mes.
-            </p>
-            {tipos === null ? (
-              <p role="alert" className="mt-3 text-sm text-error">
-                No pudimos cargar las retenciones.
-              </p>
-            ) : tipos.length === 0 ? (
-              <p className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-                Todavía no hay retenciones cargadas: los pagos se registran sin
-                retener. Cargalas con la alícuota y el mínimo que usa Tesorería
-                hoy.
-              </p>
-            ) : (
-              <ul className="mt-3 divide-y divide-borde rounded-md border border-borde">
-                {tipos.map((t) => (
-                  <li
-                    key={t.id}
-                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm"
-                  >
-                    <span>
-                      <span className="block font-medium">
-                        {t.nombre}
-                        {!t.activa && (
-                          <span className="ml-2 text-xs font-normal text-suave">
-                            (dada de baja)
-                          </span>
-                        )}
-                      </span>
-                      <span className="block text-xs text-suave">
-                        {t.organismo} · {porcentaje(t.alicuota)} ·{" "}
-                        {Number(t.minimo_mensual) > 0
-                          ? `mínimo mensual ${pesos(t.minimo_mensual)}`
-                          : "sin mínimo"}
-                      </span>
-                    </span>
-                    <FormularioRetencion tipo={t} />
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-
           <section
             aria-labelledby="t-cuentas"
             className="rounded-lg border border-borde bg-white p-4"

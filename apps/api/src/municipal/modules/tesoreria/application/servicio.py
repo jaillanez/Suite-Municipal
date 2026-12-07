@@ -58,17 +58,21 @@ from municipal.modules.tesoreria.domain.letras import pesos_en_letras
 from municipal.modules.tesoreria.domain.reglas import (
     ETIQUETA_ETAPA,
     ETIQUETA_MEDIO,
+    BaseCalculo,
     EstadoLinea,
     Etapa,
     Medio,
     TesoreriaInvalida,
+    base_de,
     calcular_retencion,
     etapa_actual,
     exigir_neto,
     formatear_cuit,
+    leer_importe_sin_iva,
     leer_medio,
     leer_monto,
     numero_certificado,
+    pide_importe_sin_iva,
     validar_comprobante,
     validar_recibo,
 )
@@ -81,6 +85,7 @@ from municipal.modules.tesoreria.infrastructure.models import (
     PagoModel,
     RetencionModel,
     TipoRetencionModel,
+    VersionRetencionModel,
 )
 from municipal.shared.domain.dinero import formatear_pesos
 from municipal.shared.domain.tiempo import ahora_utc, formatear_fecha
@@ -125,6 +130,12 @@ class AccesoTesoreria:
     def administra(self) -> bool:
         """Carga retenciones, cuentas y datos del agente: Tesorería o un administrador."""
         return self.es_tesoreria or self.configura
+
+    @property
+    def ve_retenciones(self) -> bool:
+        """Ve los parámetros de las retenciones, su historial, las practicadas y los
+        certificados, sin cambiarlos: además de quien administra, Contaduría y Auditoría."""
+        return self.administra or self.es_contaduria or self.es_auditoria
 
 
 async def acceso(session: AsyncSession, alcance: Alcance) -> AccesoTesoreria:
@@ -175,6 +186,7 @@ async def proximo_numero(session: AsyncSession, tipo: str, anio: int) -> int:
 @dataclass(frozen=True, slots=True)
 class Sugerencia:
     tipo: TipoRetencionModel
+    version: VersionRetencionModel
     base: Decimal
     acumulado_previo: Decimal
     retenido_previo: Decimal
@@ -188,7 +200,7 @@ class FilaPago:
     cuit: str
     pago: PagoModel | None
     retenciones: list[RetencionModel]
-    sugeridas: list[Sugerencia]  # para pagar hoy, solo si el usuario puede pagar
+    calculo: Calculo | None  # para pagar hoy, solo si el usuario puede pagar
 
 
 @dataclass(frozen=True, slots=True)
@@ -343,9 +355,44 @@ async def tipos_activos(session: AsyncSession) -> list[TipoRetencionModel]:
     )
 
 
-async def _del_mes(
-    session: AsyncSession, proveedor: uuid.UUID, fecha: date
-) -> tuple[Decimal, dict[uuid.UUID, Decimal]]:
+async def versiones_vigentes(
+    session: AsyncSession, fecha: date
+) -> tuple[list[tuple[TipoRetencionModel, VersionRetencionModel]], list[TipoRetencionModel]]:
+    """Las retenciones activas con su versión vigente en `fecha`, y las que no tienen ninguna."""
+    tipos = await tipos_activos(session)
+    versiones = {
+        v.tipo_id: v
+        for v in (
+            await session.execute(
+                select(VersionRetencionModel).where(
+                    VersionRetencionModel.tipo_id.in_([t.id for t in tipos]),
+                    VersionRetencionModel.desde <= fecha,
+                    (VersionRetencionModel.hasta.is_(None))
+                    | (VersionRetencionModel.hasta >= fecha),
+                )
+            )
+        ).scalars()
+    }
+    con = [(t, versiones[t.id]) for t in tipos if t.id in versiones]
+    sin = [t for t in tipos if t.id not in versiones]
+    return con, sin
+
+
+@dataclass(frozen=True, slots=True)
+class _DelMes:
+    total: Decimal  # lo pagado al proveedor en el mes (total de las facturas)
+    sin_iva: Decimal  # lo mismo sin IVA (si un pago no lo informó, se toma su total)
+    retenido: dict[uuid.UUID, Decimal]  # por retención
+
+    def acumulado(self, base: BaseCalculo) -> Decimal:
+        if base == BaseCalculo.SIN_IVA:
+            return self.sin_iva
+        if base == BaseCalculo.IVA:
+            return self.total - self.sin_iva
+        return self.total
+
+
+async def _del_mes(session: AsyncSession, proveedor: uuid.UUID, fecha: date) -> _DelMes:
     """Lo pagado al proveedor en el mes de `fecha` y lo retenido por cada retención."""
     del_mes = (
         PagoModel.proveedor_id == proveedor,
@@ -353,12 +400,19 @@ async def _del_mes(
         extract("year", PagoModel.fecha) == fecha.year,
         extract("month", PagoModel.fecha) == fecha.month,
     )
-    pagado = await session.scalar(
-        select(func.coalesce(func.sum(PagoModel.importe), 0)).where(*del_mes)
-    )
+    total, sin_iva = (
+        await session.execute(
+            select(
+                func.coalesce(func.sum(PagoModel.importe), 0),
+                func.coalesce(
+                    func.sum(func.coalesce(PagoModel.importe_sin_iva, PagoModel.importe)), 0
+                ),
+            ).where(*del_mes)
+        )
+    ).one()
     retenido = {
-        tipo: Decimal(total)
-        for tipo, total in (
+        tipo: Decimal(suma)
+        for tipo, suma in (
             await session.execute(
                 select(RetencionModel.tipo_id, func.sum(RetencionModel.importe))
                 .join(PagoModel, PagoModel.id == RetencionModel.pago_id)
@@ -367,28 +421,70 @@ async def _del_mes(
             )
         ).all()
     }
-    return Decimal(pagado or 0), retenido
+    return _DelMes(Decimal(total), Decimal(sin_iva), retenido)
 
 
-async def sugerir(
+@dataclass(frozen=True, slots=True)
+class Calculo:
+    """Retenciones de un pago a una fecha: con la versión vigente de cada una."""
+
+    fecha: date
+    sugeridas: list[Sugerencia]
+    sin_vigencia: list[TipoRetencionModel]  # activas sin versión vigente: no se retienen
+    pide_sin_iva: bool  # alguna versión vigente se calcula sin IVA o sobre el IVA
+    importe_sin_iva: Decimal | None
+
+
+async def calcular(
     session: AsyncSession,
     proveedor: uuid.UUID,
     fecha: date,
-    base: Decimal,
-    tipos: list[TipoRetencionModel],
-) -> list[Sugerencia]:
-    pagado, retenido = await _del_mes(session, proveedor, fecha)
+    total: Decimal,
+    importe_sin_iva: Decimal | None,
+) -> Calculo:
+    con, sin = await versiones_vigentes(session, fecha)
+    pide = pide_importe_sin_iva([BaseCalculo(v.base) for _, v in con])
+    sin_iva = importe_sin_iva if pide else None
+    mes = await _del_mes(session, proveedor, fecha)
     salida = []
-    for t in tipos:
+    for t, v in con:
+        base_v = BaseCalculo(v.base)
+        base = base_de(base_v, total, sin_iva)
         r = calcular_retencion(
             base=base,
-            acumulado_previo=pagado,
-            retenido_previo=retenido.get(t.id, Decimal("0.00")),
-            alicuota=t.alicuota,
-            minimo=t.minimo_mensual,
+            acumulado_previo=mes.acumulado(base_v),
+            retenido_previo=mes.retenido.get(t.id, Decimal("0.00")),
+            alicuota=v.alicuota,
+            minimo=v.minimo_mensual,
         )
-        salida.append(Sugerencia(t, base, r.acumulado_previo, r.retenido_previo, r.importe))
-    return salida
+        salida.append(Sugerencia(t, v, base, r.acumulado_previo, r.retenido_previo, r.importe))
+    return Calculo(fecha, salida, sin, pide, sin_iva)
+
+
+async def calcular_para_linea(
+    session: AsyncSession,
+    alcance: Alcance,
+    id_pedido: uuid.UUID,
+    id_linea: uuid.UUID,
+    *,
+    fecha: date,
+    importe_sin_iva: str | None,
+) -> Calculo:
+    """Recalcula las retenciones si Tesorería cambia la fecha del pago o el importe sin IVA."""
+    c = await circuito(session, alcance, id_pedido)
+    if not c.acciones.pagar:
+        raise SinPermisoTesoreria("Las retenciones del pago las calcula Tesorería al pagar.")
+    fila = next((f for f in c.filas if f.linea.id == id_linea and f.pago is None), None)
+    if fila is None:
+        raise NoExiste("El renglón no existe o ya está pagado.")
+    if fecha > _hoy():
+        raise TesoreriaInvalida("La fecha del pago no puede ser posterior a hoy.")
+    sin_iva = (
+        leer_importe_sin_iva(importe_sin_iva, fila.linea.importe)
+        if (importe_sin_iva or "").strip()
+        else None
+    )
+    return await calcular(session, fila.linea.proveedor_id, fecha, fila.linea.importe, sin_iva)
 
 
 async def circuito(session: AsyncSession, alcance: Alcance, id_pedido: uuid.UUID) -> Circuito:
@@ -424,14 +520,13 @@ async def circuito(session: AsyncSession, alcance: Alcance, id_pedido: uuid.UUID
     puede_pagar = en_tesoreria and etapa == Etapa.PAGO
     cuentas: list[CuentaModel] = []
     if orden is not None:
-        tipos = await tipos_activos(session) if puede_pagar else []
         hoy = _hoy()
         for linea, fac, cuit in datos:
             pago = vigentes.get(linea.id)
-            sugeridas = (
-                await sugerir(session, linea.proveedor_id, hoy, linea.importe, tipos)
+            calculo = (
+                await calcular(session, linea.proveedor_id, hoy, linea.importe, None)
                 if puede_pagar and pago is None
-                else []
+                else None
             )
             filas.append(
                 FilaPago(
@@ -440,7 +535,7 @@ async def circuito(session: AsyncSession, alcance: Alcance, id_pedido: uuid.UUID
                     cuit,
                     pago,
                     [r for r in rets if pago is not None and r.pago_id == pago.id],
-                    sugeridas,
+                    calculo,
                 )
             )
         if puede_pagar:
@@ -841,6 +936,7 @@ async def registrar_pago(
     retenciones: dict[uuid.UUID, str],
     motivo_ajuste: str,
     fojas: int,
+    importe_sin_iva: str | None = None,
 ) -> PagoModel:
     cfg = await configuracion(session)
     ctx = await _tomar(session, alcance, id_pedido, cfg.oficina_tesoreria, "Tesorería")
@@ -863,12 +959,23 @@ async def registrar_pago(
     cuenta = await session.get(CuentaModel, id_cuenta)
     if cuenta is None or not cuenta.activa:
         raise TesoreriaInvalida("Elegí la cuenta del municipio desde la que se paga.")
-    tipos = await tipos_activos(session)
-    conocidos = {t.id for t in tipos}
-    if any(t not in conocidos for t in retenciones):
-        raise TesoreriaInvalida("Una de las retenciones ya no está activa: recargá la página.")
     await _bloquear_proveedor(session, linea.proveedor_id)
-    sugeridas = await sugerir(session, linea.proveedor_id, fecha, linea.importe, tipos)
+    con, _ = await versiones_vigentes(session, fecha)
+    sin_iva: Decimal | None = None
+    if pide_importe_sin_iva([BaseCalculo(v.base) for _, v in con]):
+        if not (importe_sin_iva or "").strip():
+            raise TesoreriaInvalida(
+                "Escribí el importe sin IVA de la factura: alguna retención vigente a la fecha "
+                "del pago se calcula sin IVA o sobre el IVA."
+            )
+        sin_iva = leer_importe_sin_iva(importe_sin_iva, linea.importe)
+    calculo = await calcular(session, linea.proveedor_id, fecha, linea.importe, sin_iva)
+    conocidos = {s.tipo.id for s in calculo.sugeridas}
+    if any(t not in conocidos for t in retenciones):
+        raise TesoreriaInvalida(
+            "Una de las retenciones no está vigente a la fecha del pago: recargá la página."
+        )
+    sugeridas = calculo.sugeridas
     finales: list[tuple[Sugerencia, Decimal]] = []
     ajustada = False
     for s in sugeridas:
@@ -897,6 +1004,7 @@ async def registrar_pago(
         cuenta_id=cuenta.id,
         comprobante=nro,
         importe=linea.importe,
+        importe_sin_iva=calculo.importe_sin_iva,
         retenciones=total_ret,
         neto=neto,
         recibo_numero="",
@@ -915,10 +1023,12 @@ async def registrar_pago(
                 id=uuid.uuid4(),
                 pago_id=pago.id,
                 tipo_id=s.tipo.id,
+                version_id=s.version.id,
+                base_calculo=s.version.base,
                 tipo_nombre=s.tipo.nombre,
                 organismo=s.tipo.organismo,
-                alicuota=s.tipo.alicuota,
-                minimo_mensual=s.tipo.minimo_mensual,
+                alicuota=s.version.alicuota,
+                minimo_mensual=s.version.minimo_mensual,
                 base=s.base,
                 acumulado_previo=s.acumulado_previo,
                 retenido_previo=s.retenido_previo,
@@ -1197,9 +1307,11 @@ class FilaRetencion:
     expediente: ExpedienteModel
 
 
-def _exigir_administra(a: AccesoTesoreria, que: str) -> None:
-    if not a.administra:
-        raise SinPermisoTesoreria(f"{que} lo ve Tesorería o un administrador.")
+def _exigir_ve_retenciones(a: AccesoTesoreria, que: str) -> None:
+    if not a.ve_retenciones:
+        raise SinPermisoTesoreria(
+            f"{que} lo ven Tesorería, Contaduría, Auditoría y los administradores."
+        )
 
 
 async def retenciones_practicadas(
@@ -1207,7 +1319,7 @@ async def retenciones_practicadas(
 ) -> list[FilaRetencion]:
     """Retenciones con certificado del mes (pagos vigentes): base de la declaración jurada."""
     a = await acceso(session, alcance)
-    _exigir_administra(a, "El listado de retenciones")
+    _exigir_ve_retenciones(a, "El listado de retenciones")
     if not 1 <= mes <= 12:
         raise TesoreriaInvalida("Mes no válido.")
     filas = (
@@ -1241,7 +1353,7 @@ async def certificado(
     session: AsyncSession, alcance: Alcance, id_retencion: uuid.UUID
 ) -> tuple[FilaRetencion, ConfiguracionModel, FacturaModel]:
     a = await acceso(session, alcance)
-    _exigir_administra(a, "El certificado de retención")
+    _exigir_ve_retenciones(a, "El certificado de retención")
     fila = (
         await session.execute(
             select(

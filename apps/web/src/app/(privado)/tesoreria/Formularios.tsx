@@ -5,11 +5,28 @@ import { useState } from 'react';
 import { CLASE_CAMPO } from '@/components/Modal';
 import { centavos, importeParaCampo, RESULTADOS } from '@/lib/gasto';
 import { pesos } from '@/lib/presupuesto';
-import { MEDIOS, netoEnCentavos, porcentaje, type CircuitoApi, type FilaPagoApi, type PagoApi } from '@/lib/tesoreria';
+import {
+  MEDIOS,
+  netoEnCentavos,
+  porcentaje,
+  textoVigencia,
+  type CalculoRetencionesApi,
+  type CircuitoApi,
+  type FilaPagoApi,
+  type PagoApi,
+} from '@/lib/tesoreria';
 
 import { Fojas } from '../gasto/Formularios';
 import { Accion } from '../presupuesto/Accion';
-import { anularOrden, anularPago, emitirOrden, intervenir, pagar, registrarRecibo } from './acciones';
+import {
+  anularOrden,
+  anularPago,
+  emitirOrden,
+  intervenir,
+  pagar,
+  recalcularRetenciones,
+  registrarRecibo,
+} from './acciones';
 
 const ETIQUETA = 'mt-4 block text-sm font-medium';
 
@@ -137,65 +154,158 @@ export function Intervenir({ pedido, numero }: { pedido: string; numero: string 
   );
 }
 
-function CamposRetenciones({ fila }: { fila: FilaPagoApi }) {
-  const inicial = Object.fromEntries(fila.sugeridas.map((s) => [s.tipo_id, importeParaCampo(s.importe)]));
-  const [valores, setValores] = useState<Record<string, string>>(inicial);
-  const neto = netoEnCentavos(fila.importe, Object.values(valores));
-  const cambiada = fila.sugeridas.some((s) => (centavos(valores[s.tipo_id] || '0') ?? -1) !== centavos(importeParaCampo(s.importe)));
-  if (fila.sugeridas.length === 0) {
-    return (
-      <p className="mt-4 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">
-        No hay retenciones cargadas: el pago se registra sin retener. Se cargan en Tesorería → Configuración.
-      </p>
-    );
+function CamposRetenciones({ pedido, fila, hoy }: { pedido: string; fila: FilaPagoApi; hoy: string }) {
+  const [fecha, setFecha] = useState(hoy);
+  const [sinIva, setSinIva] = useState('');
+  const [calculo, setCalculo] = useState<CalculoRetencionesApi | null>(fila.calculo);
+  const [error, setError] = useState<string | null>(null);
+  const [cargando, setCargando] = useState(false);
+  const sugeridas = calculo?.sugeridas ?? [];
+  const inicial = (c: CalculoRetencionesApi | null) =>
+    Object.fromEntries((c?.sugeridas ?? []).map((s) => [s.tipo_id, importeParaCampo(s.importe)]));
+  const [valores, setValores] = useState<Record<string, string>>(inicial(fila.calculo));
+  const faltaSinIva = calculo !== null && calculo.pide_sin_iva && calculo.importe_sin_iva === null;
+  const neto = netoEnCentavos(fila.importe, faltaSinIva ? [] : Object.values(valores));
+  const cambiada =
+    !faltaSinIva &&
+    sugeridas.some((s) => (centavos(valores[s.tipo_id] || '0') ?? -1) !== centavos(importeParaCampo(s.importe)));
+
+  async function recalcular(nuevaFecha: string, nuevoSinIva: string) {
+    if (!nuevaFecha) return;
+    setCargando(true);
+    const r = await recalcularRetenciones(pedido, fila.linea_id, nuevaFecha, nuevoSinIva);
+    setCargando(false);
+    if (!r.ok) {
+      setError(r.mensaje);
+      return;
+    }
+    setError(null);
+    setCalculo(r.calculo);
+    setValores(inicial(r.calculo));
   }
+
   return (
-    <fieldset className="mt-4">
-      <legend className="text-sm font-medium">Retenciones</legend>
-      <p className="text-xs text-suave">
-        Calculadas sobre lo que el proveedor cobró este mes. Si cambiás un importe, escribí el motivo.
+    <>
+      <label htmlFor={`pa-fecha-${fila.linea_id}`} className={ETIQUETA}>
+        Fecha del pago
+      </label>
+      <input
+        id={`pa-fecha-${fila.linea_id}`}
+        name="fecha"
+        type="date"
+        required
+        max={hoy}
+        value={fecha}
+        onChange={(e) => {
+          setFecha(e.target.value);
+          void recalcular(e.target.value, sinIva);
+        }}
+        aria-describedby={`pa-fecha-${fila.linea_id}-ayuda`}
+        className={`${CLASE_CAMPO} max-w-56`}
+      />
+      <p id={`pa-fecha-${fila.linea_id}-ayuda`} className="mt-1 text-xs text-suave">
+        Las retenciones usan los parámetros vigentes a esta fecha.
       </p>
-      <div className="mt-2 space-y-2">
-        {fila.sugeridas.map((s) => (
-          <div key={s.tipo_id} className="grid gap-2 sm:grid-cols-[1fr_10rem] sm:items-center">
-            <label htmlFor={`pa-ret-${s.tipo_id}`} className="text-sm">
-              {s.nombre} <span className="text-suave">({porcentaje(s.alicuota)})</span>
-              <span className="block text-xs text-suave">
-                Cobrado antes este mes: {pesos(s.acumulado_previo)} · calculado: {pesos(s.importe)}
-              </span>
-            </label>
-            <input
-              id={`pa-ret-${s.tipo_id}`}
-              name={`retencion_${s.tipo_id}`}
-              inputMode="decimal"
-              value={valores[s.tipo_id] ?? ''}
-              onChange={(e) => setValores({ ...valores, [s.tipo_id]: e.target.value })}
-              className={`${CLASE_CAMPO} text-right`}
-            />
-          </div>
-        ))}
-      </div>
-      {cambiada && (
+      {calculo?.pide_sin_iva && (
         <>
-          <label htmlFor="pa-motivo" className={ETIQUETA}>
-            Motivo del cambio
+          <label htmlFor={`pa-siniva-${fila.linea_id}`} className={ETIQUETA}>
+            Importe sin IVA de la factura
           </label>
-          <textarea
-            id="pa-motivo"
-            name="motivo_ajuste"
+          <input
+            id={`pa-siniva-${fila.linea_id}`}
+            name="importe_sin_iva"
+            inputMode="decimal"
             required
-            minLength={10}
-            rows={2}
-            maxLength={1000}
-            placeholder="Certificado de exclusión de Rentas n.º …"
-            className={CLASE_CAMPO}
+            value={sinIva}
+            onChange={(e) => setSinIva(e.target.value)}
+            onBlur={() => void recalcular(fecha, sinIva)}
+            aria-describedby={`pa-siniva-${fila.linea_id}-ayuda`}
+            className={`${CLASE_CAMPO} max-w-56 text-right`}
           />
+          <p id={`pa-siniva-${fila.linea_id}-ayuda`} className="mt-1 text-xs text-suave">
+            Alguna retención vigente se calcula sin IVA o sobre el IVA. Total de la factura: {pesos(fila.importe)}.
+          </p>
         </>
+      )}
+      {error && (
+        <p role="alert" className="mt-2 text-sm text-error">
+          {error}
+        </p>
+      )}
+      {cargando && (
+        <p className="mt-2 text-sm text-suave" role="status">
+          Calculando las retenciones…
+        </p>
+      )}
+      {calculo && calculo.sin_vigencia.length > 0 && (
+        <p className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">
+          Sin parámetros vigentes a esa fecha (no se retienen): {calculo.sin_vigencia.join(', ')}. Se cargan en
+          Tesorería → Retenciones → Parámetros y versiones.
+        </p>
+      )}
+      {sugeridas.length === 0 ? (
+        <p className="mt-4 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">
+          No hay retenciones vigentes a esa fecha: el pago se registra sin retener.
+        </p>
+      ) : faltaSinIva ? (
+        <p className="mt-4 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">
+          Escribí el importe sin IVA de la factura para calcular las retenciones.
+        </p>
+      ) : (
+        <fieldset className="mt-4">
+          <legend className="text-sm font-medium">Retenciones</legend>
+          <p className="text-xs text-suave">
+            Calculadas sobre lo que el proveedor cobró en el mes, con la versión vigente a la fecha del pago. Si cambiás
+            un importe, escribí el motivo.
+          </p>
+          <div className="mt-2 space-y-2">
+            {sugeridas.map((s) => (
+              <div key={s.tipo_id} className="grid gap-2 sm:grid-cols-[1fr_10rem] sm:items-center">
+                <label htmlFor={`pa-ret-${s.tipo_id}`} className="text-sm">
+                  {s.nombre} <span className="text-suave">({porcentaje(s.alicuota)})</span>
+                  <span className="block text-xs text-suave">
+                    {s.base_calculo_etiqueta}: {pesos(s.base)} · cobrado antes este mes: {pesos(s.acumulado_previo)} ·
+                    calculado: {pesos(s.importe)}
+                  </span>
+                  <span className="block text-xs text-suave">
+                    Versión {textoVigencia(s.vigencia_desde, s.vigencia_hasta)}
+                    {s.norma && ` · ${s.norma}`}
+                  </span>
+                </label>
+                <input
+                  id={`pa-ret-${s.tipo_id}`}
+                  name={`retencion_${s.tipo_id}`}
+                  inputMode="decimal"
+                  value={valores[s.tipo_id] ?? ''}
+                  onChange={(e) => setValores({ ...valores, [s.tipo_id]: e.target.value })}
+                  className={`${CLASE_CAMPO} text-right`}
+                />
+              </div>
+            ))}
+          </div>
+          {cambiada && (
+            <>
+              <label htmlFor="pa-motivo" className={ETIQUETA}>
+                Motivo del cambio
+              </label>
+              <textarea
+                id="pa-motivo"
+                name="motivo_ajuste"
+                required
+                minLength={10}
+                rows={2}
+                maxLength={1000}
+                placeholder="Certificado de exclusión de Rentas n.º …"
+                className={CLASE_CAMPO}
+              />
+            </>
+          )}
+        </fieldset>
       )}
       <p className="mt-3 text-right text-sm" role="status">
         Neto a pagar: <strong>{neto === null ? '—' : pesos((neto / 100).toFixed(2))}</strong>
       </p>
-    </fieldset>
+    </>
   );
 }
 
@@ -228,9 +338,6 @@ export function Pagar({
       ) : (
         <>
           <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <Fecha id={`pa-fecha-${fila.linea_id}`} hoy={circuito.hoy} etiqueta="Fecha del pago" />
-            </div>
             <div>
               <label htmlFor={`pa-medio-${fila.linea_id}`} className={ETIQUETA}>
                 Medio
@@ -285,7 +392,7 @@ export function Pagar({
               />
             </div>
           </div>
-          <CamposRetenciones fila={fila} />
+          <CamposRetenciones pedido={pedido} fila={fila} hoy={circuito.hoy} />
           <Fojas id={`pa-fojas-${fila.linea_id}`} />
         </>
       )}

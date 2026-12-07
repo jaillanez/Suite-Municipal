@@ -131,6 +131,11 @@ def _limpiar() -> None:
             (f"DELETE FROM gasto.intervencion WHERE orden_pago_id IN ({ordenes})", {}),
             (f"DELETE FROM tesoreria.orden_pago_linea WHERE orden_pago_id IN ({ordenes})", {}),
             (f"DELETE FROM tesoreria.orden_pago WHERE preventiva_id IN ({prev})", {}),
+            (
+                "DELETE FROM tesoreria.retencion_version WHERE tipo_id IN (SELECT id FROM "
+                "tesoreria.tipo_retencion WHERE nombre LIKE 'PRUEBA-%')",
+                {},
+            ),
             ("DELETE FROM tesoreria.tipo_retencion WHERE nombre LIKE 'PRUEBA-%'", {}),
             ("DELETE FROM tesoreria.cuenta WHERE banco LIKE 'PRUEBA-%'", {}),
             (

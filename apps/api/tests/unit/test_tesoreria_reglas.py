@@ -2,27 +2,40 @@
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 
 import pytest
 
 from municipal.modules.tesoreria.domain.letras import entero_en_letras, pesos_en_letras
 from municipal.modules.tesoreria.domain.reglas import (
+    BaseCalculo,
     EstadoLinea,
     Etapa,
     Medio,
+    Periodo,
     TesoreriaInvalida,
+    base_de,
     calcular_retencion,
+    cierre_de_la_anterior,
     etapa_actual,
+    exigir_cubre_pagos,
     exigir_neto,
+    exigir_sin_superposicion,
     formatear_cuit,
     leer_alicuota,
+    leer_base,
+    leer_importe_sin_iva,
     leer_medio,
     leer_monto,
     numero_certificado,
+    pide_importe_sin_iva,
     validar_comprobante,
     validar_cuit_agente,
+    validar_norma,
     validar_recibo,
+    validar_vigencia,
+    vigente_en,
 )
 
 D = Decimal
@@ -200,3 +213,71 @@ def test_formatos() -> None:
     assert exigir_neto(D("100"), D("2.5")) == D("97.50")
     with pytest.raises(TesoreriaInvalida):
         exigir_neto(D("100"), D("100.01"))
+
+
+# --- Versiones por vigencia --------------------------------------------------------------------
+
+
+def _p(clave: str, desde: str, hasta: str | None) -> Periodo:
+    return Periodo(clave, date.fromisoformat(desde), date.fromisoformat(hasta) if hasta else None)
+
+
+def test_vigente_en_una_fecha() -> None:
+    periodos = [_p("a", "2026-01-01", "2026-06-30"), _p("b", "2026-07-01", None)]
+    assert vigente_en(periodos, date(2026, 6, 30)) == periodos[0]
+    assert vigente_en(periodos, date(2026, 7, 1)) == periodos[1]
+    assert vigente_en(periodos, date(2030, 1, 1)) == periodos[1]
+    assert vigente_en(periodos, date(2025, 12, 31)) is None
+
+
+def test_versiones_no_se_superponen() -> None:
+    exigir_sin_superposicion([_p("a", "2026-01-01", "2026-06-30"), _p("b", "2026-07-01", None)])
+    exigir_sin_superposicion([_p("a", "2026-01-01", "2026-03-31"), _p("b", "2026-07-01", None)])
+    with pytest.raises(TesoreriaInvalida, match="superpone"):
+        exigir_sin_superposicion([_p("a", "2026-01-01", None), _p("b", "2026-07-01", None)])
+    with pytest.raises(TesoreriaInvalida, match="superpone"):
+        exigir_sin_superposicion([_p("b", "2026-06-30", None), _p("a", "2026-01-01", "2026-06-30")])
+
+
+def test_la_version_nueva_cierra_la_anterior_el_dia_antes() -> None:
+    abierta = _p("a", "2026-01-01", None)
+    assert cierre_de_la_anterior(abierta, date(2026, 7, 1)) == date(2026, 6, 30)
+    # Si la anterior ya terminaba antes, no se toca (queda un período sin retención).
+    assert cierre_de_la_anterior(_p("a", "2026-01-01", "2026-03-31"), date(2026, 7, 1)) is None
+    # Si terminaba después, se acorta.
+    assert cierre_de_la_anterior(_p("a", "2026-01-01", "2026-12-31"), date(2026, 7, 1)) == date(
+        2026, 6, 30
+    )
+    with pytest.raises(TesoreriaInvalida, match="después"):
+        cierre_de_la_anterior(abierta, date(2026, 1, 1))
+
+
+def test_una_version_usada_sigue_cubriendo_sus_pagos() -> None:
+    v = _p("a", "2026-01-01", "2026-06-30")
+    exigir_cubre_pagos(v, None, None)
+    exigir_cubre_pagos(v, date(2026, 1, 5), date(2026, 6, 30))
+    with pytest.raises(TesoreriaInvalida, match="calculados con esta versión"):
+        exigir_cubre_pagos(v, date(2026, 1, 5), date(2026, 7, 1))
+    with pytest.raises(TesoreriaInvalida):
+        validar_vigencia(date(2026, 2, 1), date(2026, 1, 31))
+
+
+def test_base_de_calculo() -> None:
+    total, sin_iva = Decimal("121000.00"), Decimal("100000.00")
+    assert base_de(BaseCalculo.TOTAL, total, sin_iva) == Decimal("121000.00")
+    assert base_de(BaseCalculo.SIN_IVA, total, sin_iva) == Decimal("100000.00")
+    assert base_de(BaseCalculo.IVA, total, sin_iva) == Decimal("21000.00")
+    assert base_de(BaseCalculo.SIN_IVA, total, None) == total  # sin dato, el total
+    assert pide_importe_sin_iva([BaseCalculo.TOTAL]) is False
+    assert pide_importe_sin_iva([BaseCalculo.TOTAL, BaseCalculo.IVA]) is True
+    assert leer_base("sin_iva") == BaseCalculo.SIN_IVA
+    with pytest.raises(TesoreriaInvalida):
+        leer_base("neto")
+    assert leer_importe_sin_iva("100.000,00", total) == sin_iva
+    with pytest.raises(TesoreriaInvalida, match="no puede superar"):
+        leer_importe_sin_iva("121.000,01", total)
+    with pytest.raises(TesoreriaInvalida):
+        leer_importe_sin_iva("0", total)
+    assert validar_norma("  RG   DGR 1/2026 ") == "RG DGR 1/2026"
+    with pytest.raises(TesoreriaInvalida):
+        validar_norma("x" * 201)

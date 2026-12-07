@@ -17,8 +17,13 @@ Sale del expediente real 8192-D-2026, después del compromiso de gastos:
    municipio), practica las retenciones, entrega el certificado de cada una y agrega el
    **recibo** del proveedor. Con todos los recibos el expediente queda listo para archivar.
 
-Las retenciones no se inventan: cada una (nombre, alícuota y mínimo mensual) la carga Tesorería
-en la configuración. El cálculo sigue el criterio de pagos acumulados del mes por proveedor:
+Las retenciones no se inventan: cada una (nombre y organismo) la carga Tesorería en la
+configuración, con **versiones por vigencia**: alícuota, mínimo mensual, base de cálculo y norma
+que las respalda, desde una fecha y hasta otra (o sin fin). La legislación cambia seguido: cuando
+cambia, se agrega una versión nueva desde la fecha que corresponda y la anterior se cierra el día
+antes. Cada pago usa la versión vigente a la fecha del pago y guarda con qué versión se calculó;
+una versión ya usada no se modifica (solo se puede cerrar). El cálculo sigue el criterio de
+pagos acumulados del mes por proveedor:
 retención = (acumulado del mes con este pago − mínimo) × alícuota − lo ya retenido en el mes,
 nunca menos de cero ni más que el pago. Tesorería puede cambiar el importe con un motivo (por
 ejemplo, un certificado de exclusión del proveedor).
@@ -30,10 +35,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from enum import StrEnum
 
 from municipal.shared.domain.dinero import IMPORTE_MAXIMO, formatear_pesos, importe
+from municipal.shared.domain.tiempo import formatear_fecha
 
 
 class TesoreriaInvalida(ValueError):
@@ -286,3 +293,143 @@ def exigir_neto(bruto: Decimal, retenciones: Decimal) -> Decimal:
 
 def numero_certificado(anio: int, numero: int) -> str:
     return f"{numero:06d}/{anio}"
+
+
+# --- Versiones por vigencia --------------------------------------------------------------------
+
+
+class BaseCalculo(StrEnum):
+    """Sobre qué parte de la factura se calcula la retención (la elige cada versión)."""
+
+    TOTAL = "total"  # el total de la factura (lo que manda pagar la orden)
+    SIN_IVA = "sin_iva"  # el importe sin IVA (neto gravado + no gravado + exento)
+    IVA = "iva"  # solo el IVA de la factura
+
+
+ETIQUETA_BASE: dict[BaseCalculo, str] = {
+    BaseCalculo.TOTAL: "Total de la factura",
+    BaseCalculo.SIN_IVA: "Importe sin IVA",
+    BaseCalculo.IVA: "Solo el IVA",
+}
+
+LARGO_NORMA = 200
+LARGO_OBSERVACION = 500
+
+
+def leer_base(valor: str | None) -> BaseCalculo:
+    try:
+        return BaseCalculo((valor or "").strip())
+    except ValueError as exc:
+        raise TesoreriaInvalida(
+            "Elegí sobre qué se calcula: total de la factura, importe sin IVA o solo el IVA."
+        ) from exc
+
+
+def validar_norma(valor: str | None) -> str:
+    """Norma que respalda la versión (por ejemplo, «Resolución General DGR n.º …»). Opcional."""
+    limpio = " ".join((valor or "").split())
+    if len(limpio) > LARGO_NORMA:
+        raise TesoreriaInvalida(f"La norma no puede superar {LARGO_NORMA} caracteres.")
+    return limpio
+
+
+def validar_observacion(valor: str | None) -> str:
+    limpio = (valor or "").strip()
+    if len(limpio) > LARGO_OBSERVACION:
+        raise TesoreriaInvalida(
+            f"Las observaciones no pueden superar {LARGO_OBSERVACION} caracteres."
+        )
+    return limpio
+
+
+def pide_importe_sin_iva(bases: list[BaseCalculo]) -> bool:
+    return any(b != BaseCalculo.TOTAL for b in bases)
+
+
+def base_de(base: BaseCalculo, total: Decimal, sin_iva: Decimal | None) -> Decimal:
+    """La base de este pago según la versión. Sin el importe sin IVA, se toma el total."""
+    if base == BaseCalculo.TOTAL or sin_iva is None:
+        return importe(total)
+    if base == BaseCalculo.SIN_IVA:
+        return importe(sin_iva)
+    return importe(total - sin_iva)
+
+
+def leer_importe_sin_iva(valor: str | None, total: Decimal) -> Decimal:
+    numero = leer_monto(valor or "", "el importe sin IVA de la factura", cero=False)
+    if numero > total:
+        raise TesoreriaInvalida(
+            f"El importe sin IVA ({formatear_pesos(numero)}) no puede superar el total de la "
+            f"factura ({formatear_pesos(total)})."
+        )
+    return numero
+
+
+@dataclass(frozen=True, slots=True)
+class Periodo:
+    """Vigencia de una versión: desde un día y hasta otro (incluidos), o sin fin."""
+
+    clave: str
+    desde: date
+    hasta: date | None
+
+    def incluye(self, fecha: date) -> bool:
+        return self.desde <= fecha and (self.hasta is None or fecha <= self.hasta)
+
+
+def texto_periodo(desde: date, hasta: date | None) -> str:
+    if hasta is None:
+        return f"desde el {formatear_fecha(desde)}"
+    return f"del {formatear_fecha(desde)} al {formatear_fecha(hasta)}"
+
+
+def validar_vigencia(desde: date, hasta: date | None) -> None:
+    if hasta is not None and hasta < desde:
+        raise TesoreriaInvalida("La fecha «hasta» no puede ser anterior a la fecha «desde».")
+
+
+def exigir_sin_superposicion(periodos: list[Periodo]) -> None:
+    """Dos versiones de la misma retención no pueden valer el mismo día."""
+    ordenados = sorted(periodos, key=lambda p: p.desde)
+    for anterior, siguiente in zip(ordenados, ordenados[1:], strict=False):
+        if anterior.hasta is None or anterior.hasta >= siguiente.desde:
+            raise TesoreriaInvalida(
+                "Se superpone con la versión "
+                f"{texto_periodo(anterior.desde, anterior.hasta)} y la "
+                f"{texto_periodo(siguiente.desde, siguiente.hasta)}: dos versiones no pueden "
+                "valer el mismo día."
+            )
+
+
+def cierre_de_la_anterior(ultima: Periodo, desde_nueva: date) -> date | None:
+    """Al agregar una versión desde `desde_nueva`, la última se cierra el día anterior.
+
+    Devuelve la nueva fecha «hasta» de la última, o None si no hace falta tocarla (ya terminaba
+    antes). La nueva versión tiene que empezar después de que empiece la última.
+    """
+    if desde_nueva <= ultima.desde:
+        raise TesoreriaInvalida(
+            f"La versión nueva tiene que empezar después del {formatear_fecha(ultima.desde)}, "
+            "cuando empieza la última. Para corregir una versión sin uso, editala."
+        )
+    dia_antes = desde_nueva - timedelta(days=1)
+    if ultima.hasta is not None and ultima.hasta <= dia_antes:
+        return None
+    return dia_antes
+
+
+def vigente_en(periodos: list[Periodo], fecha: date) -> Periodo | None:
+    return next((p for p in periodos if p.incluye(fecha)), None)
+
+
+def exigir_cubre_pagos(
+    periodo: Periodo, primer_pago: date | None, ultimo_pago: date | None
+) -> None:
+    """Una versión ya usada tiene que seguir valiendo los días de los pagos que la usaron."""
+    if primer_pago is None or ultimo_pago is None:
+        return
+    if not (periodo.incluye(primer_pago) and periodo.incluye(ultimo_pago)):
+        raise TesoreriaInvalida(
+            f"Hay pagos del {formatear_fecha(primer_pago)} al {formatear_fecha(ultimo_pago)} "
+            "calculados con esta versión: tiene que seguir valiendo esos días."
+        )

@@ -73,7 +73,7 @@ export default async function Certificado({ params }: { params: Promise<{ id: st
             </dd>
           </div>
           <div>
-            <dt className="text-suave">Importe pagado (base)</dt>
+            <dt className="text-suave">Base ({c.base_calculo_etiqueta.toLowerCase()})</dt>
             <dd>{pesos(c.base)}</dd>
           </div>
           <div>
@@ -92,6 +92,14 @@ export default async function Certificado({ params }: { params: Promise<{ id: st
             <dt className="text-suave">Alícuota</dt>
             <dd>{porcentaje(c.alicuota)}</dd>
           </div>
+          {c.norma && (
+            <div>
+              <dt className="text-suave">Norma</dt>
+              <dd>
+                {c.norma} <span className="text-xs text-suave">(vigente {c.vigencia})</span>
+              </dd>
+            </div>
+          )}
           <div>
             <dt className="text-suave">Importe retenido</dt>
             <dd className="text-lg font-semibold">{pesos(c.importe)}</dd>

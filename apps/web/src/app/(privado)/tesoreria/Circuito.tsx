@@ -158,7 +158,7 @@ export function Circuito({
                           .filter((r) => r.certificado)
                           .map((r) => (
                             <span key={r.id} className="block text-xs">
-                              {acceso.administra ? (
+                              {acceso.ve_retenciones ? (
                                 <Link href={`/tesoreria/certificados/${r.id}`} className="text-marca-700 underline">
                                   Certificado {r.certificado}
                                 </Link>

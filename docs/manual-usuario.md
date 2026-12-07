@@ -283,9 +283,10 @@ antes, cada oficina ve el botón de su paso cuando tiene el expediente recibido.
     observada (con observaciones obligatorias si no es favorable). Usa la misma numeración que la
     intervención de la preventiva. Después se da el pase a Tesorería.
 11. **Tesorería: Pagar.** Por cada proveedor: fecha, cuenta del municipio, número de cheque o de
-    transferencia, y las retenciones. El sistema **sugiere** cada retención según lo que ya se le
-    pagó a ese proveedor en el mes y el mínimo de la retención; si cambiás un importe, tenés que
-    escribir el motivo. Se ve el neto a pagar. Cada retención mayor a cero recibe su número de
+    transferencia, y las retenciones. El sistema **sugiere** cada retención con la versión de sus
+    parámetros vigente a la **fecha del pago** (si cambiás la fecha, se recalcula), según lo que ya
+    se le pagó a ese proveedor en el mes y el mínimo; si alguna se calcula sin IVA o sobre el IVA,
+    pide el importe sin IVA de la factura. Si cambiás un importe, tenés que escribir el motivo. Se ve el neto a pagar. Cada retención mayor a cero recibe su número de
     certificado (por ejemplo, 000015/2026), que se puede imprimir.
     Después, **Agregar recibo**: número y fecha del recibo del proveedor. Con todos los recibos la
     orden queda pagada y el expediente se puede archivar.
@@ -296,11 +297,28 @@ Si algo se cargó mal: **Anular pago** (Tesorería, antes del recibo) o **Anular
 En el menú **Tesorería**:
 
 - **Órdenes de pago**: todas las del año, con su estado (falta intervención, falta pagar, pagada…).
-- **Retenciones**: las practicadas en el mes, con su certificado (solo Tesorería y administradores).
-- **Configuración**: Tesorería carga las cuentas del municipio, los tipos de retención (nombre,
-  organismo, alícuota y mínimo mensual) y el CUIT y la inscripción del municipio como agente de
+- **Retenciones**: las practicadas en el mes, con su certificado, y **Parámetros y versiones**. Las
+  ven Tesorería, Contaduría, Auditoría y los administradores; solo Tesorería o un administrador
+  las cargan y cambian.
+- **Configuración**: Tesorería carga las cuentas del municipio, las retenciones y el CUIT y la inscripción del municipio como agente de
   retención; también el próximo número de certificado. Contaduría fija el próximo número de orden
   de pago. Los administradores eligen la oficina de Tesorería.
+
+### Retenciones: cuando cambia la legislación
+
+Cada retención (por ejemplo, Ingresos Brutos de la DGR de San Juan o Ganancias de ARCA) tiene
+**versiones**: alícuota, mínimo mensual, sobre qué se calcula (total de la factura, importe sin IVA
+o solo el IVA) y la norma que la respalda, **desde** una fecha y **hasta** otra (o sin fin).
+
+- Al crear una retención se carga su primera versión.
+- Cuando sale una norma nueva: **Tesorería → Retenciones → Parámetros y versiones → Versiones e
+  historial → Agregar versión**, con la fecha desde la que rige. La versión anterior se cierra sola
+  el día antes. Ejemplo: IIBB al 2,5 % hasta el 31/12 y al 3 % desde el 01/01.
+- Los pagos ya hechos conservan la versión con que se calcularon: una versión usada no cambia sus
+  valores (solo se le puede poner fecha de fin o corregir la norma). Una versión sin uso se corrige
+  o se borra.
+- Si un día ninguna versión está vigente, esa retención no se aplica y el pago lo avisa.
+- **Historial de cambios**: quién cambió qué y cuándo, en la misma pantalla.
 
 ## Tesorería: caja, bancos y conciliaciones
 

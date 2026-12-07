@@ -251,7 +251,8 @@ Etapas 10 y 11 del circuito, después del compromiso. Código en `modules/tesore
 
 - Esquema `tesoreria`: `configuracion` (oficina de Tesorería, por defecto `TES`; CUIT e inscripción
   del municipio como agente de retención), `numerador` (orden de pago y certificado, por año),
-  `cuenta` (cuentas del municipio), `tipo_retencion` (alícuota y mínimo mensual configurables),
+  `cuenta` (cuentas del municipio), `tipo_retencion` (nombre, organismo y estado) con sus
+  versiones en `retencion_version` (ver «Retenciones por vigencia»),
   `orden_pago` y `linea_orden` (una por factura del compromiso, con cheque o transferencia),
   `pago` (uno vigente por línea; neto = importe − retenciones, controlado en la base) y `retencion`
   (copia los parámetros del tipo al momento del pago; certificado numerado si el importe es mayor a
@@ -265,7 +266,26 @@ Etapas 10 y 11 del circuito, después del compromiso. Código en `modules/tesore
   proveedor (`pg_advisory_xact_lock`) para que dos pagos simultáneos no se pisen. Un importe distinto
   del sugerido exige motivo y queda registrado.
 - El CUIT del agente no va al registro de eventos ni a los logs.
-- Pendiente: base neta de IVA para Ganancias, alícuotas reales y el «pagado» de la ejecución
+- **Retenciones por vigencia** (migración `0019_retenciones_vigencias`, 07/12/2026): la alícuota,
+  el mínimo mensual, la base de cálculo (`total`, `sin_iva` o `iva`) y la norma están en
+  `retencion_version`, con `desde` y `hasta` (vacío = sin fin). Reglas en
+  `tesoreria/domain/reglas.py` y servicio en `tesoreria/application/retenciones.py`:
+  - Agregar una versión desde una fecha cierra la última el día anterior (bloqueo `FOR UPDATE` de
+    la retención para que dos cambios no se superpongan). Dos versiones nunca valen el mismo día.
+  - Una versión usada en pagos no cambia alícuota, mínimo, base ni inicio; su fin no puede dejar
+    afuera sus pagos. Sin uso, se corrige o se borra.
+  - El pago busca la versión vigente a su fecha; `retencion` guarda `version_id`, `base_calculo` y
+    copia alícuota y mínimo. Si una versión vigente usa `sin_iva` o `iva`, el pago exige
+    `importe_sin_iva` (se guarda en `pago`) y el acumulado del mes se suma en esa base.
+  - `GET /pedidos/{id}/lineas/{linea}/retenciones?fecha=…&importe_sin_iva=…` recalcula para otra
+    fecha sin guardar nada.
+  - Historial: los eventos `tesoreria.retencion.*` de `auditoria.evento`
+    (`GET /retenciones/tipos/{id}/historial`).
+  - Ven (sin cambiar) Tesorería, Contaduría, Auditoría y administradores; cambian Tesorería o un
+    administrador.
+  - La migración crea una versión por retención existente, base «total», desde el primer pago que
+    la usó o el día en que se cargó, y vincula las retenciones ya practicadas.
+- Pendiente: alícuotas reales y el «pagado» de la ejecución
   presupuestaria.
 
 ## Bancos, caja y conciliación bancaria

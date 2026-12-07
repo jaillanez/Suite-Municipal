@@ -8,6 +8,7 @@ import { porcentaje, type FilaRetencionApi } from '@/lib/tesoreria';
 
 import { parametro, type Parametros } from '../../expedientes/datos';
 import { accesoTesoreria } from '../datos';
+import { Subsecciones } from './Subsecciones';
 
 export const metadata: Metadata = { title: 'Retenciones practicadas' };
 
@@ -40,10 +41,10 @@ export default async function Retenciones({ searchParams }: { searchParams: Prom
   const resultado = await accesoTesoreria();
   if (!resultado.ok) return null;
   const { acceso } = resultado;
-  if (!acceso.administra) {
+  if (!acceso.ve_retenciones) {
     return (
       <p role="alert" className="rounded-md border border-borde bg-white p-4">
-        Las retenciones practicadas las ven Tesorería y los administradores.
+        Las retenciones las ven Tesorería, Contaduría, Auditoría y los administradores.
       </p>
     );
   }
@@ -64,6 +65,7 @@ export default async function Retenciones({ searchParams }: { searchParams: Prom
   for (const f of filas) porTipo.set(f.tipo_nombre, [...(porTipo.get(f.tipo_nombre) ?? []), f.importe]);
   return (
     <div className="space-y-5">
+      <Subsecciones actual="practicadas" />
       <form className="flex flex-wrap items-end gap-3 rounded-lg border border-borde bg-white p-4">
         <div>
           <label htmlFor="r-mes" className="block text-sm font-medium">

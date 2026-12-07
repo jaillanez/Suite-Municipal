@@ -28,7 +28,7 @@ export default async function LayoutTesoreria({ children }: { children: React.Re
         <Avisos>
           <Pestanas
             fondos={resultado.acceso.administra || resultado.acceso.es_contaduria || resultado.acceso.es_auditoria}
-            retenciones={resultado.acceso.administra}
+            retenciones={resultado.acceso.ve_retenciones}
             configuracion={resultado.acceso.administra || resultado.acceso.es_contaduria}
           />
           <div className="mt-5 print:mt-0">{children}</div>

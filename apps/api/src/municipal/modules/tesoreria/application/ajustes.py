@@ -1,5 +1,5 @@
-"""Configuración de Tesorería: oficina, datos del agente de retención, cuentas del municipio,
-retenciones y numeración.
+"""Configuración de Tesorería: oficina, datos del agente de retención, cuentas del municipio y
+numeración. Las retenciones y sus versiones por vigencia están en `retenciones`.
 
 Quién: la oficina de Tesorería la cambia un administrador; retenciones, cuentas y datos del
 agente, Tesorería o un administrador; el próximo número de orden de pago, Contaduría o un
@@ -32,15 +32,11 @@ from municipal.modules.tesoreria.application.servicio import (
 )
 from municipal.modules.tesoreria.domain.reglas import (
     TesoreriaInvalida,
-    leer_alicuota,
-    leer_monto,
     validar_banco,
     validar_cuit_agente,
     validar_denominacion,
     validar_inscripcion_agente,
-    validar_nombre_retencion,
     validar_numero_cuenta,
-    validar_organismo,
 )
 from municipal.modules.tesoreria.infrastructure.models import (
     ConfiguracionModel,
@@ -48,7 +44,6 @@ from municipal.modules.tesoreria.infrastructure.models import (
     NumeradorModel,
     OrdenPagoModel,
     RetencionModel,
-    TipoRetencionModel,
 )
 from municipal.shared.domain.tiempo import ahora_utc
 
@@ -171,66 +166,6 @@ async def guardar_cuenta(
     return cuenta
 
 
-# --- Retenciones -------------------------------------------------------------------------------
-
-
-async def listar_tipos(session: AsyncSession) -> list[TipoRetencionModel]:
-    return list(
-        (
-            await session.execute(select(TipoRetencionModel).order_by(TipoRetencionModel.nombre))
-        ).scalars()
-    )
-
-
-async def guardar_tipo(
-    session: AsyncSession,
-    alcance: Alcance,
-    id_tipo: uuid.UUID | None,
-    *,
-    nombre: str,
-    organismo: str,
-    alicuota: str,
-    minimo_mensual: str,
-    activa: bool,
-) -> TipoRetencionModel:
-    await _exigir_administra(session, alcance, "Las retenciones")
-    datos: dict[str, Any] = {
-        "nombre": validar_nombre_retencion(nombre),
-        "organismo": validar_organismo(organismo),
-        "alicuota": leer_alicuota(alicuota),
-        "minimo_mensual": leer_monto(minimo_mensual or "0", "el mínimo mensual"),
-        "activa": activa,
-    }
-    if id_tipo is None:
-        tipo = TipoRetencionModel(id=uuid.uuid4(), **datos)
-        session.add(tipo)
-        anterior: dict[str, Any] = {}
-    else:
-        existente = await session.get(TipoRetencionModel, id_tipo)
-        if existente is None:
-            raise NoExiste("La retención no existe.")
-        tipo = existente
-        anterior = {k: str(getattr(tipo, k)) for k in datos}
-        for k, v in datos.items():
-            setattr(tipo, k, v)
-    tipo.actualizado_en = ahora_utc()
-    tipo.actualizado_por = _firma(alcance.actor)
-    _evento(
-        session,
-        alcance.actor,
-        "tesoreria.retencion.tipo",
-        "tipo_retencion",
-        str(tipo.id),
-        {"anterior": anterior, "nueva": {k: str(v) for k, v in datos.items()}},
-    )
-    try:
-        await session.commit()
-    except IntegrityError as exc:
-        await session.rollback()
-        raise Repetido("Ya existe una retención con ese nombre.") from exc
-    return tipo
-
-
 # --- Numeración --------------------------------------------------------------------------------
 
 
@@ -290,7 +225,5 @@ __all__ = [
     "configuracion",
     "fijar_proximo_numero",
     "guardar_cuenta",
-    "guardar_tipo",
     "listar_cuentas",
-    "listar_tipos",
 ]

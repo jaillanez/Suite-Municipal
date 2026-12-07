@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { claseEtapa, estadoEtapaPago, netoEnCentavos, porcentaje } from './tesoreria';
+import { claseEtapa, estadoEtapaPago, netoEnCentavos, porcentaje, textoVigencia, versionVigente } from './tesoreria';
 
 describe('tesorería', () => {
   it('ubica cada paso respecto de la etapa actual', () => {
@@ -27,5 +27,17 @@ describe('tesorería', () => {
   it('elige el color de la etapa', () => {
     expect(claseEtapa('pagada')).toContain('exito');
     expect(claseEtapa(null)).toContain('suave');
+  });
+
+  it('describe la vigencia y elige la versión de una fecha', () => {
+    expect(textoVigencia('2026-01-01', null)).toBe('desde el 01/01/2026');
+    expect(textoVigencia('2026-01-01', '2026-06-30')).toBe('del 01/01/2026 al 30/06/2026');
+    const versiones = [
+      { id: 'b', desde: '2026-07-01', hasta: null },
+      { id: 'a', desde: '2026-01-01', hasta: '2026-06-30' },
+    ];
+    expect(versionVigente(versiones, '2026-06-30')?.id).toBe('a');
+    expect(versionVigente(versiones, '2026-07-01')?.id).toBe('b');
+    expect(versionVigente(versiones, '2025-12-31')).toBeNull();
   });
 });

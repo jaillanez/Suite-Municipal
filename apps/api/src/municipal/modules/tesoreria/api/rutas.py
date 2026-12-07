@@ -25,24 +25,28 @@ from municipal.modules.gasto.domain.reglas import ETIQUETA_RESULTADO, ResultadoI
 from municipal.modules.identidad.api.deps import ActorDep
 from municipal.modules.identidad.domain.actor import Permiso
 from municipal.modules.tesoreria.application import ajustes, servicio
+from municipal.modules.tesoreria.application import retenciones as ret
 from municipal.modules.tesoreria.application.servicio import (
     NoExiste,
     Repetido,
     SinPermisoTesoreria,
 )
 from municipal.modules.tesoreria.domain.reglas import (
+    ETIQUETA_BASE,
     ETIQUETA_ETAPA,
     ETIQUETA_MEDIO,
+    BaseCalculo,
     Medio,
     TesoreriaInvalida,
     formatear_cuit,
     numero_certificado,
+    texto_periodo,
 )
 from municipal.modules.tesoreria.infrastructure.models import (
     CuentaModel,
     PagoModel,
     RetencionModel,
-    TipoRetencionModel,
+    VersionRetencionModel,
 )
 from municipal.shared.domain.tiempo import hoy_local
 from municipal.shared.infrastructure.database import get_session
@@ -88,6 +92,7 @@ class AccesoOut(BaseModel):
     es_auditoria: bool
     es_tesoreria: bool
     administra: bool
+    ve_retenciones: bool
     configura: bool
     cuit_agente: str
     inscripcion_agente: str
@@ -108,6 +113,7 @@ async def acceso(alcance: AlcanceDep, session: SessionDep) -> AccesoOut:
         es_auditoria=a.es_auditoria,
         es_tesoreria=a.es_tesoreria,
         administra=a.administra,
+        ve_retenciones=a.ve_retenciones,
         configura=a.configura,
         # Solo quien administra ve el CUIT del agente.
         cuit_agente=a.config.cuit_agente if a.administra else "",
@@ -186,46 +192,130 @@ async def actualizar_cuenta(
     return _cuenta(c)
 
 
+class VersionOut(BaseModel):
+    id: uuid.UUID
+    desde: date
+    hasta: date | None
+    alicuota: Decimal
+    minimo_mensual: Decimal
+    base: str
+    base_etiqueta: str
+    norma: str
+    observaciones: str
+    creada_por: str
+    creada_en: datetime
+    actualizada_por: str
+    actualizada_en: datetime
+    usos: int  # retenciones practicadas con esta versión
+    primer_pago: date | None
+    ultimo_pago: date | None
+
+
 class TipoOut(BaseModel):
     id: uuid.UUID
     nombre: str
     organismo: str
-    alicuota: Decimal
-    minimo_mensual: Decimal
     activa: bool
+    vigente: VersionOut | None  # la de hoy
+    versiones: list[VersionOut]  # de la más nueva a la más vieja
+
+
+class VersionIn(BaseModel):
+    desde: date
+    hasta: date | None = None
+    alicuota: str = Field(max_length=20)
+    minimo_mensual: str = Field(default="0", max_length=40)
+    base: str = Field(default=BaseCalculo.TOTAL.value, max_length=12)
+    norma: str = Field(default="", max_length=400)
+    observaciones: str = Field(default="", max_length=1000)
+
+    def datos(self) -> ret.DatosVersion:
+        return ret.DatosVersion(**self.model_dump())
+
+
+class TipoNuevoIn(BaseModel):
+    nombre: str = Field(max_length=240)
+    organismo: str = Field(max_length=240)
+    version: VersionIn
 
 
 class TipoIn(BaseModel):
     nombre: str = Field(max_length=240)
     organismo: str = Field(max_length=240)
-    alicuota: str = Field(max_length=20)
-    minimo_mensual: str = Field(default="0", max_length=40)
     activa: bool = True
 
 
-def _tipo(t: TipoRetencionModel) -> TipoOut:
+def _version(vu: ret.VersionConUso) -> VersionOut:
+    v = vu.version
+    return VersionOut(
+        id=v.id,
+        desde=v.desde,
+        hasta=v.hasta,
+        alicuota=v.alicuota,
+        minimo_mensual=v.minimo_mensual,
+        base=v.base,
+        base_etiqueta=ETIQUETA_BASE[BaseCalculo(v.base)],
+        norma=v.norma,
+        observaciones=v.observaciones,
+        creada_por=v.creada_por,
+        creada_en=v.creada_en,
+        actualizada_por=v.actualizada_por,
+        actualizada_en=v.actualizada_en,
+        usos=vu.uso.cantidad,
+        primer_pago=vu.uso.primer_pago,
+        ultimo_pago=vu.uso.ultimo_pago,
+    )
+
+
+def _tipo(t: ret.TipoConVersiones) -> TipoOut:
+    hoy = _hoy()
+    vigente = next(
+        (
+            vu
+            for vu in t.versiones
+            if vu.version.desde <= hoy and (vu.version.hasta is None or hoy <= vu.version.hasta)
+        ),
+        None,
+    )
     return TipoOut(
-        id=t.id,
-        nombre=t.nombre,
-        organismo=t.organismo,
-        alicuota=t.alicuota,
-        minimo_mensual=t.minimo_mensual,
-        activa=t.activa,
+        id=t.tipo.id,
+        nombre=t.tipo.nombre,
+        organismo=t.tipo.organismo,
+        activa=t.tipo.activa,
+        vigente=_version(vigente) if vigente else None,
+        versiones=[_version(vu) for vu in t.versiones],
     )
 
 
 @router.get("/retenciones/tipos", response_model=list[TipoOut])
-async def tipos(_actor: ActorDep, session: SessionDep) -> list[TipoOut]:
-    return [_tipo(t) for t in await ajustes.listar_tipos(session)]
+async def tipos(alcance: AlcanceDep, session: SessionDep) -> list[TipoOut]:
+    try:
+        return [_tipo(t) for t in await ret.listar(session, alcance)]
+    except ERRORES as exc:
+        raise _error(exc) from exc
+
+
+@router.get("/retenciones/tipos/{id_tipo}", response_model=TipoOut)
+async def tipo(id_tipo: uuid.UUID, alcance: AlcanceDep, session: SessionDep) -> TipoOut:
+    try:
+        return _tipo(await ret.detalle(session, alcance, id_tipo))
+    except ERRORES as exc:
+        raise _error(exc) from exc
 
 
 @router.post("/retenciones/tipos", response_model=TipoOut, status_code=201)
-async def crear_tipo(cuerpo: TipoIn, alcance: AlcanceDep, session: SessionDep) -> TipoOut:
+async def crear_tipo(cuerpo: TipoNuevoIn, alcance: AlcanceDep, session: SessionDep) -> TipoOut:
     try:
-        t = await ajustes.guardar_tipo(session, alcance, None, **cuerpo.model_dump())
+        t = await ret.crear(
+            session,
+            alcance,
+            nombre=cuerpo.nombre,
+            organismo=cuerpo.organismo,
+            version=cuerpo.version.datos(),
+        )
+        return _tipo(await ret.detalle(session, alcance, t.id))
     except ERRORES as exc:
         raise _error(exc) from exc
-    return _tipo(t)
 
 
 @router.put("/retenciones/tipos/{id_tipo}", response_model=TipoOut)
@@ -233,10 +323,81 @@ async def actualizar_tipo(
     id_tipo: uuid.UUID, cuerpo: TipoIn, alcance: AlcanceDep, session: SessionDep
 ) -> TipoOut:
     try:
-        t = await ajustes.guardar_tipo(session, alcance, id_tipo, **cuerpo.model_dump())
+        await ret.modificar(session, alcance, id_tipo, **cuerpo.model_dump())
+        return _tipo(await ret.detalle(session, alcance, id_tipo))
     except ERRORES as exc:
         raise _error(exc) from exc
-    return _tipo(t)
+
+
+@router.post("/retenciones/tipos/{id_tipo}/versiones", response_model=TipoOut, status_code=201)
+async def agregar_version(
+    id_tipo: uuid.UUID, cuerpo: VersionIn, alcance: AlcanceDep, session: SessionDep
+) -> TipoOut:
+    try:
+        await ret.agregar_version(session, alcance, id_tipo, cuerpo.datos())
+        return _tipo(await ret.detalle(session, alcance, id_tipo))
+    except ERRORES as exc:
+        raise _error(exc) from exc
+
+
+@router.put("/retenciones/tipos/{id_tipo}/versiones/{id_version}", response_model=TipoOut)
+async def modificar_version(
+    id_tipo: uuid.UUID,
+    id_version: uuid.UUID,
+    cuerpo: VersionIn,
+    alcance: AlcanceDep,
+    session: SessionDep,
+) -> TipoOut:
+    try:
+        await ret.modificar_version(session, alcance, id_tipo, id_version, cuerpo.datos())
+        return _tipo(await ret.detalle(session, alcance, id_tipo))
+    except ERRORES as exc:
+        raise _error(exc) from exc
+
+
+@router.delete("/retenciones/tipos/{id_tipo}/versiones/{id_version}", response_model=TipoOut)
+async def borrar_version(
+    id_tipo: uuid.UUID, id_version: uuid.UUID, alcance: AlcanceDep, session: SessionDep
+) -> TipoOut:
+    try:
+        await ret.borrar_version(session, alcance, id_tipo, id_version)
+        return _tipo(await ret.detalle(session, alcance, id_tipo))
+    except ERRORES as exc:
+        raise _error(exc) from exc
+
+
+class CambioOut(BaseModel):
+    ocurrido_en: datetime
+    quien: str
+    accion: str
+    anterior: dict[str, str | None]
+    nueva: dict[str, str | None]
+    motivo: str
+
+
+def _texto(v: object) -> str | None:
+    return None if v is None else str(v)
+
+
+@router.get("/retenciones/tipos/{id_tipo}/historial", response_model=list[CambioOut])
+async def historial(
+    id_tipo: uuid.UUID, alcance: AlcanceDep, session: SessionDep
+) -> list[CambioOut]:
+    try:
+        cambios = await ret.historial(session, alcance, id_tipo)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return [
+        CambioOut(
+            ocurrido_en=c.ocurrido_en,
+            quien=c.quien,
+            accion=c.accion,
+            anterior={k: _texto(v) for k, v in (c.datos.get("anterior") or {}).items()},
+            nueva={k: _texto(v) for k, v in (c.datos.get("nueva") or {}).items()},
+            motivo=str(c.datos.get("motivo") or ""),
+        )
+        for c in cambios
+    ]
 
 
 class NumeracionOut(BaseModel):
@@ -284,6 +445,8 @@ class RetencionOut(BaseModel):
     tipo_nombre: str
     organismo: str
     alicuota: Decimal
+    base_calculo: str
+    base_calculo_etiqueta: str
     base: Decimal
     calculado: Decimal
     importe: Decimal
@@ -314,10 +477,56 @@ class PagoOut(BaseModel):
 class SugeridaOut(BaseModel):
     tipo_id: uuid.UUID
     nombre: str
+    organismo: str
+    version_id: uuid.UUID
+    vigencia_desde: date
+    vigencia_hasta: date | None
+    norma: str
     alicuota: Decimal
     minimo_mensual: Decimal
+    base_calculo: str
+    base_calculo_etiqueta: str
+    base: Decimal
     acumulado_previo: Decimal
     importe: Decimal
+
+
+class CalculoOut(BaseModel):
+    """Retenciones de un pago a una fecha, con la versión vigente de cada una."""
+
+    fecha: date
+    sugeridas: list[SugeridaOut]
+    sin_vigencia: list[str]  # retenciones activas sin versión vigente a esa fecha
+    pide_sin_iva: bool
+    importe_sin_iva: Decimal | None
+
+
+def _calculo(c: servicio.Calculo) -> CalculoOut:
+    return CalculoOut(
+        fecha=c.fecha,
+        sugeridas=[
+            SugeridaOut(
+                tipo_id=s.tipo.id,
+                nombre=s.tipo.nombre,
+                organismo=s.tipo.organismo,
+                version_id=s.version.id,
+                vigencia_desde=s.version.desde,
+                vigencia_hasta=s.version.hasta,
+                norma=s.version.norma,
+                alicuota=s.version.alicuota,
+                minimo_mensual=s.version.minimo_mensual,
+                base_calculo=s.version.base,
+                base_calculo_etiqueta=ETIQUETA_BASE[BaseCalculo(s.version.base)],
+                base=s.base,
+                acumulado_previo=s.acumulado_previo,
+                importe=s.importe,
+            )
+            for s in c.sugeridas
+        ],
+        sin_vigencia=[t.nombre for t in c.sin_vigencia],
+        pide_sin_iva=c.pide_sin_iva,
+        importe_sin_iva=c.importe_sin_iva,
+    )
 
 
 class FilaPagoOut(BaseModel):
@@ -329,7 +538,7 @@ class FilaPagoOut(BaseModel):
     medio_etiqueta: str
     importe: Decimal
     pago: PagoOut | None
-    sugeridas: list[SugeridaOut]
+    calculo: CalculoOut | None  # para pagar hoy, solo si el usuario puede pagar
 
 
 class IntervencionOut(BaseModel):
@@ -403,6 +612,8 @@ def _retencion(r: RetencionModel) -> RetencionOut:
         tipo_nombre=r.tipo_nombre,
         organismo=r.organismo,
         alicuota=r.alicuota,
+        base_calculo=r.base_calculo,
+        base_calculo_etiqueta=ETIQUETA_BASE[BaseCalculo(r.base_calculo)],
         base=r.base,
         calculado=r.calculado,
         importe=r.importe,
@@ -457,17 +668,7 @@ async def circuito(id_pedido: uuid.UUID, alcance: AlcanceDep, session: SessionDe
                 pago=await _pago(session, f.pago, f.linea.proveedor_nombre, f.retenciones)
                 if f.pago
                 else None,
-                sugeridas=[
-                    SugeridaOut(
-                        tipo_id=s.tipo.id,
-                        nombre=s.tipo.nombre,
-                        alicuota=s.tipo.alicuota,
-                        minimo_mensual=s.tipo.minimo_mensual,
-                        acumulado_previo=s.acumulado_previo,
-                        importe=s.importe,
-                    )
-                    for s in f.sugeridas
-                ],
+                calculo=_calculo(f.calculo) if f.calculo else None,
             )
         )
     return CircuitoOut(
@@ -528,6 +729,7 @@ class PagoIn(BaseModel):
     retenciones: dict[uuid.UUID, str] = Field(default_factory=dict)
     motivo_ajuste: str = Field(default="", max_length=2000)
     fojas: int
+    importe_sin_iva: str | None = Field(default=None, max_length=40)
 
 
 class ReciboIn(BaseModel):
@@ -600,10 +802,30 @@ async def pagar(
             retenciones=cuerpo.retenciones,
             motivo_ajuste=cuerpo.motivo_ajuste,
             fojas=cuerpo.fojas,
+            importe_sin_iva=cuerpo.importe_sin_iva,
         )
     except ERRORES as exc:
         raise _error(exc) from exc
     return await circuito(id_pedido, alcance, session)
+
+
+@router.get("/pedidos/{id_pedido}/lineas/{id_linea}/retenciones", response_model=CalculoOut)
+async def calcular_retenciones(
+    id_pedido: uuid.UUID,
+    id_linea: uuid.UUID,
+    alcance: AlcanceDep,
+    session: SessionDep,
+    fecha: Annotated[date, Query()],
+    importe_sin_iva: Annotated[str | None, Query(max_length=40)] = None,
+) -> CalculoOut:
+    """Recalcula las retenciones del pago si Tesorería cambia la fecha o el importe sin IVA."""
+    try:
+        c = await servicio.calcular_para_linea(
+            session, alcance, id_pedido, id_linea, fecha=fecha, importe_sin_iva=importe_sin_iva
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return _calculo(c)
 
 
 @router.post("/pedidos/{id_pedido}/pagos/{id_pago}/anular", response_model=CircuitoOut)
@@ -766,6 +988,7 @@ class FilaRetencionOut(BaseModel):
     cuit: str
     orden: str
     expediente: str
+    base_calculo_etiqueta: str
     base: Decimal
     alicuota: Decimal
     importe: Decimal
@@ -800,6 +1023,7 @@ def _fila_retencion(f: servicio.FilaRetencion) -> FilaRetencionOut:
         cuit=formatear_cuit(f.cuit),
         orden=f"{f.orden.numero}/{f.orden.anio}",
         expediente=identificacion(e.numero, e.letra, e.anio),
+        base_calculo_etiqueta=ETIQUETA_BASE[BaseCalculo(r.base_calculo)],
         base=r.base,
         alicuota=r.alicuota,
         importe=r.importe,
@@ -811,6 +1035,8 @@ class CertificadoOut(FilaRetencionOut):
     cuit_agente: str
     inscripcion_agente: str
     minimo_mensual: Decimal
+    norma: str  # la que respalda la versión con que se calculó
+    vigencia: str
     acumulado_previo: Decimal
     retenido_previo: Decimal
     emitido_por: str
@@ -826,12 +1052,15 @@ async def certificado(
     except ERRORES as exc:
         raise _error(exc) from exc
     r = f.retencion
+    v = await session.get(VersionRetencionModel, r.version_id)
     return CertificadoOut(
         **_fila_retencion(f).model_dump(),
         factura=comprobante(fac.tipo, fac.punto_venta, fac.numero),
         cuit_agente=formatear_cuit(cfg.cuit_agente),
         inscripcion_agente=cfg.inscripcion_agente,
         minimo_mensual=r.minimo_mensual,
+        norma=v.norma if v else "",
+        vigencia=texto_periodo(v.desde, v.hasta) if v else "",
         acumulado_previo=r.acumulado_previo,
         retenido_previo=r.retenido_previo,
         emitido_por=f.pago.creado_por,

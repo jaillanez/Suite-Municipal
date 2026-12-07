@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { ErrorApi, llamarApi } from '@/lib/api';
 import { leerFojas } from '@/lib/expedientes';
 import type { EstadoAccion } from '@/lib/presupuesto';
+import type { CalculoRetencionesApi } from '@/lib/tesoreria';
 
 const API = '/api/v1/tesoreria';
 
@@ -101,6 +102,7 @@ export async function pagar(_a: EstadoAccion | null, datos: FormData): Promise<E
       comprobante: texto(datos, 'comprobante'),
       retenciones,
       motivo_ajuste: texto(datos, 'motivo_ajuste'),
+      importe_sin_iva: texto(datos, 'importe_sin_iva') || null,
       fojas: f,
     },
     'Se registró el pago y quedó en el expediente. Entregá los certificados de retención y pedí el recibo.',
@@ -163,21 +165,64 @@ export async function guardarCuenta(_a: EstadoAccion | null, datos: FormData): P
   );
 }
 
+function datosVersion(datos: FormData) {
+  return {
+    desde: texto(datos, 'desde'),
+    hasta: texto(datos, 'hasta') || null,
+    alicuota: texto(datos, 'alicuota'),
+    minimo_mensual: texto(datos, 'minimo_mensual') || '0',
+    base: texto(datos, 'base') || 'total',
+    norma: texto(datos, 'norma'),
+    observaciones: texto(datos, 'observaciones'),
+  };
+}
+
+/** Alta de una retención con su primera versión, o cambio de nombre, organismo y estado. */
 export async function guardarRetencion(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
   const id = texto(datos, 'id');
+  if (!id) {
+    if (!texto(datos, 'desde')) return { ok: false, mensaje: 'Elegí desde qué fecha vale.' };
+    return ejecutar(
+      `${API}/retenciones/tipos`,
+      'POST',
+      { nombre: texto(datos, 'nombre'), organismo: texto(datos, 'organismo'), version: datosVersion(datos) },
+      'Se agregó la retención con su primera versión.',
+      'No pudimos guardar la retención.',
+    );
+  }
   const activa = texto(datos, 'activa') !== 'no';
   return ejecutar(
-    id ? `${API}/retenciones/tipos/${encodeURIComponent(id)}` : `${API}/retenciones/tipos`,
-    id ? 'PUT' : 'POST',
-    {
-      nombre: texto(datos, 'nombre'),
-      organismo: texto(datos, 'organismo'),
-      alicuota: texto(datos, 'alicuota'),
-      minimo_mensual: texto(datos, 'minimo_mensual') || '0',
-      activa,
-    },
-    id ? (activa ? 'Se guardó la retención.' : 'La retención quedó dada de baja.') : 'Se agregó la retención.',
+    `${API}/retenciones/tipos/${encodeURIComponent(id)}`,
+    'PUT',
+    { nombre: texto(datos, 'nombre'), organismo: texto(datos, 'organismo'), activa },
+    activa ? 'Se guardó la retención.' : 'La retención quedó dada de baja.',
     'No pudimos guardar la retención.',
+  );
+}
+
+/** Versión nueva desde una fecha (cierra la anterior) o corrección de una versión. */
+export async function guardarVersion(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const tipo = encodeURIComponent(texto(datos, 'tipo'));
+  const version = texto(datos, 'version');
+  if (!texto(datos, 'desde')) return { ok: false, mensaje: 'Elegí desde qué fecha vale.' };
+  return ejecutar(
+    version
+      ? `${API}/retenciones/tipos/${tipo}/versiones/${encodeURIComponent(version)}`
+      : `${API}/retenciones/tipos/${tipo}/versiones`,
+    version ? 'PUT' : 'POST',
+    datosVersion(datos),
+    version ? 'Se guardó la versión.' : 'Se agregó la versión. Si la anterior seguía vigente, se cerró el día antes.',
+    'No pudimos guardar la versión.',
+  );
+}
+
+export async function borrarVersion(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${API}/retenciones/tipos/${encodeURIComponent(texto(datos, 'tipo'))}/versiones/${encodeURIComponent(texto(datos, 'version'))}`,
+    'DELETE',
+    undefined,
+    'Se borró la versión.',
+    'No pudimos borrar la versión.',
   );
 }
 
@@ -191,4 +236,23 @@ export async function fijarNumeracion(_a: EstadoAccion | null, datos: FormData):
     'Se guardó el próximo número.',
     'No pudimos guardar el número.',
   );
+}
+
+/** Recalcula las retenciones del pago para otra fecha o con el importe sin IVA (sin guardar nada). */
+export async function recalcularRetenciones(
+  pedidoId: string,
+  linea: string,
+  fecha: string,
+  importeSinIva: string,
+): Promise<{ ok: true; calculo: CalculoRetencionesApi } | { ok: false; mensaje: string }> {
+  const q = new URLSearchParams({ fecha });
+  if (importeSinIva.trim()) q.set('importe_sin_iva', importeSinIva.trim());
+  try {
+    const calculo = await llamarApi<CalculoRetencionesApi>(
+      `${API}/pedidos/${encodeURIComponent(pedidoId)}/lineas/${encodeURIComponent(linea)}/retenciones?${q}`,
+    );
+    return { ok: true, calculo };
+  } catch (e) {
+    return { ok: false, mensaje: e instanceof ErrorApi ? e.message : 'No pudimos calcular las retenciones.' };
+  }
 }
