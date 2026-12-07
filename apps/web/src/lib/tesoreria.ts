@@ -35,34 +35,97 @@ export interface CuentaApi {
 export type BaseCalculo = 'total' | 'sin_iva' | 'iva';
 
 export const BASES: { valor: BaseCalculo; etiqueta: string; ayuda: string }[] = [
-  { valor: 'total', etiqueta: 'Total de la factura', ayuda: 'Lo que manda pagar la orden.' },
+  {
+    valor: 'total',
+    etiqueta: 'Total de la factura',
+    ayuda: 'Lo que manda pagar la orden.',
+  },
   {
     valor: 'sin_iva',
     etiqueta: 'Importe sin IVA',
     ayuda: 'Al pagar, Tesorería escribe el importe sin IVA de la factura.',
   },
-  { valor: 'iva', etiqueta: 'Solo el IVA', ayuda: 'Total de la factura menos el importe sin IVA.' },
+  {
+    valor: 'iva',
+    etiqueta: 'Solo el IVA',
+    ayuda: 'Total de la factura menos el importe sin IVA.',
+  },
 ];
 
-/** Parámetros de una retención en un período (versión por vigencia). */
+export type ModoRetencion = 'alicuota' | 'escala' | 'no_retiene';
+
+export const MODOS: {
+  valor: ModoRetencion;
+  etiqueta: string;
+  ayuda: string;
+}[] = [
+  {
+    valor: 'alicuota',
+    etiqueta: 'Alícuota',
+    ayuda: 'Un porcentaje sobre lo sujeto a retención.',
+  },
+  {
+    valor: 'escala',
+    etiqueta: 'Escala por tramos',
+    ayuda: 'Un importe fijo más un porcentaje sobre lo que excede el inicio de cada tramo.',
+  },
+  {
+    valor: 'no_retiene',
+    etiqueta: 'No se retiene',
+    ayuda: 'Por ejemplo, exentos, si la norma lo dice.',
+  },
+];
+
+export interface TramoApi {
+  desde: string;
+  hasta: string | null;
+  fijo: string;
+  porcentaje: string;
+}
+
+/** Cómo se calcula, en una versión, para un concepto y una condición del proveedor. */
+export interface ReglaRetencionApi {
+  id: string;
+  concepto_id: string;
+  condicion_id: string;
+  modo: ModoRetencion;
+  modo_etiqueta: string;
+  base: BaseCalculo;
+  base_etiqueta: string;
+  alicuota: string | null;
+  tramos: TramoApi[];
+  /** Monto no sujeto mensual. */
+  minimo_no_sujeto: string;
+  /** Si la retención calculada no lo alcanza, no se retiene. */
+  minimo_retencion: string;
+  /** Retención máxima por pago. */
+  tope: string | null;
+}
+
+/** Una retención en un período (versión por vigencia), con sus reglas. */
 export interface VersionRetencionApi {
   id: string;
   desde: string;
   hasta: string | null;
-  alicuota: string;
-  minimo_mensual: string;
-  base: BaseCalculo;
-  base_etiqueta: string;
   norma: string;
   observaciones: string;
   creada_por: string;
   creada_en: string;
   actualizada_por: string;
   actualizada_en: string;
-  /** Retenciones practicadas con esta versión: si hay, no cambian alícuota, mínimo, base ni inicio. */
+  /** Retenciones practicadas con esta versión: si hay, no cambian sus reglas ni su inicio. */
   usos: number;
   primer_pago: string | null;
   ultimo_pago: string | null;
+  reglas: ReglaRetencionApi[];
+}
+
+/** Concepto (con código, en Ganancias) o condición del proveedor. */
+export interface ItemRetencionApi {
+  id: string;
+  codigo: string;
+  nombre: string;
+  activo: boolean;
 }
 
 export interface TipoRetencionApi {
@@ -74,6 +137,40 @@ export interface TipoRetencionApi {
   vigente: VersionRetencionApi | null;
   /** De la más nueva a la más vieja. */
   versiones: VersionRetencionApi[];
+  conceptos: ItemRetencionApi[];
+  condiciones: ItemRetencionApi[];
+}
+
+export interface ExclusionApi {
+  id: string;
+  tipo_id: string;
+  numero: string;
+  porcentaje: string;
+  desde: string;
+  hasta: string | null;
+  observaciones: string;
+  vigente: boolean;
+  creada_por: string;
+}
+
+/** Un proveedor con su ficha de retenciones (condición y concepto habitual) y certificados. */
+export interface ProveedorRetencionesApi {
+  id: string;
+  razon_social: string;
+  cuit: string;
+  condicion_iva: string;
+  ingresos_brutos: string;
+  fichas: {
+    tipo_id: string;
+    condicion_id: string;
+    concepto_id: string | null;
+  }[];
+  exclusiones: ExclusionApi[];
+}
+
+/** `"78", "Enajenación de bienes muebles"` → `"78 · Enajenación de bienes muebles"`. */
+export function nombreConcepto(c: { codigo: string; nombre: string }): string {
+  return c.codigo ? `${c.codigo} · ${c.nombre}` : c.nombre;
 }
 
 export interface CambioRetencionApi {
@@ -95,7 +192,13 @@ export interface RetencionApi {
   id: string;
   tipo_nombre: string;
   organismo: string;
-  alicuota: string;
+  concepto_nombre: string;
+  condicion_nombre: string;
+  /** Null si se calculó por escala. */
+  alicuota: string | null;
+  exclusion: string;
+  /** La cuenta, en palabras. */
+  detalle: string;
   base_calculo: BaseCalculo;
   base_calculo_etiqueta: string;
   base: string;
@@ -133,12 +236,28 @@ export interface SugeridaApi {
   vigencia_desde: string;
   vigencia_hasta: string | null;
   norma: string;
-  alicuota: string;
-  minimo_mensual: string;
-  base_calculo: BaseCalculo;
-  base_calculo_etiqueta: string;
-  base: string;
-  acumulado_previo: string;
+  /** Los que tienen regla en la versión vigente. */
+  conceptos: ItemRetencionApi[];
+  condiciones: ItemRetencionApi[];
+  /** El elegido, el de la ficha del proveedor o el único. */
+  concepto_id: string | null;
+  condicion_id: string | null;
+  /** Qué falta para calcularla; vacío si se calculó. */
+  falta: string;
+  modo: ModoRetencion | null;
+  modo_etiqueta: string | null;
+  alicuota: string | null;
+  minimo_no_sujeto: string | null;
+  minimo_retencion: string | null;
+  tope: string | null;
+  base_calculo: BaseCalculo | null;
+  base_calculo_etiqueta: string | null;
+  base: string | null;
+  acumulado_previo: string | null;
+  retenido_previo: string | null;
+  exclusion: string | null;
+  exclusion_numero: string | null;
+  detalle: string;
   importe: string;
 }
 
@@ -146,7 +265,7 @@ export interface SugeridaApi {
 export interface CalculoRetencionesApi {
   fecha: string;
   sugeridas: SugeridaApi[];
-  /** Retenciones activas sin versión vigente a esa fecha: no se retienen. */
+  /** Retenciones activas sin versión vigente (o sin reglas) a esa fecha: no se retienen. */
   sin_vigencia: string[];
   pide_sin_iva: boolean;
   importe_sin_iva: string | null;
@@ -191,7 +310,11 @@ export interface CircuitoApi {
   etapa: EtapaPago | null;
   etapa_etiqueta: string | null;
   hoy: string;
-  lineas_compromiso: { factura_id: string; proveedor_nombre: string; importe: string }[];
+  lineas_compromiso: {
+    factura_id: string;
+    proveedor_nombre: string;
+    importe: string;
+  }[];
   orden: OrdenApi | null;
   anuladas: OrdenApi[];
   intervenciones: IntervencionConcomitanteApi[];
@@ -239,7 +362,13 @@ export interface DocumentoOrdenApi {
   anulada: boolean;
   motivo_anulacion: string;
   creada_por: string;
-  lineas: { proveedor_nombre: string; cuit: string; factura: string; medio_etiqueta: string; importe: string }[];
+  lineas: {
+    proveedor_nombre: string;
+    cuit: string;
+    factura: string;
+    medio_etiqueta: string;
+    importe: string;
+  }[];
 }
 
 export interface FilaRetencionApi {
@@ -253,8 +382,10 @@ export interface FilaRetencionApi {
   orden: string;
   expediente: string;
   base_calculo_etiqueta: string;
+  concepto_nombre: string;
+  condicion_nombre: string;
   base: string;
-  alicuota: string;
+  alicuota: string | null;
   importe: string;
 }
 
@@ -262,7 +393,13 @@ export interface CertificadoApi extends FilaRetencionApi {
   factura: string;
   cuit_agente: string;
   inscripcion_agente: string;
+  /** Monto no sujeto mensual. */
   minimo_mensual: string;
+  minimo_retencion: string;
+  tope: string | null;
+  exclusion: string;
+  modo_etiqueta: string;
+  detalle: string;
   norma: string;
   vigencia: string;
   acumulado_previo: string;
@@ -277,7 +414,10 @@ export const MEDIOS: { valor: MedioPago; etiqueta: string }[] = [
 ];
 
 /** Los tres pasos después del compromiso, con la oficina que los hace. */
-export const PASOS_PAGO: { etapa: Exclude<EtapaPago, 'pagada' | 'recibos'>; titulo: string }[] = [
+export const PASOS_PAGO: {
+  etapa: Exclude<EtapaPago, 'pagada' | 'recibos'>;
+  titulo: string;
+}[] = [
   { etapa: 'orden', titulo: 'Orden de pago' },
   { etapa: 'intervencion', titulo: 'Intervención concomitante' },
   { etapa: 'pago', titulo: 'Pago y recibos' },
@@ -339,6 +479,13 @@ export const ACCIONES_HISTORIAL: Record<string, string> = {
   'tesoreria.retencion.version.modificar': 'Versión corregida',
   'tesoreria.retencion.version.cerrar': 'Versión cerrada por una nueva',
   'tesoreria.retencion.version.borrar': 'Versión borrada',
+  'tesoreria.retencion.regla': 'Regla cargada o cambiada',
+  'tesoreria.retencion.regla.borrar': 'Regla borrada',
+  'tesoreria.retencion.condicion': 'Condición del proveedor',
+  'tesoreria.retencion.concepto': 'Concepto',
+  'tesoreria.retencion.ficha': 'Ficha de un proveedor',
+  'tesoreria.retencion.exclusion': 'Certificado de exclusión agregado',
+  'tesoreria.retencion.exclusion.borrar': 'Certificado de exclusión borrado',
 };
 
 export const CAMPOS_HISTORIAL: Record<string, string> = {
@@ -349,6 +496,18 @@ export const CAMPOS_HISTORIAL: Record<string, string> = {
   hasta: 'Hasta',
   alicuota: 'Alícuota',
   minimo_mensual: 'Mínimo mensual',
+  minimo_no_sujeto: 'Monto no sujeto mensual',
+  minimo_retencion: 'Mínimo de retención',
+  tope: 'Tope por pago',
+  modo: 'Cálculo',
+  tramos: 'Tramos',
+  codigo: 'Código',
+  activo: 'Activo',
+  numero: 'Número',
+  porcentaje: 'Porcentaje',
+  concepto_id: 'Concepto',
+  condicion_id: 'Condición',
+  reglas: 'Reglas',
   base: 'Base',
   norma: 'Norma',
   observaciones: 'Observaciones',

@@ -93,7 +93,11 @@ function limpiar() {
   sql(`DELETE FROM gasto.intervencion WHERE orden_pago_id IN (${ordenes})`);
   sql(`DELETE FROM tesoreria.orden_pago_linea WHERE orden_pago_id IN (${ordenes})`);
   sql(`DELETE FROM tesoreria.orden_pago WHERE preventiva_id IN (${prev})`);
-  sql("DELETE FROM tesoreria.retencion_version WHERE tipo_id IN (SELECT id FROM tesoreria.tipo_retencion WHERE nombre LIKE 'PRUEBA-E2E%')");
+  const tiposE2e = "(SELECT id FROM tesoreria.tipo_retencion WHERE nombre LIKE 'PRUEBA-E2E%')";
+  sql(`DELETE FROM tesoreria.retencion_regla WHERE version_id IN (SELECT id FROM tesoreria.retencion_version WHERE tipo_id IN ${tiposE2e})`);
+  for (const tabla of ['proveedor_retencion', 'retencion_exclusion', 'retencion_version', 'retencion_concepto', 'retencion_condicion']) {
+    sql(`DELETE FROM tesoreria.${tabla} WHERE tipo_id IN ${tiposE2e}`);
+  }
   sql("DELETE FROM tesoreria.tipo_retencion WHERE nombre LIKE 'PRUEBA-E2E%'");
   sql("DELETE FROM tesoreria.cuenta WHERE banco LIKE 'PRUEBA-E2E%'");
   sql(`DELETE FROM gasto.compromiso_linea WHERE compromiso_id IN (SELECT id FROM gasto.compromiso WHERE preventiva_id IN (${prev}))`);
@@ -282,40 +286,120 @@ async function main() {
     // --- Tesorería carga retenciones (alícuotas ficticias), una cuenta y su CUIT de agente ---
     await tesoreria.goto(`${WEB}/tesoreria/configuracion`);
     await tesoreria.getByText('Todavía no hay cuentas').waitFor();
-    for (const [nombre, organismo, alicuota, minimo] of [
-      ['PRUEBA-E2E Ingresos Brutos', 'DGR San Juan (prueba)', '2,5', '0'],
-      ['PRUEBA-E2E Ganancias', 'ARCA (prueba)', '2', '100.000'],
+    const ddmm = (iso) => iso.split('-').reverse().join('/');
+    for (const [nombre, organismo, norma] of [
+      ['PRUEBA-E2E Ingresos Brutos', 'DGR San Juan (prueba)', 'PRUEBA-E2E RG 1/2026'],
+      ['PRUEBA-E2E Ganancias', 'ARCA (prueba)', 'PRUEBA-E2E RG 830'],
     ]) {
       d = await abrir(tesoreria, 'Agregar retención', 'Nueva retención');
       await d.getByLabel('Nombre').fill(nombre);
       await d.getByLabel('Organismo que la recauda').fill(organismo);
-      await d.getByLabel('Alícuota (%)').fill(alicuota);
-      await d.getByLabel('Mínimo mensual sin retención').fill(minimo);
       assert.equal(await d.getByLabel('Vale desde').inputValue(), HOY, 'la primera versión vale desde hoy');
-      await d.getByLabel('Norma que la respalda').fill('PRUEBA-E2E RG 1/2026');
+      await d.getByLabel('Norma que la respalda').fill(norma);
       await confirmar(tesoreria, d, 'Guardar', 'Se agregó la retención con su primera versión.');
     }
-    await tesoreria.getByText(/Hoy: 2 % · mínimo mensual \$ 100\.000,00 · total de la factura/).waitFor();
+    await tesoreria.getByText('La versión vigente no tiene reglas: no se retiene.').first().waitFor();
 
-    // Cambia la legislación: IIBB pasa al 3 % desde mañana. Hoy sigue el 2,5 %.
+    // Conceptos y condiciones de cada retención, y las reglas de su versión (valores ficticios).
+    async function item(tipo, clase, nombre, codigo = '') {
+      const que = clase === 'concepto' ? 'concepto' : 'condición';
+      d = await abrir(
+        tesoreria,
+        `Agregar ${que} de ${tipo}`,
+        `${tipo}: ${que} ${clase === 'concepto' ? 'nuevo' : 'nueva'}`,
+      );
+      if (codigo) await d.getByLabel('Código').fill(codigo);
+      await d.getByLabel('Nombre').fill(nombre);
+      await confirmar(tesoreria, d, 'Guardar', `Se guardó ${clase === 'concepto' ? 'el concepto' : 'la condición'}.`);
+    }
+    async function regla(tipo, desde, { concepto, condicion, alicuota, noSujeto, tramos, base }) {
+      d = await abrir(
+        tesoreria,
+        `Agregar regla a la versión desde el ${ddmm(desde)}`,
+        `${tipo}: regla de la versión desde el ${ddmm(desde)}`,
+      );
+      await d.getByLabel('Concepto').selectOption({ label: concepto });
+      await d.getByLabel('Condición del proveedor').selectOption({ label: condicion });
+      if (tramos) {
+        await d.getByLabel('Escala por tramos').check();
+        for (let n = 0; n < tramos.length; n++) {
+          if (n > 0) await d.getByRole('button', { name: 'Agregar tramo' }).click();
+          const [desdeT, hastaT, fijo, pct] = tramos[n];
+          await d.getByLabel(`Tramo ${n + 1}: desde`).fill(desdeT);
+          await d.getByLabel(`Tramo ${n + 1}: hasta`).fill(hastaT);
+          await d.getByLabel(`Tramo ${n + 1}: fijo`).fill(fijo);
+          await d.getByLabel(`Tramo ${n + 1}: porcentaje`).fill(pct);
+        }
+      } else {
+        await d.getByLabel('Alícuota (%)').fill(alicuota);
+      }
+      if (noSujeto) await d.getByLabel('Monto no sujeto mensual').fill(noSujeto);
+      if (base) await d.getByLabel('Se calcula sobre').selectOption(base);
+      await confirmar(tesoreria, d, 'Guardar', 'Se guardó la regla.');
+    }
+    const IIBB = 'PRUEBA-E2E Ingresos Brutos';
+    const GAN = 'PRUEBA-E2E Ganancias';
+    await tesoreria.getByRole('link', { name: `Conceptos, versiones y reglas de ${IIBB}` }).click();
+    await tesoreria.waitForURL(`${WEB}/tesoreria/retenciones/parametros/**`);
+    const urlIibb = tesoreria.url();
+    await item(IIBB, 'concepto', 'General');
+    await item(IIBB, 'condicion', 'General');
+    await tesoreria.getByRole('link', { name: `Sin reglas de la versión desde el ${ddmm(HOY)}` }).click();
+    await regla(IIBB, HOY, { concepto: 'General', condicion: 'General', alicuota: '2,5' });
+    await tesoreria.getByRole('row').filter({ hasText: 'Alícuota 2,5 %' }).waitFor();
+
+    await tesoreria.goto(`${WEB}/tesoreria/retenciones/parametros`);
+    await tesoreria.getByRole('link', { name: `Conceptos, versiones y reglas de ${GAN}` }).click();
+    await tesoreria.waitForURL(`${WEB}/tesoreria/retenciones/parametros/**`);
+    await item(GAN, 'concepto', 'Enajenación de bienes muebles', '78');
+    await item(GAN, 'condicion', 'Inscripto');
+    await item(GAN, 'condicion', 'No inscripto');
+    await tesoreria.getByRole('link', { name: `Sin reglas de la versión desde el ${ddmm(HOY)}` }).click();
+    const c78 = '78 · Enajenación de bienes muebles';
+    await regla(GAN, HOY, { concepto: c78, condicion: 'Inscripto', alicuota: '2', noSujeto: '224.000' });
+    await regla(GAN, HOY, {
+      concepto: c78,
+      condicion: 'No inscripto',
+      tramos: [
+        ['0', '10.000', '0', '10'],
+        ['10.000', '', '1.000', '20'],
+      ],
+    });
+    await tesoreria.getByText('Más de $ 10.000,00: $ 1.000,00 + 20 % del excedente').waitFor();
+    ok('Tesorería carga IIBB y Ganancias con conceptos, condiciones y reglas (alícuota, monto no sujeto y escala)');
+
+    // Cambia la legislación: IIBB pasa al 3 % sin IVA desde mañana. Hoy sigue el 2,5 %.
     const MANANA = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/San_Juan' }).format(
       new Date(Date.now() + 24 * 3600 * 1000),
     );
-    const ddmm = (iso) => iso.split('-').reverse().join('/');
-    await tesoreria.getByRole('link', { name: 'Versiones e historial de PRUEBA-E2E Ingresos Brutos' }).click();
-    await tesoreria.waitForURL(`${WEB}/tesoreria/retenciones/parametros/**`);
-    d = await abrir(tesoreria, 'Agregar versión de PRUEBA-E2E Ingresos Brutos', 'PRUEBA-E2E Ingresos Brutos: versión nueva');
+    await tesoreria.goto(urlIibb);
+    d = await abrir(tesoreria, `Agregar versión de ${IIBB}`, `${IIBB}: versión nueva`);
     await d.getByLabel('Vale desde').fill(MANANA);
-    await d.getByLabel('Alícuota (%)').fill('3');
-    await d.getByLabel('Se calcula sobre').selectOption('sin_iva');
     await d.getByLabel('Norma que la respalda').fill('PRUEBA-E2E RG 2/2026');
     await confirmar(tesoreria, d, 'Guardar', 'Se agregó la versión.');
     const filaVieja = tesoreria.getByRole('row').filter({ hasText: `del ${ddmm(HOY)} al ${ddmm(HOY)}` });
-    await filaVieja.filter({ hasText: 'Vigente hoy' }).filter({ hasText: '2,5 %' }).waitFor();
-    await tesoreria.getByRole('row').filter({ hasText: `desde el ${ddmm(MANANA)}` }).filter({ hasText: 'Importe sin IVA' }).waitFor();
+    await filaVieja.filter({ hasText: 'Vigente hoy' }).filter({ hasText: '1 regla(s)' }).waitFor();
     await tesoreria.getByText('Versión cerrada por una nueva').waitFor();
+    // La nueva copió la regla: se cambia solo lo que cambió.
+    await tesoreria.getByRole('link', { name: `1 regla(s) de la versión desde el ${ddmm(MANANA)}` }).click();
+    d = await abrir(tesoreria, 'Editar la regla', `${IIBB}: regla de la versión desde el ${ddmm(MANANA)}`);
+    await d.getByLabel('Alícuota (%)').fill('3');
+    await d.getByLabel('Se calcula sobre').selectOption('sin_iva');
+    await confirmar(tesoreria, d, 'Guardar', 'Se guardó la regla.');
+    await tesoreria.getByRole('row').filter({ hasText: 'Alícuota 3 %' }).filter({ hasText: 'Importe sin IVA' }).waitFor();
+    await tesoreria.goto(urlIibb);
     await tesoreria.screenshot({ path: path.join(CAPTURAS, 'tesoreria-versiones-retencion.png'), fullPage: true });
-    ok('IIBB cambia al 3 % (sin IVA) desde mañana: la versión de hoy se cierra sola y queda en el historial');
+    ok('IIBB cambia al 3 % (sin IVA) desde mañana: la versión de hoy se cierra sola, sus reglas se copian y queda en el historial');
+
+    // Ficha del proveedor: inscripto en Ganancias, concepto 78 (no se elige en cada pago).
+    await tesoreria.goto(`${WEB}/tesoreria/retenciones/proveedores?buscar=${encodeURIComponent(PROVEEDOR)}`);
+    d = await abrir(tesoreria, `Cargar ${GAN} de ${PROVEEDOR}`, `${PROVEEDOR}: ${GAN}`);
+    await d.getByLabel('Condición del proveedor').selectOption({ label: 'Inscripto' });
+    await d.getByLabel('Concepto habitual').selectOption({ label: c78 });
+    await confirmar(tesoreria, d, 'Guardar', 'Se guardó la ficha del proveedor.');
+    await tesoreria.getByText(`${GAN}: Inscripto · ${c78}`).first().waitFor();
+    await tesoreria.screenshot({ path: path.join(CAPTURAS, 'tesoreria-retenciones-proveedores.png'), fullPage: true });
+    ok('Tesorería carga la ficha del proveedor: Ganancias, inscripto, concepto 78');
     await tesoreria.goto(`${WEB}/tesoreria/configuracion`);
     d = await abrir(tesoreria, 'Agregar cuenta', 'Nueva cuenta del municipio');
     await d.getByLabel('Banco').fill('PRUEBA-E2E Banco San Juan');
@@ -458,7 +542,15 @@ async function main() {
     d = await abrir(tesoreria, `Registrar pago a ${PROVEEDOR}`, `Pago a ${PROVEEDOR}`);
     const iibb = d.getByLabel(/PRUEBA-E2E Ingresos Brutos/);
     assert.equal(await iibb.inputValue(), '1250,00');
-    assert.equal(await d.getByLabel(/PRUEBA-E2E Ganancias/).inputValue(), '0,00');
+    const gan = d.getByLabel(/PRUEBA-E2E Ganancias/);
+    assert.equal(await gan.inputValue(), '0,00');
+    // Si fuera no inscripto: escala sobre $ 50.000 → $ 1.000 + 20 % de $ 40.000 = $ 9.000.
+    await d.getByLabel('Condición del proveedor').selectOption({ label: 'No inscripto' });
+    await d.getByRole('status').filter({ hasText: 'Neto a pagar: $ 39.750,00' }).waitFor();
+    assert.equal(await gan.inputValue(), '9000,00');
+    await d.getByLabel('Condición del proveedor').selectOption({ label: 'Inscripto' });
+    await d.getByRole('status').filter({ hasText: 'Neto a pagar: $ 48.750,00' }).waitFor();
+    assert.equal(await gan.inputValue(), '0,00');
     await d.getByRole('status').filter({ hasText: 'Neto a pagar: $ 48.750,00' }).waitFor();
     await d.getByText(`Versión del ${HOY.split('-').reverse().join('/')} al ${HOY.split('-').reverse().join('/')} · PRUEBA-E2E RG 1/2026`).waitFor();
     // Con la fecha de ayer no hay versiones vigentes (empiezan hoy): no se retiene nada.
@@ -482,7 +574,7 @@ async function main() {
     await confirmar(tesoreria, d, 'Registrar pago', 'Se registró el pago');
     await tesoreria.getByText('Retenciones $ 1.250,00 · neto $ 48.750,00').waitFor();
     await tesoreria.getByRole('status').filter({ hasText: 'Faltan los recibos de los proveedores (Tesorería)' }).waitFor();
-    ok('Tesorería paga con cheque: con fecha de ayer no hay versiones vigentes; hoy retiene $ 1.250 de IIBB (2,5 %), Ganancias $ 0 (debajo del mínimo); neto $ 48.750');
+    ok('Tesorería paga con cheque: con fecha de ayer no hay versiones vigentes; hoy retiene $ 1.250 de IIBB (2,5 %), Ganancias $ 0 (inscripto, debajo del monto no sujeto; no inscripto daría $ 9.000 por escala); neto $ 48.750');
 
     await tesoreria.getByRole('link', { name: /Certificado \d{6}\/\d{4}/ }).click();
     await tesoreria.waitForURL(`${WEB}/tesoreria/certificados/**`);
@@ -510,10 +602,17 @@ async function main() {
     await conta.goto(`${WEB}/tesoreria/retenciones`);
     await conta.getByRole('row').filter({ hasText: PROVEEDOR }).filter({ hasText: '$ 1.250,00' }).waitFor();
     await conta.getByRole('link', { name: 'Parámetros y versiones' }).click();
-    await conta.getByRole('link', { name: 'Versiones e historial de PRUEBA-E2E Ingresos Brutos' }).click();
+    await conta.getByRole('link', { name: 'Conceptos, versiones y reglas de PRUEBA-E2E Ingresos Brutos' }).click();
     await conta.getByRole('heading', { name: 'Historial de cambios' }).waitFor();
-    await conta.getByRole('row').filter({ hasText: '1 retención(es)' }).filter({ hasText: '2,5 %' }).waitFor();
-    assert.equal(await conta.getByRole('button', { name: /Agregar versión|Corregir|Borrar/ }).count(), 0, 'Contaduría solo mira');
+    await conta.getByRole('row').filter({ hasText: '1 retención(es)' }).filter({ hasText: '1 regla(s)' }).waitFor();
+    assert.equal(
+      await conta.getByRole('button', { name: /Agregar|Corregir|Borrar|Editar/ }).count(),
+      0,
+      'Contaduría solo mira',
+    );
+    await conta.goto(`${WEB}/tesoreria/retenciones/proveedores`);
+    await conta.getByText('PRUEBA-E2E Ganancias: Inscripto').first().waitFor();
+    assert.equal(await conta.getByRole('button', { name: /Cargar|Cambiar|Agregar/ }).count(), 0, 'Contaduría no cambia fichas');
     const extrano = await nueva();
     await ingresar(extrano, 'usuario.prueba', 'Prueba-Usuario-2026');
     await extrano.goto(`${WEB}/tesoreria/retenciones/parametros`);

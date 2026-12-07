@@ -284,8 +284,9 @@ antes, cada oficina ve el botón de su paso cuando tiene el expediente recibido.
     intervención de la preventiva. Después se da el pase a Tesorería.
 11. **Tesorería: Pagar.** Por cada proveedor: fecha, cuenta del municipio, número de cheque o de
     transferencia, y las retenciones. El sistema **sugiere** cada retención con la versión de sus
-    parámetros vigente a la **fecha del pago** (si cambiás la fecha, se recalcula), según lo que ya
-    se le pagó a ese proveedor en el mes y el mínimo; si alguna se calcula sin IVA o sobre el IVA,
+    parámetros vigente a la **fecha del pago** (si cambiás la fecha, se recalcula), con el concepto y
+    la condición del proveedor (los de su ficha; si no tiene, se eligen en el mismo diálogo) y lo
+    que ya se le pagó en el mes por ese concepto; debajo de cada una se ve la cuenta. Si alguna se calcula sin IVA o sobre el IVA,
     pide el importe sin IVA de la factura. Si cambiás un importe, tenés que escribir el motivo. Se ve el neto a pagar. Cada retención mayor a cero recibe su número de
     certificado (por ejemplo, 000015/2026), que se puede imprimir.
     Después, **Agregar recibo**: número y fecha del recibo del proveedor. Con todos los recibos la
@@ -307,17 +308,31 @@ En el menú **Tesorería**:
 ### Retenciones: cuando cambia la legislación
 
 Cada retención (por ejemplo, Ingresos Brutos de la DGR de San Juan o Ganancias de ARCA) tiene
-**versiones**: alícuota, mínimo mensual, sobre qué se calcula (total de la factura, importe sin IVA
-o solo el IVA) y la norma que la respalda, **desde** una fecha y **hasta** otra (o sin fin).
+**conceptos** (por ejemplo, en Ganancias, el código 78 «Enajenación de bienes muebles»),
+**condiciones del proveedor** (por ejemplo, inscripto y no inscripto) y **versiones** con la norma
+que las respalda, **desde** una fecha y **hasta** otra (o sin fin). En cada versión hay una
+**regla** por concepto y condición:
 
-- Al crear una retención se carga su primera versión.
-- Cuando sale una norma nueva: **Tesorería → Retenciones → Parámetros y versiones → Versiones e
-  historial → Agregar versión**, con la fecha desde la que rige. La versión anterior se cierra sola
-  el día antes. Ejemplo: IIBB al 2,5 % hasta el 31/12 y al 3 % desde el 01/01.
+- cómo se calcula: **alícuota**, **escala por tramos** (importe fijo más un porcentaje sobre lo que
+  excede el inicio del tramo) o **no se retiene**;
+- **monto no sujeto mensual**: lo que el proveedor cobra en el mes por ese concepto sin retención;
+- **mínimo de retención**: si la retención calculada no llega, no se retiene;
+- **tope por pago** (opcional) y sobre qué se calcula (total de la factura, sin IVA o solo el IVA).
+
+- Al crear una retención se carga su primera versión. Después, en **Conceptos, versiones y
+  reglas**, se agregan los conceptos, las condiciones y las reglas de la versión (botón **N
+  regla(s)** o **Sin reglas**). Mientras la versión vigente no tenga reglas, no se retiene.
+- Cuando sale una norma nueva: **Agregar versión**, con la fecha desde la que rige. La anterior se
+  cierra sola el día antes y sus reglas se copian a la nueva: se cambia solo lo que cambió. Ejemplo:
+  IIBB al 2,5 % hasta el 31/12 y al 3 % desde el 01/01.
 - Los pagos ya hechos conservan la versión con que se calcularon: una versión usada no cambia sus
   valores (solo se le puede poner fecha de fin o corregir la norma). Una versión sin uso se corrige
   o se borra.
 - Si un día ninguna versión está vigente, esa retención no se aplica y el pago lo avisa.
+- **Proveedores: condición y exclusiones** (en Retenciones): se busca el proveedor y se carga su
+  condición y su concepto habitual en cada retención (así no se eligen en cada pago), y sus
+  **certificados de exclusión** (número, porcentaje y vigencia): mientras estén vigentes, la
+  retención baja en ese porcentaje (100 % = no se retiene).
 - **Historial de cambios**: quién cambió qué y cuándo, en la misma pantalla.
 
 ## Tesorería: caja, bancos y conciliaciones

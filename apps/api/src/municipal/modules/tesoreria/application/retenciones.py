@@ -759,6 +759,21 @@ def _regla_para_evento(fila: ReglaRetencionModel | None, regla: Regla | None) ->
     )
 
 
+def _solo_cambios(anterior: dict[str, Any], nueva: dict[str, Any]) -> dict[str, Any]:
+    """Para el historial: si la regla ya existía, solo lo que cambió (más su concepto y condición,
+    para saber de qué regla se trata)."""
+    if not anterior:
+        return {"anterior": {}, "nueva": nueva}
+    cambiados = [k for k in nueva if nueva[k] != anterior.get(k)]
+    return {
+        "anterior": {k: anterior.get(k) for k in cambiados},
+        "nueva": {
+            **{k: nueva[k] for k in ("concepto_id", "condicion_id")},
+            **{k: nueva[k] for k in cambiados},
+        },
+    }
+
+
 async def guardar_regla(
     session: AsyncSession,
     alcance: Alcance,
@@ -836,8 +851,7 @@ async def guardar_regla(
         {
             "tipo_id": str(t.tipo.id),
             "version_id": str(vu.version.id),
-            "anterior": anterior,
-            "nueva": _regla_para_evento(fila, regla),
+            **_solo_cambios(anterior, _regla_para_evento(fila, regla)),
         },
     )
     await session.commit()

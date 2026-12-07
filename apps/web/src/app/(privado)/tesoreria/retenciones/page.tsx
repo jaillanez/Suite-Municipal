@@ -161,7 +161,12 @@ export default async function Retenciones({ searchParams }: { searchParams: Prom
                       </Link>
                     </td>
                     <td className="px-3 py-2 whitespace-nowrap">{fechaCalendario(f.fecha)}</td>
-                    <td className="px-3 py-2">{f.tipo_nombre}</td>
+                    <td className="px-3 py-2">
+                      <span className="block">{f.tipo_nombre}</span>
+                      <span className="block text-xs text-suave">
+                        {f.concepto_nombre} · {f.condicion_nombre}
+                      </span>
+                    </td>
                     <td className="px-3 py-2">
                       <span className="block">{f.proveedor_nombre}</span>
                       <span className="block text-xs text-suave">
@@ -169,7 +174,9 @@ export default async function Retenciones({ searchParams }: { searchParams: Prom
                       </span>
                     </td>
                     <td className="px-3 py-2 text-right whitespace-nowrap">{pesos(f.base)}</td>
-                    <td className="px-3 py-2 text-right whitespace-nowrap">{porcentaje(f.alicuota)}</td>
+                    <td className="px-3 py-2 text-right whitespace-nowrap">
+                      {f.alicuota ? porcentaje(f.alicuota) : 'Escala'}
+                    </td>
                     <td className="px-3 py-2 text-right font-medium whitespace-nowrap">{pesos(f.importe)}</td>
                   </tr>
                 ))}

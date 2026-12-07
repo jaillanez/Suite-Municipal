@@ -165,7 +165,8 @@ export function Circuito({
                               ) : (
                                 <>Certificado {r.certificado}</>
                               )}{' '}
-                              · {r.tipo_nombre} {porcentaje(r.alicuota)}: {pesos(r.importe)}
+                              · {r.tipo_nombre}
+                              {r.alicuota ? ` ${porcentaje(r.alicuota)}` : ''}: {pesos(r.importe)}
                               {r.motivo_ajuste && ` (calculado ${pesos(r.calculado)}; ${r.motivo_ajuste})`}
                             </span>
                           ))}

@@ -1,10 +1,24 @@
 import Link from 'next/link';
 
-/** Dentro de «Retenciones»: las practicadas en el mes y los parámetros con sus versiones. */
-export function Subsecciones({ actual }: { actual: 'practicadas' | 'parametros' }) {
+/** Dentro de «Retenciones»: las practicadas en el mes, los parámetros con sus versiones y la ficha
+ *  de cada proveedor (condición, concepto habitual y certificados de exclusión). */
+export function Subsecciones({ actual }: { actual: 'practicadas' | 'parametros' | 'proveedores' }) {
   const items = [
-    { clave: 'practicadas', ruta: '/tesoreria/retenciones', etiqueta: 'Practicadas en el mes' },
-    { clave: 'parametros', ruta: '/tesoreria/retenciones/parametros', etiqueta: 'Parámetros y versiones' },
+    {
+      clave: 'practicadas',
+      ruta: '/tesoreria/retenciones',
+      etiqueta: 'Practicadas en el mes',
+    },
+    {
+      clave: 'parametros',
+      ruta: '/tesoreria/retenciones/parametros',
+      etiqueta: 'Parámetros y versiones',
+    },
+    {
+      clave: 'proveedores',
+      ruta: '/tesoreria/retenciones/proveedores',
+      etiqueta: 'Proveedores: condición y exclusiones',
+    },
   ] as const;
   return (
     <nav aria-label="Secciones de retenciones" className="flex flex-wrap gap-4 text-sm print:hidden">

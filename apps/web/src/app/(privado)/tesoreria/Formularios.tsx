@@ -8,6 +8,7 @@ import { pesos } from '@/lib/presupuesto';
 import {
   MEDIOS,
   netoEnCentavos,
+  nombreConcepto,
   porcentaje,
   textoVigencia,
   type CalculoRetencionesApi,
@@ -164,16 +165,21 @@ function CamposRetenciones({ pedido, fila, hoy }: { pedido: string; fila: FilaPa
   const inicial = (c: CalculoRetencionesApi | null) =>
     Object.fromEntries((c?.sugeridas ?? []).map((s) => [s.tipo_id, importeParaCampo(s.importe)]));
   const [valores, setValores] = useState<Record<string, string>>(inicial(fila.calculo));
+  const [elecciones, setElecciones] = useState<Record<string, { concepto: string; condicion: string }>>({});
   const faltaSinIva = calculo !== null && calculo.pide_sin_iva && calculo.importe_sin_iva === null;
   const neto = netoEnCentavos(fila.importe, faltaSinIva ? [] : Object.values(valores));
   const cambiada =
     !faltaSinIva &&
     sugeridas.some((s) => (centavos(valores[s.tipo_id] || '0') ?? -1) !== centavos(importeParaCampo(s.importe)));
 
-  async function recalcular(nuevaFecha: string, nuevoSinIva: string) {
+  async function recalcular(
+    nuevaFecha: string,
+    nuevoSinIva: string,
+    nuevasElecciones: Record<string, { concepto: string; condicion: string }> = elecciones,
+  ) {
     if (!nuevaFecha) return;
     setCargando(true);
-    const r = await recalcularRetenciones(pedido, fila.linea_id, nuevaFecha, nuevoSinIva);
+    const r = await recalcularRetenciones(pedido, fila.linea_id, nuevaFecha, nuevoSinIva, nuevasElecciones);
     setCargando(false);
     if (!r.ok) {
       setError(r.mensaje);
@@ -255,23 +261,78 @@ function CamposRetenciones({ pedido, fila, hoy }: { pedido: string; fila: FilaPa
         <fieldset className="mt-4">
           <legend className="text-sm font-medium">Retenciones</legend>
           <p className="text-xs text-suave">
-            Calculadas sobre lo que el proveedor cobró en el mes, con la versión vigente a la fecha del pago. Si cambiás
-            un importe, escribí el motivo.
+            Calculadas sobre lo que el proveedor cobró en el mes por el mismo concepto, con la regla vigente a la fecha
+            del pago para su concepto y condición (los de su ficha, si los tiene). Si cambiás un importe, escribí el
+            motivo.
           </p>
-          <div className="mt-2 space-y-2">
+          <div className="mt-2 space-y-3">
             {sugeridas.map((s) => (
-              <div key={s.tipo_id} className="grid gap-2 sm:grid-cols-[1fr_10rem] sm:items-center">
-                <label htmlFor={`pa-ret-${s.tipo_id}`} className="text-sm">
-                  {s.nombre} <span className="text-suave">({porcentaje(s.alicuota)})</span>
-                  <span className="block text-xs text-suave">
-                    {s.base_calculo_etiqueta}: {pesos(s.base)} · cobrado antes este mes: {pesos(s.acumulado_previo)} ·
-                    calculado: {pesos(s.importe)}
-                  </span>
+              <div key={s.tipo_id} className="grid gap-2 sm:grid-cols-[1fr_10rem] sm:items-start">
+                <div className="text-sm">
+                  <label htmlFor={`pa-ret-${s.tipo_id}`} className="font-medium">
+                    {s.nombre}
+                    {s.alicuota && <span className="font-normal text-suave"> ({porcentaje(s.alicuota)})</span>}
+                  </label>
+                  {(s.conceptos.length > 1 || s.condiciones.length > 1 || s.falta) && (
+                    <div className="mt-1 grid gap-2 sm:grid-cols-2">
+                      {(
+                        [
+                          ['concepto', 'Concepto', s.conceptos, s.concepto_id],
+                          ['condicion', 'Condición del proveedor', s.condiciones, s.condicion_id],
+                        ] as const
+                      ).map(([campo, etiqueta, opciones, elegido]) => (
+                        <div key={campo}>
+                          <label htmlFor={`pa-${campo}-${s.tipo_id}`} className="block text-xs text-suave">
+                            {etiqueta}
+                          </label>
+                          <select
+                            id={`pa-${campo}-${s.tipo_id}`}
+                            value={elegido ?? ''}
+                            onChange={(e) => {
+                              const actual = elecciones[s.tipo_id] ?? {
+                                concepto: s.concepto_id ?? '',
+                                condicion: s.condicion_id ?? '',
+                              };
+                              const nuevas = {
+                                ...elecciones,
+                                [s.tipo_id]: {
+                                  ...actual,
+                                  [campo]: e.target.value,
+                                },
+                              };
+                              setElecciones(nuevas);
+                              void recalcular(fecha, sinIva, nuevas);
+                            }}
+                            className={`${CLASE_CAMPO} mt-0 py-1 text-sm`}
+                          >
+                            <option value="">Elegí…</option>
+                            {opciones.map((o) => (
+                              <option key={o.id} value={o.id}>
+                                {campo === 'concepto' ? nombreConcepto(o) : o.nombre}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {s.concepto_id && <input type="hidden" name={`concepto_${s.tipo_id}`} value={s.concepto_id} />}
+                  {s.condicion_id && <input type="hidden" name={`condicion_${s.tipo_id}`} value={s.condicion_id} />}
+                  {s.falta ? (
+                    <span role="alert" className="mt-1 block text-xs text-amber-900">
+                      {s.falta}
+                    </span>
+                  ) : (
+                    <span className="mt-1 block text-xs text-suave">
+                      {s.base_calculo_etiqueta}: {s.base && pesos(s.base)} · {s.detalle}
+                      {s.exclusion_numero && ` (certificado n.º ${s.exclusion_numero})`}
+                    </span>
+                  )}
                   <span className="block text-xs text-suave">
                     Versión {textoVigencia(s.vigencia_desde, s.vigencia_hasta)}
                     {s.norma && ` · ${s.norma}`}
                   </span>
-                </label>
+                </div>
                 <input
                   id={`pa-ret-${s.tipo_id}`}
                   name={`retencion_${s.tipo_id}`}

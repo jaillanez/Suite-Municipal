@@ -2,9 +2,7 @@
 
 import { CLASE_CAMPO } from '@/components/Modal';
 import type { OficinaApi } from '@/lib/expedientes';
-import { importeParaCampo } from '@/lib/gasto';
 import {
-  BASES,
   textoVigencia,
   type AccesoTesoreriaApi,
   type CuentaApi,
@@ -40,14 +38,14 @@ function Activa({ id, activa }: { id: string; activa: boolean }) {
 }
 
 function CamposVersion({ id, version, hoy }: { id: string; version?: VersionRetencionApi; hoy: string }) {
-  // Una versión ya usada en pagos no cambia alícuota, mínimo, base ni inicio (lo controla la API).
+  // Una versión ya usada en pagos no cambia sus reglas ni su inicio (lo controla la API).
   const fija = (version?.usos ?? 0) > 0;
   return (
     <>
       {fija && (
         <p className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">
           Ya se usó en {version?.usos} retención(es): solo se puede cambiar la fecha de fin, la norma y las
-          observaciones. Si cambió la legislación, agregá una versión nueva.
+          observaciones. Si cambió la legislación, agregá una versión nueva (copia sus reglas).
         </p>
       )}
       <div className="grid gap-3 sm:grid-cols-2">
@@ -78,72 +76,6 @@ function CamposVersion({ id, version, hoy }: { id: string; version?: VersionRete
           />
         </div>
       </div>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div>
-          <label htmlFor={`rv-alic-${id}`} className={ETIQUETA}>
-            Alícuota (%)
-          </label>
-          <input
-            id={`rv-alic-${id}`}
-            name="alicuota"
-            inputMode="decimal"
-            required
-            readOnly={fija}
-            defaultValue={version ? importeParaCampo(version.alicuota.replace(/\.?0+$/, '')) : ''}
-            placeholder="2,5"
-            className={`${CLASE_CAMPO} text-right`}
-          />
-        </div>
-        <div>
-          <label htmlFor={`rv-min-${id}`} className={ETIQUETA}>
-            Mínimo mensual sin retención
-          </label>
-          <input
-            id={`rv-min-${id}`}
-            name="minimo_mensual"
-            inputMode="decimal"
-            readOnly={fija}
-            defaultValue={version ? importeParaCampo(version.minimo_mensual) : '0'}
-            aria-describedby={`rv-min-${id}-ayuda`}
-            className={`${CLASE_CAMPO} text-right`}
-          />
-          <p id={`rv-min-${id}-ayuda`} className={AYUDA}>
-            Se retiene sobre lo que el proveedor cobra en el mes por encima de este monto. 0 = sobre todo.
-          </p>
-        </div>
-      </div>
-      <label htmlFor={`rv-base-${id}`} className={ETIQUETA}>
-        Se calcula sobre
-      </label>
-      {fija ? (
-        <>
-          <input type="hidden" name="base" value={version?.base} />
-          <p id={`rv-base-${id}`} className="mt-1 text-sm">
-            {version?.base_etiqueta}
-          </p>
-        </>
-      ) : (
-        <select
-          id={`rv-base-${id}`}
-          name="base"
-          defaultValue={version?.base ?? 'total'}
-          aria-describedby={`rv-base-${id}-ayuda`}
-          className={`${CLASE_CAMPO} max-w-72`}
-        >
-          {BASES.map((b) => (
-            <option key={b.valor} value={b.valor}>
-              {b.etiqueta}
-            </option>
-          ))}
-        </select>
-      )}
-      <ul id={`rv-base-${id}-ayuda`} className={AYUDA}>
-        {BASES.map((b) => (
-          <li key={b.valor}>
-            {b.etiqueta}: {b.ayuda}
-          </li>
-        ))}
-      </ul>
       <label htmlFor={`rv-norma-${id}`} className={ETIQUETA}>
         Norma que la respalda <span className="font-normal text-suave">(opcional)</span>
       </label>
@@ -184,8 +116,8 @@ export function FormularioRetencion({ tipo, hoy }: { tipo?: TipoRetencionApi; ho
       titulo={tipo ? `Retención: ${tipo.nombre}` : 'Nueva retención'}
       descripcion={
         tipo
-          ? 'La alícuota, el mínimo y la base se cambian con una versión nueva, desde la fecha en que rige la norma.'
-          : 'Se carga con su primera versión: los valores que rigen desde una fecha. Cuando cambie la legislación se agrega otra versión.'
+          ? 'Las alícuotas, mínimos y escalas se cambian con una versión nueva, desde la fecha en que rige la norma.'
+          : 'Se carga con su primera versión (desde qué fecha rige y la norma). Después se cargan sus conceptos, las condiciones del proveedor y las reglas de la versión: mientras no tenga reglas, no se retiene.'
       }
       textoConfirmar="Guardar"
       variante={tipo ? 'secundario' : 'principal'}
@@ -258,7 +190,7 @@ export function FormularioVersion({
       descripcion={
         version
           ? 'Para corregir un error de carga. Si cambió la legislación, agregá una versión nueva en lugar de corregir.'
-          : 'Para cuando cambia la legislación. La versión que sigue vigente se cierra el día antes de esta; los pagos ya hechos conservan la versión con que se calcularon.'
+          : 'Para cuando cambia la legislación. La versión que sigue vigente se cierra el día antes de esta y sus reglas se copian a la nueva, para cambiar solo lo que cambió. Los pagos ya hechos conservan la versión con que se calcularon.'
       }
       textoConfirmar="Guardar"
       variante={version ? 'secundario' : 'principal'}
