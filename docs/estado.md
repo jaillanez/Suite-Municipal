@@ -66,8 +66,9 @@ Actualizado: 01/12/2026 (registro de proveedores, contabilidad, presupuesto, exp
 | Tesorería: pago por beneficiario con retenciones sugeridas según lo pagado en el mes, ajuste con motivo, neto, certificado de retención numerado y recibo del proveedor | Implementado y probado contra PostgreSQL y de punta a punta |
 | Tesorería: anulación de la orden (sin pagos) y del pago (antes del recibo), con motivo | Implementado y probado contra PostgreSQL |
 | Tesorería: listado de órdenes, retenciones del mes y configuración (cuentas del municipio, tipos de retención, CUIT de agente, numeración) | Implementado y probado de punta a punta |
-| Tesorería: alícuotas y mínimos reales de cada retención (Ingresos Brutos, Ganancias y las demás provinciales) | Pendiente: los carga Tesorería en **Tesorería → Configuración**; no se inventaron |
-| Tesorería: base de la retención de Ganancias neta de IVA | Pendiente de definir; hoy la base es el total de la factura |
+| Tesorería: retenciones con versiones por vigencia (desde/hasta), base de cálculo por versión (total, sin IVA o solo IVA), norma, historial de cambios; cada pago usa y conserva la versión vigente a su fecha; Contaduría y Auditoría las ven sin cambiarlas | Implementado y probado contra PostgreSQL y de punta a punta |
+| Tesorería: alícuotas y mínimos reales de cada retención (Ingresos Brutos, Ganancias y las demás) | Pendiente: los carga Tesorería en **Tesorería → Retenciones → Parámetros y versiones**; no se inventaron |
+| Tesorería: escalas de Ganancias por concepto, exclusiones por proveedor y otros regímenes que no sean alícuota + mínimo mensual | No implementado: hoy se resuelve con el ajuste manual con motivo |
 | Tesorería: «pagado» de la partida en la ejecución presupuestaria | Pendiente; hoy el pago no modifica la ejecución |
 | Bancos: libro banco por cuenta con saldo inicial, movimientos cargados por Tesorería (transferencias recibidas, depósitos, créditos y débitos del banco, cheques anteriores), transferencias entre cuentas propias y anulación con motivo | Implementado y probado contra PostgreSQL y de punta a punta |
 | Bancos: los pagos a proveedores entran solos al libro (también los ya registrados, por migración) y no se anulan si ya están conciliados | Implementado y probado contra PostgreSQL |

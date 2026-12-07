@@ -3,10 +3,24 @@
 import { CLASE_CAMPO } from '@/components/Modal';
 import type { OficinaApi } from '@/lib/expedientes';
 import { importeParaCampo } from '@/lib/gasto';
-import type { AccesoTesoreriaApi, CuentaApi, TipoRetencionApi } from '@/lib/tesoreria';
+import {
+  BASES,
+  textoVigencia,
+  type AccesoTesoreriaApi,
+  type CuentaApi,
+  type TipoRetencionApi,
+  type VersionRetencionApi,
+} from '@/lib/tesoreria';
 
 import { Accion } from '../presupuesto/Accion';
-import { configurar, fijarNumeracion, guardarCuenta, guardarRetencion } from './acciones';
+import {
+  borrarVersion,
+  configurar,
+  fijarNumeracion,
+  guardarCuenta,
+  guardarRetencion,
+  guardarVersion,
+} from './acciones';
 
 const ETIQUETA = 'mt-4 block text-sm font-medium';
 const AYUDA = 'mt-1 text-xs text-suave';
@@ -25,7 +39,141 @@ function Activa({ id, activa }: { id: string; activa: boolean }) {
   );
 }
 
-export function FormularioRetencion({ tipo }: { tipo?: TipoRetencionApi }) {
+function CamposVersion({ id, version, hoy }: { id: string; version?: VersionRetencionApi; hoy: string }) {
+  // Una versión ya usada en pagos no cambia alícuota, mínimo, base ni inicio (lo controla la API).
+  const fija = (version?.usos ?? 0) > 0;
+  return (
+    <>
+      {fija && (
+        <p className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">
+          Ya se usó en {version?.usos} retención(es): solo se puede cambiar la fecha de fin, la norma y las
+          observaciones. Si cambió la legislación, agregá una versión nueva.
+        </p>
+      )}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <label htmlFor={`rv-desde-${id}`} className={ETIQUETA}>
+            Vale desde
+          </label>
+          <input
+            id={`rv-desde-${id}`}
+            name="desde"
+            type="date"
+            required
+            readOnly={fija}
+            defaultValue={version?.desde ?? hoy}
+            className={CLASE_CAMPO}
+          />
+        </div>
+        <div>
+          <label htmlFor={`rv-hasta-${id}`} className={ETIQUETA}>
+            Hasta <span className="font-normal text-suave">(vacío = sin fecha de fin)</span>
+          </label>
+          <input
+            id={`rv-hasta-${id}`}
+            name="hasta"
+            type="date"
+            defaultValue={version?.hasta ?? ''}
+            className={CLASE_CAMPO}
+          />
+        </div>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <label htmlFor={`rv-alic-${id}`} className={ETIQUETA}>
+            Alícuota (%)
+          </label>
+          <input
+            id={`rv-alic-${id}`}
+            name="alicuota"
+            inputMode="decimal"
+            required
+            readOnly={fija}
+            defaultValue={version ? importeParaCampo(version.alicuota.replace(/\.?0+$/, '')) : ''}
+            placeholder="2,5"
+            className={`${CLASE_CAMPO} text-right`}
+          />
+        </div>
+        <div>
+          <label htmlFor={`rv-min-${id}`} className={ETIQUETA}>
+            Mínimo mensual sin retención
+          </label>
+          <input
+            id={`rv-min-${id}`}
+            name="minimo_mensual"
+            inputMode="decimal"
+            readOnly={fija}
+            defaultValue={version ? importeParaCampo(version.minimo_mensual) : '0'}
+            aria-describedby={`rv-min-${id}-ayuda`}
+            className={`${CLASE_CAMPO} text-right`}
+          />
+          <p id={`rv-min-${id}-ayuda`} className={AYUDA}>
+            Se retiene sobre lo que el proveedor cobra en el mes por encima de este monto. 0 = sobre todo.
+          </p>
+        </div>
+      </div>
+      <label htmlFor={`rv-base-${id}`} className={ETIQUETA}>
+        Se calcula sobre
+      </label>
+      {fija ? (
+        <>
+          <input type="hidden" name="base" value={version?.base} />
+          <p id={`rv-base-${id}`} className="mt-1 text-sm">
+            {version?.base_etiqueta}
+          </p>
+        </>
+      ) : (
+        <select
+          id={`rv-base-${id}`}
+          name="base"
+          defaultValue={version?.base ?? 'total'}
+          aria-describedby={`rv-base-${id}-ayuda`}
+          className={`${CLASE_CAMPO} max-w-72`}
+        >
+          {BASES.map((b) => (
+            <option key={b.valor} value={b.valor}>
+              {b.etiqueta}
+            </option>
+          ))}
+        </select>
+      )}
+      <ul id={`rv-base-${id}-ayuda`} className={AYUDA}>
+        {BASES.map((b) => (
+          <li key={b.valor}>
+            {b.etiqueta}: {b.ayuda}
+          </li>
+        ))}
+      </ul>
+      <label htmlFor={`rv-norma-${id}`} className={ETIQUETA}>
+        Norma que la respalda <span className="font-normal text-suave">(opcional)</span>
+      </label>
+      <input
+        id={`rv-norma-${id}`}
+        name="norma"
+        maxLength={200}
+        defaultValue={version?.norma}
+        placeholder="Resolución General n.º … / Decreto n.º …"
+        className={CLASE_CAMPO}
+      />
+      <label htmlFor={`rv-obs-${id}`} className={ETIQUETA}>
+        Observaciones <span className="font-normal text-suave">(opcional)</span>
+      </label>
+      <textarea
+        id={`rv-obs-${id}`}
+        name="observaciones"
+        rows={2}
+        maxLength={500}
+        defaultValue={version?.observaciones}
+        className={CLASE_CAMPO}
+      />
+    </>
+  );
+}
+
+const ORGANISMOS = ['Dirección General de Rentas de San Juan', 'ARCA (ex AFIP)'];
+
+/** Alta de una retención (con su primera versión) o cambio de nombre, organismo y estado. */
+export function FormularioRetencion({ tipo, hoy }: { tipo?: TipoRetencionApi; hoy: string }) {
   const id = tipo?.id ?? 'nueva';
   return (
     <Accion
@@ -34,10 +182,14 @@ export function FormularioRetencion({ tipo }: { tipo?: TipoRetencionApi }) {
       texto={tipo ? 'Editar' : 'Agregar retención'}
       accesible={tipo ? `la retención ${tipo.nombre}` : undefined}
       titulo={tipo ? `Retención: ${tipo.nombre}` : 'Nueva retención'}
-      descripcion="Al pagar, Tesorería ve el importe calculado y puede cambiarlo con un motivo (por ejemplo, un certificado de exclusión del proveedor)."
+      descripcion={
+        tipo
+          ? 'La alícuota, el mínimo y la base se cambian con una versión nueva, desde la fecha en que rige la norma.'
+          : 'Se carga con su primera versión: los valores que rigen desde una fecha. Cuando cambie la legislación se agrega otra versión.'
+      }
       textoConfirmar="Guardar"
       variante={tipo ? 'secundario' : 'principal'}
-      ancho="40rem"
+      ancho="44rem"
     >
       <label htmlFor={`rt-nombre-${id}`} className={ETIQUETA}>
         Nombre
@@ -59,44 +211,76 @@ export function FormularioRetencion({ tipo }: { tipo?: TipoRetencionApi }) {
         name="organismo"
         required
         maxLength={120}
+        list={`rt-org-${id}-opciones`}
         defaultValue={tipo?.organismo}
         placeholder="Dirección General de Rentas de San Juan"
         className={CLASE_CAMPO}
       />
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div>
-          <label htmlFor={`rt-alic-${id}`} className={ETIQUETA}>
-            Alícuota (%)
-          </label>
-          <input
-            id={`rt-alic-${id}`}
-            name="alicuota"
-            inputMode="decimal"
-            required
-            defaultValue={tipo ? importeParaCampo(tipo.alicuota.replace(/\.?0+$/, '')) : ''}
-            placeholder="2,5"
-            className={`${CLASE_CAMPO} text-right`}
-          />
-        </div>
-        <div>
-          <label htmlFor={`rt-min-${id}`} className={ETIQUETA}>
-            Mínimo mensual sin retención
-          </label>
-          <input
-            id={`rt-min-${id}`}
-            name="minimo_mensual"
-            inputMode="decimal"
-            defaultValue={tipo ? importeParaCampo(tipo.minimo_mensual) : '0'}
-            aria-describedby={`rt-min-${id}-ayuda`}
-            className={`${CLASE_CAMPO} text-right`}
-          />
-          <p id={`rt-min-${id}-ayuda`} className={AYUDA}>
-            Se retiene sobre lo que el proveedor cobra en el mes por encima de este monto. 0 = sobre todo.
-          </p>
-        </div>
-      </div>
-      {tipo && <Activa id={`rt-activa-${id}`} activa={tipo.activa} />}
+      <datalist id={`rt-org-${id}-opciones`}>
+        {ORGANISMOS.map((o) => (
+          <option key={o} value={o} />
+        ))}
+      </datalist>
+      {tipo ? (
+        <Activa id={`rt-activa-${id}`} activa={tipo.activa} />
+      ) : (
+        <fieldset className="mt-4 rounded-md border border-borde p-3">
+          <legend className="px-1 text-sm font-medium">Primera versión</legend>
+          <CamposVersion id={id} hoy={hoy} />
+        </fieldset>
+      )}
     </Accion>
+  );
+}
+
+/** Versión nueva desde una fecha, o corrección de una versión existente. */
+export function FormularioVersion({
+  tipo,
+  version,
+  hoy,
+}: {
+  tipo: TipoRetencionApi;
+  version?: VersionRetencionApi;
+  hoy: string;
+}) {
+  const id = version?.id ?? `nueva-${tipo.id}`;
+  return (
+    <Accion
+      accion={guardarVersion}
+      ocultos={version ? { tipo: tipo.id, version: version.id } : { tipo: tipo.id }}
+      texto={version ? 'Corregir' : 'Agregar versión'}
+      accesible={version ? `la versión ${textoVigencia(version.desde, version.hasta)}` : `de ${tipo.nombre}`}
+      titulo={
+        version
+          ? `${tipo.nombre}: versión ${textoVigencia(version.desde, version.hasta)}`
+          : `${tipo.nombre}: versión nueva`
+      }
+      descripcion={
+        version
+          ? 'Para corregir un error de carga. Si cambió la legislación, agregá una versión nueva en lugar de corregir.'
+          : 'Para cuando cambia la legislación. La versión que sigue vigente se cierra el día antes de esta; los pagos ya hechos conservan la versión con que se calcularon.'
+      }
+      textoConfirmar="Guardar"
+      variante={version ? 'secundario' : 'principal'}
+      ancho="44rem"
+    >
+      <CamposVersion id={id} version={version} hoy={hoy} />
+    </Accion>
+  );
+}
+
+export function BorrarVersion({ tipo, version }: { tipo: TipoRetencionApi; version: VersionRetencionApi }) {
+  return (
+    <Accion
+      accion={borrarVersion}
+      ocultos={{ tipo: tipo.id, version: version.id }}
+      texto="Borrar"
+      accesible={`la versión ${textoVigencia(version.desde, version.hasta)}`}
+      titulo={`¿Borrar la versión ${textoVigencia(version.desde, version.hasta)}?`}
+      descripcion="Solo se puede borrar una versión que no se usó en ningún pago (por ejemplo, cargada por error). Si cerró la anterior, la anterior queda cerrada: corregila si hace falta."
+      textoConfirmar="Borrar"
+      variante="peligro"
+    />
   );
 }
 

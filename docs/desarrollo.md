@@ -222,10 +222,13 @@ node apps/web/e2e/tesoreria.cjs
 Usa las mismas oficinas de prueba que `gasto.cjs` y agrega `PRBI` («PRUEBA-E2E Tesorería», con
 `hacienda.prueba`, que también está en Hacienda). Lleva un pedido de $ 50.000 hasta el compromiso
 (expediente 99904-ZZZ); Tesorería carga dos retenciones con alícuotas **ficticias** («PRUEBA-E2E
-Ingresos Brutos» 2,5 % y «PRUEBA-E2E Ganancias» 2 % con mínimo de $ 100.000), una cuenta y un CUIT de
-agente inventado; Contaduría fija el próximo número (4487 o más) y emite la orden de pago, que se
+Ingresos Brutos» 2,5 % y «PRUEBA-E2E Ganancias» 2 % con mínimo de $ 100.000, vigentes desde hoy) y
+agrega a Ingresos Brutos una versión del 3 % sin IVA desde mañana (la de hoy se cierra sola y queda
+en el historial), una cuenta y un CUIT de agente inventado; Contaduría fija el próximo número (4487 o más) y emite la orden de pago, que se
 revisa en la vista para imprimir; Auditoría hace la intervención concomitante; Tesorería paga con
-cheque (retiene $ 1.250, neto $ 48.750), revisa el certificado de retención y agrega el recibo.
+cheque (con la fecha de ayer no hay versiones vigentes; con la de hoy retiene $ 1.250, neto
+$ 48.750), revisa el certificado de retención y agrega el recibo. Contaduría ve retenciones,
+versiones e historial sin botones para cambiarlos; otra oficina no las ve.
 Controla los listados, la base, la vista en celular y la consola. Se niega a correr si ya hay datos
 de prueba y al terminar los borra y deja la configuración y la numeración como estaban.
 

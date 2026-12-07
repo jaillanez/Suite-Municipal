@@ -57,7 +57,10 @@ class CuentaModel(Base):
 
 
 class TipoRetencionModel(Base):
-    """Retención que practica Tesorería al pagar: la carga Tesorería, no viene en el código."""
+    """Retención que practica Tesorería al pagar: la carga Tesorería, no viene en el código.
+
+    La alícuota, el mínimo y la base están en sus versiones por vigencia (`VersionRetencionModel`).
+    """
 
     __tablename__ = "tipo_retencion"
     __table_args__ = {"schema": ESQUEMA}
@@ -65,11 +68,32 @@ class TipoRetencionModel(Base):
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     nombre: Mapped[str] = mapped_column(String(120), unique=True)
     organismo: Mapped[str] = mapped_column(String(120))
-    alicuota: Mapped[Decimal] = mapped_column(Alicuota)  # porcentaje
-    minimo_mensual: Mapped[Decimal] = mapped_column(Importe)
     activa: Mapped[bool] = mapped_column(Boolean)
     actualizado_en: Mapped[datetime] = mapped_column(TS)
     actualizado_por: Mapped[str] = mapped_column(String(120))
+
+
+class VersionRetencionModel(Base):
+    """Parámetros de una retención en un período: desde un día y hasta otro (o sin fin)."""
+
+    __tablename__ = "retencion_version"
+    __table_args__ = {"schema": ESQUEMA}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    tipo_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.tipo_retencion.id")
+    )
+    desde: Mapped[date] = mapped_column(Date)
+    hasta: Mapped[date | None] = mapped_column(Date)
+    alicuota: Mapped[Decimal] = mapped_column(Alicuota)  # porcentaje
+    minimo_mensual: Mapped[Decimal] = mapped_column(Importe)
+    base: Mapped[str] = mapped_column(String(12))  # BaseCalculo
+    norma: Mapped[str] = mapped_column(String(200))
+    observaciones: Mapped[str] = mapped_column(Text)
+    creada_por: Mapped[str] = mapped_column(String(120))
+    creada_en: Mapped[datetime] = mapped_column(TS)
+    actualizada_por: Mapped[str] = mapped_column(String(120))
+    actualizada_en: Mapped[datetime] = mapped_column(TS)
 
 
 class OrdenPagoModel(Base):
@@ -144,6 +168,8 @@ class PagoModel(Base):
     )
     comprobante: Mapped[str] = mapped_column(String(40))
     importe: Mapped[Decimal] = mapped_column(Importe)  # bruto: lo que manda la orden
+    # Importe sin IVA de la factura: solo si alguna versión de retención lo necesitó.
+    importe_sin_iva: Mapped[Decimal | None] = mapped_column(Importe)
     retenciones: Mapped[Decimal] = mapped_column(Importe)
     neto: Mapped[Decimal] = mapped_column(Importe)
     recibo_numero: Mapped[str] = mapped_column(String(40))  # vacío hasta que llega
@@ -169,7 +195,11 @@ class RetencionModel(Base):
     tipo_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.tipo_retencion.id")
     )
+    version_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.retencion_version.id")
+    )
     # Copia de la retención como estaba al pagar (la configuración puede cambiar después).
+    base_calculo: Mapped[str] = mapped_column(String(12))
     tipo_nombre: Mapped[str] = mapped_column(String(120))
     organismo: Mapped[str] = mapped_column(String(120))
     alicuota: Mapped[Decimal] = mapped_column(Alicuota)

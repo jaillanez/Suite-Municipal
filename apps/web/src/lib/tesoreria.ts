@@ -17,6 +17,8 @@ export interface AccesoTesoreriaApi {
   es_auditoria: boolean;
   es_tesoreria: boolean;
   administra: boolean;
+  /** Ve parámetros, versiones, historial, retenciones practicadas y certificados (sin cambiar). */
+  ve_retenciones: boolean;
   configura: boolean;
   cuit_agente: string;
   inscripcion_agente: string;
@@ -30,13 +32,57 @@ export interface CuentaApi {
   activa: boolean;
 }
 
+export type BaseCalculo = 'total' | 'sin_iva' | 'iva';
+
+export const BASES: { valor: BaseCalculo; etiqueta: string; ayuda: string }[] = [
+  { valor: 'total', etiqueta: 'Total de la factura', ayuda: 'Lo que manda pagar la orden.' },
+  {
+    valor: 'sin_iva',
+    etiqueta: 'Importe sin IVA',
+    ayuda: 'Al pagar, Tesorería escribe el importe sin IVA de la factura.',
+  },
+  { valor: 'iva', etiqueta: 'Solo el IVA', ayuda: 'Total de la factura menos el importe sin IVA.' },
+];
+
+/** Parámetros de una retención en un período (versión por vigencia). */
+export interface VersionRetencionApi {
+  id: string;
+  desde: string;
+  hasta: string | null;
+  alicuota: string;
+  minimo_mensual: string;
+  base: BaseCalculo;
+  base_etiqueta: string;
+  norma: string;
+  observaciones: string;
+  creada_por: string;
+  creada_en: string;
+  actualizada_por: string;
+  actualizada_en: string;
+  /** Retenciones practicadas con esta versión: si hay, no cambian alícuota, mínimo, base ni inicio. */
+  usos: number;
+  primer_pago: string | null;
+  ultimo_pago: string | null;
+}
+
 export interface TipoRetencionApi {
   id: string;
   nombre: string;
   organismo: string;
-  alicuota: string;
-  minimo_mensual: string;
   activa: boolean;
+  /** La versión que vale hoy (null si no hay ninguna vigente). */
+  vigente: VersionRetencionApi | null;
+  /** De la más nueva a la más vieja. */
+  versiones: VersionRetencionApi[];
+}
+
+export interface CambioRetencionApi {
+  ocurrido_en: string;
+  quien: string;
+  accion: string;
+  anterior: Record<string, string | null>;
+  nueva: Record<string, string | null>;
+  motivo: string;
 }
 
 export interface NumeracionTesoreriaApi {
@@ -50,6 +96,8 @@ export interface RetencionApi {
   tipo_nombre: string;
   organismo: string;
   alicuota: string;
+  base_calculo: BaseCalculo;
+  base_calculo_etiqueta: string;
   base: string;
   calculado: string;
   importe: string;
@@ -80,10 +128,28 @@ export interface PagoApi {
 export interface SugeridaApi {
   tipo_id: string;
   nombre: string;
+  organismo: string;
+  version_id: string;
+  vigencia_desde: string;
+  vigencia_hasta: string | null;
+  norma: string;
   alicuota: string;
   minimo_mensual: string;
+  base_calculo: BaseCalculo;
+  base_calculo_etiqueta: string;
+  base: string;
   acumulado_previo: string;
   importe: string;
+}
+
+/** Retenciones de un pago a una fecha, con la versión vigente de cada una. */
+export interface CalculoRetencionesApi {
+  fecha: string;
+  sugeridas: SugeridaApi[];
+  /** Retenciones activas sin versión vigente a esa fecha: no se retienen. */
+  sin_vigencia: string[];
+  pide_sin_iva: boolean;
+  importe_sin_iva: string | null;
 }
 
 export interface FilaPagoApi {
@@ -95,7 +161,7 @@ export interface FilaPagoApi {
   medio_etiqueta: string;
   importe: string;
   pago: PagoApi | null;
-  sugeridas: SugeridaApi[];
+  calculo: CalculoRetencionesApi | null;
 }
 
 export interface OrdenApi {
@@ -186,6 +252,7 @@ export interface FilaRetencionApi {
   cuit: string;
   orden: string;
   expediente: string;
+  base_calculo_etiqueta: string;
   base: string;
   alicuota: string;
   importe: string;
@@ -196,6 +263,8 @@ export interface CertificadoApi extends FilaRetencionApi {
   cuit_agente: string;
   inscripcion_agente: string;
   minimo_mensual: string;
+  norma: string;
+  vigencia: string;
   acumulado_previo: string;
   retenido_previo: string;
   emitido_por: string;
@@ -248,3 +317,39 @@ export function claseEtapa(etapa: EtapaPago | null): string {
   if (etapa === null) return 'bg-fondo text-suave';
   return etapa === 'pagada' ? 'bg-green-50 text-exito' : 'bg-amber-50 text-amber-900';
 }
+
+/** `"2026-01-01", null` → `"desde el 01/01/2026"`; con fin → `"del 01/01/2026 al 30/06/2026"`. */
+export function textoVigencia(desde: string, hasta: string | null): string {
+  const f = (iso: string) => iso.split('-').reverse().join('/');
+  return hasta ? `del ${f(desde)} al ${f(hasta)}` : `desde el ${f(desde)}`;
+}
+
+/** La versión que vale en una fecha (`aaaa-mm-dd`), o null. */
+export function versionVigente<T extends { desde: string; hasta: string | null }>(
+  versiones: T[],
+  fecha: string,
+): T | null {
+  return versiones.find((v) => v.desde <= fecha && (v.hasta === null || fecha <= v.hasta)) ?? null;
+}
+
+/** Cómo se lee cada cambio del historial de una retención. */
+export const ACCIONES_HISTORIAL: Record<string, string> = {
+  'tesoreria.retencion.tipo': 'Retención (nombre, organismo o estado)',
+  'tesoreria.retencion.version.agregar': 'Versión agregada',
+  'tesoreria.retencion.version.modificar': 'Versión corregida',
+  'tesoreria.retencion.version.cerrar': 'Versión cerrada por una nueva',
+  'tesoreria.retencion.version.borrar': 'Versión borrada',
+};
+
+export const CAMPOS_HISTORIAL: Record<string, string> = {
+  nombre: 'Nombre',
+  organismo: 'Organismo',
+  activa: 'Activa',
+  desde: 'Desde',
+  hasta: 'Hasta',
+  alicuota: 'Alícuota',
+  minimo_mensual: 'Mínimo mensual',
+  base: 'Base',
+  norma: 'Norma',
+  observaciones: 'Observaciones',
+};

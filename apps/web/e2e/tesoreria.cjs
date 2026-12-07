@@ -85,10 +85,15 @@ function limpiar() {
   const prev = `SELECT id FROM gasto.preventiva WHERE pedido_id IN (${ped})`;
   const ordenes = `SELECT id FROM tesoreria.orden_pago WHERE preventiva_id IN (${prev})`;
   sql(`DELETE FROM tesoreria.retencion WHERE pago_id IN (SELECT id FROM tesoreria.pago WHERE orden_pago_id IN (${ordenes}))`);
+  // El neto pagado entra al libro banco de la cuenta de prueba (antes de borrar el pago).
+  const cuentas = "SELECT id FROM tesoreria.cuenta WHERE banco LIKE 'PRUEBA-E2E%'";
+  sql(`DELETE FROM bancos.movimiento WHERE cuenta_id IN (${cuentas}) OR pago_id IN (SELECT id FROM tesoreria.pago WHERE orden_pago_id IN (${ordenes}))`);
+  sql(`DELETE FROM bancos.libro WHERE cuenta_id IN (${cuentas})`);
   sql(`DELETE FROM tesoreria.pago WHERE orden_pago_id IN (${ordenes})`);
   sql(`DELETE FROM gasto.intervencion WHERE orden_pago_id IN (${ordenes})`);
   sql(`DELETE FROM tesoreria.orden_pago_linea WHERE orden_pago_id IN (${ordenes})`);
   sql(`DELETE FROM tesoreria.orden_pago WHERE preventiva_id IN (${prev})`);
+  sql("DELETE FROM tesoreria.retencion_version WHERE tipo_id IN (SELECT id FROM tesoreria.tipo_retencion WHERE nombre LIKE 'PRUEBA-E2E%')");
   sql("DELETE FROM tesoreria.tipo_retencion WHERE nombre LIKE 'PRUEBA-E2E%'");
   sql("DELETE FROM tesoreria.cuenta WHERE banco LIKE 'PRUEBA-E2E%'");
   sql(`DELETE FROM gasto.compromiso_linea WHERE compromiso_id IN (SELECT id FROM gasto.compromiso WHERE preventiva_id IN (${prev}))`);
@@ -286,9 +291,32 @@ async function main() {
       await d.getByLabel('Organismo que la recauda').fill(organismo);
       await d.getByLabel('Alícuota (%)').fill(alicuota);
       await d.getByLabel('Mínimo mensual sin retención').fill(minimo);
-      await confirmar(tesoreria, d, 'Guardar', 'Se agregó la retención.');
+      assert.equal(await d.getByLabel('Vale desde').inputValue(), HOY, 'la primera versión vale desde hoy');
+      await d.getByLabel('Norma que la respalda').fill('PRUEBA-E2E RG 1/2026');
+      await confirmar(tesoreria, d, 'Guardar', 'Se agregó la retención con su primera versión.');
     }
-    await tesoreria.getByText(/ARCA \(prueba\) · 2 % · mínimo mensual \$ 100\.000,00/).waitFor();
+    await tesoreria.getByText(/Hoy: 2 % · mínimo mensual \$ 100\.000,00 · total de la factura/).waitFor();
+
+    // Cambia la legislación: IIBB pasa al 3 % desde mañana. Hoy sigue el 2,5 %.
+    const MANANA = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/San_Juan' }).format(
+      new Date(Date.now() + 24 * 3600 * 1000),
+    );
+    const ddmm = (iso) => iso.split('-').reverse().join('/');
+    await tesoreria.getByRole('link', { name: 'Versiones e historial de PRUEBA-E2E Ingresos Brutos' }).click();
+    await tesoreria.waitForURL(`${WEB}/tesoreria/retenciones/parametros/**`);
+    d = await abrir(tesoreria, 'Agregar versión de PRUEBA-E2E Ingresos Brutos', 'PRUEBA-E2E Ingresos Brutos: versión nueva');
+    await d.getByLabel('Vale desde').fill(MANANA);
+    await d.getByLabel('Alícuota (%)').fill('3');
+    await d.getByLabel('Se calcula sobre').selectOption('sin_iva');
+    await d.getByLabel('Norma que la respalda').fill('PRUEBA-E2E RG 2/2026');
+    await confirmar(tesoreria, d, 'Guardar', 'Se agregó la versión.');
+    const filaVieja = tesoreria.getByRole('row').filter({ hasText: `del ${ddmm(HOY)} al ${ddmm(HOY)}` });
+    await filaVieja.filter({ hasText: 'Vigente hoy' }).filter({ hasText: '2,5 %' }).waitFor();
+    await tesoreria.getByRole('row').filter({ hasText: `desde el ${ddmm(MANANA)}` }).filter({ hasText: 'Importe sin IVA' }).waitFor();
+    await tesoreria.getByText('Versión cerrada por una nueva').waitFor();
+    await tesoreria.screenshot({ path: path.join(CAPTURAS, 'tesoreria-versiones-retencion.png'), fullPage: true });
+    ok('IIBB cambia al 3 % (sin IVA) desde mañana: la versión de hoy se cierra sola y queda en el historial');
+    await tesoreria.goto(`${WEB}/tesoreria/configuracion`);
     d = await abrir(tesoreria, 'Agregar cuenta', 'Nueva cuenta del municipio');
     await d.getByLabel('Banco').fill('PRUEBA-E2E Banco San Juan');
     await d.getByLabel('Número de cuenta').fill('617301/2');
@@ -384,7 +412,10 @@ async function main() {
     const usado = Number(sql(`SELECT COALESCE(max(numero), 0) FROM tesoreria.orden_pago WHERE anio = ${ANIO}`));
     const numero = Math.max(4487, usado + 1);
     await conta.goto(`${WEB}/tesoreria/configuracion`);
-    assert.equal(await conta.getByRole('heading', { name: 'Retenciones' }).count(), 0, 'Contaduría no ve retenciones');
+    // Contaduría ve las retenciones vigentes, pero no las carga ni las cambia.
+    await conta.getByRole('heading', { name: 'Retenciones (IIBB, ARCA y otras)' }).waitFor();
+    assert.equal(await conta.getByRole('button', { name: 'Agregar retención' }).count(), 0, 'Contaduría no agrega retenciones');
+    assert.equal(await conta.getByRole('button', { name: /^Editar la retención/ }).count(), 0, 'Contaduría no edita retenciones');
     await conta.getByRole('button', { name: /Cambiar.*orden de pago/ }).click();
     d = conta.getByRole('dialog', { name: /Próximo número de orden de pago/ });
     await d.getByLabel('Próximo número').fill(String(numero));
@@ -429,6 +460,18 @@ async function main() {
     assert.equal(await iibb.inputValue(), '1250,00');
     assert.equal(await d.getByLabel(/PRUEBA-E2E Ganancias/).inputValue(), '0,00');
     await d.getByRole('status').filter({ hasText: 'Neto a pagar: $ 48.750,00' }).waitFor();
+    await d.getByText(`Versión del ${HOY.split('-').reverse().join('/')} al ${HOY.split('-').reverse().join('/')} · PRUEBA-E2E RG 1/2026`).waitFor();
+    // Con la fecha de ayer no hay versiones vigentes (empiezan hoy): no se retiene nada.
+    const AYER = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/San_Juan' }).format(
+      new Date(Date.now() - 24 * 3600 * 1000),
+    );
+    const fechaPago = d.getByLabel('Fecha del pago');
+    await fechaPago.fill(AYER);
+    await d.getByText(/Sin parámetros vigentes a esa fecha \(no se retienen\): PRUEBA-E2E Ganancias, PRUEBA-E2E Ingresos Brutos/).waitFor();
+    await d.getByRole('status').filter({ hasText: 'Neto a pagar: $ 50.000,00' }).waitFor();
+    await fechaPago.fill(HOY);
+    await d.getByRole('status').filter({ hasText: 'Neto a pagar: $ 48.750,00' }).waitFor();
+    assert.equal(await iibb.inputValue(), '1250,00');
     await iibb.fill('1000');
     await d.getByLabel('Motivo del cambio').waitFor();
     await d.getByRole('status').filter({ hasText: 'Neto a pagar: $ 49.000,00' }).waitFor();
@@ -439,12 +482,13 @@ async function main() {
     await confirmar(tesoreria, d, 'Registrar pago', 'Se registró el pago');
     await tesoreria.getByText('Retenciones $ 1.250,00 · neto $ 48.750,00').waitFor();
     await tesoreria.getByRole('status').filter({ hasText: 'Faltan los recibos de los proveedores (Tesorería)' }).waitFor();
-    ok('Tesorería paga con cheque: retiene $ 1.250 de IIBB (2,5 %), Ganancias $ 0 (debajo del mínimo); neto $ 48.750');
+    ok('Tesorería paga con cheque: con fecha de ayer no hay versiones vigentes; hoy retiene $ 1.250 de IIBB (2,5 %), Ganancias $ 0 (debajo del mínimo); neto $ 48.750');
 
     await tesoreria.getByRole('link', { name: /Certificado \d{6}\/\d{4}/ }).click();
     await tesoreria.waitForURL(`${WEB}/tesoreria/certificados/**`);
     await tesoreria.getByRole('heading', { name: 'Certificado de retención: PRUEBA-E2E Ingresos Brutos' }).waitFor();
     await tesoreria.getByText('CUIT 30-99999999-7').waitFor();
+    await tesoreria.getByText('PRUEBA-E2E RG 1/2026').waitFor();
     await tesoreria.getByText('$ 1.250,00').first().waitFor();
     await tesoreria.screenshot({ path: path.join(CAPTURAS, 'tesoreria-certificado.png'), fullPage: true });
     ok('el certificado de retención muestra agente, sujeto retenido, base, alícuota e importe');
@@ -464,8 +508,17 @@ async function main() {
     await tesoreria.goto(`${WEB}/tesoreria/retenciones`);
     await tesoreria.getByRole('row').filter({ hasText: PROVEEDOR }).filter({ hasText: '$ 1.250,00' }).waitFor();
     await conta.goto(`${WEB}/tesoreria/retenciones`);
-    await conta.getByText('Las retenciones practicadas las ven Tesorería y los administradores.').waitFor();
-    ok('listado de órdenes (filtro «Pagadas») y de retenciones del mes; Contaduría no ve las retenciones');
+    await conta.getByRole('row').filter({ hasText: PROVEEDOR }).filter({ hasText: '$ 1.250,00' }).waitFor();
+    await conta.getByRole('link', { name: 'Parámetros y versiones' }).click();
+    await conta.getByRole('link', { name: 'Versiones e historial de PRUEBA-E2E Ingresos Brutos' }).click();
+    await conta.getByRole('heading', { name: 'Historial de cambios' }).waitFor();
+    await conta.getByRole('row').filter({ hasText: '1 retención(es)' }).filter({ hasText: '2,5 %' }).waitFor();
+    assert.equal(await conta.getByRole('button', { name: /Agregar versión|Corregir|Borrar/ }).count(), 0, 'Contaduría solo mira');
+    const extrano = await nueva();
+    await ingresar(extrano, 'usuario.prueba', 'Prueba-Usuario-2026');
+    await extrano.goto(`${WEB}/tesoreria/retenciones/parametros`);
+    await extrano.getByText('Las retenciones las ven Tesorería, Contaduría, Auditoría y los administradores.').waitFor();
+    ok('listado de órdenes y de retenciones del mes; Contaduría ve retenciones, versiones e historial sin poder cambiarlos; otra oficina no');
 
     const enBase = sql(
       "SELECT o.numero || '/' || p.retenciones || '/' || p.neto || '/' || p.recibo_numero || '/' || " +

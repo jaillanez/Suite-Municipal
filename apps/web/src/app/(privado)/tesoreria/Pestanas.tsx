@@ -27,7 +27,7 @@ export function Pestanas({
         ]
       : []),
     ...(retenciones
-      ? [{ ruta: '/tesoreria/retenciones', etiqueta: 'Retenciones practicadas', activa: ruta === '/tesoreria/retenciones' }]
+      ? [{ ruta: '/tesoreria/retenciones', etiqueta: 'Retenciones', activa: ruta.startsWith('/tesoreria/retenciones') }]
       : []),
     ...(configuracion
       ? [{ ruta: '/tesoreria/configuracion', etiqueta: 'Configuración', activa: ruta === '/tesoreria/configuracion' }]
