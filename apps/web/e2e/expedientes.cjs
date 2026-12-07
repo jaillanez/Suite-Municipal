@@ -11,7 +11,8 @@
  * carátula 99901-ZZZ-2026; otra oficina todavía no lo ve y el administrador lo consulta sin
  * actuar; Compras agrega el pedido con un PDF, da un pase equivocado, lo anula y
  * da el pase correcto; Contaduría lo recibe y lo archiva; Mesa de Entradas lo busca y lo
- * desarchiva. También prueba que un usuario sin oficina no participa y la vista en celular.
+ * desarchiva. También prueba que un usuario sin oficina no participa, la vista en celular y que
+ * una carátula nueva recibe el número automático del año (al terminar se devuelve el contador).
  *
  * Solo corre si la base no tiene ya las oficinas PRBA/PRBB ni expedientes con letra ZZZ (no toca
  * datos de nadie). Al terminar los borra. Para borrar usa psql: dentro del contenedor de la base
@@ -61,7 +62,15 @@ function sql(sentencia) {
     .trim();
 }
 
+// Contador del año antes de la prueba, para devolverlo al terminar (la prueba registra una carátula
+// con número automático).
+let contadorPrevio = null;
+
 function limpiar() {
+  if (contadorPrevio !== null) {
+    if (contadorPrevio === '') sql(`DELETE FROM expedientes.numerador WHERE anio = ${Number(ANIO)}`);
+    else sql(`UPDATE expedientes.numerador SET ultimo = ${Number(contadorPrevio)} WHERE anio = ${Number(ANIO)}`);
+  }
   const sub = "SELECT id FROM expedientes.expediente WHERE letra = 'ZZZ'";
   for (const tabla of ['pase', 'adjunto', 'actuacion']) {
     sql(`DELETE FROM expedientes.${tabla} WHERE expediente_id IN (${sub})`);
@@ -103,6 +112,7 @@ async function main() {
   if (previos !== '0') {
     throw new Error('La base ya tiene oficinas PRBA/PRBB o expedientes ZZZ: esta prueba no corre para no tocarlos.');
   }
+  contadorPrevio = sql(`SELECT ultimo FROM expedientes.numerador WHERE anio = ${Number(ANIO)}`);
   const navegador = await chromium.launch();
   const erroresConsola = [];
   const nueva = async (opciones = {}) => {
@@ -158,13 +168,14 @@ async function main() {
     await mesa.waitForURL(`${WEB}/expedientes`);
     await mesa.getByRole('button', { name: 'Registrar carátula' }).click();
     let d = mesa.getByRole('dialog', { name: 'Registrar carátula de expediente' });
+    await d.getByLabel('Es un expediente anterior que ya tiene número').check();
     await d.getByLabel('Número', { exact: true }).fill('99901');
     await d.getByLabel('Letra').fill('zzz');
     await d.getByLabel('Oficina iniciadora').selectOption({ label: COMPRAS });
     await d.getByLabel('Asunto').fill('Compra de insumos de prueba PRUEBA-E2E');
     await d.getByLabel('Fojas que ya tiene en papel').fill('2');
     await d.getByRole('button', { name: 'Registrar', exact: true }).click();
-    await mesa.getByRole('status').filter({ hasText: `Se registró la carátula. El expediente está en ${COMPRAS}.` }).waitFor();
+    await mesa.getByRole('status').filter({ hasText: `Se registró la carátula ${IDENT}. El expediente está en ${COMPRAS}.` }).waitFor();
     await mesa.getByRole('heading', { name: `Expediente ${IDENT}` }).waitFor();
     const urlExpediente = mesa.url().split('?')[0];
     ok(`registra la carátula ${IDENT} con 2 fojas en papel; queda en Compras`);
@@ -303,6 +314,26 @@ async function main() {
     assert.ok(ancho <= 1, `la página no se desborda en celular (sobra ${ancho}px)`);
     await m.screenshot({ path: path.join(CAPTURAS, 'expedientes-celular.png'), fullPage: true });
     ok('vista en celular sin desbordes');
+
+    // --- Carátula nueva: el sistema da el número del año ---
+    const proximo = Number(
+      sql(`SELECT COALESCE((SELECT ultimo FROM expedientes.numerador WHERE anio = ${Number(ANIO)}), 0) + 1`),
+    );
+    await mesa.goto(`${WEB}/expedientes/oficinas`);
+    await mesa.getByRole('region', { name: `Numeración de expedientes ${ANIO}` }).getByText(`n.º ${proximo}`).waitFor();
+    await mesa.goto(`${WEB}/expedientes`);
+    await mesa.getByRole('button', { name: 'Registrar carátula' }).click();
+    d = mesa.getByRole('dialog', { name: 'Registrar carátula de expediente' });
+    await d.getByText(`Automático (próximo: n.º ${proximo}/${ANIO})`).waitFor();
+    assert.equal(await d.getByLabel('Fecha de la carátula').count(), 0, 'la fecha es la de hoy');
+    await d.getByLabel('Letra').fill('zzz');
+    await d.getByLabel('Oficina iniciadora').selectOption({ label: COMPRAS });
+    await d.getByLabel('Asunto').fill('Carátula nueva con número automático PRUEBA-E2E');
+    await d.getByRole('button', { name: 'Registrar', exact: true }).click();
+    const auto = `${proximo}-ZZZ-${ANIO}`;
+    await mesa.getByRole('heading', { name: `Expediente ${auto}` }).waitFor();
+    await mesa.getByRole('status').filter({ hasText: `Se registró la carátula ${auto}.` }).waitFor();
+    ok(`una carátula nueva recibe el número automático ${auto}`);
 
     assert.deepEqual(erroresConsola, [], 'sin errores en la consola del navegador');
     ok('sin errores en la consola');

@@ -2,8 +2,9 @@
 
 El circuito sale del expediente real 8192-D-2026 (compra directa) y del archivo «Ciclo del
 Expediente»: cada oficina agrega sus actuaciones, que se folian en orden, y da pase a la siguiente;
-la oficina que lo recibe lo confirma. El número de expediente lo sigue dando Mesa de Entradas con
-su sistema actual: acá se registra (decisión de la etapa 6, 02/12/2026).
+la oficina que lo recibe lo confirma. El número lo da el sistema al registrar la carátula,
+correlativo por año y desde 1 cada 1 de enero (pedido del 07/12/2026). Los expedientes que ya
+traen número del sistema anterior se registran con ese número.
 
 Este módulo no importa SQLAlchemy ni FastAPI.
 """
@@ -53,6 +54,7 @@ LARGO_MOTIVO = 1000
 MAX_FOJAS_ACTUACION = 500
 MAX_FOJAS_INICIALES = 5000
 MAX_ADJUNTOS = 10
+NUMERO_MAXIMO = 9_999_999
 # Entre todos los adjuntos de una actuación (lo que acepta el frontend en un envío).
 MAX_TOTAL_ADJUNTOS = 30 * 1024 * 1024
 _LETRA = re.compile(r"^[A-ZÑ]{1,3}$")
@@ -98,7 +100,7 @@ def validar_caratula(
     fojas_iniciales: int,
     hoy: date,
 ) -> Caratula:
-    if not 1 <= numero <= 9_999_999:
+    if not 1 <= numero <= NUMERO_MAXIMO:
         raise ExpedienteInvalido("El número de expediente tiene que ser un entero positivo.")
     letra_limpia = texto(letra).upper()
     if not _LETRA.fullmatch(letra_limpia):
@@ -119,6 +121,23 @@ def validar_caratula(
     if not 5 <= len(asunto_limpio) <= LARGO_ASUNTO:
         raise ExpedienteInvalido(f"El asunto debe tener entre 5 y {LARGO_ASUNTO} caracteres.")
     return Caratula(numero, letra_limpia, anio, asunto_limpio, fecha, fojas_iniciales)
+
+
+def siguiente_libre(ultimo: int, usados: set[int]) -> int:
+    """Próximo número automático: el que sigue al último dado, salteando los que ya se cargaron
+    a mano con número del sistema anterior (para que nunca se repita un número en el año)."""
+    n = ultimo + 1
+    while n in usados:
+        n += 1
+    if n > NUMERO_MAXIMO:
+        raise ExpedienteInvalido("Se agotó la numeración de expedientes del año.")
+    return n
+
+
+def validar_proximo(proximo: int) -> int:
+    if isinstance(proximo, bool) or not 1 <= proximo <= NUMERO_MAXIMO:
+        raise ExpedienteInvalido(f"El próximo número va de 1 a {NUMERO_MAXIMO}.")
+    return proximo
 
 
 def identificacion(numero: int, letra: str, anio: int) -> str:

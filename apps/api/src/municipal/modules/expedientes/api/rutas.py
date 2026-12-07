@@ -97,12 +97,16 @@ class AccesoOut(BaseModel):
     max_adjuntos: int
     total_max_mb: int
     tipos_archivo: list[str]
+    hoy: date  # fecha de hoy en Argentina (el año de la numeración automática)
+    proximo_numero: int | None  # el que recibiría la próxima carátula; solo Mesa de Entradas
 
 
 @router.get("/acceso", response_model=AccesoOut)
 async def acceso(alcance: AlcanceDep, session: SessionDep) -> AccesoOut:
     """Qué ve el usuario. Responde también a quien no participa, para explicarle por qué."""
     todas = await servicio.listar_oficinas(session)
+    hoy = _hoy()
+    proximo = await servicio.proximo_numero(session, hoy.year) if alcance.gestiona else None
     return AccesoOut(
         gestiona=alcance.gestiona,
         consulta_todo=alcance.consulta_todo,
@@ -113,6 +117,8 @@ async def acceso(alcance: AlcanceDep, session: SessionDep) -> AccesoOut:
         max_adjuntos=MAX_ADJUNTOS,
         total_max_mb=MAX_TOTAL_ADJUNTOS // (1024 * 1024),
         tipos_archivo=sorted(TIPOS_ADJUNTO.values()),
+        hoy=hoy,
+        proximo_numero=proximo,
     )
 
 
@@ -122,6 +128,7 @@ class ExpedienteResumen(BaseModel):
     numero: int
     letra: str
     anio: int
+    numero_automatico: bool
     asunto: str
     fecha_caratula: date
     oficina_iniciadora: str
@@ -139,6 +146,7 @@ def _resumen(e: ExpedienteModel) -> ExpedienteResumen:
         numero=e.numero,
         letra=e.letra,
         anio=e.anio,
+        numero_automatico=e.numero_automatico,
         asunto=e.asunto,
         fecha_caratula=e.fecha_caratula,
         oficina_iniciadora=e.oficina_iniciadora,
@@ -233,11 +241,14 @@ async def buscar(
 
 
 class CaratulaIn(BaseModel):
-    numero: int
+    """Sin número, el sistema lo asigna (con el año y la fecha de hoy). Con número: expediente
+    que ya viene del sistema anterior, y entonces el año y la fecha son obligatorios."""
+
+    numero: int | None = None
     letra: str = Field(max_length=10)
-    anio: int
+    anio: int | None = None
     asunto: str = Field(max_length=1000)
-    fecha_caratula: date
+    fecha_caratula: date | None = None
     oficina_iniciadora: str = Field(max_length=12)
     fojas_iniciales: int = 0
 
@@ -257,7 +268,7 @@ async def caratular(
             fecha=cuerpo.fecha_caratula,
             fojas_iniciales=cuerpo.fojas_iniciales,
             oficina_iniciadora=cuerpo.oficina_iniciadora,
-            hoy=hoy_local(get_settings().municipio_timezone),
+            hoy=_hoy(),
         )
     except ERRORES as exc:
         raise _error(exc) from exc
@@ -498,6 +509,45 @@ async def descargar(
 # --- Configuración: oficinas e integrantes (Mesa de Entradas) ----------------------------------
 
 config_router = APIRouter(prefix="/api/v1/expedientes-config", tags=["expedientes"])
+
+
+def _hoy() -> date:
+    return hoy_local(get_settings().municipio_timezone)
+
+
+class NumeracionOut(BaseModel):
+    anio: int
+    proximo: int
+
+
+class NumeracionIn(BaseModel):
+    anio: int
+    proximo: int
+
+
+@config_router.get("/numeracion", response_model=NumeracionOut)
+async def numeracion(
+    alcance: AlcanceDep, session: SessionDep, anio: int | None = None
+) -> NumeracionOut:
+    if not alcance.gestiona:
+        raise HTTPException(403, "Solo Mesa de Entradas ve la numeración.")
+    a = anio or _hoy().year
+    return NumeracionOut(anio=a, proximo=await servicio.proximo_numero(session, a))
+
+
+@config_router.put("/numeracion", response_model=NumeracionOut)
+async def fijar_numeracion(
+    cuerpo: NumeracionIn, alcance: AlcanceDep, session: SessionDep
+) -> NumeracionOut:
+    try:
+        await servicio.fijar_proximo_numero(
+            session, alcance, anio=cuerpo.anio, proximo=cuerpo.proximo, hoy=_hoy()
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return NumeracionOut(
+        anio=cuerpo.anio, proximo=await servicio.proximo_numero(session, cuerpo.anio)
+    )
 
 
 class OficinaIn(BaseModel):

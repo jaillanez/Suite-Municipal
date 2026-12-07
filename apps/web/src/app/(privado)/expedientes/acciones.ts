@@ -40,26 +40,25 @@ const id = (datos: FormData) => encodeURIComponent(texto(datos, 'id'));
 // --- Carátula ---------------------------------------------------------------------------------
 
 export async function caratular(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
-  const numero = Number(texto(datos, 'numero'));
-  const anio = Number(texto(datos, 'anio'));
-  const fojas = leerFojas(texto(datos, 'fojas_iniciales') || '0', 0);
-  if (!Number.isInteger(numero) || numero < 1) return { ok: false, mensaje: 'Escribí el número del expediente.' };
-  if (!Number.isInteger(anio)) return { ok: false, mensaje: 'Escribí el año del expediente.' };
-  if (fojas === null) return { ok: false, mensaje: 'Las fojas que ya tiene en papel van de 0 a 500.' };
+  const comunes = {
+    letra: texto(datos, 'letra'),
+    asunto: texto(datos, 'asunto'),
+    oficina_iniciadora: texto(datos, 'oficina_iniciadora'),
+  };
+  let cuerpo: Record<string, unknown> = { ...comunes, fojas_iniciales: 0 };
+  if (texto(datos, 'anterior') === 'si') {
+    // Expediente que viene del sistema anterior: se carga con su número, año, fecha y fojas.
+    const numero = Number(texto(datos, 'numero'));
+    const anio = Number(texto(datos, 'anio'));
+    const fojas = leerFojas(texto(datos, 'fojas_iniciales') || '0', 0);
+    if (!Number.isInteger(numero) || numero < 1) return { ok: false, mensaje: 'Escribí el número del expediente.' };
+    if (!Number.isInteger(anio)) return { ok: false, mensaje: 'Escribí el año del expediente.' };
+    if (fojas === null) return { ok: false, mensaje: 'Las fojas que ya tiene en papel van de 0 a 500.' };
+    cuerpo = { ...comunes, numero, anio, fecha_caratula: texto(datos, 'fecha_caratula'), fojas_iniciales: fojas };
+  }
   let creado: ExpedienteResumenApi;
   try {
-    creado = await llamarApi<ExpedienteResumenApi>(
-      API,
-      post({
-        numero,
-        letra: texto(datos, 'letra'),
-        anio,
-        asunto: texto(datos, 'asunto'),
-        fecha_caratula: texto(datos, 'fecha_caratula'),
-        oficina_iniciadora: texto(datos, 'oficina_iniciadora'),
-        fojas_iniciales: fojas,
-      }),
-    );
+    creado = await llamarApi<ExpedienteResumenApi>(API, post(cuerpo));
   } catch (e) {
     return fallo(e, 'No pudimos registrar la carátula.');
   }
@@ -182,5 +181,18 @@ export async function actualizarIntegrante(_a: EstadoAccion | null, datos: FormD
     put({ nombre: texto(datos, 'nombre'), activo }),
     activo ? 'Se guardaron los datos.' : 'La persona dejó de integrar la oficina.',
     'No pudimos guardar los datos.',
+  );
+}
+
+// --- Numeración (Mesa de Entradas) ------------------------------------------------------------
+
+export async function fijarNumeracion(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const proximo = Number(texto(datos, 'proximo'));
+  if (!Number.isInteger(proximo) || proximo < 1) return { ok: false, mensaje: 'Escribí el próximo número.' };
+  return ejecutar(
+    `${CONFIG}/numeracion`,
+    put({ anio: Number(texto(datos, 'anio')), proximo }),
+    'Se guardó el próximo número de expediente.',
+    'No pudimos guardar el número.',
   );
 }

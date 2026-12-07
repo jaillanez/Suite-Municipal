@@ -37,6 +37,16 @@ class IntegranteModel(Base):
     actualizado_por: Mapped[str] = mapped_column(String(120))
 
 
+class NumeradorModel(Base):
+    """Último número de expediente dado por el sistema en cada año."""
+
+    __tablename__ = "numerador"
+    __table_args__ = {"schema": ESQUEMA}
+
+    anio: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    ultimo: Mapped[int] = mapped_column(Integer)
+
+
 class ExpedienteModel(Base):
     __tablename__ = "expediente"
     __table_args__ = {"schema": ESQUEMA}
@@ -45,6 +55,8 @@ class ExpedienteModel(Base):
     numero: Mapped[int] = mapped_column(Integer)
     letra: Mapped[str] = mapped_column(String(3))
     anio: Mapped[int] = mapped_column(Integer)
+    # True: lo dio el sistema. False: número que ya traía del sistema anterior.
+    numero_automatico: Mapped[bool] = mapped_column(Boolean, default=False)
     asunto: Mapped[str] = mapped_column(String(500))
     fecha_caratula: Mapped[date] = mapped_column(Date)
     oficina_iniciadora: Mapped[str] = mapped_column(String(12))

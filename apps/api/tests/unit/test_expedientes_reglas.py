@@ -14,12 +14,14 @@ from municipal.modules.expedientes.domain.reglas import (
     foliar,
     identificacion,
     interpretar_identificacion,
+    siguiente_libre,
     validar_adjunto,
     validar_caratula,
     validar_destino,
     validar_fojas,
     validar_integrante,
     validar_oficina,
+    validar_proximo,
 )
 
 HOY = date(2026, 12, 2)
@@ -138,3 +140,19 @@ def test_adjunto_por_contenido() -> None:
         validar_adjunto("vacio.pdf", b"", 1024)
     with pytest.raises(ExpedienteInvalido):
         validar_adjunto("grande.pdf", b"%PDF-" + b"0" * 2000, 1024)
+
+
+def test_numero_automatico_sigue_al_ultimo_y_saltea_los_cargados_a_mano() -> None:
+    assert siguiente_libre(0, set()) == 1  # primer expediente del año
+    assert siguiente_libre(14, set()) == 15
+    # 15 y 16 ya se cargaron a mano (venían del sistema anterior): no se repiten.
+    assert siguiente_libre(14, {15, 16, 20}) == 17
+    with pytest.raises(ExpedienteInvalido):
+        siguiente_libre(9_999_999, set())
+
+
+def test_proximo_numero_valido() -> None:
+    assert validar_proximo(8193) == 8193
+    for malo in (0, -1, 10_000_000, True):
+        with pytest.raises(ExpedienteInvalido):
+            validar_proximo(malo)

@@ -167,9 +167,18 @@ oficina».
 - **Oficinas e integrantes**: agregar o editar oficinas (código corto y nombre) y sumar a cada
   persona con su nombre y el correo con el que ingresa. Una oficina que tiene expedientes en
   trámite o pases sin recibir no se puede desactivar.
-- **Registrar carátula** (en **Mi bandeja**): número, letra y año como los da el sistema actual de
-  Mesa de Entradas, fecha, oficina iniciadora y asunto. Si el expediente ya tiene hojas en papel, se
-  escriben en **Fojas que ya tiene en papel**. El expediente queda en la oficina iniciadora.
+- **Registrar carátula** (en **Mi bandeja**): letra, oficina iniciadora y asunto. **El número lo da
+  el sistema** al registrar: es correlativo en el año y vuelve a empezar en 1 cada 1 de enero (por
+  ejemplo, 1-D-2027, 2-D-2027…). La fecha es la de hoy. Aunque varias personas registren al mismo
+  tiempo, nunca se repite un número ni se saltea uno. El expediente queda en la oficina iniciadora.
+- **Expediente anterior que ya tiene número**: para cargar uno que viene en trámite del sistema de
+  escritorio, se marca **Es un expediente anterior que ya tiene número** y se escriben su número,
+  letra, año, fecha y las **Fojas que ya tiene en papel**. El número automático nunca repite uno
+  cargado así.
+- **Numeración de expedientes** (en **Oficinas e integrantes**): muestra el próximo número. Solo
+  para el cambio de sistema: si el sistema anterior ya numeró expedientes este año, con **Cambiar**
+  se pone el que sigue (por ejemplo, 8193). No puede quedar por debajo de un número que el sistema
+  ya dio.
 - **Desarchivar**: solo Mesa de Entradas, con un motivo. Vuelve a la última oficina que lo tuvo.
 
 ### Cada oficina

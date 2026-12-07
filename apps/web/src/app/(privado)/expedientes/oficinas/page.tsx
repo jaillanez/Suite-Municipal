@@ -2,10 +2,10 @@ import type { Metadata } from 'next';
 
 import { ErrorApi, llamarApi } from '@/lib/api';
 import { fechaHora } from '@/lib/fechas';
-import { nombreOficina, type IntegranteApi, type OficinaApi } from '@/lib/expedientes';
+import { nombreOficina, type IntegranteApi, type NumeracionApi, type OficinaApi } from '@/lib/expedientes';
 
 import { accesoExpedientes } from '../datos';
-import { EditarIntegrante, EditarOficina, NuevaOficina, NuevoIntegrante } from './Formularios';
+import { EditarIntegrante, EditarNumeracion, EditarOficina, NuevaOficina, NuevoIntegrante } from './Formularios';
 
 export const metadata: Metadata = { title: 'Oficinas e integrantes' };
 
@@ -22,11 +22,13 @@ export default async function Oficinas() {
 
   let oficinas: OficinaApi[] = [];
   let integrantes: IntegranteApi[] = [];
+  let numeracion: NumeracionApi | null = null;
   let error: string | null = null;
   try {
-    [oficinas, integrantes] = await Promise.all([
+    [oficinas, integrantes, numeracion] = await Promise.all([
       llamarApi<OficinaApi[]>('/api/v1/expedientes-config/oficinas'),
       llamarApi<IntegranteApi[]>('/api/v1/expedientes-config/integrantes'),
+      llamarApi<NumeracionApi>('/api/v1/expedientes-config/numeracion'),
     ]);
   } catch (e) {
     error = e instanceof ErrorApi ? e.message : 'No pudimos cargar las oficinas.';
@@ -41,6 +43,24 @@ export default async function Oficinas() {
 
   return (
     <div className="space-y-8">
+      {numeracion && (
+        <section aria-labelledby="t-numeracion" className="rounded-lg border border-borde bg-white p-4">
+          <h2 id="t-numeracion" className="font-semibold">
+            Numeración de expedientes {numeracion.anio}
+          </h2>
+          <p className="mt-1 text-sm text-suave">
+            El sistema da el número al registrar cada carátula: correlativo en el año, empieza en 1 cada 1 de enero y no se
+            repite aunque varias personas registren al mismo tiempo.
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <p>
+              Próximo número: <span className="text-lg font-medium">n.º {numeracion.proximo}</span>
+            </p>
+            <EditarNumeracion anio={numeracion.anio} proximo={numeracion.proximo} />
+          </div>
+        </section>
+      )}
+
       <section aria-labelledby="t-oficinas">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h2 id="t-oficinas" className="font-semibold">

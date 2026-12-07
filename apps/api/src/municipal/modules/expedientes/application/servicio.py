@@ -13,11 +13,12 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any
 
 from sqlalchemy import ColumnElement, and_, func, or_, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -38,6 +39,7 @@ from municipal.modules.expedientes.domain.reglas import (
     foliar,
     identificacion,
     interpretar_identificacion,
+    siguiente_libre,
     texto,
     texto_largo,
     validar_adjunto,
@@ -46,12 +48,14 @@ from municipal.modules.expedientes.domain.reglas import (
     validar_fojas,
     validar_integrante,
     validar_oficina,
+    validar_proximo,
 )
 from municipal.modules.expedientes.infrastructure.models import (
     ActuacionModel,
     AdjuntoModel,
     ExpedienteModel,
     IntegranteModel,
+    NumeradorModel,
     OficinaModel,
     PaseModel,
 )
@@ -353,22 +357,92 @@ async def actualizar_integrante(
 # --- Carátula y consulta -----------------------------------------------------------------------
 
 
+async def _bloquear_numerador(session: AsyncSession, anio: int) -> NumeradorModel:
+    """Toma el contador del año con SELECT … FOR UPDATE: quien registre otra carátula del mismo
+    año espera a que esta transacción termine. Si algo falla, el rollback devuelve el número
+    (no quedan huecos)."""
+    await session.execute(
+        pg_insert(NumeradorModel).values(anio=anio, ultimo=0).on_conflict_do_nothing()
+    )
+    fila = await session.get(NumeradorModel, anio, with_for_update=True, populate_existing=True)
+    assert fila is not None
+    return fila
+
+
+async def _usados_despues(session: AsyncSession, anio: int, desde: int) -> set[int]:
+    consulta = select(ExpedienteModel.numero).where(
+        ExpedienteModel.anio == anio, ExpedienteModel.numero > desde
+    )
+    return set((await session.execute(consulta)).scalars().all())
+
+
+async def proximo_numero(session: AsyncSession, anio: int) -> int:
+    """El número que recibiría la próxima carátula del año (solo informativo)."""
+    fila = await session.get(NumeradorModel, anio)
+    ultimo = fila.ultimo if fila else 0
+    return siguiente_libre(ultimo, await _usados_despues(session, anio, ultimo))
+
+
+async def fijar_proximo_numero(
+    session: AsyncSession, alcance: Alcance, *, anio: int, proximo: int, hoy: date
+) -> int:
+    """Para seguir la numeración del sistema anterior durante el cambio (por ejemplo, desde el
+    8193). No puede quedar por debajo de un número que el sistema ya dio en el año."""
+    _exigir_gestiona(alcance)
+    if not 2000 <= anio <= hoy.year + 1:
+        raise ExpedienteInvalido("Año no válido.")
+    validar_proximo(proximo)
+    fila = await _bloquear_numerador(session, anio)
+    dado = (
+        await session.scalar(
+            select(func.max(ExpedienteModel.numero)).where(
+                ExpedienteModel.anio == anio, ExpedienteModel.numero_automatico.is_(True)
+            )
+        )
+        or 0
+    )
+    if proximo <= dado:
+        raise ExpedienteInvalido(
+            f"El próximo número tiene que ser mayor que {dado}, el último que dio el sistema "
+            f"en {anio}."
+        )
+    anterior = fila.ultimo + 1
+    fila.ultimo = proximo - 1
+    _evento(
+        session,
+        alcance.actor,
+        "expedientes.numeracion",
+        "numerador",
+        str(anio),
+        {"anterior": anterior, "proximo": proximo},
+    )
+    await session.commit()
+    return proximo
+
+
 async def caratular(
     session: AsyncSession,
     alcance: Alcance,
     *,
-    numero: int,
+    numero: int | None,
     letra: str,
-    anio: int,
+    anio: int | None,
     asunto: str,
-    fecha: date,
+    fecha: date | None,
     fojas_iniciales: int,
     oficina_iniciadora: str,
     hoy: date,
 ) -> ExpedienteModel:
+    """Sin número: lo da el sistema (año y fecha de hoy en Argentina). Con número: expediente que
+    ya viene del sistema anterior, con su número, año, fecha y fojas en papel."""
     _exigir_gestiona(alcance)
+    automatico = numero is None
+    if automatico:
+        anio, fecha = hoy.year, hoy
+    if anio is None or fecha is None:
+        raise ExpedienteInvalido("Escribí el año y la fecha de la carátula.")
     c = validar_caratula(
-        numero=numero,
+        numero=numero if numero is not None else 1,  # el número real se asigna más abajo
         letra=letra,
         anio=anio,
         asunto=asunto,
@@ -379,23 +453,34 @@ async def caratular(
     of = await session.get(OficinaModel, oficina_iniciadora)
     if of is None or not of.activa:
         raise ExpedienteInvalido("Elegí la oficina iniciadora.")
-    ya = await session.execute(
-        select(ExpedienteModel.id).where(
-            ExpedienteModel.numero == c.numero,
-            ExpedienteModel.letra == c.letra,
-            ExpedienteModel.anio == c.anio,
+    # Con el contador del año tomado, ningún otro registro del mismo año avanza hasta el commit:
+    # así el número automático no choca con otro automático ni con uno cargado a mano.
+    contador = await _bloquear_numerador(session, c.anio)
+    if automatico:
+        asignado = siguiente_libre(
+            contador.ultimo, await _usados_despues(session, c.anio, contador.ultimo)
         )
-    )
-    if ya.first() is not None:
-        raise Repetido(
-            f"El expediente {identificacion(c.numero, c.letra, c.anio)} ya está registrado."
+        contador.ultimo = asignado
+        c = replace(c, numero=asignado)
+    else:
+        ya = await session.execute(
+            select(ExpedienteModel.id).where(
+                ExpedienteModel.numero == c.numero,
+                ExpedienteModel.letra == c.letra,
+                ExpedienteModel.anio == c.anio,
+            )
         )
+        if ya.first() is not None:
+            raise Repetido(
+                f"El expediente {identificacion(c.numero, c.letra, c.anio)} ya está registrado."
+            )
     momento = ahora_utc()
     fila = ExpedienteModel(
         id=uuid.uuid7(),
         numero=c.numero,
         letra=c.letra,
         anio=c.anio,
+        numero_automatico=automatico,
         asunto=c.asunto,
         fecha_caratula=c.fecha,
         oficina_iniciadora=of.codigo,
@@ -417,6 +502,7 @@ async def caratular(
         str(fila.id),
         {
             "expediente": identificacion(c.numero, c.letra, c.anio),
+            "numero_automatico": automatico,
             "oficina_iniciadora": of.codigo,
             "fojas_iniciales": c.fojas_iniciales,
         },

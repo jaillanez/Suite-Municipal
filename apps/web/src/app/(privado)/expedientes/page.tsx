@@ -10,11 +10,6 @@ import { ListaExpedientes } from './Lista';
 
 export const metadata: Metadata = { title: 'Expedientes' };
 
-function hoySanJuan(): string {
-  // aaaa-mm-dd en la hora del municipio (en-CA da ese formato).
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/San_Juan' }).format(new Date());
-}
-
 export default async function Bandeja() {
   const resultado = await accesoExpedientes();
   if (!resultado.ok || !resultado.acceso.participa) return null;
@@ -43,7 +38,7 @@ export default async function Bandeja() {
             </Link>
           )}
         </p>
-        {acceso.gestiona && <Caratular oficinas={acceso.oficinas} hoy={hoySanJuan()} />}
+        {acceso.gestiona && <Caratular oficinas={acceso.oficinas} hoy={acceso.hoy} proximo={acceso.proximo_numero} />}
       </div>
 
       {error ? (
