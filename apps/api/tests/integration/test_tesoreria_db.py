@@ -117,11 +117,48 @@ def test_circuito_orden_de_pago_a_recibo(cliente: TestClient) -> None:  # noqa: 
         )
 
 
+def _tipo_simple(
+    c: TestClient, nombre: str, organismo: str, desde: str, regla: dict[str, str], norma: str = ""
+) -> dict:
+    """Una retención con un solo concepto y una sola condición («General») y su regla."""
+    r = c.post(
+        f"{TES}/retenciones/tipos",
+        json={
+            "nombre": nombre,
+            "organismo": organismo,
+            "version": {"desde": desde, "norma": norma},
+        },
+        headers=_de("tesoreria"),
+    )
+    assert r.status_code == 201, r.text
+    t = r.json()
+    assert t["versiones"][0]["reglas"] == []
+    url = f"{TES}/retenciones/tipos/{t['id']}"
+    r = c.post(f"{url}/condiciones", json={"nombre": "General"}, headers=_de("tesoreria"))
+    assert r.status_code == 201, r.text
+    r = c.post(f"{url}/conceptos", json={"nombre": "General"}, headers=_de("tesoreria"))
+    assert r.status_code == 201, r.text
+    t = r.json()
+    cuerpo = {
+        "concepto_id": t["conceptos"][0]["id"],
+        "condicion_id": t["condiciones"][0]["id"],
+        "modo": "alicuota",
+        **regla,
+    }
+    r = c.put(
+        f"{url}/versiones/{t['versiones'][0]['id']}/reglas",
+        json=cuerpo,
+        headers=_de("tesoreria"),
+    )
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
 def _versiones(c: TestClient, id_tipo: str) -> None:
     """Versiones por vigencia, sin pagos todavía: agregar, corregir, superposición y borrar."""
     url = f"{TES}/retenciones/tipos/{id_tipo}/versiones"
     manana = (HOY + timedelta(days=1)).isoformat()
-    nueva = {"desde": manana, "alicuota": "3", "base": "sin_iva", "norma": "PRUEBA-RG 2/2026"}
+    nueva = {"desde": manana, "norma": "PRUEBA-RG 2/2026"}
     assert c.post(url, json=nueva, headers=_de("conta")).status_code == 403
     r = c.post(url, json=nueva, headers=_de("tesoreria"))
     assert r.status_code == 201, r.text
@@ -129,7 +166,10 @@ def _versiones(c: TestClient, id_tipo: str) -> None:
     # La anterior se cerró el día antes; la de hoy sigue siendo la del 2,5 %.
     assert [v["desde"] for v in t["versiones"]] == [manana, HOY.replace(day=1).isoformat()]
     assert t["versiones"][1]["hasta"] == HOY.isoformat()
-    assert t["vigente"]["alicuota"] == "2.5000"
+    assert t["vigente"]["reglas"][0]["alicuota"] == "2.5000"
+    # La nueva arranca con una copia de las reglas de la anterior.
+    copia = t["versiones"][0]["reglas"][0]
+    assert copia["alicuota"] == "2.5000" and copia["id"] != t["vigente"]["reglas"][0]["id"]
     id_nueva = t["versiones"][0]["id"]
     # Empezar antes de la última no se puede (eso es corregir: se edita).
     r = c.post(
@@ -141,8 +181,20 @@ def _versiones(c: TestClient, id_tipo: str) -> None:
         f"{url}/{id_nueva}", json={**nueva, "desde": HOY.isoformat()}, headers=_de("tesoreria")
     )
     assert r.status_code == 422 and "superpone" in r.json()["mensaje"], r.text
-    r = c.put(f"{url}/{id_nueva}", json={**nueva, "alicuota": "3,5"}, headers=_de("tesoreria"))
-    assert r.status_code == 200 and r.json()["versiones"][0]["alicuota"] == "3.5000", r.text
+    regla = {
+        "concepto_id": copia["concepto_id"],
+        "condicion_id": copia["condicion_id"],
+        "modo": "alicuota",
+        "alicuota": "3,5",
+        "base": "sin_iva",
+    }
+    r = c.put(f"{url}/{id_nueva}/reglas", json=regla, headers=_de("conta"))
+    assert r.status_code == 403
+    r = c.put(f"{url}/{id_nueva}/reglas", json=regla, headers=_de("tesoreria"))
+    assert r.status_code == 200, r.text
+    cambiada = r.json()["versiones"][0]["reglas"][0]
+    assert (cambiada["alicuota"], cambiada["base"]) == ("3.5000", "sin_iva")
+    assert r.json()["vigente"]["reglas"][0]["alicuota"] == "2.5000"  # la de hoy no cambia
     # Cargada por error: se borra. La anterior queda cerrada (se reabre editándola).
     r = c.delete(f"{url}/{id_nueva}", headers=_de("tesoreria"))
     assert r.status_code == 200 and len(r.json()["versiones"]) == 1, r.text
@@ -150,9 +202,6 @@ def _versiones(c: TestClient, id_tipo: str) -> None:
     reabrir = {
         "desde": vieja["desde"],
         "hasta": None,
-        "alicuota": "2,5",
-        "minimo_mensual": "0",
-        "base": "total",
         "norma": vieja["norma"],
     }
     r = c.put(f"{url}/{vieja['id']}", json=reabrir, headers=_de("tesoreria"))
@@ -160,26 +209,169 @@ def _versiones(c: TestClient, id_tipo: str) -> None:
     h = c.get(f"{TES}/retenciones/tipos/{id_tipo}/historial", headers=_de("auditor"))
     assert h.status_code == 200, h.text
     acciones = [x["accion"] for x in h.json()]
-    assert acciones[:4] == [
+    assert acciones[:3] == [
         "tesoreria.retencion.version.modificar",
         "tesoreria.retencion.version.borrar",
-        "tesoreria.retencion.version.modificar",
-        "tesoreria.retencion.version.agregar",
+        "tesoreria.retencion.regla",
     ], acciones
+    assert {"tesoreria.retencion.condicion", "tesoreria.retencion.concepto"} <= set(acciones)
     assert "tesoreria.retencion.version.cerrar" in acciones
     assert acciones[-1] == "tesoreria.retencion.tipo"
 
 
+def _ganancias(c: TestClient, inicio: str) -> str:
+    """Ganancias como en la RG 830: conceptos con código, inscripto / no inscripto, monto no
+    sujeto, mínimo de retención y una escala por tramos. Los valores son de prueba."""
+    r = c.post(
+        f"{TES}/retenciones/tipos",
+        json={
+            "nombre": "PRUEBA-Ganancias",
+            "organismo": "ARCA",
+            "version": {"desde": inicio, "norma": "PRUEBA-RG 830 Anexo VIII"},
+        },
+        headers=_de("tesoreria"),
+    )
+    assert r.status_code == 201, r.text
+    url = f"{TES}/retenciones/tipos/{r.json()['id']}"
+    for nombre in ("Inscripto", "No inscripto"):
+        r = c.post(f"{url}/condiciones", json={"nombre": nombre}, headers=_de("tesoreria"))
+        assert r.status_code == 201, r.text
+    r = c.post(f"{url}/condiciones", json={"nombre": "Inscripto"}, headers=_de("tesoreria"))
+    assert r.status_code == 409
+    for codigo, nombre in (("78", "Enajenación de bienes muebles"), ("116", "Honorarios")):
+        r = c.post(
+            f"{url}/conceptos", json={"codigo": codigo, "nombre": nombre}, headers=_de("tesoreria")
+        )
+        assert r.status_code == 201, r.text
+    t = r.json()
+    cond = {x["nombre"]: x["id"] for x in t["condiciones"]}
+    conc = {x["codigo"]: x["id"] for x in t["conceptos"]}
+    url_r = f"{url}/versiones/{t['versiones'][0]['id']}/reglas"
+    reglas = [
+        {
+            "concepto_id": conc["78"],
+            "condicion_id": cond["Inscripto"],
+            "modo": "alicuota",
+            "alicuota": "2",
+            "minimo_no_sujeto": "224.000",
+            "minimo_retencion": "240",
+        },
+        {
+            "concepto_id": conc["78"],
+            "condicion_id": cond["No inscripto"],
+            "modo": "alicuota",
+            "alicuota": "10",
+            "minimo_retencion": "240",
+        },
+        {
+            "concepto_id": conc["116"],
+            "condicion_id": cond["Inscripto"],
+            "modo": "escala",
+            "minimo_no_sujeto": "10.000",
+            "tramos": [
+                {"desde": "0", "hasta": "8000", "fijo": "0", "porcentaje": "5"},
+                {"desde": "8000", "hasta": "16000", "fijo": "400", "porcentaje": "9"},
+                {"desde": "16000", "fijo": "1120", "porcentaje": "12"},
+            ],
+        },
+    ]
+    for regla in reglas:
+        r = c.put(url_r, json=regla, headers=_de("tesoreria"))
+        assert r.status_code == 200, r.text
+    # Una escala con huecos o una alícuota sin valor no se guardan.
+    hueco = {**reglas[2], "tramos": [reglas[2]["tramos"][0], reglas[2]["tramos"][2]]}
+    r = c.put(url_r, json=hueco, headers=_de("tesoreria"))
+    assert r.status_code == 422 and "seguidos" in r.json()["mensaje"], r.text
+    r = c.put(url_r, json={**reglas[1], "alicuota": ""}, headers=_de("tesoreria"))
+    assert r.status_code == 422, r.text
+    t = c.get(url, headers=_de("auditor")).json()
+    assert len(t["vigente"]["reglas"]) == 3
+    tramos = next(x for x in t["vigente"]["reglas"] if x["modo"] == "escala")["tramos"]
+    assert [x["desde"] for x in tramos] == ["0.00", "8000.00", "16000.00"]
+    assert tramos[-1]["hasta"] is None
+    return str(t["id"])
+
+
+def _ganancias_al_pagar(c: TestClient, url: str, linea: str, id_gan: str) -> None:
+    """Al pagar: elegir concepto y condición, la ficha del proveedor y un certificado de
+    exclusión."""
+    t = c.get(f"{TES}/retenciones/tipos/{id_gan}", headers=_de("tesoreria")).json()
+    cond = {x["nombre"]: x["id"] for x in t["condiciones"]}
+    conc = {x["codigo"]: x["id"] for x in t["conceptos"]}
+    calc = f"{url}/lineas/{linea}/retenciones"
+
+    def ganancias(eleccion: str | None = None) -> dict:
+        params: dict[str, str] = {"fecha": HOY.isoformat()}
+        if eleccion:
+            params["eleccion"] = eleccion
+        r = c.get(calc, params=params, headers=_de("tesoreria"))
+        assert r.status_code == 200, r.text
+        return next(s for s in r.json()["sugeridas"] if s["nombre"] == "PRUEBA-Ganancias")
+
+    # No inscripto, concepto 78: 10 % sin monto no sujeto.
+    g = ganancias(f"{id_gan}:{conc['78']}:{cond['No inscripto']}")
+    assert (g["falta"], g["importe"]) == ("", "5000.00"), g
+    assert "× 10 %" in g["detalle"], g["detalle"]
+    # Inscripto, concepto 116 (escala): 50.000 − 10.000 = 40.000 → 1.120 + 12 % de 24.000.
+    g = ganancias(f"{id_gan}:{conc['116']}:{cond['Inscripto']}")
+    assert g["importe"] == "4000.00" and g["modo"] == "escala", g
+    # Sin regla para esa combinación: lo dice y no deja pagar.
+    g = ganancias(f"{id_gan}:{conc['116']}:{cond['No inscripto']}")
+    assert "no tiene regla" in g["falta"], g
+    r = c.get(calc, params={"fecha": HOY.isoformat(), "eleccion": "x:y"}, headers=_de("tesoreria"))
+    assert r.status_code == 422
+
+    # La ficha del proveedor: así no se elige en cada pago.
+    buscar = {"buscar": "30999999991"}
+    r = c.get(f"{TES}/retenciones/proveedores", params=buscar, headers=_de("conta"))
+    assert r.status_code == 200, r.text
+    prov = r.json()[0]
+    assert prov["cuit"] == "30-99999999-1"
+    url_p = f"{TES}/retenciones/proveedores/{prov['id']}"
+    ficha = {"condicion_id": cond["Inscripto"], "concepto_id": conc["78"]}
+    assert c.put(f"{url_p}/fichas/{id_gan}", json=ficha, headers=_de("conta")).status_code == 403
+    r = c.put(f"{url_p}/fichas/{id_gan}", json=ficha, headers=_de("tesoreria"))
+    assert r.status_code == 200 and r.json()["fichas"][0]["condicion_id"] == cond["Inscripto"]
+    g = ganancias()
+    assert (g["falta"], g["importe"]) == ("", "0.00"), g  # no llega al monto no sujeto
+    assert g["concepto_id"] == conc["78"]
+
+    # Certificado de exclusión del 50 %: la retención baja a la mitad mientras esté vigente.
+    exc = {
+        "tipo_id": id_gan,
+        "numero": "PRUEBA-EXC-1",
+        "porcentaje": "50",
+        "desde": HOY.replace(day=1).isoformat(),
+    }
+    assert (
+        c.post(
+            f"{url_p}/exclusiones", json={**exc, "porcentaje": "0"}, headers=_de("tesoreria")
+        ).status_code
+        == 422
+    )
+    r = c.post(f"{url_p}/exclusiones", json=exc, headers=_de("tesoreria"))
+    assert r.status_code == 201, r.text
+    id_exc = r.json()["exclusiones"][0]["id"]
+    assert r.json()["exclusiones"][0]["vigente"] is True
+    g = ganancias(f"{id_gan}:{conc['78']}:{cond['No inscripto']}")
+    assert (g["importe"], g["exclusion_numero"]) == ("2500.00", "PRUEBA-EXC-1"), g
+    r = c.delete(f"{url_p}/exclusiones/{id_exc}", headers=_de("tesoreria"))
+    assert r.status_code == 200 and r.json()["exclusiones"] == [], r.text
+    h = c.get(f"{TES}/retenciones/tipos/{id_gan}/historial", headers=_de("auditor")).json()
+    acciones = [x["accion"] for x in h]
+    assert "tesoreria.retencion.ficha" in acciones
+    assert "tesoreria.retencion.exclusion.borrar" in acciones
+
+
 def _base_sin_iva(c: TestClient, url: str, linea: str) -> None:
     """Una retención sobre el IVA pide el importe sin IVA de la factura y calcula sobre él."""
-    iva = {
-        "nombre": "PRUEBA-IVA",
-        "organismo": "ARCA",
-        "version": {"desde": HOY.replace(day=1).isoformat(), "alicuota": "50", "base": "iva"},
-    }
-    r = c.post(f"{TES}/retenciones/tipos", json=iva, headers=_de("tesoreria"))
-    assert r.status_code == 201, r.text
-    id_iva = r.json()["id"]
+    id_iva = _tipo_simple(
+        c,
+        "PRUEBA-IVA",
+        "ARCA",
+        HOY.replace(day=1).isoformat(),
+        {"alicuota": "50", "base": "iva"},
+    )["id"]
     calc = f"{url}/lineas/{linea}/retenciones"
     r = c.get(calc, params={"fecha": HOY.isoformat()}, headers=_de("conta"))
     assert r.status_code == 403
@@ -235,33 +427,19 @@ def _circuito(c: TestClient) -> None:
     id_cuenta = r.json()["id"]
     assert c.post(f"{TES}/cuentas", json=cuenta, headers=_de("tesoreria")).status_code == 409
     inicio = HOY.replace(day=1).isoformat()
-    iibb = {
-        "nombre": "PRUEBA-IIBB",
-        "organismo": "DGR San Juan",
-        "version": {"desde": inicio, "alicuota": "2,5", "norma": "PRUEBA-RG 1/2026"},
-    }
-    r = c.post(f"{TES}/retenciones/tipos", json=iibb, headers=_de("tesoreria"))
-    assert r.status_code == 201, r.text
-    t = r.json()
-    assert t["vigente"]["alicuota"] == "2.5000" and t["vigente"]["base"] == "total", r.text
-    id_iibb_tipo = t["id"]
-    gan = {
-        "nombre": "PRUEBA-Ganancias",
-        "organismo": "ARCA",
-        "version": {"desde": inicio, "alicuota": "2", "minimo_mensual": "100.000"},
-    }
-    assert c.post(f"{TES}/retenciones/tipos", json=gan, headers=_de("tesoreria")).is_success
-    malo = {**iibb, "nombre": "PRUEBA-Mala", "version": {**iibb["version"], "alicuota": "0"}}
-    assert (
-        c.post(f"{TES}/retenciones/tipos", json=malo, headers=_de("tesoreria")).status_code == 422
+    t = _tipo_simple(
+        c, "PRUEBA-IIBB", "DGR San Juan", inicio, {"alicuota": "2,5"}, "PRUEBA-RG 1/2026"
     )
+    regla = t["vigente"]["reglas"][0]
+    assert (regla["alicuota"], regla["base"]) == ("2.5000", "total"), t
+    id_iibb_tipo = t["id"]
+    id_gan = _ganancias(c, inicio)
+    gan = {"nombre": "PRUEBA-X", "organismo": "ARCA", "version": {"desde": inicio}}
     # Contaduría y Auditoría ven las retenciones; no las cambian. Otra oficina no las ve.
     assert c.get(f"{TES}/retenciones/tipos", headers=_de("conta")).is_success
     assert c.get(f"{TES}/retenciones/tipos", headers=_de("auditor")).is_success
     assert c.get(f"{TES}/retenciones/tipos", headers=_de("pide")).status_code == 403
-    assert (
-        c.post(f"{TES}/retenciones/tipos", json={**gan, "nombre": "PRUEBA-X"}, headers=_de("conta"))
-    ).status_code == 403
+    assert (c.post(f"{TES}/retenciones/tipos", json=gan, headers=_de("conta"))).status_code == 403
     _versiones(c, id_iibb_tipo)
 
     # Datos del agente de retención: Tesorería los carga; la oficina solo la cambia un admin.
@@ -354,9 +532,12 @@ def _circuito(c: TestClient) -> None:
     sug = {s["nombre"]: s for s in fila["calculo"]["sugeridas"]}
     assert sug["PRUEBA-IIBB"]["norma"] == "PRUEBA-RG 1/2026"
     assert sug["PRUEBA-IIBB"]["importe"] == "1250.00"
-    assert sug["PRUEBA-Ganancias"]["importe"] == "0.00"  # debajo del mínimo mensual
+    # Ganancias tiene dos condiciones: sin ficha del proveedor, hay que elegir.
+    falta = sug["PRUEBA-Ganancias"]["falta"]
+    assert falta == "Elegí el concepto y la condición del proveedor.", falta
     id_iibb = sug["PRUEBA-IIBB"]["tipo_id"]
     assert fila["calculo"]["pide_sin_iva"] is False
+    _ganancias_al_pagar(c, url, fila["linea_id"], id_gan)
     _base_sin_iva(c, url, fila["linea_id"])
     pago = {
         "linea_id": fila["linea_id"],
@@ -470,19 +651,18 @@ def _circuito(c: TestClient) -> None:
     usada = t["versiones"][0]
     assert usada["usos"] == 2 and usada["ultimo_pago"] == HOY.isoformat()  # incluye el anulado
     url_v = f"{TES}/retenciones/tipos/{id_iibb_tipo}/versiones"
-    cambio = {
-        "desde": usada["desde"],
-        "alicuota": "5",
-        "minimo_mensual": "0",
-        "base": "total",
-        "norma": usada["norma"],
-    }
-    r = c.put(f"{url_v}/{usada['id']}", json=cambio, headers=_de("tesoreria"))
+    cambio = {"desde": usada["desde"], "norma": usada["norma"]}
+    regla = usada["reglas"][0]
+    otra = {**regla, "modo": "alicuota", "alicuota": "5", "tramos": []}
+    r = c.put(f"{url_v}/{usada['id']}/reglas", json=otra, headers=_de("tesoreria"))
+    assert r.status_code == 422 and "ya se usó" in r.json()["mensaje"], r.text
+    antes = (HOY.replace(day=1) - timedelta(days=1)).isoformat()
+    r = c.put(f"{url_v}/{usada['id']}", json={**cambio, "desde": antes}, headers=_de("tesoreria"))
     assert r.status_code == 422 and "ya se usó" in r.json()["mensaje"], r.text
     r = c.post(url_v, json={**cambio, "desde": HOY.isoformat()}, headers=_de("tesoreria"))
     assert r.status_code == 422, r.text  # el pago de hoy quedaría afuera
     assert c.delete(f"{url_v}/{usada['id']}", headers=_de("tesoreria")).status_code == 422
-    nota = {**cambio, "alicuota": "2,5", "norma": "PRUEBA-RG 1/2026 (texto ordenado)"}
+    nota = {**cambio, "norma": "PRUEBA-RG 1/2026 (texto ordenado)"}
     r = c.put(f"{url_v}/{usada['id']}", json=nota, headers=_de("tesoreria"))
     assert r.status_code == 200, r.text  # la norma sí se puede corregir
 
@@ -498,6 +678,8 @@ def _circuito(c: TestClient) -> None:
     assert cert.json()["cuit_agente"] == "30-99999999-7"
     assert cert.json()["norma"].startswith("PRUEBA-RG 1/2026")
     assert cert.json()["acumulado_previo"] == "0.00"  # el pago anulado no suma al mes
+    assert cert.json()["concepto_nombre"] == "General"
+    assert "× 2,5 %" in cert.json()["detalle"], cert.json()["detalle"]
     assert c.get(f"{TES}/retenciones/{mias[0]['id']}/certificado", headers=_admin()).is_success
 
     # Recibo del proveedor: cierra la orden.
