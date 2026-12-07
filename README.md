@@ -1,4 +1,7 @@
-# suite-municipal
+# 1908 — Sistema de Gestión Municipal de Rivadavia
+
+Nombre interno del repositorio: `suite-municipal` (paquetes, rutas, esquemas e identificadores técnicos
+conservan ese nombre).
 
 Sistema de gestión administrativa del municipio de Rivadavia (San Juan): presupuesto, contabilidad,
 tesorería (órdenes de pago, bancos, caja y conciliación), compras y contrataciones, registro de

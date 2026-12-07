@@ -3,6 +3,7 @@ import { MenuEscritorio, MenuMovil } from '@/components/MenuPrincipal';
 import { menuPara } from '@/lib/menu';
 import { datosMunicipio } from '@/lib/municipio';
 import { sesionActual } from '@/lib/sesion-actual';
+import { NOMBRE_SISTEMA } from '@/lib/marca';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,7 +40,7 @@ export default async function LayoutPrivado({ children }: { children: React.Reac
           <div className="flex items-center gap-3">
             <MenuMovil items={menu} />
             <div>
-              <p className="font-semibold text-marca-900">suite-municipal</p>
+              <p className="font-semibold text-marca-900">{NOMBRE_SISTEMA}</p>
               {municipio && <p className="text-xs text-suave">Municipalidad de {municipio.nombre}</p>}
             </div>
           </div>

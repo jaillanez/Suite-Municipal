@@ -1,5 +1,7 @@
 # Manual de uso
 
+Sistema: **1908 — Sistema de Gestión Municipal de Rivadavia**.
+
 Cubre lo que el sistema hace hoy. Se amplía con cada módulo.
 
 ## Ingresar
@@ -9,7 +11,7 @@ Cubre lo que el sistema hace hoy. Se amplía con cada módulo.
    sistemas del municipio. El ícono del ojo muestra u oculta lo escrito.
 3. Al ingresar se ve el **Inicio**.
 
-Si aparece **Sin acceso**, el usuario existe pero no tiene permiso para suite-municipal: pedirlo al
+Si aparece **Sin acceso**, el usuario existe pero no tiene permiso para este sistema: pedirlo al
 administrador del sistema.
 
 ## Olvidé mi contraseña

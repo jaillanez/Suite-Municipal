@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     )
 
     # Aplicación
-    app_name: str = "suite-municipal"
+    app_name: str = "1908 — Sistema de Gestión Municipal de Rivadavia"
     environment: Literal["dev", "test", "staging", "prod"] = "dev"
     debug: bool = False
 

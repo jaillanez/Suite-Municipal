@@ -1,9 +1,10 @@
 import type { Metadata, Viewport } from 'next';
 
 import './globals.css';
+import { NOMBRE_SISTEMA } from '@/lib/marca';
 
 export const metadata: Metadata = {
-  title: { default: 'suite-municipal', template: '%s · suite-municipal' },
+  title: { default: NOMBRE_SISTEMA, template: `%s · ${NOMBRE_SISTEMA}` },
   description: 'Gestión administrativa municipal: presupuesto, contabilidad, tesorería y compras.',
 };
 
