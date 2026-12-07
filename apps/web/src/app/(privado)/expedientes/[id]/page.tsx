@@ -60,7 +60,7 @@ export default async function Expediente({
     <div className="space-y-6">
       {parametro(p, 'aviso', 20) === 'caratulado' && (
         <p role="status" className="rounded-md border border-exito/30 bg-green-50 px-3 py-2 text-sm text-exito">
-          Se registró la carátula. El expediente está en {of(e.oficina_actual)}.
+          Se registró la carátula {e.identificacion}. El expediente está en {of(e.oficina_actual)}.
         </p>
       )}
 

@@ -254,6 +254,7 @@ async function main() {
     await ingresar(mesa, 'mesa.prueba', 'Prueba-Mesa-2026');
     await mesa.goto(`${WEB}/expedientes`);
     d = await abrir(mesa, 'Registrar carátula', 'Registrar carátula de expediente');
+    await d.getByLabel('Es un expediente anterior que ya tiene número').check();
     await d.getByLabel('Número', { exact: true }).fill('99903');
     await d.getByLabel('Letra').fill('ZZZ');
     await d.getByLabel('Oficina iniciadora').selectOption({ label: OF.pide[1] });

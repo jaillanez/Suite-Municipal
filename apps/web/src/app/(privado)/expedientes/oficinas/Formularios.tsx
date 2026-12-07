@@ -4,7 +4,7 @@ import { CLASE_CAMPO } from '@/components/Modal';
 import type { IntegranteApi, OficinaApi } from '@/lib/expedientes';
 
 import { Accion } from '../../presupuesto/Accion';
-import { actualizarIntegrante, actualizarOficina, agregarIntegrante, crearOficina } from '../acciones';
+import { actualizarIntegrante, actualizarOficina, agregarIntegrante, crearOficina, fijarNumeracion } from '../acciones';
 
 export function NuevaOficina() {
   return (
@@ -135,6 +135,33 @@ export function EditarIntegrante({ integrante }: { integrante: IntegranteApi }) 
         <option value="si">Integra la oficina</option>
         <option value="no">Ya no integra la oficina</option>
       </select>
+    </Accion>
+  );
+}
+
+export function EditarNumeracion({ anio, proximo }: { anio: number; proximo: number }) {
+  return (
+    <Accion
+      accion={fijarNumeracion}
+      ocultos={{ anio: String(anio) }}
+      texto="Cambiar"
+      accesible={`el próximo número de expediente de ${anio}`}
+      titulo={`Próximo número de expediente (${anio})`}
+      descripcion="Solo para el cambio de sistema: si el sistema anterior ya numeró expedientes este año, poné el que sigue (por ejemplo, 8193). No puede ser menor que un número que este sistema ya dio."
+      textoConfirmar="Guardar"
+    >
+      <label htmlFor="n-proximo" className="mt-4 block text-sm font-medium">
+        Próximo número
+      </label>
+      <input
+        id="n-proximo"
+        name="proximo"
+        inputMode="numeric"
+        pattern="\d{1,7}"
+        required
+        defaultValue={proximo}
+        className={`${CLASE_CAMPO} max-w-40`}
+      />
     </Accion>
   );
 }

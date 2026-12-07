@@ -21,6 +21,15 @@ export interface AccesoExpedientesApi {
   max_adjuntos: number;
   total_max_mb: number;
   tipos_archivo: string[];
+  /** Hoy en Argentina (aaaa-mm-dd): el año de la numeración automática. */
+  hoy: string;
+  /** Número que recibiría la próxima carátula del año. Solo para Mesa de Entradas. */
+  proximo_numero: number | null;
+}
+
+export interface NumeracionApi {
+  anio: number;
+  proximo: number;
 }
 
 export interface ExpedienteResumenApi {
@@ -29,6 +38,8 @@ export interface ExpedienteResumenApi {
   numero: number;
   letra: string;
   anio: number;
+  /** true: lo dio el sistema; false: número del sistema anterior. */
+  numero_automatico: boolean;
   asunto: string;
   fecha_caratula: string;
   oficina_iniciadora: string;

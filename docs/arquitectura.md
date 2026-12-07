@@ -144,9 +144,14 @@ Etapa 6 del circuito del expediente de compra. Código en `modules/expedientes`;
   oficina; una persona puede estar en varias), `expediente`, `actuacion`, `adjunto` y `pase`. En
   `actuacion` y `adjunto` la app solo puede leer y agregar: lo que entra al expediente no se modifica
   ni se borra (lo controla la base, no solo la API).
-- **Número**: lo sigue dando Mesa de Entradas con su sistema actual; acá se registra (número, letra,
-  año, único). Un expediente que ya viene en papel se registra con sus fojas, y la foliatura sigue
-  desde ahí.
+- **Número** (pedido del 07/12/2026): lo da el sistema, correlativo por año y desde 1 cada 1 de
+  enero (año según `America/Argentina/San_Juan`). Contador `expedientes.numerador` (una fila por
+  año) tomado con `SELECT … FOR UPDATE` dentro de la misma transacción que crea el expediente: dos
+  carátulas simultáneas reciben números distintos y, si una falla, el rollback devuelve el número
+  (sin huecos). Un expediente anterior se registra con su número (`numero_automatico = false`); el
+  automático lo saltea. Mesa de Entradas puede fijar el próximo número para seguir al sistema
+  anterior. Número, letra y año siguen siendo únicos. Un expediente que ya viene en papel se
+  registra con sus fojas, y la foliatura sigue desde ahí.
 - **Quién es quién**: Mesa de Entradas = rol `expedientes` de Keycloak. El resto actúa por su oficina:
   Mesa de Entradas suma a cada persona con su correo, que solo cuenta si Keycloak lo marca como
   verificado (igual que los responsables del presupuesto).
