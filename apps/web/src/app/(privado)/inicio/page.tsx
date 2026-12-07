@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { llamarApi, type ListadoProveedoresApi } from '@/lib/api';
 import type { ResumenBandejaApi } from '@/lib/expedientes';
 import { sesionActual } from '@/lib/sesion-actual';
+import { NOMBRE_SISTEMA } from '@/lib/marca';
 
 export const metadata: Metadata = { title: 'Inicio' };
 
@@ -65,7 +66,7 @@ export default async function Inicio() {
   return (
     <div className="mx-auto max-w-5xl">
       <h1 className="text-2xl font-semibold">Hola, {sesion.nombre.split(' ')[0] || sesion.nombre}</h1>
-      <p className="mt-1 text-suave">Este es el inicio de suite-municipal.</p>
+      <p className="mt-1 text-suave">Este es el inicio de {NOMBRE_SISTEMA}.</p>
 
       <div className="mt-6 grid gap-4 md:grid-cols-2">
         <section className="rounded-lg border border-borde bg-white p-4" aria-labelledby="t-acceso">
@@ -78,7 +79,7 @@ export default async function Inicio() {
               <dd>{sesion.email}</dd>
             </div>
             <div>
-              <dt className="text-suave">Roles en suite-municipal</dt>
+              <dt className="text-suave">Roles en el sistema</dt>
               <dd>{sesion.roles.map((r) => NOMBRE_ROL[r] ?? r).join(', ')}</dd>
             </div>
           </dl>

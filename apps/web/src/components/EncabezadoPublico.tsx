@@ -1,5 +1,6 @@
 import { LogIn } from 'lucide-react';
 import Link from 'next/link';
+import { NOMBRE_SISTEMA } from '@/lib/marca';
 
 /** Encabezado de las páginas públicas (sin sesión). */
 export function EncabezadoPublico({ municipio }: { municipio: { nombre: string; provincia: string } | null }) {
@@ -7,7 +8,7 @@ export function EncabezadoPublico({ municipio }: { municipio: { nombre: string; 
     <header className="border-b border-borde bg-white">
       <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-4">
         <Link href="/" className="block">
-          <span className="block text-lg font-semibold text-marca-900">suite-municipal</span>
+          <span className="block text-lg font-semibold text-marca-900">{NOMBRE_SISTEMA}</span>
           {municipio && (
             <span className="block text-sm text-suave">
               Municipalidad de {municipio.nombre}

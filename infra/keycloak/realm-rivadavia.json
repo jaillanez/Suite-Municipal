@@ -34,7 +34,7 @@
   "clients": [
     {
       "clientId": "suite-municipal-web",
-      "name": "suite-municipal",
+      "name": "1908 — Sistema de Gestión Municipal de Rivadavia",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,

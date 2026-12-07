@@ -2,6 +2,7 @@ import { Building2, ClipboardList, Landmark, LogIn, Wallet } from 'lucide-react'
 
 import { mensajeAviso } from '@/lib/avisos';
 import { datosMunicipio } from '@/lib/municipio';
+import { NOMBRE_SISTEMA } from '@/lib/marca';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,7 +26,7 @@ export default async function PaginaPublica({
       <header className="border-b border-borde bg-white">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-4">
           <div>
-            <p className="text-lg font-semibold text-marca-900">suite-municipal</p>
+            <p className="text-lg font-semibold text-marca-900">{NOMBRE_SISTEMA}</p>
             {municipio && (
               <p className="text-sm text-suave">
                 Municipalidad de {municipio.nombre}

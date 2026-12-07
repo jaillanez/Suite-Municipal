@@ -14,7 +14,10 @@ from municipal.modules.identidad.domain.actor import Actor, Permiso
 from municipal.modules.identidad.infrastructure.verificador import TokenInvalido, VerificadorToken
 
 SESION_INVALIDA = "Tu sesión no es válida o venció. Ingresá de nuevo."
-SIN_ACCESO = "Tu usuario no tiene acceso a suite-municipal. Pedilo a un administrador."
+SIN_ACCESO = (
+    "Tu usuario no tiene acceso a 1908 — Sistema de Gestión Municipal de Rivadavia. "
+    "Pedilo a un administrador."
+)
 SIN_PERMISO = "No tenés permiso para realizar esta acción."
 
 
