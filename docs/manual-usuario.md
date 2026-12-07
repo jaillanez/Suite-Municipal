@@ -30,13 +30,8 @@ los módulos que se van a incorporar.
 
 ## Configuración
 
-Desde el menú, **Configuración**. Muestra el nombre del municipio y la provincia, con la fecha y la
-persona de la última modificación.
-
-- Solo los **administradores** ven el botón **Modificar**. Se abre un formulario; **Guardar** aplica
-  el cambio y **Cancelar** lo descarta.
-- Cada cambio queda registrado con el usuario, la fecha, el valor anterior y el nuevo.
-- Los demás usuarios ven los datos sin poder cambiarlos.
+El nombre del municipio (Rivadavia) y la provincia (San Juan) son fijos: el sistema es solo para
+esta municipalidad, así que no aparecen en Configuración ni se pueden cambiar desde la aplicación.
 
 ## Configuración: papeles y rubros de proveedores
 

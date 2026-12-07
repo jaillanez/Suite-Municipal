@@ -63,16 +63,6 @@ export interface SesionApi {
   permisos: string[];
 }
 
-export interface ParametroApi {
-  clave: string;
-  etiqueta: string;
-  ayuda: string;
-  largo_maximo: number;
-  valor: string;
-  actualizado_en: string;
-  actualizado_por: string;
-}
-
 export interface MunicipioApi {
   municipio_nombre?: string;
   municipio_provincia?: string;
