@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from fastapi.testclient import TestClient
 
@@ -21,6 +22,7 @@ from tests.integration.test_gasto_db import (
     cliente,  # noqa: F401 (fixture)
 )
 from tests.unit.test_bancos_caja_reglas import _xlsx
+from tests.unit.test_bancos_formatos_bancos import NACION_XLS, SANTANDER, UNA, _bbva
 from tests.unit.test_bancos_resumen_pdf import LIBRO, PRIMERA, SEGUNDA, _pdf
 
 TES = "/api/v1/tesoreria"
@@ -720,3 +722,57 @@ def test_resumen_pdf_y_libro_anterior(cliente: TestClient) -> None:  # noqa: F81
     assert sorted(x["importe"] for x in sueltos) == ["-10.00", "2000.00"]
     debito = next(x for x in d["renglones"] if x["importe"] == "-1200.00")
     assert len(debito["movimientos"]) == 2
+
+
+def test_extractos_de_otros_bancos(cliente: TestClient) -> None:  # noqa: F811
+    """Excel del Santander (.xlsx) y del Banco Nación (.xls) y resumen en PDF del BBVA, con datos
+    ficticios en el formato de los reales de octubre de 2026."""
+    c = cliente
+    _integrantes()
+
+    def conciliacion(numero: str, inicial: str, final: str) -> str:
+        cta = _cuenta(c, f"PRUEBA-{numero}", numero)
+        libro = {"fecha_inicio": "2026-09-01", "saldo_inicial": inicial}
+        assert c.put(f"{BAN}/cuentas/{cta}/libro", json=libro, headers=_de("tesoreria")).is_success
+        ext = {
+            "cuenta_id": cta,
+            "desde": "2026-10-01",
+            "hasta": "2026-10-31",
+            "saldo_inicial": inicial,
+            "saldo_final": final,
+        }
+        r = c.post(f"{BAN}/conciliaciones", json=ext, headers=_de("tesoreria"))
+        assert r.status_code == 201, r.text
+        return f"{BAN}/conciliaciones/{r.json()['id']}"
+
+    def subir(url: str, campo: str, datos: bytes) -> Any:
+        cuerpo = {campo: base64.b64encode(datos).decode()}
+        return c.post(f"{url}/importar", json=cuerpo, headers=_de("tesoreria"))
+
+    # Santander: la planilla dice la cuenta; si no es la de la conciliación, no se carga.
+    santander = _xlsx(SANTANDER)
+    otra = conciliacion("111-222222/3", "0", "0")
+    r = subir(otra, "xlsx", santander)
+    assert r.status_code == 422 and "es de la cuenta 999-000001/1" in r.json()["mensaje"], r.text
+    url = conciliacion("999-000001/1", "0", "1150,50")
+    r = subir(url, "xlsx", santander)
+    assert r.status_code == 200 and r.json()["cantidad"] == 3, r.text
+
+    # Banco Nación: el .xls viejo va por el mismo campo que el .xlsx.
+    url = conciliacion("9999999", "0", "0")
+    r = subir(url, "xlsx", NACION_XLS.read_bytes())
+    assert r.status_code == 200 and r.json()["cantidad"] == 3, r.text
+    comprobantes = sorted(
+        x["comprobante"] for x in c.get(url, headers=_de("tesoreria")).json()["renglones"]
+    )
+    assert comprobantes == ["0002", "0003", "0004"]
+
+    # BBVA: los saldos del PDF tienen que coincidir con los de la conciliación.
+    pdf = _pdf(_bbva([UNA]))
+    url = conciliacion("999-000002/2", "1.000", "2.000")
+    r = subir(url, "pdf", pdf)
+    assert r.status_code == 422 and "Según el PDF" in r.json()["mensaje"], r.text
+    saldos = {"saldo_inicial": "1.000", "saldo_final": "1.950"}
+    assert c.put(f"{url}/saldos", json=saldos, headers=_de("tesoreria")).status_code == 200
+    r = subir(url, "pdf", pdf)
+    assert r.status_code == 200 and r.json()["cantidad"] == 4, r.text

@@ -303,6 +303,17 @@ Bancos y Conciliaciones). Migraciones `0012_bancos` y `0013_caja`.
   saldos tienen que coincidir con los de la conciliación. Límites: 20 MB, 400 hojas, sin cifrado.
   Se aceptan renglones hasta la tolerancia de días antes del período (el banco pone el 30/09 en el
   resumen de octubre).
+- **Resumen en PDF del BBVA** (`domain/resumen_bbva.py`): ese PDF no se puede sacar por columnas,
+  así que se usa el texto plano (`texto_pdf(..., columnas=False)`). Si el texto por columnas no es
+  del San Juan y el plano dice «BBVA» y «Movimientos en cuentas», se lee como BBVA: por cada cuenta,
+  «SALDO ANTERIOR», los movimientos (día/mes, origen D o C, concepto, importe con signo y saldo) y
+  «SALDO AL dd DE MES». El año sale del final de la conciliación. Si trae varias cuentas, se toma la
+  de la conciliación.
+- **Excel viejo (.xls)** (`planilla.leer_xls`, con `xlrd`): mismas filas de texto que el .xlsx. El
+  Excel del Banco Nación trae el Saldo de antes de cada movimiento: `_controlar_saldos` acepta esa
+  forma además de la habitual. Si la planilla dice el número de cuenta antes de los títulos (el
+  Santander: «Cuenta corriente en Pesos Nro. …»), tiene que ser el de la conciliación. La fila que
+  solo trae una fecha (la hora en que se bajó el archivo) se saltea.
 - **Libro banco del sistema anterior** (`domain/libro_anterior.py`, `servicio.importar_libro`,
   migración `0016_libro_anterior`): Debe = ingreso, Haber = egreso; tipos «ingreso/egreso del libro
   banco anterior» y origen `importado`. Lo ya importado (fecha, comprobante, sentido e importe) no se

@@ -1,10 +1,11 @@
-"""Lectura de la primera hoja de una planilla de Excel (.xlsx) como filas de texto.
+"""Lectura de la primera hoja de una planilla de Excel (.xlsx o .xls) como filas de texto.
 
 Algunos bancos mandan el extracto en Excel. Un .xlsx es un ZIP con XML: se lee con la biblioteca
-estándar, sin agregar dependencias. Solo se toman los valores (no fórmulas ni formatos). Los
-números se devuelven con punto decimal y redondeados a centavos cuando la diferencia es de
-representación (por ejemplo, 8218720.8000000007); las fechas guardadas como número quedan como
-número de serie y las interpreta `reglas.leer_filas`.
+estándar. El .xls viejo (formato binario de Excel 97-2003, el que baja el home banking del Banco
+Nación) se lee con `xlrd`, que solo lee ese formato. Solo se toman los valores (no fórmulas ni
+formatos). Los números se devuelven con punto decimal y redondeados a centavos cuando la
+diferencia es de representación (por ejemplo, 8218720.8000000007); las fechas guardadas como
+número quedan como número de serie y las interpreta `reglas.leer_filas`.
 
 Este módulo no importa SQLAlchemy ni FastAPI.
 """
@@ -12,11 +13,14 @@ Este módulo no importa SQLAlchemy ni FastAPI.
 from __future__ import annotations
 
 import io
+import logging
 import posixpath
 import re
 import zipfile
 from decimal import Decimal, InvalidOperation
 from xml.etree import ElementTree
+
+import xlrd  # type: ignore[import-untyped]
 
 from municipal.modules.bancos.domain.reglas import BancoInvalido
 
@@ -33,10 +37,67 @@ _CELDA = re.compile(r"^([A-Z]{1,3})(\d+)$")
 _CASI_CERO = Decimal("0.000001")
 _CENTAVO = Decimal("0.01")
 _ILEGIBLE = "No se pudo leer el archivo de Excel. Guardalo como .xlsx o como CSV y probá de nuevo."
+TAMANO_MAXIMO_XLS = 5 * 1024 * 1024
+_FIRMA_XLS = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"  # archivo compuesto de Office (Excel 97-2003)
+
+log = logging.getLogger(__name__)
 
 
 def es_xlsx(datos: bytes) -> bool:
     return datos[:4] == b"PK\x03\x04"
+
+
+def es_xls(datos: bytes) -> bool:
+    return datos[:8] == _FIRMA_XLS
+
+
+def leer_planilla(datos: bytes) -> list[list[str]]:
+    """Filas de la primera hoja de un .xlsx o de un .xls, según lo que sea el archivo."""
+    if es_xls(datos):
+        return leer_xls(datos)
+    return leer_xlsx(datos)
+
+
+def leer_xls(datos: bytes) -> list[list[str]]:
+    """Filas de la primera hoja de un .xls, con el mismo criterio que `leer_xlsx`: textos tal
+    cual, números con punto decimal y fechas como número de serie de Excel."""
+    if len(datos) > TAMANO_MAXIMO_XLS:
+        raise BancoInvalido("La planilla es demasiado grande.")
+    try:
+        libro = xlrd.open_workbook(file_contents=datos, on_demand=True, logfile=io.StringIO())
+        try:
+            if libro.nsheets < 1:
+                raise BancoInvalido("La planilla está vacía.")
+            hoja = libro.sheet_by_index(0)
+            if hoja.nrows > MAXIMO_FILAS:
+                raise BancoInvalido(f"La planilla tiene más de {MAXIMO_FILAS} filas.")
+            salida: list[list[str]] = []
+            for r in range(hoja.nrows):
+                fila: list[str] = []
+                for c in range(min(hoja.ncols, MAXIMO_COLUMNAS)):
+                    celda = hoja.cell(r, c)
+                    if celda.ctype in (xlrd.XL_CELL_NUMBER, xlrd.XL_CELL_DATE):
+                        valor = _numero(repr(float(celda.value)))
+                    elif celda.ctype == xlrd.XL_CELL_TEXT:
+                        valor = str(celda.value)
+                    elif celda.ctype == xlrd.XL_CELL_BOOLEAN:
+                        valor = "VERDADERO" if celda.value else "FALSO"
+                    else:  # vacía, en blanco o error
+                        valor = ""
+                    fila.append(valor.strip())
+                while fila and not fila[-1]:
+                    fila.pop()
+                salida.append(fila)
+        finally:
+            libro.release_resources()
+    except BancoInvalido:
+        raise
+    except Exception as exc:  # xlrd no tiene una sola excepción para un archivo roto
+        log.warning("No se pudo leer un .xls: %s", type(exc).__name__)
+        raise BancoInvalido(_ILEGIBLE) from exc
+    if not any(salida):
+        raise BancoInvalido("La planilla está vacía.")
+    return salida
 
 
 def _leer(z: zipfile.ZipFile, nombre: str) -> bytes:

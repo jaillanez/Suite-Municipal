@@ -170,7 +170,7 @@ export function ImportarLibro({ cuenta }: { cuenta: string }) {
       ocultos={{ cuenta }}
       texto="Importar libro banco"
       titulo="Importar el libro banco del sistema anterior"
-      descripcion="El Excel que exporta el sistema que se usa hoy (columnas Fecha Pago, Tipo, Comprob., Proveedor, Exped, Debe y Haber). Debe entra como ingreso y Haber como egreso. Se puede subir de nuevo: lo que ya estaba no se repite. Si una fila está mal, se avisa cuál y no se carga nada."
+      descripcion="El Excel (.xlsx o .xls) que exporta el sistema que se usa hoy (columnas Fecha Pago, Tipo, Comprob., Proveedor, Exped, Debe y Haber). Debe entra como ingreso y Haber como egreso. Se puede subir de nuevo: lo que ya estaba no se repite. Si una fila está mal, se avisa cuál y no se carga nada."
       textoConfirmar="Importar"
       ancho="40rem"
     >
@@ -182,7 +182,7 @@ export function ImportarLibro({ cuenta }: { cuenta: string }) {
         name="archivo"
         type="file"
         required
-        accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
         className="mt-1 text-sm"
       />
       <p className={AYUDA}>
@@ -690,14 +690,14 @@ export function ImportarRenglones({ extracto }: { extracto: string }) {
         className={`${CLASE_CAMPO} font-mono text-xs`}
       />
       <label htmlFor="im-archivo" className={ETIQUETA}>
-        O el archivo del banco (resumen en PDF del Banco San Juan, Excel, CSV o
-        texto) {OPCIONAL}
+        O el archivo del banco (resumen en PDF del Banco San Juan o del BBVA,
+        Excel .xlsx o .xls, CSV o texto) {OPCIONAL}
       </label>
       <input
         id="im-archivo"
         name="archivo"
         type="file"
-        accept=".pdf,.xlsx,.csv,.txt,application/pdf,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        accept=".pdf,.xlsx,.xls,.csv,.txt,application/pdf,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
         className="mt-1 text-sm"
       />
       <p className={AYUDA}>
@@ -706,8 +706,11 @@ export function ImportarRenglones({ extracto }: { extracto: string }) {
         títulos de las columnas. Si trae la columna Saldo, se controla que cada
         saldo cierre con el anterior. El resumen en PDF del Banco San Juan se
         lee tal como lo baja el home banking (aunque traiga las dos quincenas):
-        sus saldos tienen que coincidir con los de la conciliación. Los PDF de
-        otros bancos todavía no se leen: copiá sus filas y pegalas.
+        sus saldos tienen que coincidir con los de la conciliación; lo mismo el
+        resumen en PDF del BBVA. Del Santander y del Banco Nación, subí el Excel
+        de «Últimos movimientos» tal como lo baja el home banking; si la
+        planilla dice el número de cuenta, tiene que ser el de esta cuenta. Los
+        PDF de otros bancos todavía no se leen: copiá sus filas y pegalas.
       </p>
     </Accion>
   );

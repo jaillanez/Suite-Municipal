@@ -160,8 +160,9 @@ def leer_resumenes(texto: str) -> list[Resumen]:
         raise BancoInvalido("El resumen no se puede leer: falta el saldo al cierre.")
     if not resumenes:
         raise BancoInvalido(
-            "No se reconoce el resumen del banco en el PDF. Por ahora se lee el resumen de cuenta "
-            "corriente del Banco San Juan; de otro banco, copiá sus filas y pegalas."
+            "No se reconoce el resumen del banco en el PDF. Por ahora se leen los resúmenes de "
+            "cuenta del Banco San Juan y del BBVA; de otro banco, bajá el Excel o copiá sus filas "
+            "y pegalas."
         )
     resumenes.sort(key=lambda r: r.desde)
     return resumenes

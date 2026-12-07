@@ -34,6 +34,17 @@ const motivo = (datos: FormData) => ({ motivo: texto(datos, 'observacion') });
 
 // --- Bancos ------------------------------------------------------------------------------------
 
+/** Planilla .xlsx: es un ZIP. */
+function esXlsx(b: Uint8Array): boolean {
+  return b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04;
+}
+
+/** Planilla .xls (Excel 97-2003, la que baja el Banco Nación): archivo compuesto de Office. */
+function esXls(b: Uint8Array): boolean {
+  const firma = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+  return firma.every((x, i) => b[i] === x);
+}
+
 export async function abrirLibro(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
   return ejecutar(
     `${BANCOS}/cuentas/${id(datos, 'cuenta')}/libro`,
@@ -51,8 +62,8 @@ export async function importarLibro(_a: EstadoAccion | null, datos: FormData): P
   }
   if (archivo.size > 5_000_000) return { ok: false, mensaje: 'El archivo es demasiado grande (hasta 5 MB).' };
   const bytes = new Uint8Array(await archivo.arrayBuffer());
-  if (!(bytes[0] === 0x50 && bytes[1] === 0x4b)) {
-    return { ok: false, mensaje: 'Tiene que ser el Excel (.xlsx) que exporta el sistema anterior.' };
+  if (!esXlsx(bytes) && !esXls(bytes)) {
+    return { ok: false, mensaje: 'Tiene que ser el Excel (.xlsx o .xls) que exporta el sistema anterior.' };
   }
   return ejecutar<{ importados: number; repetidos: number }>(
     `${BANCOS}/cuentas/${id(datos, 'cuenta')}/libro/importar`,
@@ -192,7 +203,7 @@ export async function importarRenglones(_a: EstadoAccion | null, datos: FormData
   const archivo = datos.get('archivo');
   if (archivo instanceof File && archivo.size > 0) {
     const bytes = new Uint8Array(await archivo.arrayBuffer());
-    // El resumen en PDF del Banco San Juan: lo lee la API.
+    // El resumen en PDF del Banco San Juan o del BBVA: lo lee la API.
     if (bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46) {
       if (archivo.size > 10_000_000) return { ok: false, mensaje: 'El PDF es demasiado grande (hasta 10 MB).' };
       return ejecutar<{ cantidad: number }>(
@@ -204,8 +215,8 @@ export async function importarRenglones(_a: EstadoAccion | null, datos: FormData
       );
     }
     if (archivo.size > 900_000) return { ok: false, mensaje: 'El archivo es demasiado grande (hasta 900 KB).' };
-    // Una planilla de Excel (.xlsx) es un ZIP: la lee la API.
-    if (bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) {
+    // Una planilla de Excel (.xlsx, que es un ZIP, o .xls, el formato viejo): la lee la API.
+    if (esXlsx(bytes) || esXls(bytes)) {
       return ejecutar<{ cantidad: number }>(
         `${ext(datos)}/importar`,
         'POST',

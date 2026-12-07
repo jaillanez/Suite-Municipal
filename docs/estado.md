@@ -1,6 +1,6 @@
 # Estado de lo implementado
 
-Actualizado: 01/12/2026 (registro de proveedores, contabilidad, presupuesto, expedientes y compras: 02/12/2026; autorización del gasto, recepción y compromiso: 03/12/2026; orden de pago y tesorería: 04/12/2026; extractos reales del Banco San Juan, libro banco anterior y asientos con partidas: 04/12/2026).
+Actualizado: 01/12/2026 (registro de proveedores, contabilidad, presupuesto, expedientes y compras: 02/12/2026; autorización del gasto, recepción y compromiso: 03/12/2026; orden de pago y tesorería: 04/12/2026; extractos reales del Banco San Juan, libro banco anterior y asientos con partidas: 04/12/2026; extractos del BBVA, Santander y Banco Nación: 07/12/2026).
 
 | Pieza | Estado |
 | --- | --- |
@@ -79,7 +79,8 @@ Actualizado: 01/12/2026 (registro de proveedores, contabilidad, presupuesto, exp
 | Conciliación: resumen de cuenta corriente del Banco San Juan en PDF (mensual o por quincenas, con el detalle de quién transfirió; controla cada saldo, la cuenta y el período) | Implementado y probado con los 5 resúmenes reales de octubre de 2026 (fuera del repositorio), con copias ficticias contra PostgreSQL y de punta a punta |
 | Bancos: importar el libro banco del sistema actual (Excel con Fecha Pago, Tipo, Comprob., Proveedor, Exped, Debe y Haber), sin repetir lo ya importado | Implementado y probado con los 5 libros reales de octubre de 2026 (fuera del repositorio), con copias ficticias contra PostgreSQL y de punta a punta |
 | Conciliación automática con datos reales: desempate por el nombre del proveedor y pagos al mismo proveedor que el banco debita juntos | Implementado. Simulado en memoria con los archivos reales: la cuenta principal (1.593 renglones), 563 pares y 36 grupos; las otras cuentas, casi todo. Lo que queda son comisiones, IVA y recaudaciones que el libro no tiene |
-| Conciliación: extracto del BBVA | Pendiente: falta un extracto de ejemplo |
+| Conciliación: resumen de cuenta en PDF del BBVA («Resumen Institucional»; el año sale del período de la conciliación; controla cada saldo, la cuenta, el cierre y los saldos de la conciliación) | Implementado y probado con el resumen real de octubre de 2026 (fuera del repositorio), con copias ficticias contra PostgreSQL |
+| Conciliación: Excel «Últimos movimientos» del Santander (.xlsx; controla la cuenta que dice la planilla) y del Banco Nación (.xls, Excel 97-2003; su columna Saldo es la de antes de cada movimiento) | Implementado y probado con los archivos reales de octubre de 2026 (Santander: 591 renglones; Nación: tres cuentas, cuyos totales coinciden con sus libros), con copias ficticias contra PostgreSQL. La pantalla no se probó de punta a punta en esta etapa |
 | Vínculos contables (Tesorería → Configuración): cuenta patrimonial de cada cuenta bancaria, contrapartida de cada tipo de movimiento y cuenta de cada retención | Implementado y probado contra PostgreSQL y de punta a punta; vacíos hasta que se carguen las cuentas patrimoniales del municipio (no existen en suite-tarjeta) |
 | Conciliación: asientos contables propuestos (uno por movimiento del período; pagos con bruto, neto y retenciones; transferencias entre cuentas una sola vez; avisa qué vínculo falta) | Implementado y probado contra PostgreSQL y de punta a punta. Es una propuesta: no hay libro diario todavía |
 | Vínculos contables con partidas de recursos y de gastos (además de cuentas patrimoniales), decidido el 04/12/2026 | Implementado y probado contra PostgreSQL y de punta a punta |

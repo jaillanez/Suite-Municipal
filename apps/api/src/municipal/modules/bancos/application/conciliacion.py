@@ -30,7 +30,7 @@ from municipal.modules.bancos.application.servicio import (
     saldo_al,
 )
 from municipal.modules.bancos.domain.pdf import texto_pdf
-from municipal.modules.bancos.domain.planilla import leer_xlsx
+from municipal.modules.bancos.domain.planilla import leer_planilla
 from municipal.modules.bancos.domain.reglas import (
     LARGO_COMPROBANTE,
     LARGO_CONCEPTO,
@@ -42,6 +42,7 @@ from municipal.modules.bancos.domain.reglas import (
     Sentido,
     Tipo,
     con_signo,
+    cuenta_del_encabezado,
     leer_extracto,
     leer_filas,
     leer_importe_firmado,
@@ -54,7 +55,8 @@ from municipal.modules.bancos.domain.reglas import (
     validar_grupo,
     validar_periodo,
 )
-from municipal.modules.bancos.domain.resumen_banco import elegir, leer_resumenes
+from municipal.modules.bancos.domain.resumen_banco import elegir, leer_resumenes, solo_digitos
+from municipal.modules.bancos.domain.resumen_bbva import es_resumen_bbva, leer_resumen_bbva
 from municipal.modules.bancos.infrastructure.models import (
     ExtractoModel,
     GrupoModel,
@@ -292,18 +294,28 @@ async def importar_renglones(
     xlsx: str = "",
     pdf: str = "",
 ) -> int:
-    """Renglones pegados de una planilla, o el archivo del banco (CSV, Excel o el resumen en PDF
-    del Banco San Juan). Todo o nada."""
+    """Renglones pegados de una planilla, o el archivo del banco (CSV, Excel .xlsx o .xls, o el
+    resumen en PDF del Banco San Juan o del BBVA). Todo o nada."""
     ext, _ = await _abierto(session, alcance, id_extracto)
     que = "Fila"
     if pdf:
         datos = _base64(pdf, "No se pudo leer el PDF.")
-        resumen = elegir(
-            leer_resumenes(texto_pdf(datos)),
-            numero_cuenta=(await _cuenta(session, ext.cuenta_id)).numero,
-            desde=ext.desde,
-            hasta=ext.hasta,
-        )
+        numero = (await _cuenta(session, ext.cuenta_id)).numero
+        texto_columnas = texto_pdf(datos)
+        resumen = None
+        if "MOVIMIENTOS DE CUENTA CORRIENTE" not in texto_columnas:
+            plano = texto_pdf(datos, columnas=False)
+            if es_resumen_bbva(plano):
+                resumen = leer_resumen_bbva(
+                    plano, numero_cuenta=numero, desde=ext.desde, hasta=ext.hasta
+                )
+        if resumen is None:
+            resumen = elegir(
+                leer_resumenes(texto_columnas),
+                numero_cuenta=numero,
+                desde=ext.desde,
+                hasta=ext.hasta,
+            )
         if (resumen.saldo_inicial, resumen.saldo_final) != (ext.saldo_inicial, ext.saldo_final):
             raise BancoInvalido(
                 f"Según el PDF, del {formatear_fecha(resumen.desde)} al "
@@ -315,7 +327,17 @@ async def importar_renglones(
             )
         leidos, que = resumen.renglones, "Renglón"
     elif xlsx:
-        leidos = leer_filas(leer_xlsx(_base64(xlsx, "No se pudo leer el archivo de Excel.")))
+        filas = leer_planilla(_base64(xlsx, "No se pudo leer el archivo de Excel."))
+        leidos = leer_filas(filas)
+        de_la_planilla = cuenta_del_encabezado(filas)
+        if de_la_planilla:
+            numero = (await _cuenta(session, ext.cuenta_id)).numero
+            a, b = solo_digitos(de_la_planilla), solo_digitos(numero)
+            if a and b and a not in b and b not in a:
+                raise BancoInvalido(
+                    f"La planilla es de la cuenta {de_la_planilla} y la conciliación es de la "
+                    f"cuenta n.º {numero}."
+                )
     else:
         leidos = leer_extracto(texto)
     primero = await _primer_dia(session, ext)
