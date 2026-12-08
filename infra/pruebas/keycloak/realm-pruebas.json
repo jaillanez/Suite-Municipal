@@ -25,7 +25,7 @@
   "defaultLocale": "es",
   "loginTheme": "keycloak.v2",
   "smtpServer": {
-    "host": "correo",
+    "host": "m1908-correo",
     "port": "1025",
     "from": "no-responder@rivadavia.test",
     "fromDisplayName": "1908 PRUEBAS (correo simulado)",

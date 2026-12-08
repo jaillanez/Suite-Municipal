@@ -16,6 +16,12 @@ printf '{\n\tlocal_certs\n\tadmin off\n}\n\nriva.ensayo.invalid {\n\trespond "ta
 docker run -d --name tarjeta-caddy-1 --network tarjeta_default --ip 172.30.0.10 -p 443:443 \
   --label com.docker.compose.project=tarjeta --label com.docker.compose.service=caddy \
   -v /opt/Suite-Tarjeta/infra/Caddyfile:/etc/caddy/Caddyfile:ro caddy:2-alpine
+# Señuelos con los nombres genéricos que tarjeta tiene en su red (db, web, api, keycloak,
+# correo): si 1908 usara esos nombres, le hablaría a tarjeta y no arrancaría (el ensayo falla).
+for n in db web api keycloak correo; do
+  docker run -d --name "senuelo-$n" --network tarjeta_default --network-alias "$n" caddy:2-alpine \
+    caddy respond --listen :5432 "senuelo" >/dev/null
+done
 sleep 3
 
 # 2) Entorno de pruebas, con los mismos archivos que van al servidor.
@@ -52,7 +58,7 @@ echo "Después del login: $final"
 [[ "$(codigo "$B/expedientes")" == 200 ]] || { echo "FALLA página privada"; exit 1; }
 grep -qi "admin" /tmp/inicio.html || { echo "FALLA: no muestra al usuario"; exit 1; }
 # Datos DEMO cargados.
-docker compose --env-file .env -f compose.yml exec -T db psql -U postgres -d municipal -tAc \
+docker compose --env-file .env -f compose.yml exec -T m1908-db psql -U postgres -d municipal -tAc \
   "select count(*) from proveedores.proveedor where cuit like '30999999%'" | grep -qx 3
 # Quitar el sitio deja el Caddyfile como estaba.
 bash caddy-sitio.sh quitar
