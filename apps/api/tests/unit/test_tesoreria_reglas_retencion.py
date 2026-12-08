@@ -147,3 +147,60 @@ def test_armar_regla() -> None:
     assert leer_porcentaje("2,5", "x") == D("2.5000")
     with pytest.raises(TesoreriaInvalida):
         leer_porcentaje("101", "x")
+
+
+def test_pago_por_pago_con_base_minima() -> None:
+    """Como Ingresos Brutos de San Juan: cada pago por separado, solo si llega a la base mínima."""
+    regla = _alicuota(alicuota=D("2.5"), acumula=False, base_minima=D("170000"))
+    debajo = calcular(
+        regla, base=D("169999.99"), acumulado_previo=D("500000"), retenido_previo=D("0")
+    )
+    assert debajo.importe == CERO
+    assert "base mínima" in debajo.detalle
+    # No suma lo pagado antes ni descuenta lo retenido antes en el mes.
+    r = calcular(regla, base=D("200000"), acumulado_previo=D("500000"), retenido_previo=D("12500"))
+    assert r.importe == D("5000.00")
+    assert r.detalle.startswith("Base del pago")
+
+
+def test_umbral_mensual() -> None:
+    """Como el SUSS de seguridad: no retiene hasta que el mes supera el umbral; después, todo el
+    pago."""
+    regla = _alicuota(alicuota=D("6"), acumula=False, umbral_mensual=D("80000"))
+    assert (
+        calcular(
+            regla, base=D("50000"), acumulado_previo=D("30000"), retenido_previo=D("0")
+        ).importe
+        == CERO
+    )
+    r = calcular(regla, base=D("50000"), acumulado_previo=D("40000"), retenido_previo=D("0"))
+    assert r.importe == D("3000.00")
+
+
+def test_armar_regla_umbral() -> None:
+    regla = armar_regla(
+        modo="alicuota",
+        base=BaseCalculo.SIN_IVA,
+        alicuota="2.5",
+        tramos=[],
+        minimo_no_sujeto="0",
+        minimo_retencion="0",
+        tope=None,
+        acumula=False,
+        base_minima="170000",
+        umbral_mensual="",
+    )
+    assert not regla.acumula
+    assert regla.base_minima == D("170000")
+    assert regla.umbral_mensual == 0
+    with pytest.raises(TesoreriaInvalida):
+        armar_regla(
+            modo="alicuota",
+            base=BaseCalculo.TOTAL,
+            alicuota="1",
+            tramos=[],
+            minimo_no_sujeto="0",
+            minimo_retencion="0",
+            tope=None,
+            base_minima="-5",
+        )

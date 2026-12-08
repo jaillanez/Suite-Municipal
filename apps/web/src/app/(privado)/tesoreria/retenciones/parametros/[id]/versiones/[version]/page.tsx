@@ -140,6 +140,9 @@ export default async function ReglasVersion({ params }: { params: Promise<{ id: 
                   <th scope="col" className="px-3 py-2">
                     Sobre
                   </th>
+                  <th scope="col" className="px-3 py-2">
+                    Cuenta
+                  </th>
                   {editable && (
                     <th scope="col" className="px-3 py-2">
                       <span className="sr-only">Acciones</span>
@@ -166,6 +169,21 @@ export default async function ReglasVersion({ params }: { params: Promise<{ id: 
                       </td>
                       <td className="px-3 py-2 text-right whitespace-nowrap">{r.tope ? pesos(r.tope) : 'sin tope'}</td>
                       <td className="px-3 py-2">{r.base_etiqueta}</td>
+                      <td className="px-3 py-2">
+                        {noRetiene ? (
+                          '—'
+                        ) : (
+                          <>
+                            {r.acumula ? 'Acumula el mes' : 'Pago por pago'}
+                            {Number(r.base_minima) > 0 && (
+                              <span className="block text-suave">si el pago llega a {pesos(r.base_minima)}</span>
+                            )}
+                            {Number(r.umbral_mensual) > 0 && (
+                              <span className="block text-suave">si el mes supera {pesos(r.umbral_mensual)}</span>
+                            )}
+                          </>
+                        )}
+                      </td>
                       {editable && (
                         <td className="px-3 py-2">
                           <span className="flex flex-wrap gap-2">

@@ -351,6 +351,57 @@ function CamposRegla({ id, tipo, regla }: { id: string; tipo: TipoRetencionApi; 
             <li>Mínimo de retención: si la retención calculada no llega a este importe, no se retiene.</li>
             <li>Tope: la retención máxima en un pago. Vacío = sin tope.</li>
           </ul>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div>
+              <label htmlFor={`${id}-acumula`} className={ETIQUETA}>
+                Se calcula
+              </label>
+              <select
+                id={`${id}-acumula`}
+                name="acumula"
+                defaultValue={regla && !regla.acumula ? 'no' : 'si'}
+                className={CLASE_CAMPO}
+              >
+                <option value="si">Sobre lo pagado en el mes</option>
+                <option value="no">Pago por pago</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor={`${id}-basemin`} className={ETIQUETA}>
+                Base mínima por pago
+              </label>
+              <input
+                id={`${id}-basemin`}
+                name="base_minima"
+                inputMode="decimal"
+                defaultValue={regla ? importeParaCampo(regla.base_minima) : '0'}
+                className={`${CLASE_CAMPO} text-right`}
+              />
+            </div>
+            <div>
+              <label htmlFor={`${id}-umbral`} className={ETIQUETA}>
+                Umbral mensual
+              </label>
+              <input
+                id={`${id}-umbral`}
+                name="umbral_mensual"
+                inputMode="decimal"
+                defaultValue={regla ? importeParaCampo(regla.umbral_mensual) : '0'}
+                className={`${CLASE_CAMPO} text-right`}
+              />
+            </div>
+          </div>
+          <ul className={AYUDA}>
+            <li>
+              Sobre lo pagado en el mes: suma los pagos del mes al proveedor por este concepto y descuenta lo ya retenido
+              (como Ganancias). Pago por pago: cada pago por separado (como Ingresos Brutos de San Juan).
+            </li>
+            <li>Base mínima por pago: si el pago (en la base elegida) no llega a este importe, no se retiene. 0 = sin mínimo.</li>
+            <li>
+              Umbral mensual: no se retiene mientras lo pagado en el mes no lo supere; superado, se retiene sobre todo el
+              pago. 0 = sin umbral.
+            </li>
+          </ul>
         </>
       )}
       <label htmlFor={`${id}-base`} className={ETIQUETA}>

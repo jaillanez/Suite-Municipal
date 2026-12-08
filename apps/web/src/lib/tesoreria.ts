@@ -100,6 +100,12 @@ export interface ReglaRetencionApi {
   minimo_retencion: string;
   /** Retención máxima por pago. */
   tope: string | null;
+  /** true: sobre lo pagado en el mes (Ganancias); false: pago por pago (Ingresos Brutos San Juan). */
+  acumula: boolean;
+  /** Por pago: si la base del pago no la alcanza, no se retiene. */
+  base_minima: string;
+  /** Si lo pagado en el mes no lo supera, no se retiene. */
+  umbral_mensual: string;
 }
 
 /** Una retención en un período (versión por vigencia), con sus reglas. */
@@ -499,6 +505,9 @@ export const CAMPOS_HISTORIAL: Record<string, string> = {
   minimo_no_sujeto: 'Monto no sujeto mensual',
   minimo_retencion: 'Mínimo de retención',
   tope: 'Tope por pago',
+  acumula: 'Acumula el mes',
+  base_minima: 'Base mínima por pago',
+  umbral_mensual: 'Umbral mensual',
   modo: 'Cálculo',
   tramos: 'Tramos',
   codigo: 'Código',

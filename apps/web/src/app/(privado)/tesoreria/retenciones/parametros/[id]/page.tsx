@@ -76,12 +76,13 @@ function valor(campo: string, v: string | null, nombres: Record<string, string>)
   if (v === null || v === '') return campo === 'hasta' ? 'sin fin' : '—';
   if (campo === 'desde' || campo === 'hasta') return fechaCalendario(v);
   if (campo === 'alicuota') return porcentaje(v);
-  if (['minimo_mensual', 'minimo_no_sujeto', 'minimo_retencion', 'tope'].includes(campo)) return pesos(v);
+  if (['minimo_mensual', 'minimo_no_sujeto', 'minimo_retencion', 'tope', 'base_minima', 'umbral_mensual'].includes(campo))
+    return pesos(v);
   if (campo === 'porcentaje') return porcentaje(v);
   if (campo === 'modo') return MODOS.find((m) => m.valor === v)?.etiqueta ?? v;
   if (campo === 'concepto_id' || campo === 'condicion_id') return nombres[v] ?? v;
   if (campo === 'base') return ETIQUETA_BASE[v] ?? v;
-  if (campo === 'activa' || campo === 'activo') return v === 'True' ? 'sí' : 'no';
+  if (campo === 'activa' || campo === 'activo' || campo === 'acumula') return v === 'True' ? 'sí' : 'no';
   return v;
 }
 

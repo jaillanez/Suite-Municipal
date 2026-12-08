@@ -104,9 +104,41 @@ def _configuracion_original() -> tuple[str, str]:
 
 def test_circuito_orden_de_pago_a_recibo(cliente: TestClient) -> None:  # noqa: F811
     original = _configuracion_original()
+    # Las retenciones reales (las carga la migración 0022) se apagan durante la prueba para que
+    # las cuentas dependan solo de las «PRUEBA-…»; al terminar vuelven a quedar activas.
+    activas = [
+        f[0]
+        for f in _sql(
+            [
+                (
+                    "SELECT id FROM tesoreria.tipo_retencion "
+                    "WHERE activa AND nombre NOT LIKE 'PRUEBA-%'",
+                    {},
+                )
+            ]
+        )[0]
+    ]
     try:
+        for id_tipo in activas:
+            _sql(
+                [
+                    (
+                        "UPDATE tesoreria.tipo_retencion SET activa = false WHERE id = :i",
+                        {"i": id_tipo},
+                    )
+                ]
+            )
         _circuito(cliente)
     finally:
+        for id_tipo in activas:
+            _sql(
+                [
+                    (
+                        "UPDATE tesoreria.tipo_retencion SET activa = true WHERE id = :i",
+                        {"i": id_tipo},
+                    )
+                ]
+            )
         _sql(
             [
                 (

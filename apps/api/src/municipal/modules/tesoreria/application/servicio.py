@@ -447,6 +447,9 @@ def regla_de(fila: ReglaRetencionModel, tramos: list[TramoRetencionModel]) -> Re
         minimo_no_sujeto=fila.minimo_no_sujeto,
         minimo_retencion=fila.minimo_retencion,
         tope=fila.tope,
+        acumula=fila.acumula,
+        base_minima=fila.base_minima,
+        umbral_mensual=fila.umbral_mensual,
     )
 
 
@@ -1270,6 +1273,9 @@ async def registrar_pago(
                 minimo_mensual=regla.minimo_no_sujeto,
                 minimo_retencion=regla.minimo_retencion,
                 tope=regla.tope,
+                acumula=regla.acumula,
+                base_minima=regla.base_minima,
+                umbral_mensual=regla.umbral_mensual,
                 exclusion=r.exclusion,
                 detalle=r.detalle
                 + (
