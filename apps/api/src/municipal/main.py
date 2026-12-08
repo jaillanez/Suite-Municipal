@@ -17,6 +17,7 @@ from municipal.modules.bancos.api.rutas import router as bancos_router
 from municipal.modules.caja.api.rutas import router as caja_router
 from municipal.modules.compras.api.rutas import router as compras_router
 from municipal.modules.configuracion.api.rutas import router_publico as publico_router
+from municipal.modules.contabilidad.api.diario import router as diario_router
 from municipal.modules.contabilidad.api.rutas import router as contabilidad_router
 from municipal.modules.expedientes.api.rutas import config_router as expedientes_config_router
 from municipal.modules.expedientes.api.rutas import router as expedientes_router
@@ -72,6 +73,7 @@ def crear_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(inscripcion_router)
     app.include_router(proveedores_publico)
     app.include_router(contabilidad_router)
+    app.include_router(diario_router)
     app.include_router(presupuesto_router)
     app.include_router(expedientes_router)
     app.include_router(expedientes_config_router)

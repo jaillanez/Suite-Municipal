@@ -1,6 +1,6 @@
 # Estado de lo implementado
 
-Actualizado: 01/12/2026 (registro de proveedores, contabilidad, presupuesto, expedientes y compras: 02/12/2026; autorización del gasto, recepción y compromiso: 03/12/2026; orden de pago y tesorería: 04/12/2026; extractos reales del Banco San Juan, libro banco anterior y asientos con partidas: 04/12/2026; extractos del BBVA, Santander y Banco Nación: 07/12/2026; numeración automática de expedientes: 07/12/2026).
+Actualizado: 01/12/2026 (registro de proveedores, contabilidad, presupuesto, expedientes y compras: 02/12/2026; autorización del gasto, recepción y compromiso: 03/12/2026; orden de pago y tesorería: 04/12/2026; extractos reales del Banco San Juan, libro banco anterior y asientos con partidas: 04/12/2026; extractos del BBVA, Santander y Banco Nación: 07/12/2026; numeración automática de expedientes: 07/12/2026; libro diario, mayor y balance de sumas y saldos: 08/12/2026).
 
 | Pieza | Estado |
 | --- | --- |
@@ -34,7 +34,11 @@ Actualizado: 01/12/2026 (registro de proveedores, contabilidad, presupuesto, exp
 | Contabilidad: cuentas patrimoniales para asientos (árbol, imputables, importación CSV) | Implementado y probado; vacío (no existen en suite-tarjeta), se usa con los asientos |
 | Partidas de recursos | Cargadas las 34 de último nivel de la planilla «ejecutado al 27/11» (solo código y nombre, sin importes; migración 0017) |
 | Clasificadores económico, por finalidad y función, y por fuente de financiamiento | No están en suite-tarjeta; pendiente de definir con Hacienda |
-| Asientos, libro diario y mayor | Pendiente (siguiente parte de contabilidad) |
+| Libro diario: asientos por partida doble a mano (cuentas patrimoniales o partidas), número correlativo por ejercicio, anulación con contraasiento; no se modifican ni se borran (también en la base) | Implementado y probado contra PostgreSQL y de punta a punta |
+| Libro diario: pasar los asientos propuestos del libro banco (cobros, pagos con retenciones, débitos, créditos, transferencias) con la fecha del movimiento, una sola vez; aviso si Tesorería anula un movimiento ya asentado | Implementado y probado contra PostgreSQL y de punta a punta |
+| Libro mayor por cuenta (saldo anterior y acumulado) y balance de sumas y saldos por período, imprimibles | Implementado y probado contra PostgreSQL y de punta a punta |
+| Libro diario: Contaduría registra y anula; Auditoría, rol contabilidad y administradores consultan | Implementado y probado contra PostgreSQL y de punta a punta |
+| Contabilidad: cierre y apertura de ejercicio, asientos automáticos del presupuesto (preventiva, compromiso, devengado) y de caja | Pendiente |
 | Presupuesto: ejercicio y pauta, responsables por sector, catálogos y sectores de las compartidas | Implementado y probado contra PostgreSQL y de punta a punta |
 | Presupuesto: necesidades de los sectores (cargar, enviar, aprobar con partida, devolver, anular) | Implementado y probado contra PostgreSQL y de punta a punta |
 | Presupuesto: proyección por sector con base histórica 2026 real, pauta o monto propio | Implementado y probado contra PostgreSQL y de punta a punta |
@@ -84,7 +88,7 @@ Actualizado: 01/12/2026 (registro de proveedores, contabilidad, presupuesto, exp
 | Conciliación: resumen de cuenta en PDF del BBVA («Resumen Institucional»; el año sale del período de la conciliación; controla cada saldo, la cuenta, el cierre y los saldos de la conciliación) | Implementado y probado con el resumen real de octubre de 2026 (fuera del repositorio), con copias ficticias contra PostgreSQL |
 | Conciliación: Excel «Últimos movimientos» del Santander (.xlsx; controla la cuenta que dice la planilla) y del Banco Nación (.xls, Excel 97-2003; su columna Saldo es la de antes de cada movimiento) | Implementado y probado con los archivos reales de octubre de 2026 (Santander: 591 renglones; Nación: tres cuentas, cuyos totales coinciden con sus libros), con copias ficticias contra PostgreSQL. La pantalla no se probó de punta a punta en esta etapa |
 | Vínculos contables (Tesorería → Configuración): cuenta patrimonial de cada cuenta bancaria, contrapartida de cada tipo de movimiento y cuenta de cada retención | Implementado y probado contra PostgreSQL y de punta a punta; vacíos hasta que se carguen las cuentas patrimoniales del municipio (no existen en suite-tarjeta) |
-| Conciliación: asientos contables propuestos (uno por movimiento del período; pagos con bruto, neto y retenciones; transferencias entre cuentas una sola vez; avisa qué vínculo falta) | Implementado y probado contra PostgreSQL y de punta a punta. Es una propuesta: no hay libro diario todavía |
+| Conciliación: asientos contables propuestos (uno por movimiento del período; pagos con bruto, neto y retenciones; transferencias entre cuentas una sola vez; avisa qué vínculo falta) | Implementado y probado contra PostgreSQL y de punta a punta. Contaduría los pasa al libro diario; la conciliación muestra el número de asiento |
 | Vínculos contables con partidas de recursos y de gastos (además de cuentas patrimoniales), decidido el 04/12/2026 | Implementado y probado contra PostgreSQL y de punta a punta |
 | Datos personales en los renglones del PDF (nombre y CUIT de quien transfiere) | Se guardan en el concepto del renglón y no van a los logs. Antes de producción: revisar acceso y conservación según la Ley 25.326 |
 | Caja: cobro por transferencia o tarjeta, y vínculo de los conceptos con las partidas de recursos | Pendiente: las transferencias recibidas se cargan en Bancos; no hay datos de recursos todavía |

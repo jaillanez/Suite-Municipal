@@ -60,6 +60,7 @@ def clave_retencion(id_tipo: object) -> str:
 class CuentaContable:
     codigo: str
     nombre: str
+    id: str = ""  # ``cuenta:<uuid>`` o ``partida:<código>``: con esto pasa al libro diario
 
 
 @dataclass(frozen=True, slots=True)

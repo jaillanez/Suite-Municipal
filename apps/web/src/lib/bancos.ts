@@ -339,6 +339,8 @@ export interface AsientoApi {
   debe: string;
   haber: string;
   lineas: LineaAsientoApi[];
+  /** «15/2026» si Contaduría ya lo pasó al libro diario. */
+  en_diario: string | null;
 }
 
 export interface AsientosApi {
