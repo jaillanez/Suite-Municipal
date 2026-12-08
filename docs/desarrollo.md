@@ -274,6 +274,20 @@ una planilla patrimonial CSV (con una fila mala), imprime el QR y abre la págin
 La oficina de consulta mira sin botones para operar. Al terminar borra todo y deja la configuración de
 Flota como estaba.
 
+Y Habilitaciones (necesita Mailpit):
+
+```bash
+node apps/web/e2e/habilitaciones.cjs
+```
+
+Prepara por SQL las oficinas `PRBHC` («PRUEBA-E2E Comercio», con `usuario.prueba`) y `PRBHQ`
+(«PRUEBA-E2E Consulta hab», con `contador.prueba`). El administrador elige las oficinas; Comercio pega
+calles y carga un rubro con requisito; un vecino ficticio pide la habilitación desde `/habilitacion`
+con papeles PDF, recibe el enlace en Mailpit, adjunta lo que le piden; Comercio aprueba, emite la
+provisoria, registra una inspección con observaciones y otra conforme con acta, otorga la definitiva y
+registra un decreto con número 9xxxxx; se abre el certificado con QR y la verificación pública. La
+oficina de consulta mira sin botones. Al terminar borra todo y deja la configuración como estaba.
+
 `recorrido.cjs` recorre en un navegador real: página pública, protección del área privada, mostrar/ocultar
 contraseña, ingreso de cada usuario de prueba, edición de la configuración (administrador), modo
 lectura (usuario), pantalla "Sin acceso", salida, y la recuperación de contraseña completa leyendo
@@ -308,6 +322,8 @@ Todas llevan el prefijo `MUNICIPAL_`. Ver `apps/api/.env.example`.
 | `MUNICIPAL_PROVEEDORES_ARCHIVO_MAX_MB` | Tamaño máximo de cada papel adjunto (5) |
 | `MUNICIPAL_FLOTA_FOTO_MAX_MB` | Tamaño máximo de cada foto o documento de Flota (10) |
 | `MUNICIPAL_FLOTA_QR_BASE_URL` | Dirección que llevan los QR del parabrisas. Vacía: `MUNICIPAL_WEB_URL` + `/f`. Una vez impresos, no cambiarla |
+| `MUNICIPAL_HABILITACIONES_ENLACE_DIAS` | Vigencia del enlace de seguimiento de la solicitud de habilitación (180) |
+| `MUNICIPAL_HABILITACIONES_ARCHIVO_MAX_MB` | Tamaño máximo de cada papel o acta de Habilitaciones (8) |
 | `MUNICIPAL_EXPEDIENTES_ARCHIVO_MAX_MB` | Tamaño máximo de cada archivo de una actuación (10). Hasta 10 archivos y 30 MB por actuación |
 
 ## Migraciones

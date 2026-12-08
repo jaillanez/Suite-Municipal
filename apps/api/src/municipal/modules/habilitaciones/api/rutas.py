@@ -35,7 +35,6 @@ from municipal.modules.habilitaciones.domain.reglas import (
     ETIQUETA_HABILITACION,
     ETIQUETA_SOLICITUD,
     REQUIEREN_MOTIVO,
-    DatoInvalido,
     DatosSolicitud,
     EstadoSolicitud,
     HabilitacionInvalida,
@@ -86,8 +85,6 @@ async def _hacer[T](coro: Awaitable[T]) -> T:
         raise HTTPException(403, str(exc)) from exc
     except Repetido as exc:
         raise HTTPException(409, str(exc)) from exc
-    except DatoInvalido as exc:
-        raise HTTPException(422, {"campo": exc.campo, "mensaje": str(exc)}) from exc
     except HabilitacionInvalida as exc:
         raise HTTPException(422, str(exc)) from exc
 
