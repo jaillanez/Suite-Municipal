@@ -44,7 +44,7 @@ Actualizado: 01/12/2026 (registro de proveedores, contabilidad, presupuesto, exp
 | Presupuesto: proyección por sector con base histórica 2026 real, pauta o monto propio | Implementado y probado contra PostgreSQL y de punta a punta |
 | Presupuesto: consolidado, cierre con versión guardada y reapertura con motivo | Implementado y probado contra PostgreSQL y de punta a punta |
 | Presupuesto: aprobación en dos niveles (secretario), tijera, simulación, ingresos, seguimiento, exportar | Pendiente (existen en suite-tarjeta) |
-| Expedientes: carátula con número automático correlativo por año (desde 1 cada 1 de enero, seguro con varios usuarios a la vez); expedientes anteriores con su número; oficinas e integrantes por correo | Implementado y probado contra PostgreSQL y de punta a punta |
+| Expedientes: carátula con número automático correlativo por año (desde 1 cada 1 de enero, seguro con varios usuarios a la vez); expedientes anteriores con su número; letra automática según la oficina iniciadora (de entrada, el código de la oficina; editable); oficinas e integrantes por correo; registro desde el celular con dictado del asunto | Implementado y probado contra PostgreSQL y de punta a punta |
 | Expedientes: actuaciones foliadas con adjuntos PDF/JPG/PNG (no se modifican ni se borran) | Implementado y probado contra PostgreSQL y de punta a punta |
 | Expedientes: pase, recepción, anulación de pase con motivo, archivo y desarchivo; bandeja y búsqueda | Implementado y probado contra PostgreSQL y de punta a punta |
 | Expedientes: visibilidad por oficina; Mesa de Entradas y administradores consultan todos (el administrador solo lectura) | Implementado y probado contra PostgreSQL y de punta a punta |

@@ -5,6 +5,8 @@ export type EstadoExpediente = 'en_oficina' | 'en_pase' | 'archivado';
 export interface OficinaApi {
   codigo: string;
   nombre: string;
+  /** Letra del número de expediente (sigla de la oficina). null: todavía no se cargó. */
+  letra: string | null;
   activa: boolean;
   actualizado_en: string;
   actualizado_por: string;

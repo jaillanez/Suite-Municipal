@@ -2,7 +2,11 @@
 
 import { useEffect, useRef } from 'react';
 
-/** Ventana modal accesible basada en <dialog>. Escape o «Cancelar» la cierran. */
+/**
+ * Ventana modal accesible basada en <dialog>. Escape o «Cancelar» la cierran.
+ * En pantallas chicas (celular) ocupa toda la pantalla y se desplaza por dentro, para que no se
+ * corte ningún campo ni botón.
+ */
 export function Modal({
   abierto,
   alCerrar,
@@ -28,8 +32,8 @@ export function Modal({
       ref={dialogo}
       onClose={alCerrar}
       aria-labelledby={idTitulo}
-      style={{ width: `min(${ancho}, calc(100% - 2rem))` }}
-      className="m-auto rounded-lg p-0 backdrop:bg-black/30"
+      style={{ '--ancho-modal': ancho } as React.CSSProperties}
+      className="m-auto w-[min(var(--ancho-modal),calc(100%-2rem))] max-w-none max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain rounded-lg p-0 backdrop:bg-black/30 max-sm:h-dvh max-sm:max-h-dvh max-sm:w-full max-sm:rounded-none"
     >
       <div className="p-5">
         <h2 id={idTitulo} className="text-lg font-semibold">

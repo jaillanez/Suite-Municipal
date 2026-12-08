@@ -1,5 +1,6 @@
 'use client';
 
+import { Dictado } from '@/components/Dictado';
 import { CLASE_CAMPO } from '@/components/Modal';
 import type { DetalleExpedienteApi, OficinaApi } from '@/lib/expedientes';
 
@@ -50,6 +51,7 @@ export function AccionesExpediente({ detalle, oficinas, limites }: Props) {
               Texto
             </label>
             <textarea id="a-texto" name="texto" required minLength={3} maxLength={4000} rows={6} className={CLASE_CAMPO} />
+            <Dictado campo="a-texto" etiqueta="el texto" />
             <label htmlFor="a-fojas" className="mt-4 block text-sm font-medium">
               Fojas que ocupa
             </label>
@@ -113,6 +115,7 @@ export function AccionesExpediente({ detalle, oficinas, limites }: Props) {
               placeholder="Por ejemplo: Pasen las presentes actuaciones a Contaduría para su imputación."
               className={CLASE_CAMPO}
             />
+            <Dictado campo="p-texto" etiqueta="la providencia" />
             <label htmlFor="p-fojas" className="mt-4 block text-sm font-medium">
               Fojas que ocupa
             </label>

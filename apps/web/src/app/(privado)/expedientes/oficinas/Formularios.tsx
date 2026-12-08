@@ -28,6 +28,7 @@ export function NuevaOficina() {
         Nombre
       </label>
       <input id="o-nombre" name="nombre" required minLength={3} maxLength={120} className={CLASE_CAMPO} />
+      <CampoLetraOficina id="o-letra" />
     </Accion>
   );
 }
@@ -62,7 +63,32 @@ export function EditarOficina({ oficina }: { oficina: OficinaApi }) {
         <option value="si">Activa</option>
         <option value="no">Inactiva (no recibe pases ni carátulas)</option>
       </select>
+      <CampoLetraOficina id={`${id}-letra`} valor={oficina.letra} />
     </Accion>
+  );
+}
+
+/** Letra del número de expediente: la carátula con número automático la toma de la oficina. */
+function CampoLetraOficina({ id, valor }: { id: string; valor?: string | null }) {
+  return (
+    <>
+      <label htmlFor={id} className="mt-4 block text-sm font-medium">
+        Letra del expediente <span className="font-normal text-suave">(opcional)</span>
+      </label>
+      <input
+        id={id}
+        name="letra"
+        maxLength={6}
+        pattern="[A-Za-zÑñ]{1,6}"
+        defaultValue={valor ?? ''}
+        aria-describedby={`${id}-ayuda`}
+        className={`${CLASE_CAMPO} max-w-32 uppercase`}
+      />
+      <p id={`${id}-ayuda`} className="mt-1 text-xs text-suave">
+        De 1 a 6 letras (por ejemplo, CONT o la «D» de 8192-D-2026). Los expedientes que inicia esta oficina salen con
+        esta letra. Si la dejás vacía, se usa el código de la oficina. Cambiarla no cambia los ya registrados.
+      </p>
+    </>
   );
 }
 

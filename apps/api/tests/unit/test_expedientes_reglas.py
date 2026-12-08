@@ -20,6 +20,7 @@ from municipal.modules.expedientes.domain.reglas import (
     validar_destino,
     validar_fojas,
     validar_integrante,
+    validar_letra_oficina,
     validar_oficina,
     validar_proximo,
 )
@@ -53,7 +54,7 @@ def test_caratula_valida_normaliza() -> None:
     [
         {"numero": 0},
         {"letra": "D1"},
-        {"letra": "ABCD"},
+        {"letra": "ABCDEFG"},
         {"anio": 1999},
         {"anio": 2027, "fecha": date(2027, 1, 2)},
         {"fecha": date(2026, 12, 3)},
@@ -127,6 +128,15 @@ def test_oficina_e_integrante() -> None:
     )
     with pytest.raises(ExpedienteInvalido):
         validar_integrante("sin-arroba", "Ana Prueba")
+    assert validar_letra_oficina(" d ") == "D"
+    assert validar_letra_oficina("") is None
+    assert validar_letra_oficina(None) is None
+    assert validar_letra_oficina("", "sgob") == "SGOB"
+    assert validar_letra_oficina(" ", "OF1") is None
+    assert validar_letra_oficina("cont") == "CONT"
+    for mala in ("D1", "ABCDEFG", "D-"):
+        with pytest.raises(ExpedienteInvalido):
+            validar_letra_oficina(mala)
 
 
 def test_adjunto_por_contenido() -> None:

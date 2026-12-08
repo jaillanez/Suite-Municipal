@@ -106,11 +106,17 @@ export function Accion({
               {estado.mensaje}
             </p>
           )}
-          <div className="mt-5 flex justify-end gap-2">
-            <button type="button" onClick={() => setAbierto(false)} className={CLASE_BOTON_SECUNDARIO}>
+          {/* Los botones quedan fijos abajo mientras se desplaza el formulario: en el celular siempre
+              están a mano, aunque el teclado tape parte de la pantalla. */}
+          <div className="sticky bottom-0 -mx-5 -mb-5 mt-5 flex justify-end gap-2 bg-white px-5 pt-3 pb-5 max-sm:border-t max-sm:border-borde">
+            <button
+              type="button"
+              onClick={() => setAbierto(false)}
+              className={`${CLASE_BOTON_SECUNDARIO} max-sm:flex-1 max-sm:py-3`}
+            >
               Cancelar
             </button>
-            <button type="submit" disabled={enviando} className={CLASE_BOTON_PRINCIPAL}>
+            <button type="submit" disabled={enviando} className={`${CLASE_BOTON_PRINCIPAL} max-sm:flex-1 max-sm:py-3`}>
               {enviando ? 'Procesando…' : (textoConfirmar ?? texto)}
             </button>
           </div>

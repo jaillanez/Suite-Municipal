@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 
+import { Dictado } from '@/components/Dictado';
 import { CLASE_CAMPO } from '@/components/Modal';
 import type { OficinaApi } from '@/lib/expedientes';
 
@@ -10,7 +11,8 @@ import { caratular } from './acciones';
 
 /**
  * Mesa de Entradas registra la carátula. El número lo da el sistema (correlativo por año, desde 1
- * cada 1 de enero). Un expediente que ya viene del sistema anterior se registra con su número.
+ * cada 1 de enero) y la letra es la de la oficina iniciadora, si ya tiene una cargada. Un
+ * expediente que ya viene del sistema anterior se registra con su número y su letra.
  */
 export function Caratular({
   oficinas,
@@ -22,7 +24,10 @@ export function Caratular({
   proximo: number | null;
 }) {
   const [anterior, setAnterior] = useState(false);
+  const [iniciadora, setIniciadora] = useState('');
   const anio = hoy.slice(0, 4);
+  const activas = oficinas.filter((o) => o.activa);
+  const letraOficina = activas.find((o) => o.codigo === iniciadora)?.letra ?? null;
   return (
     <Accion
       accion={caratular}
@@ -83,11 +88,25 @@ export function Caratular({
                 {proximo !== null ? `Automático (próximo: n.º ${proximo}/${anio})` : `Automático (${anio})`}
               </p>
             </div>
-            <CampoLetra />
+            {letraOficina ? (
+              <div>
+                <p className="block text-xs text-suave">Letra</p>
+                <p id="c-letra-auto" className="mt-1 rounded-md border border-borde bg-fondo px-3 py-2 text-sm">
+                  {letraOficina}
+                </p>
+              </div>
+            ) : (
+              <CampoLetra />
+            )}
           </div>
         )}
         {!anterior && (
           <p className="mt-1 text-xs text-suave">
+            {iniciadora === ''
+              ? 'La letra sale de la oficina iniciadora que elijas abajo. '
+              : letraOficina
+                ? 'La letra es la de la oficina iniciadora. '
+                : 'Esta oficina todavía no tiene letra cargada: escribila (Mesa de Entradas la puede cargar en «Oficinas e integrantes»). '}
             Si otra persona registra un expediente al mismo tiempo, puede tocarte el número siguiente. El número final se
             muestra al registrar.
           </p>
@@ -105,23 +124,29 @@ export function Caratular({
       <label htmlFor="c-iniciador" className="mt-4 block text-sm font-medium">
         Oficina iniciadora
       </label>
-      <select id="c-iniciador" name="oficina_iniciadora" required defaultValue="" className={CLASE_CAMPO}>
+      <select
+        id="c-iniciador"
+        name="oficina_iniciadora"
+        required
+        value={iniciadora}
+        onChange={(e) => setIniciadora(e.target.value)}
+        className={CLASE_CAMPO}
+      >
         <option value="" disabled>
           Elegí una oficina
         </option>
-        {oficinas
-          .filter((o) => o.activa)
-          .map((o) => (
-            <option key={o.codigo} value={o.codigo}>
-              {o.nombre}
-            </option>
-          ))}
+        {activas.map((o) => (
+          <option key={o.codigo} value={o.codigo}>
+            {o.nombre}
+          </option>
+        ))}
       </select>
       <p className="mt-1 text-xs text-suave">El expediente queda en esta oficina para que agregue el pedido.</p>
       <label htmlFor="c-asunto" className="mt-4 block text-sm font-medium">
         Asunto
       </label>
       <textarea id="c-asunto" name="asunto" required minLength={5} maxLength={500} rows={3} className={CLASE_CAMPO} />
+      <Dictado campo="c-asunto" etiqueta="el asunto" />
       {anterior && (
         <>
           <label htmlFor="c-fojas" className="mt-4 block text-sm font-medium">
@@ -156,8 +181,8 @@ function CampoLetra() {
         id="c-letra"
         name="letra"
         required
-        maxLength={3}
-        pattern="[A-Za-zÑñ]{1,3}"
+        maxLength={6}
+        pattern="[A-Za-zÑñ]{1,6}"
         className={`${CLASE_CAMPO} uppercase`}
       />
     </div>

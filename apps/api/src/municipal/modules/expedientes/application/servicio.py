@@ -47,6 +47,7 @@ from municipal.modules.expedientes.domain.reglas import (
     validar_destino,
     validar_fojas,
     validar_integrante,
+    validar_letra_oficina,
     validar_oficina,
     validar_proximo,
 )
@@ -208,10 +209,11 @@ async def _nombre_oficina_ocupado(session: AsyncSession, nombre: str, excepto: s
 
 
 async def crear_oficina(
-    session: AsyncSession, alcance: Alcance, codigo: str, nombre: str
+    session: AsyncSession, alcance: Alcance, codigo: str, nombre: str, letra: str | None = None
 ) -> OficinaModel:
     _exigir_gestiona(alcance)
     cod, nom = validar_oficina(codigo, nombre)
+    let = validar_letra_oficina(letra, cod)
     if await session.get(OficinaModel, cod) is not None:
         raise Repetido(f"Ya existe una oficina con el código {cod}.")
     if await _nombre_oficina_ocupado(session, nom, None):
@@ -219,22 +221,38 @@ async def crear_oficina(
     fila = OficinaModel(
         codigo=cod,
         nombre=nom,
+        letra=let,
         activa=True,
         actualizado_en=ahora_utc(),
         actualizado_por=_firma(alcance.actor),
     )
     session.add(fila)
-    _evento(session, alcance.actor, "expedientes.oficina.crear", "oficina", cod, {"nombre": nom})
+    _evento(
+        session,
+        alcance.actor,
+        "expedientes.oficina.crear",
+        "oficina",
+        cod,
+        {"nombre": nom, "letra": let},
+    )
     await session.commit()
     return fila
 
 
 async def actualizar_oficina(
-    session: AsyncSession, alcance: Alcance, codigo: str, nombre: str, activa: bool
+    session: AsyncSession,
+    alcance: Alcance,
+    codigo: str,
+    nombre: str,
+    activa: bool,
+    letra: str | None = None,
 ) -> OficinaModel:
+    """Cambiar la letra no toca los expedientes ya registrados: conservan la suya. Sin letra,
+    vuelve a ser el código de la oficina."""
     _exigir_gestiona(alcance)
     fila = await _oficina(session, codigo, para_actualizar=True)
     _, nom = validar_oficina(fila.codigo, nombre)
+    let = validar_letra_oficina(letra, fila.codigo)
     if await _nombre_oficina_ocupado(session, nom, fila.codigo):
         raise Repetido("Ya existe una oficina con ese nombre.")
     if not activa and fila.activa:
@@ -256,8 +274,8 @@ async def actualizar_oficina(
                 "La oficina tiene expedientes en trámite o pases sin recibir: no se puede "
                 "desactivar."
             )
-    anterior = {"nombre": fila.nombre, "activa": fila.activa}
-    fila.nombre, fila.activa = nom, activa
+    anterior = {"nombre": fila.nombre, "letra": fila.letra, "activa": fila.activa}
+    fila.nombre, fila.letra, fila.activa = nom, let, activa
     fila.actualizado_en, fila.actualizado_por = ahora_utc(), _firma(alcance.actor)
     _evento(
         session,
@@ -265,7 +283,7 @@ async def actualizar_oficina(
         "expedientes.oficina.actualizar",
         "oficina",
         fila.codigo,
-        {"antes": anterior, "despues": {"nombre": nom, "activa": activa}},
+        {"antes": anterior, "despues": {"nombre": nom, "letra": let, "activa": activa}},
     )
     await session.commit()
     return fila
@@ -433,14 +451,22 @@ async def caratular(
     oficina_iniciadora: str,
     hoy: date,
 ) -> ExpedienteModel:
-    """Sin número: lo da el sistema (año y fecha de hoy en Argentina). Con número: expediente que
-    ya viene del sistema anterior, con su número, año, fecha y fojas en papel."""
+    """Sin número: lo da el sistema (año y fecha de hoy en Argentina) y la letra es la de la
+    oficina iniciadora (si la oficina todavía no tiene letra, se usa la escrita). Con número:
+    expediente que ya viene del sistema anterior, con su número, letra, año, fecha y fojas."""
     _exigir_gestiona(alcance)
     automatico = numero is None
     if automatico:
         anio, fecha = hoy.year, hoy
     if anio is None or fecha is None:
         raise ExpedienteInvalido("Escribí el año y la fecha de la carátula.")
+    of = await session.get(OficinaModel, oficina_iniciadora)
+    if of is None or not of.activa:
+        raise ExpedienteInvalido("Elegí la oficina iniciadora.")
+    # Número automático: la letra es la de la oficina iniciadora, si ya está cargada. Un
+    # expediente anterior conserva la letra que traía.
+    if automatico and of.letra:
+        letra = of.letra
     c = validar_caratula(
         numero=numero if numero is not None else 1,  # el número real se asigna más abajo
         letra=letra,
@@ -450,9 +476,6 @@ async def caratular(
         fojas_iniciales=fojas_iniciales,
         hoy=hoy,
     )
-    of = await session.get(OficinaModel, oficina_iniciadora)
-    if of is None or not of.activa:
-        raise ExpedienteInvalido("Elegí la oficina iniciadora.")
     # Con el contador del año tomado, ningún otro registro del mismo año avanza hasta el commit:
     # así el número automático no choca con otro automático ni con uno cargado a mano.
     contador = await _bloquear_numerador(session, c.anio)
