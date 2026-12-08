@@ -217,6 +217,9 @@ class ReglaOut(BaseModel):
     minimo_no_sujeto: Decimal
     minimo_retencion: Decimal
     tope: Decimal | None
+    acumula: bool
+    base_minima: Decimal
+    umbral_mensual: Decimal
 
 
 class VersionOut(BaseModel):
@@ -305,6 +308,9 @@ class ReglaIn(BaseModel):
     minimo_no_sujeto: str = Field(default="0", max_length=40)
     minimo_retencion: str = Field(default="0", max_length=40)
     tope: str | None = Field(default=None, max_length=40)
+    acumula: bool = True
+    base_minima: str | None = Field(default=None, max_length=40)
+    umbral_mensual: str | None = Field(default=None, max_length=40)
 
     def datos(self) -> ret.DatosRegla:
         return ret.DatosRegla(
@@ -317,6 +323,9 @@ class ReglaIn(BaseModel):
             minimo_no_sujeto=self.minimo_no_sujeto,
             minimo_retencion=self.minimo_retencion,
             tope=self.tope,
+            acumula=self.acumula,
+            base_minima=self.base_minima,
+            umbral_mensual=self.umbral_mensual,
         )
 
 
@@ -337,6 +346,9 @@ def _regla(fila: ReglaRetencionModel, regla: Regla) -> ReglaOut:
         minimo_no_sujeto=regla.minimo_no_sujeto,
         minimo_retencion=regla.minimo_retencion,
         tope=regla.tope,
+        acumula=regla.acumula,
+        base_minima=regla.base_minima,
+        umbral_mensual=regla.umbral_mensual,
     )
 
 
