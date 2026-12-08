@@ -107,6 +107,7 @@ function limpiar() {
   sql(`DELETE FROM gasto.preventiva WHERE pedido_id IN (${ped})`);
   sql(`DELETE FROM gasto.afectado_previo WHERE partida_codigo = '${PARTIDA}'`);
   if (previo) {
+    for (const id of previo.retenciones) sql(`UPDATE tesoreria.tipo_retencion SET activa = true WHERE id = '${id}'`);
     sql(`UPDATE gasto.configuracion SET ${previo.gasto} WHERE id = 1`);
     sql(`UPDATE compras.configuracion SET oficina_compras = '${previo.compras}' WHERE id = 1`);
     sql(`UPDATE tesoreria.configuracion SET ${previo.tesoreria} WHERE id = 1`);
@@ -166,7 +167,13 @@ function preparar() {
       .split('\n')
       .filter(Boolean),
     pedidos: sql(`SELECT ultimo FROM compras.numerador WHERE anio = ${ANIO}`),
+    // Retenciones reales activas (Ingresos Brutos, Ganancias, SUSS): se apagan durante la prueba
+    // para que las cuentas dependan solo de las PRUEBA-E2E, y se vuelven a prender al limpiar.
+    retenciones: sql("SELECT id FROM tesoreria.tipo_retencion WHERE activa AND nombre NOT LIKE 'PRUEBA-E2E%'")
+      .split('\n')
+      .filter(Boolean),
   };
+  for (const id of previo.retenciones) sql(`UPDATE tesoreria.tipo_retencion SET activa = false WHERE id = '${id}'`);
   const oficinas = Object.values(OF)
     .map(([c, n]) => `('${c}', '${n}', true, now(), 'PRUEBA-E2E')`)
     .join(', ');

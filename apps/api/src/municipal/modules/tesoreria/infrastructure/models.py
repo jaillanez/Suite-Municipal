@@ -147,6 +147,9 @@ class ReglaRetencionModel(Base):
     minimo_no_sujeto: Mapped[Decimal] = mapped_column(Importe)
     minimo_retencion: Mapped[Decimal] = mapped_column(Importe)
     tope: Mapped[Decimal | None] = mapped_column(Importe)
+    acumula: Mapped[bool] = mapped_column(Boolean)  # False: pago por pago
+    base_minima: Mapped[Decimal] = mapped_column(Importe)  # por pago
+    umbral_mensual: Mapped[Decimal] = mapped_column(Importe)
     base: Mapped[str] = mapped_column(String(12))  # BaseCalculo
     actualizado_por: Mapped[str] = mapped_column(String(120))
     actualizado_en: Mapped[datetime] = mapped_column(TS)
@@ -329,6 +332,9 @@ class RetencionModel(Base):
     minimo_mensual: Mapped[Decimal] = mapped_column(Importe)  # monto no sujeto
     minimo_retencion: Mapped[Decimal] = mapped_column(Importe)
     tope: Mapped[Decimal | None] = mapped_column(Importe)
+    acumula: Mapped[bool] = mapped_column(Boolean)
+    base_minima: Mapped[Decimal] = mapped_column(Importe)
+    umbral_mensual: Mapped[Decimal] = mapped_column(Importe)
     exclusion: Mapped[Decimal] = mapped_column(Alicuota)  # porcentaje del certificado
     detalle: Mapped[str] = mapped_column(Text)  # la cuenta, en palabras
     base: Mapped[Decimal] = mapped_column(Importe)

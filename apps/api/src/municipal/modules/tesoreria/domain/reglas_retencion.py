@@ -19,6 +19,12 @@ concepto (en la misma base: total, sin IVA o solo el IVA):
 6. si no llega al importe mínimo de retención, es cero;
 7. nunca menos de cero ni más que la base del pago.
 
+Algunas normas no acumulan el mes: Ingresos Brutos de San Juan (Res. 1460-DGR-2002) retiene sobre
+cada pago, y solo si el pago llega a una **base mínima por pago**. Para esas, la regla dice «no
+acumula»: el sujeto es la base de este pago (menos el no sujeto, si hubiera) y no se descuenta lo
+retenido antes. Otras (SUSS, investigación y seguridad) retienen solo si lo pagado en el mes supera
+un **umbral mensual**; superado, se retiene sobre todo el pago.
+
 Este módulo no importa SQLAlchemy ni FastAPI.
 """
 
@@ -142,6 +148,9 @@ class Regla:
     minimo_no_sujeto: Decimal = _CERO  # mensual
     minimo_retencion: Decimal = _CERO  # si la retención no lo alcanza, no se retiene
     tope: Decimal | None = None  # retención máxima por pago
+    acumula: bool = True  # False: se calcula pago por pago
+    base_minima: Decimal = _CERO  # por pago: si la base no la alcanza, no se retiene
+    umbral_mensual: Decimal = _CERO  # si lo pagado en el mes no lo supera, no se retiene
 
 
 def armar_regla(
@@ -153,6 +162,9 @@ def armar_regla(
     minimo_no_sujeto: str,
     minimo_retencion: str,
     tope: str | None,
+    acumula: bool = True,
+    base_minima: str | None = None,
+    umbral_mensual: str | None = None,
 ) -> Regla:
     """Valida lo que carga Tesorería. Los tramos llegan como (desde, hasta, fijo, porcentaje)."""
     m = leer_modo(modo)
@@ -182,6 +194,9 @@ def armar_regla(
         minimo_no_sujeto=leer_monto(minimo_no_sujeto or "0", "el monto no sujeto"),
         minimo_retencion=leer_monto(minimo_retencion or "0", "el importe mínimo de retención"),
         tope=leer_monto(tope, "el tope", cero=False) if tope and tope.strip() else None,
+        acumula=acumula,
+        base_minima=leer_monto(base_minima or "0", "la base mínima por pago"),
+        umbral_mensual=leer_monto(umbral_mensual or "0", "el umbral mensual"),
     )
 
 
@@ -218,9 +233,33 @@ def calcular(
             "No se retiene para este concepto y condición.",
         )
     acumulado = acumulado_previo + base
+    if regla.base_minima and base < regla.base_minima:
+        return _sin_retencion(
+            base,
+            acumulado_previo,
+            retenido_previo,
+            exclusion,
+            f"El pago de {formatear_pesos(base)} no llega a la base mínima de "
+            f"{formatear_pesos(regla.base_minima)}: no se retiene.",
+        )
+    if regla.umbral_mensual and acumulado <= regla.umbral_mensual:
+        return _sin_retencion(
+            base,
+            acumulado_previo,
+            retenido_previo,
+            exclusion,
+            f"Lo pagado en el mes ({formatear_pesos(acumulado)}) no supera el umbral de "
+            f"{formatear_pesos(regla.umbral_mensual)}: no se retiene.",
+        )
+    if not regla.acumula:
+        acumulado = base
+        retenido_previo_usado = _CERO
+    else:
+        retenido_previo_usado = retenido_previo
     sujeto = max(_CERO, acumulado - regla.minimo_no_sujeto)
     pasos.append(
-        f"Acumulado del mes {formatear_pesos(acumulado)}"
+        ("Acumulado del mes " if regla.acumula else "Base del pago ")
+        + formatear_pesos(acumulado)
         + (
             f" − no sujeto {formatear_pesos(regla.minimo_no_sujeto)} = {formatear_pesos(sujeto)}"
             if regla.minimo_no_sujeto
@@ -236,9 +275,9 @@ def calcular(
     else:
         impuesto_mes = impuesto_por_escala(regla.tramos, sujeto)
         pasos.append(f"según la escala = {formatear_pesos(_redondear(impuesto_mes))}")
-    monto = _redondear(impuesto_mes) - retenido_previo
-    if retenido_previo:
-        pasos.append(f"− ya retenido en el mes {formatear_pesos(retenido_previo)}")
+    monto = _redondear(impuesto_mes) - retenido_previo_usado
+    if retenido_previo_usado:
+        pasos.append(f"− ya retenido en el mes {formatear_pesos(retenido_previo_usado)}")
     if exclusion > 0 and monto > 0:
         monto = _redondear(monto * (_CIEN - exclusion) / _CIEN)
         pasos.append(f"con certificado de exclusión del {_porcentaje_texto(exclusion)}")
@@ -262,6 +301,18 @@ def calcular(
         exclusion,
         importe(monto),
         "; ".join(pasos) + ".",
+    )
+
+
+def _sin_retencion(
+    base: Decimal,
+    acumulado_previo: Decimal,
+    retenido_previo: Decimal,
+    exclusion: Decimal,
+    detalle: str,
+) -> Resultado:
+    return Resultado(
+        base, acumulado_previo, retenido_previo, _CERO, _CERO, exclusion, _CERO, detalle
     )
 
 

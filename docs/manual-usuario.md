@@ -317,7 +317,18 @@ que las respalda, **desde** una fecha y **hasta** otra (o sin fin). En cada vers
   excede el inicio del tramo) o **no se retiene**;
 - **monto no sujeto mensual**: lo que el proveedor cobra en el mes por ese concepto sin retención;
 - **mínimo de retención**: si la retención calculada no llega, no se retiene;
-- **tope por pago** (opcional) y sobre qué se calcula (total de la factura, sin IVA o solo el IVA).
+- **tope por pago** (opcional) y sobre qué se calcula (total de la factura, sin IVA o solo el IVA);
+- **se calcula sobre lo pagado en el mes** (como Ganancias) o **pago por pago** (como Ingresos
+  Brutos de San Juan);
+- **base mínima por pago** (Ingresos Brutos: si el pago sin IVA no llega a $ 170.000, no se
+  retiene) y **umbral mensual** (SUSS de seguridad: no se retiene hasta que lo pagado en el mes
+  supera $ 80.000).
+
+El sistema ya trae cargadas, con los valores de la normativa y la fuente en las observaciones de
+cada versión: **Ingresos Brutos (DGR San Juan)**, **Ganancias (ARCA)** y **SUSS (ARCA)** (esta
+última apagada: se prende en Configuración si el municipio la practica). Antes de pagar a un
+proveedor conviene cargar su ficha (condición y concepto habitual) en **Proveedores: condición y
+exclusiones**; si no, el pago pide elegirlos.
 
 - Al crear una retención se carga su primera versión. Después, en **Conceptos, versiones y
   reglas**, se agregan los conceptos, las condiciones y las reglas de la versión (botón **N

@@ -313,9 +313,22 @@ Etapas 10 y 11 del circuito, después del compromiso. Código en `modules/tesore
     `DELETE …/reglas/{r}`, `GET /retenciones/proveedores?buscar=`, `PUT
     …/proveedores/{p}/fichas/{tipo}`, `POST|DELETE …/proveedores/{p}/exclusiones`; el cálculo
     acepta `eleccion=retención:concepto:condición`.
-- Pendiente: valores reales (Ganancias según la RG 830 vigente; régimen de retención de Ingresos
-  Brutos de la DGR de San Juan, que no se encontró publicado) y el «pagado» de la ejecución
-  presupuestaria.
+- **Pago por pago, base mínima y umbral** (migración `0021_retenciones_umbral`, 08/12/2026): la
+  regla (y su copia en `retencion`) suma `acumula` (falso = cada pago por separado, sin restar lo
+  retenido antes), `base_minima` por pago (si la base no la alcanza, no se retiene) y
+  `umbral_mensual` (no se retiene mientras lo pagado en el mes no lo supere; superado, se retiene
+  sobre todo el pago).
+- **Valores de la normativa** (migración `0022_retenciones_normativa`, 08/12/2026): carga
+  «Ingresos Brutos (DGR San Juan)» (Res. 1460-DGR-2002 y mod.; pago por pago, sin IVA, base mínima
+  1.700 UT × $ 100 = $ 170.000; local / Convenio Multilateral 1 % / sin constancia el triple /
+  exento), «Ganancias (ARCA)» (RG 830 Anexo VIII con montos RG 5423; conceptos 78, 94, 119, 25, 95,
+  30, 31 y 32; escalas; mínimo $ 240) y «SUSS (ARCA)» (RG 2682, 1556 y 1769; queda **apagada**
+  porque el balance del municipio solo muestra retenciones de IIBB y Ganancias). Las fuentes y lo
+  no verificado quedan en las observaciones de cada versión. No toca retenciones con el mismo
+  nombre; al volver atrás borra solo las que no se usaron. Las pruebas apagan las retenciones
+  reales mientras corren y las vuelven a prender.
+- Pendiente: IVA (solo si ARCA designó al municipio agente), Adicional Lote Hogar (sin norma
+  vigente encontrada) y el «pagado» de la ejecución presupuestaria.
 
 ## Bancos, caja y conciliación bancaria
 

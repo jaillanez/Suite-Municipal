@@ -557,6 +557,9 @@ def _copiar_reglas(
             minimo_no_sujeto=fila.minimo_no_sujeto,
             minimo_retencion=fila.minimo_retencion,
             tope=fila.tope,
+            acumula=fila.acumula,
+            base_minima=fila.base_minima,
+            umbral_mensual=fila.umbral_mensual,
             base=fila.base,
             actualizado_por=firma,
             actualizado_en=ahora,
@@ -727,6 +730,9 @@ class DatosRegla:
     minimo_no_sujeto: str
     minimo_retencion: str
     tope: str | None
+    acumula: bool = True
+    base_minima: str | None = None
+    umbral_mensual: str | None = None
 
 
 def _version_editable(vu: VersionConUso) -> None:
@@ -751,6 +757,9 @@ def _regla_para_evento(fila: ReglaRetencionModel | None, regla: Regla | None) ->
             "minimo_no_sujeto": fila.minimo_no_sujeto,
             "minimo_retencion": fila.minimo_retencion,
             "tope": fila.tope,
+            "acumula": fila.acumula,
+            "base_minima": fila.base_minima,
+            "umbral_mensual": fila.umbral_mensual,
             "tramos": "; ".join(
                 f"{t.desde}-{t.hasta or ''}: {t.fijo} + {t.porcentaje} %" for t in regla.tramos
             )
@@ -791,6 +800,9 @@ async def guardar_regla(
         minimo_no_sujeto=datos.minimo_no_sujeto,
         minimo_retencion=datos.minimo_retencion,
         tope=datos.tope,
+        acumula=datos.acumula,
+        base_minima=datos.base_minima,
+        umbral_mensual=datos.umbral_mensual,
     )
     t, vu = await _version(session, id_tipo, id_version)
     _version_editable(vu)
@@ -828,6 +840,9 @@ async def guardar_regla(
     fila.minimo_no_sujeto = regla.minimo_no_sujeto
     fila.minimo_retencion = regla.minimo_retencion
     fila.tope = regla.tope
+    fila.acumula = regla.acumula
+    fila.base_minima = regla.base_minima
+    fila.umbral_mensual = regla.umbral_mensual
     fila.actualizado_por = firma
     fila.actualizado_en = ahora
     await session.flush()
