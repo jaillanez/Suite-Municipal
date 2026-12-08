@@ -44,32 +44,32 @@ C=(docker compose --env-file .env -f compose.yml)
 
 # 2) Imágenes y servicios base.
 [[ -n "${SIN_PULL:-}" ]] || "${C[@]}" pull
-"${C[@]}" up -d db correo
+"${C[@]}" up -d --remove-orphans m1908-db m1908-correo
 for _ in $(seq 1 30); do
-  [[ "$(docker inspect -f '{{.State.Health.Status}}' "$("${C[@]}" ps -q db)")" == healthy ]] && break
+  [[ "$(docker inspect -f '{{.State.Health.Status}}' "$("${C[@]}" ps -q m1908-db)")" == healthy ]] && break
   sleep 2
 done
 
 # 3) Migraciones con el rol migrador, en un contenedor que se borra al terminar.
-"${C[@]}" run --rm --no-deps api alembic upgrade head
+"${C[@]}" run --rm --no-deps m1908-api alembic upgrade head
 
 # 4) Datos DEMO ficticios (se puede repetir: no duplica nada).
-"${C[@]}" exec -T db psql -v ON_ERROR_STOP=1 -U postgres -d municipal < datos-demo.sql
+"${C[@]}" exec -T m1908-db psql -v ON_ERROR_STOP=1 -U postgres -d municipal < datos-demo.sql
 
 # 5) Login, API y portal.
-"${C[@]}" up -d
+"${C[@]}" up -d --remove-orphans
 echo "Esperando que todo quede sano..."
 for _ in $(seq 1 90); do
-  web="$(docker inspect -f '{{.State.Health.Status}}' "$("${C[@]}" ps -q web)" 2>/dev/null || true)"
+  web="$(docker inspect -f '{{.State.Health.Status}}' "$("${C[@]}" ps -q m1908-portal)" 2>/dev/null || true)"
   [[ "$web" == healthy ]] && break
   sleep 5
 done
 # Keycloak puede decir "listo" mientras todavía importa el realm: esperar a que lo publique.
 for _ in $(seq 1 60); do
-  "${C[@]}" exec -T keycloak bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf "GET /kc/realms/rivadavia/.well-known/openid-configuration HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" >&3 && head -1 <&3' 2>/dev/null | grep -q " 200" && { kc=ok; break; }
+  "${C[@]}" exec -T m1908-identidad bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf "GET /kc/realms/rivadavia/.well-known/openid-configuration HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" >&3 && head -1 <&3' 2>/dev/null | grep -q " 200" && { kc=ok; break; }
   sleep 5
 done
 "${C[@]}" ps
-[[ "${kc:-}" == ok ]] || { echo "Keycloak no publicó el realm: revisar '${C[*]} logs keycloak'"; exit 1; }
-[[ "$web" == healthy ]] || { echo "El portal no quedó sano: revisar '${C[*]} logs web api keycloak'"; exit 1; }
+[[ "${kc:-}" == ok ]] || { echo "Keycloak no publicó el realm: revisar '${C[*]} logs m1908-identidad'"; exit 1; }
+[[ "$web" == healthy ]] || { echo "El portal no quedó sano: revisar '${C[*]} logs m1908-portal m1908-api m1908-identidad'"; exit 1; }
 echo "Listo. Falta (una sola vez) agregar el sitio en Caddy: bash caddy-sitio.sh agregar"

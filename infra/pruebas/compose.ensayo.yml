@@ -2,7 +2,7 @@
 # Hace que el portal y la API lleguen al Caddy de ensayo (con certificado propio) en vez de
 # salir a Internet por la dirección pública.
 services:
-  web:
+  m1908-portal:
     extra_hosts: ["pruebas-1908.69.10.53.235.nip.io:172.30.0.10"]
     environment:
       NODE_EXTRA_CA_CERTS: /ensayo/ca.crt

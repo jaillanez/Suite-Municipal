@@ -8,14 +8,15 @@
 # - Ningún puerto publicado: entra solo por el Caddy de tarjeta, por el sitio
 #   pruebas-1908.69.10.53.235.nip.io (ver caddy-sitio.txt).
 # - Solo tres contenedores (portal, identidad y correo) se conectan a la red de tarjeta para
-#   que Caddy los alcance, con nombres que no chocan con los de tarjeta (m1908-*).
+#   que Caddy los alcance. TODOS los servicios se llaman m1908-*: en la red de tarjeta ya
+#   existen "db", "web", "api", etc., y un nombre genérico haría que 1908 le hable a tarjeta.
 #   La base y la API quedan solo en la red interna de 1908.
 # - Límites de memoria en todos los contenedores.
 
 name: municipal-pruebas
 
 services:
-  db:
+  m1908-db:
     image: postgres:18.6
     environment:
       POSTGRES_USER: postgres
@@ -38,7 +39,7 @@ services:
     restart: unless-stopped
     mem_limit: 512m
 
-  correo:
+  m1908-correo:
     # Correo SIMULADO: captura todo, no entrega nada afuera. Bandeja en /correo/ con clave.
     image: axllent/mailpit:v1.29.1
     environment:
@@ -48,17 +49,16 @@ services:
       TZ: America/Argentina/San_Juan
     networks:
       interna: {}
-      borde:
-        aliases: [m1908-correo]
+      borde: {}
     restart: unless-stopped
     mem_limit: 96m
 
-  keycloak:
+  m1908-identidad:
     image: keycloak/keycloak:26.8.2
     command: ["start", "--import-realm"]
     environment:
       KC_DB: postgres
-      KC_DB_URL: jdbc:postgresql://db:5432/keycloak
+      KC_DB_URL: jdbc:postgresql://m1908-db:5432/keycloak
       KC_DB_USERNAME: keycloak
       KC_DB_PASSWORD: ${PRUEBAS_KC_DB_PASSWORD:?Falta PRUEBAS_KC_DB_PASSWORD}
       KC_HTTP_ENABLED: "true"
@@ -78,11 +78,10 @@ services:
       - ./keycloak:/opt/keycloak/data/import:ro
     networks:
       interna: {}
-      borde:
-        aliases: [m1908-identidad]
+      borde: {}
     depends_on:
-      db: {condition: service_healthy}
-      correo: {condition: service_started}
+      m1908-db: {condition: service_healthy}
+      m1908-correo: {condition: service_started}
     # La imagen no trae curl: se consulta /health/ready del puerto de gestión con bash.
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /kc/health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
@@ -93,47 +92,46 @@ services:
     restart: unless-stopped
     mem_limit: 768m
 
-  api:
+  m1908-api:
     image: ${REGISTRY:-ghcr.io/jaillanez}/suite-municipal-api:${IMAGE_TAG:?Falta IMAGE_TAG}
     environment:
       MUNICIPAL_ENVIRONMENT: staging
       MUNICIPAL_DEBUG: "false"
-      MUNICIPAL_DATABASE_URL: postgresql+psycopg://municipal_app:${PRUEBAS_APP_PASSWORD:?Falta PRUEBAS_APP_PASSWORD}@db:5432/municipal
-      MUNICIPAL_DATABASE_MIGRATOR_URL: postgresql+psycopg://municipal_migrator:${PRUEBAS_MIGRATOR_PASSWORD:?Falta PRUEBAS_MIGRATOR_PASSWORD}@db:5432/municipal
+      MUNICIPAL_DATABASE_URL: postgresql+psycopg://municipal_app:${PRUEBAS_APP_PASSWORD:?Falta PRUEBAS_APP_PASSWORD}@m1908-db:5432/municipal
+      MUNICIPAL_DATABASE_MIGRATOR_URL: postgresql+psycopg://municipal_migrator:${PRUEBAS_MIGRATOR_PASSWORD:?Falta PRUEBAS_MIGRATOR_PASSWORD}@m1908-db:5432/municipal
       MUNICIPAL_CORS_ORIGINS: '["https://${PRUEBAS_HOST}"]'
       MUNICIPAL_OIDC_ISSUER: https://${PRUEBAS_HOST}/kc/realms/rivadavia
       # Las claves públicas se leen por la red interna (no hace falta salir a Internet).
-      MUNICIPAL_OIDC_JWKS_URL: http://keycloak:8080/kc/realms/rivadavia/protocol/openid-connect/certs
+      MUNICIPAL_OIDC_JWKS_URL: http://m1908-identidad:8080/kc/realms/rivadavia/protocol/openid-connect/certs
       MUNICIPAL_OIDC_AUDIENCE: suite-municipal-api
       MUNICIPAL_OIDC_CLIENTE_ROLES: suite-municipal-web
       MUNICIPAL_WEB_URL: https://${PRUEBAS_HOST}
       MUNICIPAL_CORREO_MODO: smtp
       MUNICIPAL_CORREO_REMITENTE: "1908 PRUEBAS <no-responder@rivadavia.test>"
-      MUNICIPAL_SMTP_HOST: correo
+      MUNICIPAL_SMTP_HOST: m1908-correo
       MUNICIPAL_SMTP_PORT: "1025"
       UVICORN_WORKERS: "1"
     networks: [interna]
     depends_on:
-      db: {condition: service_healthy}
+      m1908-db: {condition: service_healthy}
     restart: unless-stopped
     mem_limit: 512m
 
-  web:
+  m1908-portal:
     image: ${REGISTRY:-ghcr.io/jaillanez}/suite-municipal-web:${IMAGE_TAG}
     environment:
       APP_URL: https://${PRUEBAS_HOST}
-      API_URL: http://api:8000
+      API_URL: http://m1908-api:8000
       OIDC_ISSUER: https://${PRUEBAS_HOST}/kc/realms/rivadavia
       OIDC_CLIENT_ID: suite-municipal-web
       OIDC_CLIENT_SECRET: ${PRUEBAS_OIDC_CLIENT_SECRET}
       SESSION_SECRET: ${PRUEBAS_SESSION_SECRET:?Falta PRUEBAS_SESSION_SECRET}
     networks:
       interna: {}
-      borde:
-        aliases: [m1908-portal]
+      borde: {}
     depends_on:
-      api: {condition: service_healthy}
-      keycloak: {condition: service_healthy}
+      m1908-api: {condition: service_healthy}
+      m1908-identidad: {condition: service_healthy}
     restart: unless-stopped
     mem_limit: 512m
 

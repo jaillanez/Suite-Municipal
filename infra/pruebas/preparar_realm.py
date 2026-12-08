@@ -5,7 +5,7 @@ con tres diferencias:
 - la dirección de retorno del login es la del servidor de pruebas;
 - el secreto del cliente y la contraseña de los usuarios de prueba NO están en el archivo:
   Keycloak los toma de variables de entorno al importar (${PRUEBAS_...});
-- el correo sale por la bandeja simulada del entorno (servicio «correo»), que no entrega afuera.
+- el correo sale por la bandeja simulada del entorno (servicio «m1908-correo»), que no entrega afuera.
 
 Uso (desde la raíz del repo):  python3 infra/pruebas/preparar_realm.py
 """
@@ -26,7 +26,7 @@ def armar(realm: dict) -> dict:
     realm["displayName"] = "1908 · PRUEBAS"
     realm["smtpServer"] = {
         **realm.get("smtpServer", {}),
-        "host": "correo",
+        "host": "m1908-correo",
         "port": "1025",
         "from": "no-responder@rivadavia.test",
         "fromDisplayName": "1908 PRUEBAS (correo simulado)",
