@@ -29,9 +29,13 @@ sin_sitio="$(printf '%s\n' "$actual" | python3 -c '
 import sys,re
 t=sys.stdin.read()
 print(re.sub(r"\n# --- 1908 · entorno de PRUEBAS.*?# --- fin 1908 · PRUEBAS\n?", "\n", t, flags=re.S).rstrip("\n"))')"
+# La dirección sale del .env (PRUEBAS_HOST); el bloque trae la de nip.io como molde.
+HOST_SITIO="$(grep -E '^PRUEBAS_HOST=' .env 2>/dev/null | cut -d= -f2- || true)"
+HOST_SITIO="${HOST_SITIO:-pruebas-1908.69.10.53.235.nip.io}"
+[[ "$HOST_SITIO" =~ ^[a-z0-9.-]+$ ]] || { echo "PRUEBAS_HOST inválido"; exit 1; }
 case "$ACCION" in
   agregar) nuevo="$sin_sitio
-$(cat caddy-sitio.txt)" ;;
+$(sed "s/^pruebas-1908\.69\.10\.53\.235\.nip\.io {/$HOST_SITIO {/" caddy-sitio.txt)" ;;
   quitar) nuevo="$sin_sitio" ;;
   *) echo "Acción inválida"; exit 1 ;;
 esac
