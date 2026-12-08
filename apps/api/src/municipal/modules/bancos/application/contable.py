@@ -1,7 +1,8 @@
 """Vínculos contables y asientos propuestos de una conciliación. Ver `domain/asientos.py`.
 
 Quién: los vínculos los cargan Tesorería, Contaduría o un administrador; los asientos los ve quien
-ve Bancos. Los asientos son una **propuesta**: todavía no hay libro diario donde asentarlos.
+ve Bancos. Los asientos son una **propuesta**: Contaduría los pasa al libro diario desde
+Contabilidad (ver `contabilidad/application/diario.py`).
 """
 
 from __future__ import annotations
@@ -290,14 +291,26 @@ async def asientos(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UU
     ext = await session.get(ExtractoModel, id_extracto)
     if ext is None:
         raise NoExiste("La conciliación no existe.")
-    return await _asientos_periodo(session, ext, ext.cuenta_id, ext.desde, ext.hasta)
+    p = await propuestas(session, ext.cuenta_id, ext.desde, ext.hasta)
+    return Asientos(ext, p.asientos, p.sin_asiento, p.faltan)
 
 
-async def _asientos_periodo(
-    session: AsyncSession, ext: ExtractoModel, id_cuenta: uuid.UUID, desde: date, hasta: date
-) -> Asientos:
+@dataclass(frozen=True, slots=True)
+class Propuestas:
+    asientos: list[AsientoMovimiento]
+    sin_asiento: list[MovimientoModel]
+    faltan: list[str]
+
+
+async def propuestas(
+    session: AsyncSession, id_cuenta: uuid.UUID, desde: date, hasta: date
+) -> Propuestas:
+    """Asientos propuestos de los movimientos vigentes de una cuenta bancaria en un período.
+
+    No controla permisos: lo hace quien la llama (Bancos o el libro diario).
+    """
     guardados = await _guardados(session)
-    vinc = {k: CuentaContable(c.codigo, c.nombre) for k, c in guardados.items()}
+    vinc = {k: CuentaContable(c.codigo, c.nombre, c.id) for k, c in guardados.items()}
     bancos = {c.id: c for c in (await session.execute(select(CuentaModel))).scalars()}
     movs = list(
         (
@@ -347,7 +360,9 @@ async def _asientos_periodo(
             retenciones.setdefault(r.pago_id, []).append(
                 Retencion(r.tipo_id, r.tipo_nombre, r.importe)
             )
-    banco = bancos[id_cuenta]
+    banco = bancos.get(id_cuenta)
+    if banco is None:
+        raise NoExiste("La cuenta bancaria no existe.")
     salida: list[AsientoMovimiento] = []
     sin_asiento: list[MovimientoModel] = []
     faltan: list[str] = []
@@ -376,4 +391,4 @@ async def _asientos_periodo(
             if f not in faltan:
                 faltan.append(f)
         salida.append(AsientoMovimiento(m, asiento))
-    return Asientos(ext, salida, sin_asiento, faltan)
+    return Propuestas(salida, sin_asiento, faltan)

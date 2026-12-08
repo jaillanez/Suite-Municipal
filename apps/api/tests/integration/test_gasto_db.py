@@ -90,8 +90,23 @@ def _limpiar() -> None:
     cajas = "SELECT id FROM caja.caja WHERE nombre LIKE 'PRUEBA-%'"
     dias = f"SELECT id FROM caja.sesion WHERE caja_id IN ({cajas})"
     cobros = f"SELECT id FROM caja.cobro WHERE sesion_id IN ({dias})"
+    asientos = "SELECT id FROM contabilidad.asiento WHERE creado_por LIKE 'PRUEBA%'"
     _sql(
         [
+            # Libro diario: los asientos los registran usuarios de prueba («PRUEBA …»).
+            (f"DELETE FROM contabilidad.asiento_linea WHERE asiento_id IN ({asientos})", {}),
+            (
+                "DELETE FROM contabilidad.asiento WHERE creado_por LIKE 'PRUEBA%' "
+                "AND anula_id IS NOT NULL",
+                {},
+            ),
+            ("DELETE FROM contabilidad.asiento WHERE creado_por LIKE 'PRUEBA%'", {}),
+            (
+                "UPDATE contabilidad.numerador_asiento n SET ultimo = COALESCE("
+                "(SELECT max(numero) FROM contabilidad.asiento a "
+                "WHERE a.ejercicio = n.ejercicio), 0)",
+                {},
+            ),
             # Bancos y caja (etapas 12 a 14): todo cuelga de cuentas y cajas «PRUEBA-…».
             (
                 "DELETE FROM bancos.vinculo_contable WHERE actualizado_por LIKE 'PRUEBA%' "

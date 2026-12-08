@@ -28,6 +28,7 @@ from municipal.modules.bancos.domain.reglas import (
     transferencia_propia,
 )
 from municipal.modules.bancos.infrastructure.models import MovimientoModel
+from municipal.modules.contabilidad.application import diario
 from municipal.modules.expedientes.application import servicio as expedientes
 from municipal.modules.expedientes.application.servicio import Alcance
 from municipal.modules.gasto.application.servicio import _hoy
@@ -824,6 +825,7 @@ class AsientoOut(BaseModel):
     debe: Decimal
     haber: Decimal
     lineas: list[LineaAsientoOut]
+    en_diario: str | None = None  # «15/2026» si Contaduría ya lo pasó al libro diario
 
 
 class AsientosOut(BaseModel):
@@ -838,6 +840,7 @@ async def asientos(id_extracto: uuid.UUID, alcance: AlcanceDep, session: Session
         a = await contable.asientos(session, alcance, id_extracto)
     except ERRORES as exc:
         raise _error(exc) from exc
+    ya = await diario.en_diario(session, [x.movimiento.id for x in a.asientos])
     return AsientosOut(
         asientos=[
             AsientoOut(
@@ -859,6 +862,7 @@ async def asientos(id_extracto: uuid.UUID, alcance: AlcanceDep, session: Session
                     )
                     for li in x.asiento.lineas
                 ],
+                en_diario=(f"{d.numero}/{d.ejercicio}" if (d := ya.get(x.movimiento.id)) else None),
             )
             for x in a.asientos
         ],
