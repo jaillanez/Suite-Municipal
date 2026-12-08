@@ -1,0 +1,64 @@
+# Entorno de PRUEBAS de 1908 en el servidor
+
+Para probar 1908 con un link real (https) desde la computadora o el celular: dictado, carga
+de expedientes, recorridos. **No es producción**: datos DEMO ficticios, correo simulado (no
+sale nada afuera), usuarios de prueba.
+
+| Dato | Valor |
+| --- | --- |
+| Dirección | `https://pruebas-1908.69.10.53.235.nip.io` (nip.io apunta a la IP, sin tocar DNS del municipio) |
+| Servidor | el de suite-tarjeta, `69.10.53.235` (4 CPU, 14 GB; medido 08/12/2026: ~10 GB libres) |
+| Carpeta | `/opt/municipal-pruebas` (aparte de `/opt/Suite-Tarjeta`) |
+| Contenedores | `municipal-pruebas-*`: base PostgreSQL 18.6, Keycloak 26.8.2, Mailpit, API, web. Con límite de memoria (en total 2,9 GB como máximo) |
+| Bandeja de correo | `https://pruebas-1908.69.10.53.235.nip.io/correo/` (usuario y clave en el `.env` del servidor) |
+| Usuarios | los de prueba del realm de desarrollo (`admin.prueba`, `mesa.prueba`, ...) con UNA clave al azar, en el `.env` del servidor |
+
+## Qué toca de suite-tarjeta (y qué no)
+
+- **No toca** su base, Redis, `.env`, imágenes, contenedores ni volúmenes.
+- **Sí**: agrega un bloque de sitio (`infra/pruebas/caddy-sitio.txt`) al Caddyfile de tarjeta
+  (`/opt/Suite-Tarjeta/infra/Caddyfile`) y le pide a Caddy que relea la configuración (señal
+  USR1, sin reiniciar; si la configuración fuese inválida Caddy sigue con la anterior). Antes se
+  valida y se guarda una copia en `/opt/municipal-pruebas/respaldos/`.
+- **Sí**: el portal, Keycloak y la bandeja se conectan a la red `tarjeta_default` para que Caddy
+  los alcance, con nombres propios (`m1908-*`). La base y la API de 1908 no.
+- La consola de administración de Keycloak no se publica.
+- Cuando suite-tarjeta publica una versión nueva, su despliegue reescribe el Caddyfile desde su
+  repositorio y el sitio de 1908 desaparece (Riva+ no se afecta). Se vuelve a agregar con
+  `bash caddy-sitio.sh agregar`. Para que quede fijo hay que sumar el bloque al repositorio de
+  suite-tarjeta (pendiente de autorización).
+
+## Instalar o actualizar
+
+Las imágenes las construye y ensaya GitHub Actions (`.github/workflows/pruebas-servidor.yml`)
+en cada PR, y las publica en `ghcr.io/jaillanez/suite-municipal-{api,web}` al mergear a `main`
+(etiquetas: el commit y `pruebas`).
+
+1. Copiar `infra/pruebas/` del repo a `/opt/municipal-pruebas/` en el servidor.
+2. `cd /opt/municipal-pruebas && bash instalar.sh <commit-de-main>`: genera los secretos la
+   primera vez (`.env`, permisos 600), baja imágenes, migra, carga datos DEMO y levanta todo.
+3. Solo la primera vez (o después de una publicación de tarjeta): `bash caddy-sitio.sh agregar`.
+
+Para ver las claves de prueba (solo en el servidor): `grep -E 'CLAVE_USUARIOS|CORREO_UI' .env`.
+
+## Volver atrás
+
+- Sacar el link: `bash caddy-sitio.sh quitar` (deja el Caddyfile como antes; hay copias en `respaldos/`).
+- Apagar 1908 de pruebas: `docker compose --env-file .env -f compose.yml down` (conserva los datos).
+- Borrar todo, datos incluidos: `docker compose --env-file .env -f compose.yml down -v` y borrar
+  `/opt/municipal-pruebas`.
+- Volver a una versión anterior de 1908: `bash instalar.sh <commit-anterior>`.
+
+## Ensayo automático
+
+`infra/pruebas/ensayo.sh` (lo corre GitHub Actions) simula la red y el Caddy de tarjeta, usa
+los mismos `instalar.sh` y `caddy-sitio.sh`, y comprueba: portal por https, emisor de Keycloak,
+consola de Keycloak y realm master cerrados, bandeja con clave, login completo de
+`admin.prueba`, una página privada, datos DEMO cargados y que `quitar` deja el Caddyfile limpio.
+No prueba la salida a Internet real ni el certificado de Let's Encrypt: eso se verifica en el
+servidor al instalar.
+
+## Antes de producción (no aplica a pruebas)
+
+Datos reales, Keycloak compartido con suite-tarjeta, correo real, backups y dominio propio
+se definen aparte, con autorización.
