@@ -1,7 +1,7 @@
 export interface ItemMenu {
   ruta: string;
   etiqueta: string;
-  icono: 'inicio' | 'expedientes' | 'compras' | 'gasto' | 'tesoreria' | 'proveedores' | 'contabilidad' | 'presupuesto' | 'configuracion';
+  icono: 'inicio' | 'expedientes' | 'compras' | 'gasto' | 'tesoreria' | 'proveedores' | 'contabilidad' | 'presupuesto' | 'flota' | 'configuracion';
   permiso: string;
 }
 
@@ -20,6 +20,8 @@ export const MENU: ItemMenu[] = [
   { ruta: '/contabilidad', etiqueta: 'Contabilidad', icono: 'contabilidad', permiso: 'ingresar' },
   // Lo ven todos: adentro se explica si la persona no participa (Hacienda habilita a cada sector).
   { ruta: '/presupuesto', etiqueta: 'Presupuesto', icono: 'presupuesto', permiso: 'ingresar' },
+  // Lo ven todos: adentro se explica si la persona no integra la oficina de Flota (o una de consulta).
+  { ruta: '/flota', etiqueta: 'Flota', icono: 'flota', permiso: 'ingresar' },
   { ruta: '/configuracion', etiqueta: 'Configuración', icono: 'configuracion', permiso: 'ingresar' },
 ];
 

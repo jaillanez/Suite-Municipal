@@ -102,6 +102,8 @@ def _oficinas(c: TestClient) -> None:
 
 def _config(c: TestClient, quien: dict[str, str], **cambios: object) -> dict[str, object]:
     actual = c.get(f"{API}/configuracion", headers=_admin()).json()
+    # Trae las oficinas para elegir (código → nombre).
+    assert {"PRBFL", "PRBCO"} <= set(actual["oficinas"])
     cuerpo = {
         k: actual[k]
         for k in (

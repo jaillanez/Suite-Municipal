@@ -124,6 +124,8 @@ class ConfigOut(BaseModel):
     telefono_contacto: str
     items_poliza: int
     documentos: dict[str, str]
+    # Oficinas del municipio (código → nombre) para elegir la de Flota y las de consulta.
+    oficinas: dict[str, str]
     actualizado_en: datetime
     actualizado_por: str
 
@@ -148,6 +150,11 @@ async def _config_out(session: AsyncSession) -> ConfigOut:
         telefono_contacto=cfg.telefono_contacto,
         items_poliza=await servicio.items_poliza(session),
         documentos={t.value: e for t, e in ETIQUETA_DOCUMENTO.items()},
+        oficinas={
+            o.codigo: o.nombre
+            for o in await expedientes.listar_oficinas(session)
+            if o.activa or o.codigo == cfg.oficina_flota or o.codigo in cfg.oficinas_consulta
+        },
         actualizado_en=cfg.actualizado_en,
         actualizado_por=cfg.actualizado_por,
     )
