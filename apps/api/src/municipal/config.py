@@ -83,6 +83,8 @@ class Settings(BaseSettings):
     expedientes_archivo_max_mb: int = 10  # tamaño máximo de cada archivo adjunto a una actuación
 
     # Flota.
+    habilitaciones_enlace_dias: int = 180  # vigencia del enlace de seguimiento del titular
+    habilitaciones_archivo_max_mb: int = 8  # tamaño máximo de cada papel (el de suite-tarjeta)
     flota_foto_max_mb: int = 10  # tamaño máximo de cada foto o documento de una unidad
     # Base de la dirección que lleva el QR pegado en cada unidad: <base>/<código>. Si queda vacía
     # se usa <web_url>/f. Una vez impresos los QR no debe cambiar.

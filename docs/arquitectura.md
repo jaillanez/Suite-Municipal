@@ -423,3 +423,29 @@ Migración `0023_flota`.
   automáticos (en suite-tarjeta no estaban activos en producción). Los orígenes `OCR_*`, `WHATSAPP`
   y `CHECKLIST` quedan para los datos que se migren.
 - QR: `segno` genera el SVG en la API. La dirección es `MUNICIPAL_FLOTA_QR_BASE_URL/<código>`.
+
+## Habilitaciones comerciales
+
+Traída de suite-tarjeta (rama `produccion`), alcance elegido por el usuario el 2026-12-08: «trámite
+completo, sin rutas». Código en `modules/habilitaciones`; pantallas en `app/(privado)/habilitaciones`
+y públicas en `app/habilitacion`, `app/habilitacion/seguimiento/[token]` y `app/verificar-habilitacion`.
+Migración `0024_habilitaciones`.
+
+- Esquema `habilitaciones`: `configuracion` (fila única: oficina de Comercio, de consulta, plazos,
+  plantilla del decreto con versión, firmante), `calle`, `rubro` y `requisito`, `documento_requerido`
+  (nombres únicos sin distinguir mayúsculas), `correlativo` (número de solicitud por año),
+  `solicitud` (enlace de seguimiento guardado como hash sha256, con vencimiento), `solicitud_archivo`
+  (papeles en la base, el anterior queda no vigente), `habilitacion` (código HAB-XXXX-XXXX para el QR),
+  `inspeccion` (acta opcional), `decreto` (OTORGA o BAJA; uno nuevo puede dejar sin efecto al anterior)
+  y los historiales. Historiales, inspecciones y decretos: el rol de la app no tiene UPDATE ni DELETE.
+- Estados: la solicitud va recibida → en revisión / falta documentación → aprobada o rechazada (como
+  en suite-tarjeta). La habilitación se guarda provisoria, con observaciones, definitiva o sin efecto;
+  vencida y caducada se calculan al leer según la configuración.
+- Interpretaciones: el número de decreto lo tipea el área al registrarlo (en suite-tarjeta era
+  autonumerado), y se controla que no esté usado en este módulo ni en Gasto. Decreto y certificado son
+  páginas imprimibles en lugar de PDF. Calles y rubros son listas configurables (en suite-tarjeta salen
+  del callejero y de los comercios de su base); con la lista vacía, el formulario acepta texto libre.
+- Acceso por oficina igual que Flota. El formulario público tiene un campo trampa (`apodo`) contra
+  robots; los correos se mandan después de confirmar la transacción.
+- No se trajo: rutas de inspección ni app del inspector (siguen en suite-tarjeta).
+

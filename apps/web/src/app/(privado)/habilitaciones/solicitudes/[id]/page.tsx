@@ -1,0 +1,202 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+
+import { fechaHora } from '@/lib/fechas';
+import { ETIQUETA_SOLICITUD, claseEstado, tamano, type SolicitudDetalleApi } from '@/lib/habilitaciones';
+
+import { Accion } from '../../../presupuesto/Accion';
+import { cambiarEstadoSolicitud, emitirProvisoria, tomarSolicitud } from '../../acciones';
+import { accesoHabilitaciones, leer } from '../../datos';
+
+export const metadata: Metadata = { title: 'Solicitud · Habilitaciones' };
+
+/** Qué explica cada paso en la ventana de confirmación. */
+const AYUDA_PASO: Record<string, string> = {
+  EN_REVISION: 'La solicitud queda en revisión del área.',
+  FALTA_DOCUMENTACION:
+    'Al titular le llega un correo con lo que escribas y un enlace para adjuntar los papeles. Al adjuntarlos, la solicitud vuelve a revisión.',
+  APROBADA: 'La solicitud está completa. Después se emite la habilitación provisoria.',
+  RECHAZADA: 'Es definitivo: al titular le llega un correo con el motivo.',
+};
+
+function Dato({ etiqueta, valor }: { etiqueta: string; valor: string }) {
+  return (
+    <>
+      <dt className="text-suave">{etiqueta}</dt>
+      <dd>{valor || '—'}</dd>
+    </>
+  );
+}
+
+export default async function FichaSolicitud({ params }: { params: Promise<{ id: string }> }) {
+  const acceso = await accesoHabilitaciones();
+  if (!acceso.ok || !acceso.datos.ve) return null;
+  const { id } = await params;
+  const r = await leer<SolicitudDetalleApi>(
+    `/api/v1/habilitaciones/solicitudes/${encodeURIComponent(id)}`,
+    'No pudimos cargar la solicitud.',
+  );
+  if (!r.ok) {
+    return (
+      <p role="alert" className="rounded-md border border-borde bg-white p-4 text-error">
+        {r.mensaje}
+      </p>
+    );
+  }
+  const s = r.datos;
+  const opera = acceso.datos.opera;
+  const requiereMotivo = new Set(s.requieren_motivo);
+
+  return (
+    <div className="space-y-5">
+      <Link href="/habilitaciones/solicitudes" className="text-sm text-marca-700 underline">
+        ← Volver a las solicitudes
+      </Link>
+      <section className="rounded-lg border border-borde bg-white p-4 sm:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-semibold">
+              Solicitud {s.fila.numero} · {s.fila.nombre}
+            </h2>
+            <p className="mt-1">
+              <span className={`inline-block rounded-full border px-3 py-0.5 text-sm font-medium ${claseEstado(s.fila.estado)}`}>
+                {s.fila.estado_etiqueta}
+              </span>
+              <span className="ml-2 text-sm text-suave">
+                Presentada el {fechaHora(s.fila.presentada_en)}
+                {s.fila.origen === 'MANUAL' ? ' (cargada por el área)' : ' (formulario público)'}
+                {s.fila.tomada_por && ` · La atiende: ${s.fila.tomada_por}`}
+              </span>
+            </p>
+          </div>
+          {opera && (
+            <div className="flex flex-wrap gap-2">
+              {s.pasos.length > 0 && !s.fila.tomada_por && (
+                <Accion
+                  accion={tomarSolicitud}
+                  ocultos={{ solicitud: s.fila.id }}
+                  texto="Tomar"
+                  titulo="Tomar la solicitud"
+                  descripcion="Queda a tu nombre para que el resto del área sepa quién la atiende."
+                />
+              )}
+              {s.pasos.map((p) => (
+                <Accion
+                  key={p.valor}
+                  accion={cambiarEstadoSolicitud}
+                  ocultos={{ solicitud: s.fila.id, estado: p.valor }}
+                  texto={p.etiqueta}
+                  titulo={`Pasar a «${p.etiqueta.toLowerCase()}»`}
+                  descripcion={AYUDA_PASO[p.valor]}
+                  observacion={requiereMotivo.has(p.valor) ? 'obligatoria' : 'no'}
+                  etiquetaObservacion={p.valor === 'RECHAZADA' ? 'Motivo del rechazo (lo lee el titular)' : 'Qué falta (lo lee el titular)'}
+                  variante={p.valor === 'RECHAZADA' ? 'peligro' : p.valor === 'APROBADA' ? 'exito' : 'secundario'}
+                  textoConfirmar="Confirmar"
+                />
+              ))}
+              {s.fila.estado === 'APROBADA' && !s.habilitacion_id && (
+                <Accion
+                  accion={emitirProvisoria}
+                  ocultos={{ solicitud: s.fila.id }}
+                  texto="Emitir provisoria"
+                  titulo="Emitir la habilitación provisoria"
+                  descripcion="Se crea la habilitación con su código de verificación y corre el plazo de la provisoria. Al titular le llega el código por correo."
+                  variante="principal"
+                />
+              )}
+            </div>
+          )}
+        </div>
+        {s.habilitacion_id && (
+          <p className="mt-3 text-sm">
+            <Link href={`/habilitaciones/${s.habilitacion_id}`} className="font-medium text-marca-700 underline">
+              Ver la habilitación
+            </Link>
+          </p>
+        )}
+        {s.motivo && (
+          <div className="mt-3 rounded-md bg-fondo p-3 text-sm">
+            <p className="font-medium">Lo que se le dijo al titular</p>
+            <p className="mt-1 whitespace-pre-line">{s.motivo}</p>
+          </div>
+        )}
+      </section>
+
+      <div className="grid gap-5 lg:grid-cols-2">
+        <section className="rounded-lg border border-borde bg-white p-4 sm:p-5" aria-labelledby="t-datos">
+          <h3 id="t-datos" className="font-semibold">
+            Datos
+          </h3>
+          <dl className="mt-3 grid grid-cols-[9rem_1fr] gap-x-3 gap-y-1.5 text-sm">
+            <Dato etiqueta="Titular" valor={`${s.titular_nombre} ${s.titular_apellido}`} />
+            <Dato etiqueta="DNI" valor={s.dni} />
+            <Dato etiqueta="Razón social" valor={s.razon_social} />
+            <Dato etiqueta="Nombre de fantasía" valor={s.nombre_fantasia} />
+            <Dato etiqueta="Rubro" valor={s.fila.rubro} />
+            <Dato etiqueta="Domicilio" valor={`${s.calle} ${s.numero_puerta}`} />
+            <Dato etiqueta="Nomenclatura" valor={s.nomenclatura_catastral} />
+            <Dato etiqueta="Teléfono" valor={s.telefono} />
+            <Dato etiqueta="Correo" valor={s.email} />
+          </dl>
+          {s.requisitos_rubro.length > 0 && (
+            <div className="mt-4 rounded-md bg-fondo p-3 text-sm">
+              <p className="font-medium">Requisitos del rubro (a controlar)</p>
+              <ul className="mt-1 list-disc pl-5">
+                {s.requisitos_rubro.map((q) => (
+                  <li key={q}>{q}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </section>
+
+        <section className="rounded-lg border border-borde bg-white p-4 sm:p-5" aria-labelledby="t-papeles">
+          <h3 id="t-papeles" className="font-semibold">
+            Papeles presentados
+          </h3>
+          {s.archivos.length === 0 ? (
+            <p className="mt-2 text-sm text-suave">No hay papeles adjuntos.</p>
+          ) : (
+            <ul className="mt-2 divide-y divide-borde text-sm">
+              {s.archivos.map((a) => (
+                <li key={a.id} className="py-2">
+                  <p className="font-medium">{a.documento}</p>
+                  <a
+                    href={`/habilitaciones/archivos/${a.id}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-marca-700 underline"
+                  >
+                    {a.nombre_archivo}
+                  </a>{' '}
+                  <span className="text-xs text-suave">
+                    ({tamano(a.tamano)} · {fechaHora(a.subido_en)} · {a.subido_por})
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+
+      <section className="rounded-lg border border-borde bg-white p-4 sm:p-5" aria-labelledby="t-hist">
+        <h3 id="t-hist" className="font-semibold">
+          Historial
+        </h3>
+        <ol className="mt-2 space-y-2 text-sm">
+          {s.historial.map((h, i) => (
+            <li key={i} className="border-l-2 border-borde pl-3">
+              <p>
+                <span className="font-medium">{ETIQUETA_SOLICITUD[h.estado_nuevo] ?? h.estado_nuevo}</span>{' '}
+                <span className="text-suave">
+                  · {fechaHora(h.fecha)} · {h.por}
+                </span>
+              </p>
+              {h.detalle && <p className="whitespace-pre-line text-suave">{h.detalle}</p>}
+            </li>
+          ))}
+        </ol>
+      </section>
+    </div>
+  );
+}

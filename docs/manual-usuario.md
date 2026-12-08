@@ -464,6 +464,49 @@ Días de aviso antes de cada vencimiento, qué documentos son críticos, si la p
 el teléfono de contacto; listas de **sedes** (con sigla de 3 letras), **tipos** (sigla de 2) y
 **áreas**. Algo que ya usan unidades no se puede borrar (se puede desactivar).
 
+## Habilitaciones comerciales
+
+Menú **Habilitaciones**. Entra la oficina de Comercio (opera), las oficinas de consulta (solo miran)
+y los administradores. Las oficinas las elige un administrador en **Habilitaciones → Configuración →
+Modificar configuración**.
+
+### Cómo llega una solicitud
+
+- Por internet: el vecino entra a la página pública del sistema, toca **Pedir la habilitación**,
+  completa el formulario y adjunta los papeles. Le llega un correo con el número y un enlace para
+  seguir el trámite.
+- En papel: **Cargar solicitud** la registra igual, sin exigir los papeles (se pueden pedir después).
+
+### Revisar la solicitud
+
+**Solicitudes** → tocar el número. Ahí están los datos, los papeles (se abren tocando el nombre) y los
+requisitos del rubro para controlar. **Tomar** la deja a tu nombre. **Falta documentación** le manda al
+vecino lo que escribas y él adjunta lo pedido con su enlace. **Aprobada** o **Rechazada** (con motivo)
+cierran la revisión.
+
+### De la provisoria al decreto
+
+1. Con la solicitud aprobada, **Emitir provisoria**: se crea la habilitación con su código.
+2. En la ficha de la habilitación: **Registrar inspección** con lo que trae el inspector. Si no es
+   conforme, corre el plazo para subsanar; se registra otra cuando vuelve.
+3. **Prorrogar** (con motivo) si hace falta más tiempo, hasta las prórrogas permitidas.
+4. **Otorgar definitiva** cuando hay una inspección conforme.
+5. **Registrar decreto** con el número que dio la Intendencia, la fecha y el firmante. **Ver para
+   imprimir** muestra el decreto. Si estuvo mal, **Corregir decreto** registra uno nuevo y el anterior
+   queda sin efecto.
+6. **Certificado con QR** para imprimir y exhibir en el local. Quien escanea el QR ve si está vigente.
+7. **Dar de baja** registra el decreto de baja. No se puede deshacer.
+
+La pestaña **Habilitaciones** abre con lo que hay que atender: vencidas, por vencer, sin inspección o
+listas para la definitiva. **Ver todas** muestra el resto.
+
+### Configuración
+
+Plazos (días de la provisoria y de cada prórroga, cuántas prórrogas, días para subsanar, si la
+definitiva vence), si la inspección es obligatoria, el firmante sugerido y el texto del decreto (con
+una vista de ejemplo). Las listas de **calles** (se puede pegar una lista entera), **rubros** con sus
+requisitos y **papeles que se piden**. Lo que ya se usó se desactiva, no se borra.
+
 ## Salir
 
 Botón **Salir**, arriba a la derecha. Cierra la sesión en este sistema y en el ingreso único.

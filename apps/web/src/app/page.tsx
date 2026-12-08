@@ -1,4 +1,4 @@
-import { Building2, ClipboardList, Landmark, LogIn, Wallet } from 'lucide-react';
+import { Building2, ClipboardList, Landmark, LogIn, Store, Wallet } from 'lucide-react';
 
 import { mensajeAviso } from '@/lib/avisos';
 import { datosMunicipio } from '@/lib/municipio';
@@ -83,6 +83,34 @@ export default async function PaginaPublica({
             <ClipboardList aria-hidden className="size-4" />
             Inscribirme como proveedor
           </a>
+        </section>
+
+        <section
+          aria-labelledby="t-habilitacion"
+          className="mt-4 rounded-lg border border-marca-100 bg-marca-50 p-5"
+        >
+          <h2 id="t-habilitacion" className="text-lg font-semibold text-marca-900">
+            ¿Vas a abrir un comercio?
+          </h2>
+          <p className="mt-1 text-sm">
+            Pedí la habilitación comercial en línea, sin crear cuenta. Si ya tenés una, podés verificarla con el código
+            del certificado.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-3">
+            <a
+              href="/habilitacion"
+              className="inline-flex items-center gap-2 rounded-md bg-marca-600 px-4 py-2 text-sm font-medium text-white hover:bg-marca-700"
+            >
+              <Store aria-hidden className="size-4" />
+              Pedir la habilitación
+            </a>
+            <a
+              href="/verificar-habilitacion"
+              className="inline-flex items-center gap-2 rounded-md border border-marca-600 bg-white px-4 py-2 text-sm font-medium text-marca-700"
+            >
+              Verificar una habilitación
+            </a>
+          </div>
         </section>
 
         <section aria-labelledby="areas" className="mt-12">

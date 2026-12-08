@@ -2,6 +2,7 @@
 
 import {
   BookOpen,
+  BadgeCheck,
   Calculator,
   FolderOpen,
   House,
@@ -30,6 +31,7 @@ const ICONOS = {
   contabilidad: BookOpen,
   presupuesto: Calculator,
   flota: Truck,
+  habilitaciones: BadgeCheck,
   configuracion: Settings,
 } as const;
 
