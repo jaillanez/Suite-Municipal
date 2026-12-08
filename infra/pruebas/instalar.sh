@@ -64,6 +64,12 @@ for _ in $(seq 1 90); do
   [[ "$web" == healthy ]] && break
   sleep 5
 done
+# Keycloak puede decir "listo" mientras todavía importa el realm: esperar a que lo publique.
+for _ in $(seq 1 60); do
+  "${C[@]}" exec -T keycloak bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf "GET /kc/realms/rivadavia/.well-known/openid-configuration HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" >&3 && head -1 <&3' 2>/dev/null | grep -q " 200" && { kc=ok; break; }
+  sleep 5
+done
 "${C[@]}" ps
+[[ "${kc:-}" == ok ]] || { echo "Keycloak no publicó el realm: revisar '${C[*]} logs keycloak'"; exit 1; }
 [[ "$web" == healthy ]] || { echo "El portal no quedó sano: revisar '${C[*]} logs web api keycloak'"; exit 1; }
 echo "Listo. Falta (una sola vez) agregar el sitio en Caddy: bash caddy-sitio.sh agregar"
