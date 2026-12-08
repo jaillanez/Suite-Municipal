@@ -261,8 +261,8 @@ Etapas 10 y 11 del circuito, después del compromiso. Código en `modules/tesore
   `orden_pago_id`, y la misma numeración que la preventiva.
 - **Quién**: Contaduría emite y anula la orden; Auditoría interviene; Tesorería paga, anula pagos y
   agrega recibos. Siempre con el expediente recibido en su oficina y como actuación foliada.
-- **Retención sugerida**: (lo pagado al proveedor en el mes, incluido este pago, − mínimo) ×
-  alícuota − lo ya retenido en el mes, entre 0 y el importe del pago. Se calcula con un bloqueo por
+- **Retención sugerida**: según la regla de la versión vigente para su concepto y la condición del
+  proveedor (ver «Reglas por concepto y condición»), entre 0 y la base del pago. Se calcula con un bloqueo por
   proveedor (`pg_advisory_xact_lock`) para que dos pagos simultáneos no se pisen. Un importe distinto
   del sugerido exige motivo y queda registrado.
 - El CUIT del agente no va al registro de eventos ni a los logs.
@@ -285,7 +285,36 @@ Etapas 10 y 11 del circuito, después del compromiso. Código en `modules/tesore
     administrador.
   - La migración crea una versión por retención existente, base «total», desde el primer pago que
     la usó o el día en que se cargó, y vincula las retenciones ya practicadas.
-- Pendiente: alícuotas reales y el «pagado» de la ejecución
+- **Reglas por concepto y condición** (migración `0020_retenciones_reglas`, 07/12/2026), tomado de
+  la estructura de la RG 830 de ARCA, Anexo VIII (conceptos con código de régimen, alícuota para
+  inscriptos y no inscriptos, monto no sujeto mensual, escalas e importe mínimo de retención). No
+  se cargó ningún valor real: los carga Tesorería.
+  - Tablas: `retencion_concepto` (código y nombre) y `retencion_condicion` por retención;
+    `retencion_regla` por versión × concepto × condición (`modo` = `alicuota`, `escala` o
+    `no_retiene`; alícuota; `minimo_no_sujeto` mensual; `minimo_retencion`; `tope` por pago;
+    `base`); `retencion_tramo` (desde, hasta, fijo, porcentaje); `proveedor_retencion` (ficha:
+    condición y concepto habitual del proveedor en cada retención); `retencion_exclusion`
+    (certificado de exclusión: número, porcentaje, desde/hasta). La base pasó de la versión a la
+    regla. La migración crea un concepto y una condición «General» por retención y una regla por
+    versión con los valores que tenía.
+  - Cálculo (`tesoreria/domain/reglas_retencion.py`, sin SQLAlchemy): sujeto = acumulado del mes
+    (mismo proveedor, retención y concepto, con este pago) − no sujeto; impuesto del mes por
+    alícuota o escala; menos lo ya retenido en el mes; menos el % del certificado de exclusión
+    vigente; tope; cero si no llega al mínimo de retención; entre 0 y la base. El texto de la cuenta
+    queda en `retencion.detalle` y en el certificado.
+  - Al pagar, el concepto y la condición salen de lo elegido en el diálogo, si no de la ficha del
+    proveedor, si no de la única opción. Si falta alguno o no hay regla para esa combinación, el
+    pago no se registra. Una versión sin reglas equivale a «sin vigencia» (no se retiene y se
+    avisa). Una versión nueva copia las reglas de la última; las reglas de una versión usada no
+    cambian.
+  - `retencion` guarda concepto, condición, modo, alícuota (vacía si es escala), monto no sujeto,
+    mínimo, tope, % de exclusión y el detalle.
+  - API: `…/retenciones/tipos/{id}/conceptos|condiciones`, `PUT …/versiones/{v}/reglas`,
+    `DELETE …/reglas/{r}`, `GET /retenciones/proveedores?buscar=`, `PUT
+    …/proveedores/{p}/fichas/{tipo}`, `POST|DELETE …/proveedores/{p}/exclusiones`; el cálculo
+    acepta `eleccion=retención:concepto:condición`.
+- Pendiente: valores reales (Ganancias según la RG 830 vigente; régimen de retención de Ingresos
+  Brutos de la DGR de San Juan, que no se encontró publicado) y el «pagado» de la ejecución
   presupuestaria.
 
 ## Bancos, caja y conciliación bancaria

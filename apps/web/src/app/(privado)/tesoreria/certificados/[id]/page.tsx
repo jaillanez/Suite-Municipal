@@ -89,9 +89,35 @@ export default async function Certificado({ params }: { params: Promise<{ id: st
             <dd>{pesos(c.retenido_previo)}</dd>
           </div>
           <div>
-            <dt className="text-suave">Alícuota</dt>
-            <dd>{porcentaje(c.alicuota)}</dd>
+            <dt className="text-suave">Concepto</dt>
+            <dd>{c.concepto_nombre}</dd>
           </div>
+          <div>
+            <dt className="text-suave">Condición del proveedor</dt>
+            <dd>{c.condicion_nombre}</dd>
+          </div>
+          <div>
+            <dt className="text-suave">Cálculo</dt>
+            <dd>{c.alicuota ? `Alícuota ${porcentaje(c.alicuota)}` : c.modo_etiqueta}</dd>
+          </div>
+          {Number(c.minimo_retencion) > 0 && (
+            <div>
+              <dt className="text-suave">Importe mínimo de retención</dt>
+              <dd>{pesos(c.minimo_retencion)}</dd>
+            </div>
+          )}
+          {c.tope && (
+            <div>
+              <dt className="text-suave">Tope por pago</dt>
+              <dd>{pesos(c.tope)}</dd>
+            </div>
+          )}
+          {Number(c.exclusion) > 0 && (
+            <div>
+              <dt className="text-suave">Certificado de exclusión</dt>
+              <dd>{porcentaje(c.exclusion)}</dd>
+            </div>
+          )}
           {c.norma && (
             <div>
               <dt className="text-suave">Norma</dt>
@@ -105,6 +131,12 @@ export default async function Certificado({ params }: { params: Promise<{ id: st
             <dd className="text-lg font-semibold">{pesos(c.importe)}</dd>
           </div>
         </dl>
+        {c.detalle && (
+          <p className="mt-3 text-xs">
+            <span className="text-suave">Cálculo: </span>
+            {c.detalle}
+          </p>
+        )}
         <div className="mt-16 grid gap-10 text-center text-xs sm:grid-cols-2">
           <p className="border-t border-tinta pt-1">Firma y sello de Tesorería</p>
         </div>

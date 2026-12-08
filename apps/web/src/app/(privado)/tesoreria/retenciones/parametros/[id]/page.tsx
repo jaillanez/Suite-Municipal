@@ -7,38 +7,91 @@ import { pesos } from '@/lib/presupuesto';
 import {
   ACCIONES_HISTORIAL,
   CAMPOS_HISTORIAL,
+  MODOS,
+  nombreConcepto,
   porcentaje,
   textoVigencia,
   type CambioRetencionApi,
+  type ItemRetencionApi,
   type TipoRetencionApi,
 } from '@/lib/tesoreria';
 
 import { BorrarVersion, FormularioVersion } from '../../../Ajustes';
+import { FormularioItem } from '../../../AjustesRetenciones';
 import { accesoTesoreria } from '../../../datos';
 import { Subsecciones } from '../../Subsecciones';
 
-export const metadata: Metadata = { title: 'Versiones de una retención' };
+export const metadata: Metadata = {
+  title: 'Conceptos, versiones y reglas de una retención',
+};
+
+function Items({
+  tipo,
+  clase,
+  items,
+  administra,
+}: {
+  tipo: TipoRetencionApi;
+  clase: 'concepto' | 'condicion';
+  items: ItemRetencionApi[];
+  administra: boolean;
+}) {
+  const titulo = clase === 'concepto' ? 'Conceptos' : 'Condiciones del proveedor';
+  return (
+    <section aria-labelledby={`t-${clase}`} className="rounded-lg border border-borde bg-white p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id={`t-${clase}`} className="font-semibold">
+          {titulo}
+        </h2>
+        {administra && <FormularioItem tipo={tipo} clase={clase} />}
+      </div>
+      <p className="mt-1 text-sm text-suave">
+        {clase === 'concepto'
+          ? 'El tipo de pago según la norma (en Ganancias, con su código de régimen). El acumulado del mes se cuenta por concepto.'
+          : 'La situación del proveedor que cambia la retención (por ejemplo, inscripto o no inscripto). Se carga en la ficha de cada proveedor.'}
+      </p>
+      {items.length === 0 ? (
+        <p className="mt-2 text-sm text-amber-900">Todavía no hay ninguno.</p>
+      ) : (
+        <ul className="mt-2 divide-y divide-borde rounded-md border border-borde">
+          {items.map((i) => (
+            <li key={i.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+              <span>
+                {clase === 'concepto' ? nombreConcepto(i) : i.nombre}
+                {!i.activo && <span className="ml-2 text-xs text-suave">(dado de baja)</span>}
+              </span>
+              {administra && <FormularioItem tipo={tipo} clase={clase} item={i} />}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
 
 const ETIQUETA_BASE: Record<string, string> = { total: 'Total de la factura', sin_iva: 'Importe sin IVA', iva: 'Solo el IVA' };
 
 /** Un valor del historial, legible (fechas dd/mm/aaaa, alícuota en %, base con su nombre). */
-function valor(campo: string, v: string | null): string {
+function valor(campo: string, v: string | null, nombres: Record<string, string>): string {
   if (v === null || v === '') return campo === 'hasta' ? 'sin fin' : '—';
   if (campo === 'desde' || campo === 'hasta') return fechaCalendario(v);
   if (campo === 'alicuota') return porcentaje(v);
-  if (campo === 'minimo_mensual') return pesos(v);
+  if (['minimo_mensual', 'minimo_no_sujeto', 'minimo_retencion', 'tope'].includes(campo)) return pesos(v);
+  if (campo === 'porcentaje') return porcentaje(v);
+  if (campo === 'modo') return MODOS.find((m) => m.valor === v)?.etiqueta ?? v;
+  if (campo === 'concepto_id' || campo === 'condicion_id') return nombres[v] ?? v;
   if (campo === 'base') return ETIQUETA_BASE[v] ?? v;
-  if (campo === 'activa') return v === 'True' ? 'sí' : 'no';
+  if (campo === 'activa' || campo === 'activo') return v === 'True' ? 'sí' : 'no';
   return v;
 }
 
-function Detalle({ c }: { c: CambioRetencionApi }) {
+function Detalle({ c, nombres }: { c: CambioRetencionApi; nombres: Record<string, string> }) {
   const campos = [...new Set([...Object.keys(c.anterior), ...Object.keys(c.nueva)])];
   return (
     <ul className="mt-1 space-y-0.5 text-xs">
       {campos.map((k) => {
-        const antes = k in c.anterior ? valor(k, c.anterior[k] ?? null) : null;
-        const despues = k in c.nueva ? valor(k, c.nueva[k] ?? null) : null;
+        const antes = k in c.anterior ? valor(k, c.anterior[k] ?? null, nombres) : null;
+        const despues = k in c.nueva ? valor(k, c.nueva[k] ?? null, nombres) : null;
         return (
           <li key={k}>
             <span className="text-suave">{CAMPOS_HISTORIAL[k] ?? k}:</span>{' '}
@@ -92,9 +145,17 @@ export default async function VersionesRetencion({ params }: { params: Promise<{
   } catch {
     cambios = null;
   }
+  const nombres: Record<string, string> = Object.fromEntries([
+    ...tipo.conceptos.map((c) => [c.id, nombreConcepto(c)]),
+    ...tipo.condiciones.map((c) => [c.id, c.nombre]),
+  ]);
   return (
     <div className="space-y-5">
       <Subsecciones actual="parametros" />
+      <div className="grid gap-5 lg:grid-cols-2">
+        <Items tipo={tipo} clase="concepto" items={tipo.conceptos} administra={acceso.administra} />
+        <Items tipo={tipo} clase="condicion" items={tipo.condiciones} administra={acceso.administra} />
+      </div>
       <section aria-labelledby="t-versiones" className="rounded-lg border border-borde bg-white p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -108,7 +169,8 @@ export default async function VersionesRetencion({ params }: { params: Promise<{
         </div>
         <p className="mt-1 text-sm text-suave">
           Cada pago usa la versión vigente a la fecha del pago y queda con ella aunque después se agregue otra. Una
-          versión usada en pagos no cambia su alícuota, mínimo, base ni fecha de inicio.
+          versión usada en pagos no cambia sus reglas ni su fecha de inicio. Al agregar una versión se copian las reglas
+          de la última, para cambiar solo lo que cambió la norma.
         </p>
         {tipo.versiones.length === 0 ? (
           <p className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
@@ -123,14 +185,8 @@ export default async function VersionesRetencion({ params }: { params: Promise<{
                   <th scope="col" className="px-3 py-2">
                     Vigencia
                   </th>
-                  <th scope="col" className="px-3 py-2 text-right">
-                    Alícuota
-                  </th>
-                  <th scope="col" className="px-3 py-2 text-right">
-                    Mínimo mensual
-                  </th>
                   <th scope="col" className="px-3 py-2">
-                    Se calcula sobre
+                    Reglas
                   </th>
                   <th scope="col" className="px-3 py-2">
                     Norma
@@ -153,11 +209,16 @@ export default async function VersionesRetencion({ params }: { params: Promise<{
                       {tipo.vigente?.id === v.id && <span className="text-xs font-medium text-exito">Vigente hoy</span>}
                       {v.observaciones && <span className="block text-xs text-suave">{v.observaciones}</span>}
                     </td>
-                    <td className="px-3 py-2 text-right whitespace-nowrap">{porcentaje(v.alicuota)}</td>
-                    <td className="px-3 py-2 text-right whitespace-nowrap">
-                      {Number(v.minimo_mensual) > 0 ? pesos(v.minimo_mensual) : 'sin mínimo'}
+                    <td className="px-3 py-2">
+                      <Link
+                        href={`/tesoreria/retenciones/parametros/${tipo.id}/versiones/${v.id}`}
+                        className="whitespace-nowrap text-marca-700 underline"
+                      >
+                        {v.reglas.length === 0 ? 'Sin reglas' : `${v.reglas.length} regla(s)`}
+                        <span className="sr-only"> de la versión {textoVigencia(v.desde, v.hasta)}</span>
+                      </Link>
+                      {v.reglas.length === 0 && <span className="block text-xs text-amber-900">No se retiene</span>}
                     </td>
-                    <td className="px-3 py-2">{v.base_etiqueta}</td>
                     <td className="px-3 py-2">{v.norma || <span className="text-suave">—</span>}</td>
                     <td className="px-3 py-2 text-xs">
                       {v.usos > 0 ? (
@@ -209,7 +270,7 @@ export default async function VersionesRetencion({ params }: { params: Promise<{
                   {' '}
                   · {fechaHora(c.ocurrido_en)} · {c.quien}
                 </span>
-                <Detalle c={c} />
+                <Detalle c={c} nombres={nombres} />
               </li>
             ))}
           </ol>

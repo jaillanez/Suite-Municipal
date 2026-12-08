@@ -41,7 +41,11 @@ function fojas(datos: FormData, minimo = 1): number | null {
 
 export async function emitirOrden(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
   const f = fojas(datos);
-  if (f === null) return { ok: false, mensaje: 'Las fojas de la orden de pago van de 1 a 500.' };
+  if (f === null)
+    return {
+      ok: false,
+      mensaje: 'Las fojas de la orden de pago van de 1 a 500.',
+    };
   const medios: Record<string, string> = {};
   for (const [clave, valor] of datos.entries()) {
     if (clave.startsWith('medio_') && typeof valor === 'string') medios[clave.slice(6)] = valor;
@@ -68,7 +72,11 @@ export async function anularOrden(_a: EstadoAccion | null, datos: FormData): Pro
 
 export async function intervenir(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
   const f = fojas(datos);
-  if (f === null) return { ok: false, mensaje: 'Las fojas de la intervención van de 1 a 500.' };
+  if (f === null)
+    return {
+      ok: false,
+      mensaje: 'Las fojas de la intervención van de 1 a 500.',
+    };
   const resultado = texto(datos, 'resultado');
   if (!resultado) return { ok: false, mensaje: 'Elegí el dictamen de la intervención.' };
   return ejecutar(
@@ -82,6 +90,21 @@ export async function intervenir(_a: EstadoAccion | null, datos: FormData): Prom
   );
 }
 
+/** Concepto y condición elegidos en cada retención (campos `concepto_<retención>` y
+ *  `condicion_<retención>`); los vacíos los decide la ficha del proveedor. */
+function leerElecciones(datos: FormData): Record<string, { concepto_id: string | null; condicion_id: string | null }> {
+  const salida: Record<string, { concepto_id: string | null; condicion_id: string | null }> = {};
+  for (const [clave, valor] of datos.entries()) {
+    if (typeof valor !== 'string' || !valor) continue;
+    const m = /^(concepto|condicion)_(.+)$/.exec(clave);
+    if (!m) continue;
+    const [, campo, tipo] = m as unknown as [string, 'concepto' | 'condicion', string];
+    salida[tipo] ??= { concepto_id: null, condicion_id: null };
+    salida[tipo][campo === 'concepto' ? 'concepto_id' : 'condicion_id'] = valor;
+  }
+  return salida;
+}
+
 export async function pagar(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
   const f = fojas(datos);
   if (f === null) return { ok: false, mensaje: 'Las fojas del pago van de 1 a 500.' };
@@ -91,6 +114,7 @@ export async function pagar(_a: EstadoAccion | null, datos: FormData): Promise<E
       retenciones[clave.slice(10)] = valor.trim() === '' ? '0' : valor.trim();
     }
   }
+  const elecciones = leerElecciones(datos);
   return ejecutar(
     `${pedido(datos)}/pagos`,
     'POST',
@@ -103,6 +127,7 @@ export async function pagar(_a: EstadoAccion | null, datos: FormData): Promise<E
       retenciones,
       motivo_ajuste: texto(datos, 'motivo_ajuste'),
       importe_sin_iva: texto(datos, 'importe_sin_iva') || null,
+      elecciones,
       fojas: f,
     },
     'Se registró el pago y quedó en el expediente. Entregá los certificados de retención y pedí el recibo.',
@@ -169,9 +194,6 @@ function datosVersion(datos: FormData) {
   return {
     desde: texto(datos, 'desde'),
     hasta: texto(datos, 'hasta') || null,
-    alicuota: texto(datos, 'alicuota'),
-    minimo_mensual: texto(datos, 'minimo_mensual') || '0',
-    base: texto(datos, 'base') || 'total',
     norma: texto(datos, 'norma'),
     observaciones: texto(datos, 'observaciones'),
   };
@@ -185,7 +207,11 @@ export async function guardarRetencion(_a: EstadoAccion | null, datos: FormData)
     return ejecutar(
       `${API}/retenciones/tipos`,
       'POST',
-      { nombre: texto(datos, 'nombre'), organismo: texto(datos, 'organismo'), version: datosVersion(datos) },
+      {
+        nombre: texto(datos, 'nombre'),
+        organismo: texto(datos, 'organismo'),
+        version: datosVersion(datos),
+      },
       'Se agregó la retención con su primera versión.',
       'No pudimos guardar la retención.',
     );
@@ -194,7 +220,11 @@ export async function guardarRetencion(_a: EstadoAccion | null, datos: FormData)
   return ejecutar(
     `${API}/retenciones/tipos/${encodeURIComponent(id)}`,
     'PUT',
-    { nombre: texto(datos, 'nombre'), organismo: texto(datos, 'organismo'), activa },
+    {
+      nombre: texto(datos, 'nombre'),
+      organismo: texto(datos, 'organismo'),
+      activa,
+    },
     activa ? 'Se guardó la retención.' : 'La retención quedó dada de baja.',
     'No pudimos guardar la retención.',
   );
@@ -226,6 +256,127 @@ export async function borrarVersion(_a: EstadoAccion | null, datos: FormData): P
   );
 }
 
+const tipoUrl = (datos: FormData) => `${API}/retenciones/tipos/${encodeURIComponent(texto(datos, 'tipo'))}`;
+
+/** Alta o cambio de una condición del proveedor o de un concepto de una retención. */
+export async function guardarItem(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const clase = texto(datos, 'clase') === 'concepto' ? 'conceptos' : 'condiciones';
+  const id = texto(datos, 'id');
+  const activo = texto(datos, 'activo') !== 'no';
+  const cuerpo =
+    clase === 'conceptos'
+      ? {
+          codigo: texto(datos, 'codigo'),
+          nombre: texto(datos, 'nombre'),
+          activo,
+        }
+      : { nombre: texto(datos, 'nombre'), activo };
+  const que = clase === 'conceptos' ? 'el concepto' : 'la condición';
+  return ejecutar(
+    `${tipoUrl(datos)}/${clase}${id ? `/${encodeURIComponent(id)}` : ''}`,
+    id ? 'PUT' : 'POST',
+    cuerpo,
+    `Se guardó ${que}.`,
+    `No pudimos guardar ${que}.`,
+  );
+}
+
+/** Regla de un concepto y una condición en una versión: alícuota o escala, mínimos, tope y base. */
+export async function guardarRegla(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const modo = texto(datos, 'modo');
+  const desde = datos.getAll('tramo_desde').map(String);
+  const hasta = datos.getAll('tramo_hasta').map(String);
+  const fijo = datos.getAll('tramo_fijo').map(String);
+  const pct = datos.getAll('tramo_porcentaje').map(String);
+  const tramos =
+    modo === 'escala'
+      ? desde.map((d, n) => ({
+          desde: d.trim() || '0',
+          hasta: (hasta[n] ?? '').trim() || null,
+          fijo: (fijo[n] ?? '').trim() || '0',
+          porcentaje: (pct[n] ?? '').trim(),
+        }))
+      : [];
+  if (!texto(datos, 'concepto_id') || !texto(datos, 'condicion_id')) {
+    return {
+      ok: false,
+      mensaje: 'Elegí el concepto y la condición del proveedor.',
+    };
+  }
+  return ejecutar(
+    `${tipoUrl(datos)}/versiones/${encodeURIComponent(texto(datos, 'version'))}/reglas`,
+    'PUT',
+    {
+      concepto_id: texto(datos, 'concepto_id'),
+      condicion_id: texto(datos, 'condicion_id'),
+      modo,
+      base: texto(datos, 'base') || 'total',
+      alicuota: modo === 'alicuota' ? texto(datos, 'alicuota') : null,
+      tramos,
+      minimo_no_sujeto: texto(datos, 'minimo_no_sujeto') || '0',
+      minimo_retencion: texto(datos, 'minimo_retencion') || '0',
+      tope: texto(datos, 'tope') || null,
+    },
+    'Se guardó la regla.',
+    'No pudimos guardar la regla.',
+  );
+}
+
+export async function borrarRegla(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${tipoUrl(datos)}/versiones/${encodeURIComponent(texto(datos, 'version'))}/reglas/${encodeURIComponent(texto(datos, 'regla'))}`,
+    'DELETE',
+    undefined,
+    'Se borró la regla.',
+    'No pudimos borrar la regla.',
+  );
+}
+
+const proveedorUrl = (datos: FormData) =>
+  `${API}/retenciones/proveedores/${encodeURIComponent(texto(datos, 'proveedor'))}`;
+
+/** Condición y concepto habitual del proveedor en una retención (vacío = se elige en cada pago). */
+export async function guardarFicha(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${proveedorUrl(datos)}/fichas/${encodeURIComponent(texto(datos, 'tipo'))}`,
+    'PUT',
+    {
+      condicion_id: texto(datos, 'condicion_id') || null,
+      concepto_id: texto(datos, 'concepto_id') || null,
+    },
+    'Se guardó la ficha del proveedor.',
+    'No pudimos guardar la ficha.',
+  );
+}
+
+export async function agregarExclusion(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  if (!texto(datos, 'desde')) return { ok: false, mensaje: 'Elegí desde qué fecha vale el certificado.' };
+  return ejecutar(
+    `${proveedorUrl(datos)}/exclusiones`,
+    'POST',
+    {
+      tipo_id: texto(datos, 'tipo'),
+      numero: texto(datos, 'numero'),
+      porcentaje: texto(datos, 'porcentaje'),
+      desde: texto(datos, 'desde'),
+      hasta: texto(datos, 'hasta') || null,
+      observaciones: texto(datos, 'observaciones'),
+    },
+    'Se agregó el certificado de exclusión.',
+    'No pudimos agregar el certificado.',
+  );
+}
+
+export async function borrarExclusion(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${proveedorUrl(datos)}/exclusiones/${encodeURIComponent(texto(datos, 'exclusion'))}`,
+    'DELETE',
+    undefined,
+    'Se borró el certificado de exclusión.',
+    'No pudimos borrar el certificado.',
+  );
+}
+
 export async function fijarNumeracion(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
   const proximo = Number(texto(datos, 'proximo'));
   if (!Number.isInteger(proximo) || proximo < 1) return { ok: false, mensaje: 'Escribí el próximo número.' };
@@ -244,15 +395,22 @@ export async function recalcularRetenciones(
   linea: string,
   fecha: string,
   importeSinIva: string,
+  elecciones: Record<string, { concepto: string; condicion: string }> = {},
 ): Promise<{ ok: true; calculo: CalculoRetencionesApi } | { ok: false; mensaje: string }> {
   const q = new URLSearchParams({ fecha });
   if (importeSinIva.trim()) q.set('importe_sin_iva', importeSinIva.trim());
+  for (const [tipo, e] of Object.entries(elecciones)) {
+    if (e.concepto || e.condicion) q.append('eleccion', `${tipo}:${e.concepto}:${e.condicion}`);
+  }
   try {
     const calculo = await llamarApi<CalculoRetencionesApi>(
       `${API}/pedidos/${encodeURIComponent(pedidoId)}/lineas/${encodeURIComponent(linea)}/retenciones?${q}`,
     );
     return { ok: true, calculo };
   } catch (e) {
-    return { ok: false, mensaje: e instanceof ErrorApi ? e.message : 'No pudimos calcular las retenciones.' };
+    return {
+      ok: false,
+      mensaje: e instanceof ErrorApi ? e.message : 'No pudimos calcular las retenciones.',
+    };
   }
 }

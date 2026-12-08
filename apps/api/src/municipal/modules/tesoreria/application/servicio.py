@@ -64,7 +64,6 @@ from municipal.modules.tesoreria.domain.reglas import (
     Medio,
     TesoreriaInvalida,
     base_de,
-    calcular_retencion,
     etapa_actual,
     exigir_neto,
     formatear_cuit,
@@ -76,15 +75,30 @@ from municipal.modules.tesoreria.domain.reglas import (
     validar_comprobante,
     validar_recibo,
 )
+from municipal.modules.tesoreria.domain.reglas_retencion import (
+    Modo,
+    Regla,
+    Resultado,
+    Tramo,
+)
+from municipal.modules.tesoreria.domain.reglas_retencion import (
+    calcular as calcular_regla,
+)
 from municipal.modules.tesoreria.infrastructure.models import (
+    ConceptoRetencionModel,
+    CondicionRetencionModel,
     ConfiguracionModel,
     CuentaModel,
+    ExclusionRetencionModel,
     LineaOrdenModel,
     NumeradorModel,
     OrdenPagoModel,
     PagoModel,
+    ProveedorRetencionModel,
+    ReglaRetencionModel,
     RetencionModel,
     TipoRetencionModel,
+    TramoRetencionModel,
     VersionRetencionModel,
 )
 from municipal.shared.domain.dinero import formatear_pesos
@@ -181,16 +195,6 @@ async def proximo_numero(session: AsyncSession, tipo: str, anio: int) -> int:
 
 
 # --- Lectura del circuito de un pedido ---------------------------------------------------------
-
-
-@dataclass(frozen=True, slots=True)
-class Sugerencia:
-    tipo: TipoRetencionModel
-    version: VersionRetencionModel
-    base: Decimal
-    acumulado_previo: Decimal
-    retenido_previo: Decimal
-    importe: Decimal
 
 
 @dataclass(frozen=True, slots=True)
@@ -355,10 +359,22 @@ async def tipos_activos(session: AsyncSession) -> list[TipoRetencionModel]:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class Vigente:
+    """Una retención activa con su versión vigente a una fecha y las reglas de esa versión."""
+
+    tipo: TipoRetencionModel
+    version: VersionRetencionModel
+    reglas: dict[tuple[uuid.UUID, uuid.UUID], tuple[ReglaRetencionModel, Regla]]
+    conceptos: list[ConceptoRetencionModel]  # activos y con alguna regla en la versión
+    condiciones: list[CondicionRetencionModel]
+
+
 async def versiones_vigentes(
     session: AsyncSession, fecha: date
-) -> tuple[list[tuple[TipoRetencionModel, VersionRetencionModel]], list[TipoRetencionModel]]:
-    """Las retenciones activas con su versión vigente en `fecha`, y las que no tienen ninguna."""
+) -> tuple[list[Vigente], list[TipoRetencionModel]]:
+    """Las retenciones activas con su versión vigente en `fecha` (y sus reglas), y las que no
+    tienen versión vigente o cuya versión todavía no tiene reglas: esas no se retienen."""
     tipos = await tipos_activos(session)
     versiones = {
         v.tipo_id: v
@@ -373,55 +389,204 @@ async def versiones_vigentes(
             )
         ).scalars()
     }
-    con = [(t, versiones[t.id]) for t in tipos if t.id in versiones]
-    sin = [t for t in tipos if t.id not in versiones]
+    reglas = await reglas_de_versiones(session, [v.id for v in versiones.values()])
+    ids_tipos = list(versiones)
+    conceptos = list(
+        (
+            await session.execute(
+                select(ConceptoRetencionModel)
+                .where(
+                    ConceptoRetencionModel.tipo_id.in_(ids_tipos),
+                    ConceptoRetencionModel.activo.is_(True),
+                )
+                .order_by(ConceptoRetencionModel.codigo, ConceptoRetencionModel.nombre)
+            )
+        ).scalars()
+    )
+    condiciones = list(
+        (
+            await session.execute(
+                select(CondicionRetencionModel)
+                .where(
+                    CondicionRetencionModel.tipo_id.in_(ids_tipos),
+                    CondicionRetencionModel.activo.is_(True),
+                )
+                .order_by(CondicionRetencionModel.nombre)
+            )
+        ).scalars()
+    )
+    con: list[Vigente] = []
+    sin: list[TipoRetencionModel] = []
+    for t in tipos:
+        v = versiones.get(t.id)
+        de_la_version = reglas.get(v.id, []) if v is not None else []
+        if v is None or not de_la_version:
+            sin.append(t)
+            continue
+        por_par = {(r.concepto_id, r.condicion_id): (r, regla) for r, regla in de_la_version}
+        con_concepto = {c for c, _ in por_par}
+        con_condicion = {c for _, c in por_par}
+        con.append(
+            Vigente(
+                t,
+                v,
+                por_par,
+                [c for c in conceptos if c.tipo_id == t.id and c.id in con_concepto],
+                [c for c in condiciones if c.tipo_id == t.id and c.id in con_condicion],
+            )
+        )
     return con, sin
+
+
+def regla_de(fila: ReglaRetencionModel, tramos: list[TramoRetencionModel]) -> Regla:
+    return Regla(
+        modo=Modo(fila.modo),
+        base=BaseCalculo(fila.base),
+        alicuota=fila.alicuota,
+        tramos=[Tramo(t.desde, t.hasta, t.fijo, t.porcentaje) for t in tramos],
+        minimo_no_sujeto=fila.minimo_no_sujeto,
+        minimo_retencion=fila.minimo_retencion,
+        tope=fila.tope,
+    )
+
+
+async def reglas_de_versiones(
+    session: AsyncSession, versiones: list[uuid.UUID]
+) -> dict[uuid.UUID, list[tuple[ReglaRetencionModel, Regla]]]:
+    if not versiones:
+        return {}
+    filas = list(
+        (
+            await session.execute(
+                select(ReglaRetencionModel).where(ReglaRetencionModel.version_id.in_(versiones))
+            )
+        ).scalars()
+    )
+    tramos: dict[uuid.UUID, list[TramoRetencionModel]] = {r.id: [] for r in filas}
+    if filas:
+        for t in (
+            await session.execute(
+                select(TramoRetencionModel)
+                .where(TramoRetencionModel.regla_id.in_(list(tramos)))
+                .order_by(TramoRetencionModel.desde)
+            )
+        ).scalars():
+            tramos[t.regla_id].append(t)
+    salida: dict[uuid.UUID, list[tuple[ReglaRetencionModel, Regla]]] = {}
+    for r in filas:
+        salida.setdefault(r.version_id, []).append((r, regla_de(r, tramos[r.id])))
+    return salida
 
 
 @dataclass(frozen=True, slots=True)
 class _DelMes:
-    total: Decimal  # lo pagado al proveedor en el mes (total de las facturas)
-    sin_iva: Decimal  # lo mismo sin IVA (si un pago no lo informó, se toma su total)
-    retenido: dict[uuid.UUID, Decimal]  # por retención
+    """Lo ya pagado al proveedor en el mes, por retención y concepto: la base de cada retención
+    practicada (aunque haya dado cero) y lo retenido."""
 
-    def acumulado(self, base: BaseCalculo) -> Decimal:
-        if base == BaseCalculo.SIN_IVA:
-            return self.sin_iva
-        if base == BaseCalculo.IVA:
-            return self.total - self.sin_iva
-        return self.total
+    base: dict[tuple[uuid.UUID, uuid.UUID | None], Decimal]
+    retenido: dict[tuple[uuid.UUID, uuid.UUID | None], Decimal]
 
 
 async def _del_mes(session: AsyncSession, proveedor: uuid.UUID, fecha: date) -> _DelMes:
-    """Lo pagado al proveedor en el mes de `fecha` y lo retenido por cada retención."""
-    del_mes = (
-        PagoModel.proveedor_id == proveedor,
-        PagoModel.anulado.is_(False),
-        extract("year", PagoModel.fecha) == fecha.year,
-        extract("month", PagoModel.fecha) == fecha.month,
-    )
-    total, sin_iva = (
+    filas = (
         await session.execute(
             select(
-                func.coalesce(func.sum(PagoModel.importe), 0),
-                func.coalesce(
-                    func.sum(func.coalesce(PagoModel.importe_sin_iva, PagoModel.importe)), 0
-                ),
-            ).where(*del_mes)
-        )
-    ).one()
-    retenido = {
-        tipo: Decimal(suma)
-        for tipo, suma in (
-            await session.execute(
-                select(RetencionModel.tipo_id, func.sum(RetencionModel.importe))
-                .join(PagoModel, PagoModel.id == RetencionModel.pago_id)
-                .where(*del_mes)
-                .group_by(RetencionModel.tipo_id)
+                RetencionModel.tipo_id,
+                RetencionModel.concepto_id,
+                func.sum(RetencionModel.base),
+                func.sum(RetencionModel.importe),
             )
-        ).all()
+            .join(PagoModel, PagoModel.id == RetencionModel.pago_id)
+            .where(
+                PagoModel.proveedor_id == proveedor,
+                PagoModel.anulado.is_(False),
+                extract("year", PagoModel.fecha) == fecha.year,
+                extract("month", PagoModel.fecha) == fecha.month,
+            )
+            .group_by(RetencionModel.tipo_id, RetencionModel.concepto_id)
+        )
+    ).all()
+    return _DelMes(
+        {(t, c): Decimal(b) for t, c, b, _ in filas},
+        {(t, c): Decimal(i) for t, c, _, i in filas},
+    )
+
+
+async def fichas_del_proveedor(
+    session: AsyncSession, proveedor: uuid.UUID
+) -> dict[uuid.UUID, ProveedorRetencionModel]:
+    return {
+        f.tipo_id: f
+        for f in (
+            await session.execute(
+                select(ProveedorRetencionModel).where(
+                    ProveedorRetencionModel.proveedor_id == proveedor
+                )
+            )
+        ).scalars()
     }
-    return _DelMes(Decimal(total), Decimal(sin_iva), retenido)
+
+
+async def exclusiones_vigentes(
+    session: AsyncSession, proveedor: uuid.UUID, fecha: date
+) -> dict[uuid.UUID, ExclusionRetencionModel]:
+    """El certificado de exclusión vigente de cada retención (si hay más de uno, el mayor)."""
+    salida: dict[uuid.UUID, ExclusionRetencionModel] = {}
+    for e in (
+        await session.execute(
+            select(ExclusionRetencionModel).where(
+                ExclusionRetencionModel.proveedor_id == proveedor,
+                ExclusionRetencionModel.desde <= fecha,
+                (ExclusionRetencionModel.hasta.is_(None))
+                | (ExclusionRetencionModel.hasta >= fecha),
+            )
+        )
+    ).scalars():
+        actual = salida.get(e.tipo_id)
+        if actual is None or e.porcentaje > actual.porcentaje:
+            salida[e.tipo_id] = e
+    return salida
+
+
+def nombre_concepto(c: ConceptoRetencionModel) -> str:
+    return f"{c.codigo} · {c.nombre}" if c.codigo else c.nombre
+
+
+Eleccion = tuple[uuid.UUID | None, uuid.UUID | None]  # (concepto, condición)
+
+
+def _elegir[T: (ConceptoRetencionModel, CondicionRetencionModel)](
+    ofrecidos: list[T], pedido: uuid.UUID | None, habitual: uuid.UUID | None
+) -> T | None:
+    """Lo que eligió Tesorería; si no eligió, lo de la ficha del proveedor; si hay una sola
+    opción, esa."""
+    por_id = {o.id: o for o in ofrecidos}
+    if pedido is not None:
+        return por_id.get(pedido)
+    if habitual is not None and habitual in por_id:
+        return por_id[habitual]
+    return ofrecidos[0] if len(ofrecidos) == 1 else None
+
+
+@dataclass(frozen=True, slots=True)
+class Sugerencia:
+    """Una retención de un pago: lo elegido, la regla y la cuenta, o lo que falta para hacerla."""
+
+    tipo: TipoRetencionModel
+    version: VersionRetencionModel
+    conceptos: list[ConceptoRetencionModel]
+    condiciones: list[CondicionRetencionModel]
+    concepto: ConceptoRetencionModel | None
+    condicion: CondicionRetencionModel | None
+    fila_regla: ReglaRetencionModel | None
+    regla: Regla | None
+    resultado: Resultado | None
+    exclusion: ExclusionRetencionModel | None
+    falta: str  # vacío si se pudo calcular
+
+    @property
+    def importe(self) -> Decimal:
+        return self.resultado.importe if self.resultado is not None else Decimal("0.00")
 
 
 @dataclass(frozen=True, slots=True)
@@ -430,8 +595,8 @@ class Calculo:
 
     fecha: date
     sugeridas: list[Sugerencia]
-    sin_vigencia: list[TipoRetencionModel]  # activas sin versión vigente: no se retienen
-    pide_sin_iva: bool  # alguna versión vigente se calcula sin IVA o sobre el IVA
+    sin_vigencia: list[TipoRetencionModel]  # activas sin versión vigente o sin reglas
+    pide_sin_iva: bool  # alguna regla elegida se calcula sin IVA o sobre el IVA
     importe_sin_iva: Decimal | None
 
 
@@ -441,23 +606,78 @@ async def calcular(
     fecha: date,
     total: Decimal,
     importe_sin_iva: Decimal | None,
+    elecciones: dict[uuid.UUID, Eleccion] | None = None,
 ) -> Calculo:
     con, sin = await versiones_vigentes(session, fecha)
-    pide = pide_importe_sin_iva([BaseCalculo(v.base) for _, v in con])
+    fichas = await fichas_del_proveedor(session, proveedor)
+    exclusiones = await exclusiones_vigentes(session, proveedor, fecha)
+    elegidas = elecciones or {}
+    armadas: list[
+        tuple[
+            Vigente,
+            ConceptoRetencionModel | None,
+            CondicionRetencionModel | None,
+            tuple[ReglaRetencionModel, Regla] | None,
+            str,
+        ]
+    ] = []
+    for v in con:
+        pedido_concepto, pedida_condicion = elegidas.get(v.tipo.id, (None, None))
+        ficha = fichas.get(v.tipo.id)
+        concepto = _elegir(
+            v.conceptos, pedido_concepto, ficha.concepto_id if ficha is not None else None
+        )
+        condicion = _elegir(
+            v.condiciones, pedida_condicion, ficha.condicion_id if ficha is not None else None
+        )
+        falta = ""
+        par = None
+        if concepto is None and condicion is None:
+            falta = "Elegí el concepto y la condición del proveedor."
+        elif concepto is None:
+            falta = "Elegí el concepto."
+        elif condicion is None:
+            falta = "Elegí la condición del proveedor."
+        else:
+            par = v.reglas.get((concepto.id, condicion.id))
+            if par is None:
+                falta = (
+                    f"La versión vigente no tiene regla para «{nombre_concepto(concepto)}» con "
+                    f"«{condicion.nombre}»: cargala en Configuración o elegí otro concepto."
+                )
+        armadas.append((v, concepto, condicion, par, falta))
+    pide = pide_importe_sin_iva([par[1].base for _, _, _, par, _ in armadas if par is not None])
     sin_iva = importe_sin_iva if pide else None
     mes = await _del_mes(session, proveedor, fecha)
     salida = []
-    for t, v in con:
-        base_v = BaseCalculo(v.base)
-        base = base_de(base_v, total, sin_iva)
-        r = calcular_retencion(
-            base=base,
-            acumulado_previo=mes.acumulado(base_v),
-            retenido_previo=mes.retenido.get(t.id, Decimal("0.00")),
-            alicuota=v.alicuota,
-            minimo=v.minimo_mensual,
+    for v, concepto, condicion, par, falta in armadas:
+        exclusion = exclusiones.get(v.tipo.id)
+        resultado = None
+        if par is not None and concepto is not None:
+            _, regla = par
+            clave = (v.tipo.id, concepto.id)
+            resultado = calcular_regla(
+                regla,
+                base=base_de(regla.base, total, sin_iva),
+                acumulado_previo=mes.base.get(clave, Decimal("0.00")),
+                retenido_previo=mes.retenido.get(clave, Decimal("0.00")),
+                exclusion=exclusion.porcentaje if exclusion is not None else Decimal("0"),
+            )
+        salida.append(
+            Sugerencia(
+                v.tipo,
+                v.version,
+                v.conceptos,
+                v.condiciones,
+                concepto,
+                condicion,
+                par[0] if par else None,
+                par[1] if par else None,
+                resultado,
+                exclusion,
+                falta,
+            )
         )
-        salida.append(Sugerencia(t, v, base, r.acumulado_previo, r.retenido_previo, r.importe))
     return Calculo(fecha, salida, sin, pide, sin_iva)
 
 
@@ -469,8 +689,10 @@ async def calcular_para_linea(
     *,
     fecha: date,
     importe_sin_iva: str | None,
+    elecciones: dict[uuid.UUID, Eleccion] | None = None,
 ) -> Calculo:
-    """Recalcula las retenciones si Tesorería cambia la fecha del pago o el importe sin IVA."""
+    """Recalcula las retenciones si Tesorería cambia la fecha del pago, el importe sin IVA o el
+    concepto o la condición de alguna."""
     c = await circuito(session, alcance, id_pedido)
     if not c.acciones.pagar:
         raise SinPermisoTesoreria("Las retenciones del pago las calcula Tesorería al pagar.")
@@ -484,7 +706,9 @@ async def calcular_para_linea(
         if (importe_sin_iva or "").strip()
         else None
     )
-    return await calcular(session, fila.linea.proveedor_id, fecha, fila.linea.importe, sin_iva)
+    return await calcular(
+        session, fila.linea.proveedor_id, fecha, fila.linea.importe, sin_iva, elecciones
+    )
 
 
 async def circuito(session: AsyncSession, alcance: Alcance, id_pedido: uuid.UUID) -> Circuito:
@@ -937,6 +1161,7 @@ async def registrar_pago(
     motivo_ajuste: str,
     fojas: int,
     importe_sin_iva: str | None = None,
+    elecciones: dict[uuid.UUID, Eleccion] | None = None,
 ) -> PagoModel:
     cfg = await configuracion(session)
     ctx = await _tomar(session, alcance, id_pedido, cfg.oficina_tesoreria, "Tesorería")
@@ -960,25 +1185,32 @@ async def registrar_pago(
     if cuenta is None or not cuenta.activa:
         raise TesoreriaInvalida("Elegí la cuenta del municipio desde la que se paga.")
     await _bloquear_proveedor(session, linea.proveedor_id)
-    con, _ = await versiones_vigentes(session, fecha)
-    sin_iva: Decimal | None = None
-    if pide_importe_sin_iva([BaseCalculo(v.base) for _, v in con]):
+    calculo = await calcular(session, linea.proveedor_id, fecha, linea.importe, None, elecciones)
+    if calculo.pide_sin_iva:
         if not (importe_sin_iva or "").strip():
             raise TesoreriaInvalida(
                 "Escribí el importe sin IVA de la factura: alguna retención vigente a la fecha "
                 "del pago se calcula sin IVA o sobre el IVA."
             )
-        sin_iva = leer_importe_sin_iva(importe_sin_iva, linea.importe)
-    calculo = await calcular(session, linea.proveedor_id, fecha, linea.importe, sin_iva)
+        calculo = await calcular(
+            session,
+            linea.proveedor_id,
+            fecha,
+            linea.importe,
+            leer_importe_sin_iva(importe_sin_iva, linea.importe),
+            elecciones,
+        )
     conocidos = {s.tipo.id for s in calculo.sugeridas}
-    if any(t not in conocidos for t in retenciones):
+    if any(t not in conocidos for t in [*retenciones, *(elecciones or {})]):
         raise TesoreriaInvalida(
             "Una de las retenciones no está vigente a la fecha del pago: recargá la página."
         )
-    sugeridas = calculo.sugeridas
+    for s in calculo.sugeridas:
+        if s.falta:
+            raise TesoreriaInvalida(f"{s.tipo.nombre}: {s.falta}")
     finales: list[tuple[Sugerencia, Decimal]] = []
     ajustada = False
-    for s in sugeridas:
+    for s in calculo.sugeridas:
         valor = retenciones.get(s.tipo.id)
         monto = s.importe if valor is None else leer_monto(valor, f"la retención {s.tipo.nombre}")
         ajustada = ajustada or monto != s.importe
@@ -1017,6 +1249,8 @@ async def registrar_pago(
     await session.flush()
     detalle_ret = []
     for s, monto in finales:
+        r, regla = s.resultado, s.regla
+        assert r is not None and regla is not None and s.concepto and s.condicion
         cert = await siguiente_numero(session, "certificado", fecha.year) if monto > 0 else None
         session.add(
             RetencionModel(
@@ -1024,14 +1258,28 @@ async def registrar_pago(
                 pago_id=pago.id,
                 tipo_id=s.tipo.id,
                 version_id=s.version.id,
-                base_calculo=s.version.base,
+                base_calculo=regla.base.value,
                 tipo_nombre=s.tipo.nombre,
                 organismo=s.tipo.organismo,
-                alicuota=s.version.alicuota,
-                minimo_mensual=s.version.minimo_mensual,
-                base=s.base,
-                acumulado_previo=s.acumulado_previo,
-                retenido_previo=s.retenido_previo,
+                concepto_id=s.concepto.id,
+                condicion_id=s.condicion.id,
+                concepto_nombre=nombre_concepto(s.concepto),
+                condicion_nombre=s.condicion.nombre,
+                modo=regla.modo.value,
+                alicuota=regla.alicuota,
+                minimo_mensual=regla.minimo_no_sujeto,
+                minimo_retencion=regla.minimo_retencion,
+                tope=regla.tope,
+                exclusion=r.exclusion,
+                detalle=r.detalle
+                + (
+                    f" Certificado de exclusión n.º {s.exclusion.numero}."
+                    if s.exclusion is not None
+                    else ""
+                ),
+                base=r.base,
+                acumulado_previo=r.acumulado_previo,
+                retenido_previo=r.retenido_previo,
                 calculado=s.importe,
                 importe=monto,
                 motivo_ajuste=motivo if monto != s.importe else "",
@@ -1388,4 +1636,5 @@ __all__ = [
     "Repetido",
     "SinPermisoTesoreria",
     "Sugerencia",
+    "Vigente",
 ]

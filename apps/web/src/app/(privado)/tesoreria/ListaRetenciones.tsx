@@ -1,9 +1,23 @@
 import Link from 'next/link';
 
-import { pesos } from '@/lib/presupuesto';
-import { porcentaje, textoVigencia, type AccesoTesoreriaApi, type TipoRetencionApi } from '@/lib/tesoreria';
+import {
+  porcentaje,
+  textoVigencia,
+  type AccesoTesoreriaApi,
+  type ReglaRetencionApi,
+  type TipoRetencionApi,
+} from '@/lib/tesoreria';
 
 import { FormularioRetencion } from './Ajustes';
+
+function resumenReglas(reglas: ReglaRetencionApi[]): string {
+  if (reglas.length === 0) return 'sin reglas';
+  if (reglas.length === 1) {
+    const r = reglas[0]!;
+    return r.modo === 'alicuota' && r.alicuota ? porcentaje(r.alicuota) : r.modo_etiqueta.toLowerCase();
+  }
+  return `${reglas.length} reglas por concepto y condición`;
+}
 
 /** Las retenciones con la versión que vale hoy y el enlace a sus versiones e historial.
  *  Tesorería o un administrador agregan y editan; Contaduría y Auditoría solo miran. */
@@ -24,8 +38,9 @@ export function ListaRetenciones({
       </div>
       <p className="mt-1 text-sm text-suave">
         Cada retención tiene versiones con su período de vigencia: cuando cambia la legislación se agrega una versión
-        nueva desde la fecha en que rige. Cada pago usa la versión vigente a la fecha del pago y la conserva. Se calcula
-        sobre lo que el proveedor cobra en el mes: (acumulado del mes − mínimo) × alícuota − lo ya retenido en el mes.
+        nueva desde la fecha en que rige. Cada versión tiene una regla por concepto y condición del proveedor (alícuota
+        o escala, monto no sujeto mensual, mínimo de retención, tope y base). Cada pago usa la versión vigente a la
+        fecha del pago y la conserva.
         {!acceso.administra && ' Las cargan Tesorería o un administrador.'}
       </p>
       {tipos === null ? (
@@ -35,7 +50,7 @@ export function ListaRetenciones({
       ) : tipos.length === 0 ? (
         <p className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
           Todavía no hay retenciones cargadas: los pagos se registran sin retener.
-          {acceso.administra && ' Cargalas con la alícuota y el mínimo que rigen y desde qué fecha.'}
+          {acceso.administra && ' Cargalas con la norma que rige y desde qué fecha, y después sus reglas.'}
         </p>
       ) : (
         <ul className="mt-3 divide-y divide-borde rounded-md border border-borde">
@@ -51,10 +66,11 @@ export function ListaRetenciones({
                   <span className="block text-xs text-suave">{t.organismo}</span>
                   {v ? (
                     <span className="block text-xs text-suave">
-                      Hoy: {porcentaje(v.alicuota)} ·{' '}
-                      {Number(v.minimo_mensual) > 0 ? `mínimo mensual ${pesos(v.minimo_mensual)}` : 'sin mínimo'} ·{' '}
-                      {v.base_etiqueta.toLowerCase()} · vigente {textoVigencia(v.desde, v.hasta)}
+                      Hoy: versión vigente {textoVigencia(v.desde, v.hasta)} · {resumenReglas(v.reglas)}
                       {v.norma && ` · ${v.norma}`}
+                      {v.reglas.length === 0 && t.activa && (
+                        <span className="block text-amber-900">La versión vigente no tiene reglas: no se retiene.</span>
+                      )}
                     </span>
                   ) : (
                     t.activa && (
@@ -69,7 +85,8 @@ export function ListaRetenciones({
                     href={`/tesoreria/retenciones/parametros/${t.id}`}
                     className="rounded-md border border-borde bg-white px-3 py-1.5 text-sm hover:bg-fondo"
                   >
-                    Versiones e historial<span className="sr-only"> de {t.nombre}</span>
+                    Conceptos, versiones y reglas
+                    <span className="sr-only"> de {t.nombre}</span>
                   </Link>
                   {acceso.administra && <FormularioRetencion tipo={t} hoy={acceso.hoy} />}
                 </span>

@@ -85,15 +85,129 @@ class VersionRetencionModel(Base):
     )
     desde: Mapped[date] = mapped_column(Date)
     hasta: Mapped[date | None] = mapped_column(Date)
-    alicuota: Mapped[Decimal] = mapped_column(Alicuota)  # porcentaje
-    minimo_mensual: Mapped[Decimal] = mapped_column(Importe)
-    base: Mapped[str] = mapped_column(String(12))  # BaseCalculo
     norma: Mapped[str] = mapped_column(String(200))
     observaciones: Mapped[str] = mapped_column(Text)
     creada_por: Mapped[str] = mapped_column(String(120))
     creada_en: Mapped[datetime] = mapped_column(TS)
     actualizada_por: Mapped[str] = mapped_column(String(120))
     actualizada_en: Mapped[datetime] = mapped_column(TS)
+
+
+class CondicionRetencionModel(Base):
+    """Condición del proveedor que distingue una retención (por ejemplo, inscripto o no)."""
+
+    __tablename__ = "retencion_condicion"
+    __table_args__ = {"schema": ESQUEMA}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    tipo_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.tipo_retencion.id")
+    )
+    nombre: Mapped[str] = mapped_column(String(160))
+    activo: Mapped[bool] = mapped_column(Boolean)
+    actualizado_por: Mapped[str] = mapped_column(String(120))
+    actualizado_en: Mapped[datetime] = mapped_column(TS)
+
+
+class ConceptoRetencionModel(Base):
+    """Concepto de una retención (en Ganancias, con su código de régimen; por ejemplo, 78)."""
+
+    __tablename__ = "retencion_concepto"
+    __table_args__ = {"schema": ESQUEMA}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    tipo_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.tipo_retencion.id")
+    )
+    codigo: Mapped[str] = mapped_column(String(20))
+    nombre: Mapped[str] = mapped_column(String(160))
+    activo: Mapped[bool] = mapped_column(Boolean)
+    actualizado_por: Mapped[str] = mapped_column(String(120))
+    actualizado_en: Mapped[datetime] = mapped_column(TS)
+
+
+class ReglaRetencionModel(Base):
+    """Cómo se calcula, en una versión, para un concepto y una condición."""
+
+    __tablename__ = "retencion_regla"
+    __table_args__ = {"schema": ESQUEMA}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    version_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.retencion_version.id")
+    )
+    concepto_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.retencion_concepto.id")
+    )
+    condicion_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.retencion_condicion.id")
+    )
+    modo: Mapped[str] = mapped_column(String(12))  # Modo
+    alicuota: Mapped[Decimal | None] = mapped_column(Alicuota)
+    minimo_no_sujeto: Mapped[Decimal] = mapped_column(Importe)
+    minimo_retencion: Mapped[Decimal] = mapped_column(Importe)
+    tope: Mapped[Decimal | None] = mapped_column(Importe)
+    base: Mapped[str] = mapped_column(String(12))  # BaseCalculo
+    actualizado_por: Mapped[str] = mapped_column(String(120))
+    actualizado_en: Mapped[datetime] = mapped_column(TS)
+
+
+class TramoRetencionModel(Base):
+    __tablename__ = "retencion_tramo"
+    __table_args__ = {"schema": ESQUEMA}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    regla_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.retencion_regla.id", ondelete="CASCADE")
+    )
+    desde: Mapped[Decimal] = mapped_column(Importe)
+    hasta: Mapped[Decimal | None] = mapped_column(Importe)
+    fijo: Mapped[Decimal] = mapped_column(Importe)
+    porcentaje: Mapped[Decimal] = mapped_column(Alicuota)
+
+
+class ProveedorRetencionModel(Base):
+    """Condición y concepto habitual de un proveedor en una retención."""
+
+    __tablename__ = "proveedor_retencion"
+    __table_args__ = {"schema": ESQUEMA}
+
+    proveedor_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("proveedores.proveedor.id"), primary_key=True
+    )
+    tipo_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.tipo_retencion.id"), primary_key=True
+    )
+    condicion_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.retencion_condicion.id")
+    )
+    concepto_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.retencion_concepto.id")
+    )
+    actualizado_por: Mapped[str] = mapped_column(String(120))
+    actualizado_en: Mapped[datetime] = mapped_column(TS)
+
+
+class ExclusionRetencionModel(Base):
+    """Certificado de exclusión o de no retención de un proveedor, con su vigencia."""
+
+    __tablename__ = "retencion_exclusion"
+    __table_args__ = {"schema": ESQUEMA}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    proveedor_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("proveedores.proveedor.id")
+    )
+    tipo_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.tipo_retencion.id")
+    )
+    numero: Mapped[str] = mapped_column(String(60))
+    porcentaje: Mapped[Decimal] = mapped_column(Alicuota)
+    desde: Mapped[date] = mapped_column(Date)
+    hasta: Mapped[date | None] = mapped_column(Date)
+    observaciones: Mapped[str] = mapped_column(Text)
+    creada_por: Mapped[str] = mapped_column(String(120))
+    creada_en: Mapped[datetime] = mapped_column(TS)
 
 
 class OrdenPagoModel(Base):
@@ -202,8 +316,21 @@ class RetencionModel(Base):
     base_calculo: Mapped[str] = mapped_column(String(12))
     tipo_nombre: Mapped[str] = mapped_column(String(120))
     organismo: Mapped[str] = mapped_column(String(120))
-    alicuota: Mapped[Decimal] = mapped_column(Alicuota)
-    minimo_mensual: Mapped[Decimal] = mapped_column(Importe)
+    concepto_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.retencion_concepto.id")
+    )
+    condicion_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.retencion_condicion.id")
+    )
+    concepto_nombre: Mapped[str] = mapped_column(String(200))
+    condicion_nombre: Mapped[str] = mapped_column(String(160))
+    modo: Mapped[str] = mapped_column(String(12))
+    alicuota: Mapped[Decimal | None] = mapped_column(Alicuota)  # sin alícuota única si es escala
+    minimo_mensual: Mapped[Decimal] = mapped_column(Importe)  # monto no sujeto
+    minimo_retencion: Mapped[Decimal] = mapped_column(Importe)
+    tope: Mapped[Decimal | None] = mapped_column(Importe)
+    exclusion: Mapped[Decimal] = mapped_column(Alicuota)  # porcentaje del certificado
+    detalle: Mapped[str] = mapped_column(Text)  # la cuenta, en palabras
     base: Mapped[Decimal] = mapped_column(Importe)
     acumulado_previo: Mapped[Decimal] = mapped_column(Importe)
     retenido_previo: Mapped[Decimal] = mapped_column(Importe)
