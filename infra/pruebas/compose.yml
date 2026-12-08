@@ -1,0 +1,151 @@
+# Entorno de PRUEBAS de 1908 en el servidor (datos DEMO ficticios; NO es producción).
+# Vive en /opt/municipal-pruebas, separado de /opt/Suite-Tarjeta. Correr desde esa carpeta:
+#
+#   docker compose --env-file .env -f compose.yml up -d
+#
+# Reglas para no afectar a suite-tarjeta (Riva+, diario, comercio):
+# - Base, Keycloak y correo PROPIOS, con volúmenes propios. Nada se comparte con tarjeta.
+# - Ningún puerto publicado: entra solo por el Caddy de tarjeta, por el sitio
+#   pruebas-1908.69.10.53.235.nip.io (ver caddy-sitio.txt).
+# - Solo tres contenedores (portal, identidad y correo) se conectan a la red de tarjeta para
+#   que Caddy los alcance, con nombres que no chocan con los de tarjeta (m1908-*).
+#   La base y la API quedan solo en la red interna de 1908.
+# - Límites de memoria en todos los contenedores.
+
+name: municipal-pruebas
+
+services:
+  db:
+    image: postgres:18.6
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${PRUEBAS_DB_PASSWORD:?Falta PRUEBAS_DB_PASSWORD}
+      POSTGRES_DB: municipal
+      POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=es-AR"
+      TZ: America/Argentina/San_Juan
+      # Los usa sql/00-roles.sh en el primer arranque (base vacía).
+      PRUEBAS_MIGRATOR_PASSWORD: ${PRUEBAS_MIGRATOR_PASSWORD:?Falta PRUEBAS_MIGRATOR_PASSWORD}
+      PRUEBAS_APP_PASSWORD: ${PRUEBAS_APP_PASSWORD:?Falta PRUEBAS_APP_PASSWORD}
+      PRUEBAS_KC_DB_PASSWORD: ${PRUEBAS_KC_DB_PASSWORD:?Falta PRUEBAS_KC_DB_PASSWORD}
+    volumes:
+      - datos:/var/lib/postgresql
+      - ./sql:/docker-entrypoint-initdb.d:ro
+    networks: [interna]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d municipal"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+    mem_limit: 512m
+
+  correo:
+    # Correo SIMULADO: captura todo, no entrega nada afuera. Bandeja en /correo/ con clave.
+    image: axllent/mailpit:v1.29.1
+    environment:
+      MP_WEBROOT: /correo/
+      MP_UI_AUTH: ${PRUEBAS_CORREO_UI_AUTH:?Falta PRUEBAS_CORREO_UI_AUTH}
+      MP_MAX_MESSAGES: 500
+      TZ: America/Argentina/San_Juan
+    networks:
+      interna: {}
+      borde:
+        aliases: [m1908-correo]
+    restart: unless-stopped
+    mem_limit: 96m
+
+  keycloak:
+    image: keycloak/keycloak:26.8.2
+    command: ["start", "--import-realm"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${PRUEBAS_KC_DB_PASSWORD:?Falta PRUEBAS_KC_DB_PASSWORD}
+      KC_HTTP_ENABLED: "true"
+      KC_HTTP_RELATIVE_PATH: /kc
+      KC_HOSTNAME: https://${PRUEBAS_HOST:?Falta PRUEBAS_HOST}/kc
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${PRUEBAS_KC_ADMIN_PASSWORD:?Falta PRUEBAS_KC_ADMIN_PASSWORD}
+      JAVA_OPTS_KC_HEAP: "-XX:MaxRAMPercentage=60"
+      TZ: America/Argentina/San_Juan
+      # Valores que el realm de pruebas toma al importarse (realm-pruebas.json).
+      PRUEBAS_HOST: ${PRUEBAS_HOST}
+      PRUEBAS_OIDC_CLIENT_SECRET: ${PRUEBAS_OIDC_CLIENT_SECRET:?Falta PRUEBAS_OIDC_CLIENT_SECRET}
+      PRUEBAS_CLAVE_USUARIOS: ${PRUEBAS_CLAVE_USUARIOS:?Falta PRUEBAS_CLAVE_USUARIOS}
+    volumes:
+      - ./keycloak:/opt/keycloak/data/import:ro
+    networks:
+      interna: {}
+      borde:
+        aliases: [m1908-identidad]
+    depends_on:
+      db: {condition: service_healthy}
+      correo: {condition: service_started}
+    # La imagen no trae curl: se consulta /health/ready del puerto de gestión con bash.
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /kc/health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    restart: unless-stopped
+    mem_limit: 768m
+
+  api:
+    image: ${REGISTRY:-ghcr.io/jaillanez}/suite-municipal-api:${IMAGE_TAG:?Falta IMAGE_TAG}
+    environment:
+      MUNICIPAL_ENVIRONMENT: staging
+      MUNICIPAL_DEBUG: "false"
+      MUNICIPAL_DATABASE_URL: postgresql+psycopg://municipal_app:${PRUEBAS_APP_PASSWORD:?Falta PRUEBAS_APP_PASSWORD}@db:5432/municipal
+      MUNICIPAL_DATABASE_MIGRATOR_URL: postgresql+psycopg://municipal_migrator:${PRUEBAS_MIGRATOR_PASSWORD:?Falta PRUEBAS_MIGRATOR_PASSWORD}@db:5432/municipal
+      MUNICIPAL_CORS_ORIGINS: '["https://${PRUEBAS_HOST}"]'
+      MUNICIPAL_OIDC_ISSUER: https://${PRUEBAS_HOST}/kc/realms/rivadavia
+      # Las claves públicas se leen por la red interna (no hace falta salir a Internet).
+      MUNICIPAL_OIDC_JWKS_URL: http://keycloak:8080/kc/realms/rivadavia/protocol/openid-connect/certs
+      MUNICIPAL_OIDC_AUDIENCE: suite-municipal-api
+      MUNICIPAL_OIDC_CLIENTE_ROLES: suite-municipal-web
+      MUNICIPAL_WEB_URL: https://${PRUEBAS_HOST}
+      MUNICIPAL_CORREO_MODO: smtp
+      MUNICIPAL_CORREO_REMITENTE: "1908 PRUEBAS <no-responder@rivadavia.test>"
+      MUNICIPAL_SMTP_HOST: correo
+      MUNICIPAL_SMTP_PORT: "1025"
+      UVICORN_WORKERS: "1"
+    networks: [interna]
+    depends_on:
+      db: {condition: service_healthy}
+    restart: unless-stopped
+    mem_limit: 512m
+
+  web:
+    image: ${REGISTRY:-ghcr.io/jaillanez}/suite-municipal-web:${IMAGE_TAG}
+    environment:
+      APP_URL: https://${PRUEBAS_HOST}
+      API_URL: http://api:8000
+      OIDC_ISSUER: https://${PRUEBAS_HOST}/kc/realms/rivadavia
+      OIDC_CLIENT_ID: suite-municipal-web
+      OIDC_CLIENT_SECRET: ${PRUEBAS_OIDC_CLIENT_SECRET}
+      SESSION_SECRET: ${PRUEBAS_SESSION_SECRET:?Falta PRUEBAS_SESSION_SECRET}
+    networks:
+      interna: {}
+      borde:
+        aliases: [m1908-portal]
+    depends_on:
+      api: {condition: service_healthy}
+      keycloak: {condition: service_healthy}
+    restart: unless-stopped
+    mem_limit: 512m
+
+networks:
+  # Sin salida a Internet: la base y la API no la necesitan.
+  interna:
+    internal: true
+  # Red de tarjeta donde está su Caddy. Solo se usa para que Caddy llegue al portal,
+  # a Keycloak y a la bandeja de correo de pruebas.
+  borde:
+    external: true
+    name: tarjeta_default
+
+volumes:
+  datos:
