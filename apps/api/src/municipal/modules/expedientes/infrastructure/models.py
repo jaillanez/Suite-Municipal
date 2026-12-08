@@ -20,7 +20,7 @@ class OficinaModel(Base):
     codigo: Mapped[str] = mapped_column(String(12), primary_key=True)
     nombre: Mapped[str] = mapped_column(String(120))
     # Letra del número de expediente (sigla de la oficina). None: todavía no se cargó.
-    letra: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    letra: Mapped[str | None] = mapped_column(String(6), nullable=True)
     activa: Mapped[bool] = mapped_column(Boolean)
     actualizado_en: Mapped[datetime] = mapped_column(TS)
     actualizado_por: Mapped[str] = mapped_column(String(120))
@@ -55,7 +55,7 @@ class ExpedienteModel(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     numero: Mapped[int] = mapped_column(Integer)
-    letra: Mapped[str] = mapped_column(String(3))
+    letra: Mapped[str] = mapped_column(String(6))
     anio: Mapped[int] = mapped_column(Integer)
     # True: lo dio el sistema. False: número que ya traía del sistema anterior.
     numero_automatico: Mapped[bool] = mapped_column(Boolean, default=False)

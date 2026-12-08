@@ -78,15 +78,15 @@ function CampoLetraOficina({ id, valor }: { id: string; valor?: string | null })
       <input
         id={id}
         name="letra"
-        maxLength={3}
-        pattern="[A-Za-zÑñ]{1,3}"
+        maxLength={6}
+        pattern="[A-Za-zÑñ]{1,6}"
         defaultValue={valor ?? ''}
         aria-describedby={`${id}-ayuda`}
-        className={`${CLASE_CAMPO} max-w-24 uppercase`}
+        className={`${CLASE_CAMPO} max-w-32 uppercase`}
       />
       <p id={`${id}-ayuda`} className="mt-1 text-xs text-suave">
-        De 1 a 3 letras (por ejemplo, la «D» de 8192-D-2026). Los expedientes que inicia esta oficina salen con esta
-        letra. Si la dejás vacía, hay que escribirla en cada carátula. Cambiarla no cambia los ya registrados.
+        De 1 a 6 letras (por ejemplo, CONT o la «D» de 8192-D-2026). Los expedientes que inicia esta oficina salen con
+        esta letra. Si la dejás vacía, se usa el código de la oficina. Cambiarla no cambia los ya registrados.
       </p>
     </>
   );

@@ -213,7 +213,7 @@ async def crear_oficina(
 ) -> OficinaModel:
     _exigir_gestiona(alcance)
     cod, nom = validar_oficina(codigo, nombre)
-    let = validar_letra_oficina(letra)
+    let = validar_letra_oficina(letra, cod)
     if await session.get(OficinaModel, cod) is not None:
         raise Repetido(f"Ya existe una oficina con el código {cod}.")
     if await _nombre_oficina_ocupado(session, nom, None):
@@ -247,11 +247,12 @@ async def actualizar_oficina(
     activa: bool,
     letra: str | None = None,
 ) -> OficinaModel:
-    """Cambiar la letra no toca los expedientes ya registrados: conservan la suya."""
+    """Cambiar la letra no toca los expedientes ya registrados: conservan la suya. Sin letra,
+    vuelve a ser el código de la oficina."""
     _exigir_gestiona(alcance)
     fila = await _oficina(session, codigo, para_actualizar=True)
     _, nom = validar_oficina(fila.codigo, nombre)
-    let = validar_letra_oficina(letra)
+    let = validar_letra_oficina(letra, fila.codigo)
     if await _nombre_oficina_ocupado(session, nom, fila.codigo):
         raise Repetido("Ya existe una oficina con ese nombre.")
     if not activa and fila.activa:

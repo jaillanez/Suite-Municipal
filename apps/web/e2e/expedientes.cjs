@@ -74,11 +74,12 @@ function limpiar() {
     if (contadorPrevio === '') sql(`DELETE FROM expedientes.numerador WHERE anio = ${Number(ANIO)}`);
     else sql(`UPDATE expedientes.numerador SET ultimo = ${Number(contadorPrevio)} WHERE anio = ${Number(ANIO)}`);
   }
-  const sub = "SELECT id FROM expedientes.expediente WHERE letra = 'ZZZ'";
+  const cual = "letra = 'ZZZ' OR oficina_iniciadora IN ('PRBA', 'PRBB')";
+  const sub = `SELECT id FROM expedientes.expediente WHERE ${cual}`;
   for (const tabla of ['pase', 'adjunto', 'actuacion']) {
     sql(`DELETE FROM expedientes.${tabla} WHERE expediente_id IN (${sub})`);
   }
-  sql("DELETE FROM expedientes.expediente WHERE letra = 'ZZZ'");
+  sql(`DELETE FROM expedientes.expediente WHERE ${cual}`);
   sql("DELETE FROM expedientes.integrante WHERE oficina_codigo IN ('PRBA', 'PRBB')");
   sql("DELETE FROM expedientes.oficina WHERE codigo IN ('PRBA', 'PRBB')");
 }
@@ -148,8 +149,9 @@ async function main() {
       await confirmar(mesa, d, 'Agregar', 'Se agregó la oficina.');
       await mesa.getByRole('cell', { name: nombre, exact: true }).waitFor();
     }
-    await mesa.getByRole('cell', { name: 'PRBA', exact: true }).waitFor();
-    ok('crea dos oficinas de prueba (el código se guarda en mayúsculas)');
+    // Código y letra: la letra de una oficina nueva es su código.
+    assert.equal(await mesa.getByRole('row', { name: new RegExp(COMPRAS) }).getByRole('cell', { name: 'PRBA', exact: true }).count(), 2);
+    ok('crea dos oficinas de prueba (el código se guarda en mayúsculas y es también su letra)');
 
     for (const [oficina, nombre, email] of [
       [COMPRAS, 'Compras De Prueba', 'Compras.Prueba@rivadavia.test'],
@@ -329,14 +331,15 @@ async function main() {
     d = mesa.getByRole('dialog', { name: 'Registrar carátula de expediente' });
     await d.getByText(`Automático (próximo: n.º ${proximo}/${ANIO})`).waitFor();
     assert.equal(await d.getByLabel('Fecha de la carátula').count(), 0, 'la fecha es la de hoy');
-    await d.getByLabel('Letra').fill('zzz');
     await d.getByLabel('Oficina iniciadora').selectOption({ label: COMPRAS });
+    // La oficina nueva tomó su código como letra.
+    assert.equal(await d.locator('#c-letra-auto').textContent(), 'PRBA');
     await d.getByLabel('Asunto').fill('Carátula nueva con número automático PRUEBA-E2E');
     await d.getByRole('button', { name: 'Registrar', exact: true }).click();
-    const auto = `${proximo}-ZZZ-${ANIO}`;
+    const auto = `${proximo}-PRBA-${ANIO}`;
     await mesa.getByRole('heading', { name: `Expediente ${auto}` }).waitFor();
     await mesa.getByRole('status').filter({ hasText: `Se registró la carátula ${auto}.` }).waitFor();
-    ok(`una carátula nueva recibe el número automático ${auto}`);
+    ok(`una carátula nueva recibe el número automático ${auto}, con el código de la oficina como letra`);
 
     // --- Letra de la oficina y registro desde el celular, dictando el asunto ---
     await mesa.goto(`${WEB}/expedientes/oficinas`);

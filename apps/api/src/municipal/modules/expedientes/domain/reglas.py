@@ -57,7 +57,7 @@ MAX_ADJUNTOS = 10
 NUMERO_MAXIMO = 9_999_999
 # Entre todos los adjuntos de una actuación (lo que acepta el frontend en un envío).
 MAX_TOTAL_ADJUNTOS = 30 * 1024 * 1024
-_LETRA = re.compile(r"^[A-ZÑ]{1,3}$")
+_LETRA = re.compile(r"^[A-ZÑ]{1,6}$")
 _CODIGO_OFICINA = re.compile(r"^[A-Z0-9]{2,12}$")
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -104,7 +104,9 @@ def validar_caratula(
         raise ExpedienteInvalido("El número de expediente tiene que ser un entero positivo.")
     letra_limpia = texto(letra).upper()
     if not _LETRA.fullmatch(letra_limpia):
-        raise ExpedienteInvalido("La letra del expediente son de 1 a 3 letras (por ejemplo, D).")
+        raise ExpedienteInvalido(
+            "La letra del expediente son de 1 a 6 letras (por ejemplo, D o CONT)."
+        )
     if not 2000 <= anio <= hoy.year:
         raise ExpedienteInvalido(f"El año del expediente tiene que estar entre 2000 y {hoy.year}.")
     if fecha > hoy:
@@ -239,13 +241,17 @@ def validar_oficina(codigo: str, nombre: str) -> tuple[str, str]:
     return cod, nom
 
 
-def validar_letra_oficina(letra: str | None) -> str | None:
-    """Letra del número de expediente de una oficina. Vacía: sin letra cargada."""
+def validar_letra_oficina(letra: str | None, codigo: str | None = None) -> str | None:
+    """Letra del número de expediente de una oficina. Vacía: el código de la oficina si son solo
+    letras (hasta 6); si no, queda sin letra."""
     limpia = texto(letra or "").upper()
     if not limpia:
-        return None
+        cod = texto(codigo or "").upper()
+        return cod if _LETRA.fullmatch(cod) else None
     if not _LETRA.fullmatch(limpia):
-        raise ExpedienteInvalido("La letra de la oficina son de 1 a 3 letras (por ejemplo, D).")
+        raise ExpedienteInvalido(
+            "La letra de la oficina son de 1 a 6 letras (por ejemplo, D o CONT)."
+        )
     return limpia
 
 

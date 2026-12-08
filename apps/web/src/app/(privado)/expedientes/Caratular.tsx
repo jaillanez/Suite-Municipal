@@ -181,8 +181,8 @@ function CampoLetra() {
         id="c-letra"
         name="letra"
         required
-        maxLength={3}
-        pattern="[A-Za-zÑñ]{1,3}"
+        maxLength={6}
+        pattern="[A-Za-zÑñ]{1,6}"
         className={`${CLASE_CAMPO} uppercase`}
       />
     </div>
