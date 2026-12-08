@@ -403,3 +403,23 @@ Bancos y Conciliaciones). Migraciones `0012_bancos` y `0013_caja`.
 - **Quién**: Tesorería opera; Contaduría y Auditoría consultan; Tesorería o un administrador
   configura. El documento del contribuyente no va a los logs.
 
+
+## Flota (vehículos y máquinas)
+
+Traída de suite-tarjeta (rama `produccion`, módulo de flota), adaptada a este sistema. Código en
+`modules/flota`; pantallas en `app/(privado)/flota` y la página pública del QR en `app/f/[codigo]`.
+Migración `0023_flota`.
+
+- Esquema `flota`: `configuracion` (fila única: oficina de Flota, oficinas de consulta, días de aviso
+  por documento, críticos, completar con la póliza, teléfono), `catalogo` (sedes, áreas y tipos con
+  sigla), `unidad` (dominio único normalizado, código QR de 10 caracteres que no cambia, código
+  interno al confirmar), `procedencia` (de dónde salió cada dato y si se confirmó a mano), `evidencia`
+  (fotos y PDF en la base), `documento`, `lectura`, `asignacion` (choferes), `legajo` (solo se
+  agrega: el rol de la app no tiene UPDATE ni DELETE), `poliza_item`, `alta_idempotencia`,
+  `correlativo` (código interno y pedidos, con `INSERT … ON CONFLICT … RETURNING`) y `pedido`.
+- Acceso por oficina (`expedientes.integrante`): la de Flota y los administradores operan; las de
+  consulta solo miran; solo un administrador cambia las oficinas.
+- No se trajo: lectura de fotos con OCR, bot de WhatsApp, control previo al uso ni avisos
+  automáticos (en suite-tarjeta no estaban activos en producción). Los orígenes `OCR_*`, `WHATSAPP`
+  y `CHECKLIST` quedan para los datos que se migren.
+- QR: `segno` genera el SVG en la API. La dirección es `MUNICIPAL_FLOTA_QR_BASE_URL/<código>`.

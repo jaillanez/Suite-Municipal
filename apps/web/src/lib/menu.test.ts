@@ -13,6 +13,7 @@ describe('menuPara', () => {
       '/tesoreria',
       '/contabilidad',
       '/presupuesto',
+      '/flota',
       '/configuracion',
     ]);
   });
@@ -27,6 +28,7 @@ describe('menuPara', () => {
       '/registro-proveedores',
       '/contabilidad',
       '/presupuesto',
+      '/flota',
       '/configuracion',
     ]);
   });

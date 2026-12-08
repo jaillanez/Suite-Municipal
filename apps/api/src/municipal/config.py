@@ -82,6 +82,16 @@ class Settings(BaseSettings):
     # Expedientes.
     expedientes_archivo_max_mb: int = 10  # tamaño máximo de cada archivo adjunto a una actuación
 
+    # Flota.
+    flota_foto_max_mb: int = 10  # tamaño máximo de cada foto o documento de una unidad
+    # Base de la dirección que lleva el QR pegado en cada unidad: <base>/<código>. Si queda vacía
+    # se usa <web_url>/f. Una vez impresos los QR no debe cambiar.
+    flota_qr_base_url: str = ""
+
+    @property
+    def qr_flota_base(self) -> str:
+        return (self.flota_qr_base_url or f"{self.web_url.rstrip('/')}/f").rstrip("/")
+
 
 @lru_cache
 def get_settings() -> Settings:

@@ -11,6 +11,7 @@ import {
   ShoppingCart,
   Stamp,
   Store,
+  Truck,
   X,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -28,6 +29,7 @@ const ICONOS = {
   proveedores: Store,
   contabilidad: BookOpen,
   presupuesto: Calculator,
+  flota: Truck,
   configuracion: Settings,
 } as const;
 

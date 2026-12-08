@@ -412,6 +412,58 @@ una partida de recursos (por ejemplo, «Transferencia recibida» con «101010101
 VIGENTE») y los gastos, con una partida de gastos. Si falta un vínculo, el asiento lo dice en amarillo. Es
 una propuesta para pasar al sistema contable: todavía no hay libro diario.
 
+## Flota: vehículos y máquinas
+
+Menú **Flota**. Entra la oficina de Flota (carga y opera), las oficinas de consulta (solo miran) y
+los administradores. Qué oficina es cada una lo elige un administrador en **Flota → Configuración →
+Modificar configuración**.
+
+### Padrón y alta
+
+- **Padrón**: todas las unidades, con filtros (patente o código, sede, tipo, área, estado y
+  documentación). El color dice cómo está la documentación: rojo (vencida o «no debe salir»),
+  amarillo (por vencer), verde (al día) o gris (sin documentos cargados). Marcando unidades se
+  imprime su **QR**.
+- **Alta de unidad**: patente (o chasis o motor si es una máquina sin patente), tipo, sede y demás
+  datos, con fotos opcionales. Queda como **borrador**. Si la patente ya existe, se completa esa
+  unidad: nunca se duplica.
+- **Borradores**: se eligen y se tocan **Confirmar**. La unidad pasa a **Activa** y recibe su código
+  interno, por ejemplo «FL-COR-CA-001» (sede Corralón, tipo Camión, número 1).
+
+### Ficha de la unidad
+
+Tocando la patente en el padrón. Ahí están los datos (cada uno dice de dónde salió: cargado a mano,
+planilla patrimonial o póliza; lo corregido a mano no lo cambia ninguna planilla), **Cargar documento**
+(VTV, seguro, cédula, patentes, habilitación, con vencimiento y foto o PDF), **Registrar lectura**
+(kilómetros u horas), **Asignar chofer**, **Nuevo pedido** de mantenimiento, **Agregar foto**,
+**Cambiar estado** (activa, inoperativa o baja, con motivo) y **Corregir datos**. El **legajo** guarda
+todo lo que pasó y no se puede modificar. Si un documento crítico (al empezar, VTV y seguro) está
+vencido, aparece **No debe salir**.
+
+### Pedidos de mantenimiento
+
+**Flota → Pedidos de mantenimiento**: todos los pedidos, filtrables por estado. **Actualizar** cambia
+el estado (nuevo, visto, resuelto, descartado) y la prioridad.
+
+### Importar planillas
+
+**Flota → Importar planillas**: la planilla patrimonial (crea borradores y completa datos vacíos) y
+la póliza del seguro (completa marca, modelo, año, motor y chasis vacíos). Se elige el archivo
+(.xlsx, .xls o .csv), el sistema sugiere qué columna es cada dato, se toca **Probar sin guardar**
+para ver fila por fila qué pasaría y después **Importar**.
+
+### QR del parabrisas
+
+**Imprimir QR** (en la ficha o eligiendo unidades en el padrón) arma una hoja para imprimir. Quien
+escanea el QR ve solo la patente, el tipo, la sede y el teléfono de Flota que se carga en
+**Configuración**.
+
+### Configuración
+
+Días de aviso antes de cada vencimiento, qué documentos son críticos, si la póliza completa datos y
+el teléfono de contacto; listas de **sedes** (con sigla de 3 letras), **tipos** (sigla de 2) y
+**áreas**. Algo que ya usan unidades no se puede borrar (se puede desactivar).
+
 ## Salir
 
 Botón **Salir**, arriba a la derecha. Cierra la sesión en este sistema y en el ingreso único.
