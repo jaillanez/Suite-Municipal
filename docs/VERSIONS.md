@@ -17,6 +17,7 @@ Se alinean con suite-tarjeta (rama `produccion`, 29/11/2026). El lock exacto est
 | httpx | 0.28.1 | |
 | pypdf | 7.2.0 | lectura del resumen en PDF del Banco San Juan; pura Python, sin dependencias, mantenida activamente; los avisos de seguridad revisados afectan versiones anteriores a 6.21 |
 | xlrd | 2.0.2 | lectura del Excel viejo (.xls, Excel 97-2003) que baja el home banking del Banco Nación; pura Python, sin dependencias, solo lee .xls; última versión de junio de 2025, sin avisos de seguridad publicados |
+| segno | 1.6.6 | códigos QR (SVG) para el parabrisas de las unidades de Flota; pura Python, sin dependencias; última versión de marzo de 2025, sin avisos de seguridad conocidos (no se pudo consultar OSV desde el entorno de desarrollo) |
 | ruff / mypy / pytest | 0.16.5 / 2.3.1 / 9.1.1 | desarrollo |
 | Keycloak | 26.8.2 | Docker de desarrollo (imagen de Docker Hub) |
 | Mailpit | 1.29.1 | solo desarrollo |

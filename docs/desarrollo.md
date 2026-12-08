@@ -260,6 +260,20 @@ sube el resumen en PDF (`e2e/datos/resumen-banco-prueba.pdf`: dos quincenas y un
 y concilia sola. Los dos archivos son **ficticios**: copian el formato de los reales de octubre de
 2026, que no se suben al repositorio. Se arman desde `tests/unit/test_bancos_resumen_pdf.py`.
 
+Y Flota:
+
+```bash
+node apps/web/e2e/flota.cjs
+```
+
+Prepara por SQL las oficinas `PRBFL` («PRUEBA-E2E Flota», con `usuario.prueba`) y `PRBCO`
+(«PRUEBA-E2E Consulta», con `contador.prueba`). El administrador elige las oficinas y el teléfono;
+Flota agrega la sede «PRUEBA-E2E Corralón», da de alta la patente ficticia ZZ 901 EE (dos veces: no
+se duplica), la confirma, carga una VTV vencida, una lectura y un pedido que después resuelve, importa
+una planilla patrimonial CSV (con una fila mala), imprime el QR y abre la página pública sin sesión.
+La oficina de consulta mira sin botones para operar. Al terminar borra todo y deja la configuración de
+Flota como estaba.
+
 `recorrido.cjs` recorre en un navegador real: página pública, protección del área privada, mostrar/ocultar
 contraseña, ingreso de cada usuario de prueba, edición de la configuración (administrador), modo
 lectura (usuario), pantalla "Sin acceso", salida, y la recuperación de contraseña completa leyendo
@@ -292,6 +306,8 @@ Todas llevan el prefijo `MUNICIPAL_`. Ver `apps/api/.env.example`.
 | `MUNICIPAL_SMTP_HOST` / `_PORT` / `_USUARIO` / `_PASSWORD` / `_STARTTLS` | Servidor de correo. En desarrollo, Mailpit (`localhost:1025`) |
 | `MUNICIPAL_PROVEEDORES_ENLACE_DIAS` | Vigencia del enlace de seguimiento del proveedor (60) |
 | `MUNICIPAL_PROVEEDORES_ARCHIVO_MAX_MB` | Tamaño máximo de cada papel adjunto (5) |
+| `MUNICIPAL_FLOTA_FOTO_MAX_MB` | Tamaño máximo de cada foto o documento de Flota (10) |
+| `MUNICIPAL_FLOTA_QR_BASE_URL` | Dirección que llevan los QR del parabrisas. Vacía: `MUNICIPAL_WEB_URL` + `/f`. Una vez impresos, no cambiarla |
 | `MUNICIPAL_EXPEDIENTES_ARCHIVO_MAX_MB` | Tamaño máximo de cada archivo de una actuación (10). Hasta 10 archivos y 30 MB por actuación |
 
 ## Migraciones

@@ -185,9 +185,9 @@ export function FormularioAlta({ opciones }: { opciones: OpcionesFlotaApi }) {
         </p>
         <div className="mt-3 grid gap-4 sm:grid-cols-2">
           {[
-            ['PATENTE', 'Patente'],
-            ['CEDULA', 'Cédula verde o azul'],
-            ['TABLERO', 'Tablero (kilómetros u horas)'],
+            ['PATENTE', 'Foto de la patente'],
+            ['CEDULA', 'Foto de la cédula verde o azul'],
+            ['TABLERO', 'Foto del tablero (kilómetros u horas)'],
             ['GENERAL', 'Foto general de la unidad'],
           ].map(([t, e]) => (
             <div key={t}>

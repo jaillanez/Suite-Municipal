@@ -209,7 +209,7 @@ export default async function FichaUnidad({ params }: { params: Promise<{ id: st
             Documentos y vencimientos
           </h3>
           {opera && (
-            <Accion accion={agregarDocumento} ocultos={ocultos} texto="Cargar documento" titulo="Cargar documento" variante="principal">
+            <Accion accion={agregarDocumento} ocultos={ocultos} texto="Cargar documento" titulo="Cargar documento" variante="principal" textoConfirmar="Guardar">
               <label htmlFor="d-tipo" className={ETIQUETA}>
                 Documento
               </label>
@@ -297,7 +297,7 @@ export default async function FichaUnidad({ params }: { params: Promise<{ id: st
               Lecturas del medidor
             </h3>
             {opera && (
-              <Accion accion={agregarLectura} ocultos={ocultos} texto="Registrar lectura" titulo="Registrar lectura">
+              <Accion accion={agregarLectura} ocultos={ocultos} texto="Registrar lectura" titulo="Registrar lectura" textoConfirmar="Guardar">
                 <label htmlFor="l-valor" className={ETIQUETA}>
                   {ETIQUETA_MEDIDOR[u.tipo_medidor] ?? 'Lectura'}
                 </label>
@@ -339,7 +339,7 @@ export default async function FichaUnidad({ params }: { params: Promise<{ id: st
               Choferes
             </h3>
             {opera && (
-              <Accion accion={asignarChofer} ocultos={ocultos} texto="Asignar chofer" titulo="Asignar chofer">
+              <Accion accion={asignarChofer} ocultos={ocultos} texto="Asignar chofer" titulo="Asignar chofer" textoConfirmar="Guardar">
                 <label htmlFor="c-nombre" className={ETIQUETA}>
                   Nombre y apellido
                 </label>
@@ -390,7 +390,7 @@ export default async function FichaUnidad({ params }: { params: Promise<{ id: st
             Pedidos de mantenimiento
           </h3>
           {opera && (
-            <Accion accion={crearPedido} ocultos={ocultos} texto="Nuevo pedido" titulo="Nuevo pedido de mantenimiento">
+            <Accion accion={crearPedido} ocultos={ocultos} texto="Nuevo pedido" titulo="Nuevo pedido de mantenimiento" textoConfirmar="Guardar">
               <label htmlFor="p-desc" className={ETIQUETA}>
                 ¿Qué le pasa?
               </label>
@@ -448,7 +448,7 @@ export default async function FichaUnidad({ params }: { params: Promise<{ id: st
             Fotos y archivos
           </h3>
           {opera && (
-            <Accion accion={agregarFoto} ocultos={ocultos} texto="Agregar foto" titulo="Agregar foto">
+            <Accion accion={agregarFoto} ocultos={ocultos} texto="Agregar foto" titulo="Agregar foto" textoConfirmar="Guardar">
               <label htmlFor="fo-tipo" className={ETIQUETA}>
                 Qué muestra
               </label>

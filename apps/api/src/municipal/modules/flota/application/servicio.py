@@ -36,7 +36,7 @@ from municipal.modules.flota.domain.catalogo import (
     sigla_sugerida,
     validar_sigla,
 )
-from municipal.modules.flota.domain.importacion import fecha, tipo_unidad
+from municipal.modules.flota.domain.importacion import ETIQUETA_CAMPO, fecha, tipo_unidad
 from municipal.modules.flota.domain.reglas import (
     CAMPOS_UNIDAD,
     Documento,
@@ -82,6 +82,12 @@ from municipal.modules.flota.infrastructure.models import (
 from municipal.modules.gasto.application.servicio import _evento, _firma, _hoy
 from municipal.modules.identidad.domain.actor import Permiso
 from municipal.shared.domain.tiempo import ahora_utc
+
+_ORIGEN_LEGAJO = {
+    "MANUAL": "cargado a mano",
+    "IMPORTACION": "planilla patrimonial",
+    "FUENTE_EXTERNA": "póliza del seguro",
+}
 
 
 def hoy() -> date:
@@ -540,7 +546,8 @@ async def aplicar(
             session,
             unidad.id,
             "dato",
-            f"{campo}: {_texto(convertido) or '(vacío)'} ({origen.value.lower()})",
+            f"{ETIQUETA_CAMPO.get(campo, campo)}: {_texto(convertido) or '(vacío)'} "
+            f"({_ORIGEN_LEGAJO.get(origen.value, 'foto, en suite-tarjeta')})",
             por=por,
             datos={"campo": campo, "valor": _texto(convertido), "origen": origen.value},
         )
