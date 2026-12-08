@@ -104,6 +104,33 @@ que la operación auditada.
 - Búsqueda de partidas sin distinguir tildes: se filtra en Python (son cientos de filas) para no
   depender de la extensión `unaccent`.
 
+## Contabilidad: libro diario, mayor y balance de sumas y saldos
+
+- Tablas `contabilidad.asiento`, `asiento_linea` y `numerador_asiento` (migración
+  `0025_libro_diario`). Reglas en `contabilidad/domain/asientos.py`; casos de uso en
+  `application/diario.py`; API en `api/diario.py` (`/api/v1/contabilidad/asientos`, `/mayor`,
+  `/balance`, `/tesoreria/pendientes`, `/tesoreria/pasar`).
+- Partida doble: dos líneas o más, cada una al Debe o al Haber (`CHECK` en la base), Debe = Haber,
+  una cuenta no se repite del mismo lado. La línea apunta a una cuenta patrimonial imputable **o** a
+  una partida (como los vínculos contables).
+- Ejercicio = año calendario de la fecha; número correlativo por ejercicio con un contador
+  bloqueado durante la transacción (igual que los expedientes). Se numera en el orden de registro.
+- **Inmutable**: la aplicación (`municipal_app`) solo puede insertar líneas y asientos, y solo puede
+  cambiar las columnas de anulación del asiento (permiso por columna). Anular = contraasiento
+  (`origen = 'contraasiento'`, `anula_id`) con fecha de hoy (o la del original, si es posterior); el
+  contraasiento no se anula.
+- **Desde Tesorería**: `bancos.application.contable.propuestas()` arma los asientos propuestos del
+  libro banco (ver «Asientos propuestos»). Al pasarlos se vuelven a armar en el servidor (no se
+  toman del navegador); solo pasan los completos y balanceados, con la fecha del movimiento y
+  `movimiento_id`. Índice único parcial: un movimiento tiene a lo sumo un asiento vigente. Si dos
+  líneas van a la misma cuenta del mismo lado (por ejemplo, dos retenciones a una cuenta), se suman.
+- Mayor: saldo anterior = todo lo registrado antes de «desde» (no hay cierre de ejercicio todavía).
+  Saldo = Debe − Haber (positivo deudor). El balance agrupa por cuenta en el período.
+- **Quién**: registra y anula la oficina de Contaduría (`gasto.configuracion.oficina_contaduria`);
+  consultan Contaduría, Auditoría, el rol `contabilidad` y los administradores.
+- Pendiente: cierre y apertura de ejercicio, asiento de refundición, asientos automáticos de
+  presupuesto (preventiva, compromiso, devengado) y de caja.
+
 
 ## Preparación del presupuesto
 
@@ -396,7 +423,7 @@ Bancos y Conciliaciones). Migraciones `0012_bancos` y `0013_caja`.
   misma migración carga las 34 partidas de recursos de último nivel, sin importes). Ingreso: Debe banco, Haber tipo; egreso: al revés; pago:
   Debe «pago» por el bruto, Haber banco por el neto y cada retención; transferencia entre cuentas:
   Debe el banco que recibe, Haber el que manda (sale una vez, del lado que manda). Sin vínculo, la
-  línea queda vacía y se avisa. No se guardan: no hay libro diario todavía. Vinculan Tesorería,
+  línea queda vacía y se avisa. Contaduría los pasa al libro diario (ver «libro diario»). Vinculan Tesorería,
   Contaduría o un administrador; lo ve quien ve Bancos.
 - Bloqueo por cuenta (`pg_advisory_xact_lock`) en todo lo que mueve el libro.
 - Para evitar importaciones circulares, Tesorería y Caja usan solo `bancos.application.registro`.

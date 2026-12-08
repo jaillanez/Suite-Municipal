@@ -150,6 +150,19 @@ cuentas `PRUEBA-E2E` al terminar con `docker compose exec db psql`.
 Si el realm de Keycloak ya estaba importado antes de esta etapa, falta el usuario `contador.prueba` y
 el rol `contabilidad`: volver a importarlo (ver arriba).
 
+Y el libro diario, mayor y balance de sumas y saldos:
+
+```bash
+node apps/web/e2e/diario.cjs
+```
+
+Crea las oficinas `PRBC` (Contaduría, `contador.prueba`) y `PRBU` (Auditoría, `usuario.prueba`),
+cuentas patrimoniales y una cuenta de banco «PRUEBA-E2E» con un débito ya cargado. Contaduría
+registra un asiento a mano (primero uno que no balancea), pasa al diario el asiento propuesto del
+débito, anula el asiento manual con contraasiento y revisa el mayor y el balance; Auditoría consulta
+sin registrar. Al terminar borra todo y deja la configuración y la numeración como estaban. Sin
+Docker para la base, pasar `E2E_DB_URL=postgresql://postgres@localhost:5433/municipal`.
+
 Y preparación del presupuesto:
 
 ```bash

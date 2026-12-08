@@ -7,6 +7,10 @@ const PESTANAS = [
   { ruta: '/contabilidad/partidas', etiqueta: 'Plan de cuentas' },
   { ruta: '/contabilidad/clasificadores', etiqueta: 'Objetos del gasto y sectores' },
   { ruta: '/contabilidad/cuentas-patrimoniales', etiqueta: 'Cuentas patrimoniales' },
+  { ruta: '/contabilidad/diario', etiqueta: 'Libro diario' },
+  { ruta: '/contabilidad/mayor', etiqueta: 'Libro mayor' },
+  { ruta: '/contabilidad/balance', etiqueta: 'Sumas y saldos' },
+  { ruta: '/contabilidad/desde-tesoreria', etiqueta: 'Asientos de Tesorería' },
 ];
 
 export function Pestanas() {
@@ -14,7 +18,7 @@ export function Pestanas() {
   return (
     <nav aria-label="Secciones de contabilidad" className="mt-4 flex flex-wrap gap-2 border-b border-borde pb-3">
       {PESTANAS.map((p) => {
-        const activa = ruta === p.ruta;
+        const activa = ruta === p.ruta || ruta.startsWith(`${p.ruta}/`);
         return (
           <Link
             key={p.ruta}

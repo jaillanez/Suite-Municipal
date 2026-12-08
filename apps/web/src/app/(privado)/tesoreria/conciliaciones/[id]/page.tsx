@@ -297,8 +297,8 @@ export default async function Conciliacion({ params }: { params: Promise<{ id: s
           </h3>
           <p className="mt-1 text-xs text-suave">
             Un asiento por cada movimiento del libro del {fechaCalendario(d.desde)} al {fechaCalendario(d.hasta)}, con
-            las cuentas contables vinculadas en Tesorería → Configuración. Es una propuesta: el sistema todavía no tiene
-            libro diario donde asentarlos.
+            las cuentas contables vinculadas en Tesorería → Configuración. Es una propuesta: Contaduría la pasa al libro
+            diario desde Contabilidad → Asientos de Tesorería.
           </p>
           {!asientos.ok ? (
             <p role="alert" className="mt-2 text-sm text-error">
@@ -335,6 +335,7 @@ export default async function Conciliacion({ params }: { params: Promise<{ id: s
                               {a.tipo}
                               {a.conciliado ? '' : ' · todavía no está en el banco'}
                               {!a.balanceado && ' · no balancea: revisá el movimiento'}
+                              {a.en_diario && ` · en el diario: asiento n.º ${a.en_diario}`}
                             </span>
                           </th>
                         </tr>

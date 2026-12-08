@@ -32,8 +32,7 @@ export default async function PlanDeCuentas() {
             Cuentas patrimoniales
           </h2>
           <p className="text-sm text-suave">
-            Cuentas de activo, pasivo y patrimonio para los asientos de partida doble (siguiente etapa). No están en
-            suite-tarjeta. Las imputables reciben movimientos; las demás solo agrupan.
+            Cuentas de activo, pasivo y patrimonio para los asientos del libro diario. No están en suite-tarjeta. Las imputables reciben movimientos; las demás solo agrupan.
           </p>
         </div>
         {puedeEditar && !error && (
@@ -52,7 +51,7 @@ export default async function PlanDeCuentas() {
         <div className="mt-5 rounded-lg border border-borde bg-white p-4">
           <p className="font-medium">Todavía no hay cuentas cargadas.</p>
           <p className="mt-1 text-sm text-suave">
-            No hace falta cargarlas todavía: se usan cuando se habiliten los asientos.{' '}
+            Mientras tanto, los asientos pueden usar las partidas de recursos y de gastos.{' '}
             {puedeEditar
               ? 'Podés importarlo desde una planilla CSV o agregar las cuentas una por una.'
               : 'Lo carga el área de contabilidad.'}

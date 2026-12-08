@@ -109,8 +109,9 @@ Es el mismo plan de cuentas de suite-tarjeta: la lista de partidas del presupues
 
 ### Cuentas patrimoniales
 
-- Cuentas de activo, pasivo y patrimonio para los asientos de partida doble (siguiente etapa).
-  No están en suite-tarjeta: empiezan vacías y no hace falta cargarlas todavía.
+- Cuentas de activo, pasivo y patrimonio para los asientos del libro diario. No están en
+  suite-tarjeta: empiezan vacías. Mientras no se carguen, los asientos pueden usar las partidas de
+  recursos y de gastos.
 - **Importar planilla**: guardar la planilla como CSV con los títulos
   `Código;Nombre;Código padre;Imputable`. «Código padre» es la cuenta de arriba (vacío en las de
   primer nivel); «Imputable» es sí o no. Primero se **revisa** la planilla; si hay un solo error se
@@ -118,6 +119,51 @@ Es el mismo plan de cuentas de suite-tarjeta: la lista de partidas del presupues
 - **Agregar cuenta**: elegir la cuenta superior, el código, el nombre y si recibe movimientos
   (imputable). Una cuenta imputable no puede tener cuentas debajo.
 - Para dar de baja una cuenta, primero hay que dar de baja las que tiene debajo.
+
+### Libro diario
+
+Lo **registra** un integrante de la oficina de **Contaduría** (la que figura en Gasto →
+Configuración). Lo **consultan** Contaduría, Auditoría, quien tiene el rol Contabilidad y los
+administradores.
+
+- Cada asiento tiene fecha, concepto y dos o más líneas. Cada línea va al **Debe** o al **Haber**
+  de una cuenta patrimonial imputable o de una partida. El Debe y el Haber tienen que sumar lo mismo:
+  mientras se carga, la pantalla muestra la diferencia.
+- **Nuevo asiento**: elegir la fecha (no puede ser posterior a hoy), escribir el concepto y cargar
+  las líneas (**Agregar línea** para más de dos). Los importes se escriben como `1.234,56`.
+- El número lo da el sistema: correlativo por **ejercicio** (año calendario), desde 1 cada año.
+  Ejemplo: `15/2026`.
+- Un asiento **no se modifica ni se borra**. Si está mal, **Anular** (con el motivo): el sistema
+  registra un **contraasiento** con fecha de hoy, las mismas cuentas y el Debe y el Haber al revés.
+  Los dos quedan en el diario y se compensan. Después se carga el asiento correcto.
+- Se elige el período (desde / hasta) y se puede **Imprimir**.
+
+### Asientos de Tesorería
+
+Tesorería no escribe en el diario: el libro banco **propone** un asiento por cada movimiento
+(cobros, pagos a proveedores con sus retenciones, débitos y créditos del banco, transferencias entre
+cuentas), con las cuentas vinculadas en **Tesorería → Configuración → Vínculos contables**.
+
+1. Elegir la cuenta bancaria y el período, y **Ver**.
+2. Revisar cada asiento propuesto. Los que tienen todas las cuentas vinculadas vienen tildados; los
+   que no, dicen qué falta vincular y no se pueden pasar.
+3. **Pasar al libro diario**. Cada asiento toma la fecha del movimiento y no se puede pasar dos veces
+   (la conciliación muestra «en el diario: asiento n.º …»).
+
+Si Tesorería anula un movimiento que ya estaba en el diario, esta pantalla avisa qué asiento hay
+que anular.
+
+### Libro mayor
+
+Elegir una cuenta (patrimonial o partida) y el período. Muestra el saldo anterior, cada movimiento
+con su asiento y el saldo acumulado: **(D)** deudor cuando el Debe supera al Haber, **(A)** acreedor
+al revés. Los asientos anulados y sus contraasientos aparecen los dos.
+
+### Balance de sumas y saldos
+
+Para el período elegido, cada cuenta con movimientos: total del Debe, total del Haber, saldo
+deudor o acreedor. Arriba dice si **cuadra** (el Debe total igual al Haber total). Tocar una cuenta
+abre su mayor.
 
 ## Presupuesto
 
