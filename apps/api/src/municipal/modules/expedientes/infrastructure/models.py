@@ -19,6 +19,8 @@ class OficinaModel(Base):
 
     codigo: Mapped[str] = mapped_column(String(12), primary_key=True)
     nombre: Mapped[str] = mapped_column(String(120))
+    # Letra del número de expediente (sigla de la oficina). None: todavía no se cargó.
+    letra: Mapped[str | None] = mapped_column(String(3), nullable=True)
     activa: Mapped[bool] = mapped_column(Boolean)
     actualizado_en: Mapped[datetime] = mapped_column(TS)
     actualizado_por: Mapped[str] = mapped_column(String(120))

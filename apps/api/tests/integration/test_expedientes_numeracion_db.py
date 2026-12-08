@@ -1,8 +1,9 @@
 """Numeración automática de expedientes contra PostgreSQL real.
 
 Usa años de prueba lejanos (2097 y 2098) para no tocar el contador del año en curso, y la letra
-«ZZZ» de los demás tests de expedientes. Al terminar se borran esos expedientes y contadores con
-el rol dueño del esquema (la API no puede borrar). Los eventos de auditoría no se borran nunca.
+«ZZZ» de los demás tests de expedientes (más la oficina de prueba PRBLETRA). Al terminar se
+borran esos expedientes, contadores y la oficina con el rol dueño del esquema (la API no puede
+borrar). Los eventos de auditoría no se borran nunca.
 """
 
 from __future__ import annotations
@@ -44,14 +45,16 @@ def _sql(sentencias: list[str]) -> None:
 
 
 def _limpiar() -> None:
-    sub = "SELECT id FROM expedientes.expediente WHERE letra = 'ZZZ'"
+    cual = "letra = 'ZZZ' OR oficina_iniciadora = 'PRBLETRA'"
+    sub = f"SELECT id FROM expedientes.expediente WHERE {cual}"
     _sql(
         [
             f"DELETE FROM expedientes.pase WHERE expediente_id IN ({sub})",
             f"DELETE FROM expedientes.adjunto WHERE expediente_id IN ({sub})",
             f"DELETE FROM expedientes.actuacion WHERE expediente_id IN ({sub})",
-            "DELETE FROM expedientes.expediente WHERE letra = 'ZZZ'",
+            f"DELETE FROM expedientes.expediente WHERE {cual}",
             f"DELETE FROM expedientes.numerador WHERE anio IN ({ANIO_API}, {ANIO_CONCURRENCIA})",
+            "DELETE FROM expedientes.oficina WHERE codigo = 'PRBLETRA'",
         ]
     )
 
@@ -143,6 +146,55 @@ def test_expediente_anterior_con_su_numero_y_el_automatico_no_lo_repite(
         headers=_mesa(),
     )
     assert r.status_code == 409
+
+
+def test_la_letra_automatica_es_la_de_la_oficina_iniciadora(cliente: TestClient) -> None:
+    r = cliente.post(
+        f"{CONFIG}/oficinas",
+        json={"codigo": "PRBLETRA", "nombre": "PRUEBA-E2E Oficina con letra", "letra": "zz"},
+        headers=_mesa(),
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["letra"] == "ZZ"
+    # Sin escribir la letra: sale la de la oficina. Si se escribe otra, igual vale la de la oficina.
+    a = _nuevo(cliente, letra="", oficina_iniciadora="PRBLETRA")
+    assert a["identificacion"] == f"1-ZZ-{ANIO_API}"
+    b = _nuevo(cliente, letra="Q", oficina_iniciadora="PRBLETRA")
+    assert b["letra"] == "ZZ"
+    # Cambiar la letra de la oficina no cambia los expedientes ya registrados.
+    r = cliente.put(
+        f"{CONFIG}/oficinas/PRBLETRA",
+        json={"nombre": "PRUEBA-E2E Oficina con letra", "activa": True, "letra": "ZZZ"},
+        headers=_mesa(),
+    )
+    assert r.status_code == 200, r.text
+    assert _nuevo(cliente, letra="", oficina_iniciadora="PRBLETRA")["letra"] == "ZZZ"
+    assert cliente.get(f"{API}/{a['id']}", headers=_mesa()).json()["expediente"]["letra"] == "ZZ"
+    # Un expediente anterior conserva la letra que traía.
+    viejo = _nuevo(
+        cliente,
+        numero=500,
+        letra="ZZZ",
+        anio=ANIO_API,
+        fecha_caratula=f"{ANIO_API}-01-05",
+        oficina_iniciadora="PRBLETRA",
+    )
+    assert viejo["identificacion"] == f"500-ZZZ-{ANIO_API}"
+    # Letra de oficina inválida.
+    r = cliente.put(
+        f"{CONFIG}/oficinas/PRBLETRA",
+        json={"nombre": "PRUEBA-E2E Oficina con letra", "activa": True, "letra": "Z1"},
+        headers=_mesa(),
+    )
+    assert r.status_code == 422
+    # Oficina sin letra cargada: hay que escribirla.
+    r = cliente.post(
+        API,
+        json={"letra": "", "asunto": "PRUEBA-Sin letra", "oficina_iniciadora": "CONT"},
+        headers=_mesa(),
+    )
+    assert r.status_code == 422
+    assert "letra" in r.json()["mensaje"]
 
 
 def test_mesa_de_entradas_fija_el_proximo_numero(cliente: TestClient) -> None:

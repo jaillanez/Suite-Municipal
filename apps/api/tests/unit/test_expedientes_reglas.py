@@ -20,6 +20,7 @@ from municipal.modules.expedientes.domain.reglas import (
     validar_destino,
     validar_fojas,
     validar_integrante,
+    validar_letra_oficina,
     validar_oficina,
     validar_proximo,
 )
@@ -127,6 +128,12 @@ def test_oficina_e_integrante() -> None:
     )
     with pytest.raises(ExpedienteInvalido):
         validar_integrante("sin-arroba", "Ana Prueba")
+    assert validar_letra_oficina(" d ") == "D"
+    assert validar_letra_oficina("") is None
+    assert validar_letra_oficina(None) is None
+    for mala in ("D1", "ABCD", "D-"):
+        with pytest.raises(ExpedienteInvalido):
+            validar_letra_oficina(mala)
 
 
 def test_adjunto_por_contenido() -> None:

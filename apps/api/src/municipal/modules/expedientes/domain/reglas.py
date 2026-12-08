@@ -239,6 +239,16 @@ def validar_oficina(codigo: str, nombre: str) -> tuple[str, str]:
     return cod, nom
 
 
+def validar_letra_oficina(letra: str | None) -> str | None:
+    """Letra del número de expediente de una oficina. Vacía: sin letra cargada."""
+    limpia = texto(letra or "").upper()
+    if not limpia:
+        return None
+    if not _LETRA.fullmatch(limpia):
+        raise ExpedienteInvalido("La letra de la oficina son de 1 a 3 letras (por ejemplo, D).")
+    return limpia
+
+
 def validar_integrante(email: str, nombre: str) -> tuple[str, str]:
     correo = email.strip().lower()
     if len(correo) > 254 or not _EMAIL.fullmatch(correo):

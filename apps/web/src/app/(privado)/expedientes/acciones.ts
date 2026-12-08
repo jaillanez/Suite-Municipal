@@ -145,7 +145,7 @@ export async function desarchivar(_a: EstadoAccion | null, datos: FormData): Pro
 export async function crearOficina(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
   return ejecutar(
     `${CONFIG}/oficinas`,
-    post({ codigo: texto(datos, 'codigo'), nombre: texto(datos, 'nombre') }),
+    post({ codigo: texto(datos, 'codigo'), nombre: texto(datos, 'nombre'), letra: texto(datos, 'letra') }),
     'Se agregó la oficina.',
     'No pudimos agregar la oficina.',
   );
@@ -155,7 +155,7 @@ export async function actualizarOficina(_a: EstadoAccion | null, datos: FormData
   const activa = texto(datos, 'activa') === 'si';
   return ejecutar(
     `${CONFIG}/oficinas/${encodeURIComponent(texto(datos, 'codigo'))}`,
-    put({ nombre: texto(datos, 'nombre'), activa }),
+    put({ nombre: texto(datos, 'nombre'), activa, letra: texto(datos, 'letra') }),
     activa ? 'Se guardó la oficina.' : 'La oficina quedó desactivada.',
     'No pudimos guardar la oficina.',
   );

@@ -207,11 +207,13 @@ oficina».
 
 ### Mesa de Entradas
 
-- **Oficinas e integrantes**: agregar o editar oficinas (código corto y nombre) y sumar a cada
+- **Oficinas e integrantes**: agregar o editar oficinas (código corto, nombre y **Letra del
+  expediente**, por ejemplo la «D» de 8192-D-2026) y sumar a cada
   persona con su nombre y el correo con el que ingresa. Una oficina que tiene expedientes en
   trámite o pases sin recibir no se puede desactivar.
-- **Registrar carátula** (en **Mi bandeja**): letra, oficina iniciadora y asunto. **El número lo da
-  el sistema** al registrar: es correlativo en el año y vuelve a empezar en 1 cada 1 de enero (por
+- **Registrar carátula** (en **Mi bandeja**): oficina iniciadora y asunto. **La letra sale sola**
+  de la oficina iniciadora; si esa oficina todavía no tiene letra cargada, se escribe a mano.
+  **El número lo da el sistema** al registrar: es correlativo en el año y vuelve a empezar en 1 cada 1 de enero (por
   ejemplo, 1-D-2027, 2-D-2027…). La fecha es la de hoy. Aunque varias personas registren al mismo
   tiempo, nunca se repite un número ni se saltea uno. El expediente queda en la oficina iniciadora.
 - **Expediente anterior que ya tiene número**: para cargar uno que viene en trámite del sistema de
@@ -233,6 +235,14 @@ oficina».
 - **Dar pase**: elegir la oficina y escribir la providencia. El expediente queda en pase hasta que
   la otra oficina toque **Recibir expediente**. Si el pase fue a la oficina equivocada y todavía
   no lo recibieron, **Anular pase** con el motivo.
+- **Desde el celular**: las ventanas ocupan toda la pantalla y los botones (**Cancelar**,
+  **Registrar**…) quedan siempre abajo. Debajo del asunto, del texto de la actuación y de la
+  providencia hay un botón **Dictar**: se toca, se habla y el texto queda escrito (se puede
+  corregir antes de registrar). La primera vez el navegador pide permiso para usar el micrófono.
+  Anda en Chrome, Edge y Safari, y solo con la dirección segura (https); en otros navegadores el
+  botón no aparece y se puede usar el micrófono del teclado del celular. El dictado lo hace el
+  propio navegador (Google en Chrome, Apple en Safari), no el sistema municipal: no dictar datos
+  personales sensibles.
 - **Archivar**: con un motivo, cuando el trámite terminó.
 - **Buscar**: por número (por ejemplo 8192-D-2026) o por palabras del asunto, y por estado u oficina.
 

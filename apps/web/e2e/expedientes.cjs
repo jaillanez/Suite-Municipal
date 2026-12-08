@@ -13,6 +13,9 @@
  * da el pase correcto; Contaduría lo recibe y lo archiva; Mesa de Entradas lo busca y lo
  * desarchiva. También prueba que un usuario sin oficina no participa, la vista en celular y que
  * una carátula nueva recibe el número automático del año (al terminar se devuelve el contador).
+ * Además: Mesa de Entradas carga la letra de una oficina y registra desde el celular una carátula
+ * con esa letra y el asunto dictado (reconocimiento de voz simulado), y en un navegador sin
+ * reconocimiento de voz no aparece el botón de dictar.
  *
  * Solo corre si la base no tiene ya las oficinas PRBA/PRBB ni expedientes con letra ZZZ (no toca
  * datos de nadie). Al terminar los borra. Para borrar usa psql: dentro del contenedor de la base
@@ -334,6 +337,85 @@ async function main() {
     await mesa.getByRole('heading', { name: `Expediente ${auto}` }).waitFor();
     await mesa.getByRole('status').filter({ hasText: `Se registró la carátula ${auto}.` }).waitFor();
     ok(`una carátula nueva recibe el número automático ${auto}`);
+
+    // --- Letra de la oficina y registro desde el celular, dictando el asunto ---
+    await mesa.goto(`${WEB}/expedientes/oficinas`);
+    await mesa.getByRole('button', { name: `Editar ${CONTADURIA}` }).click();
+    d = mesa.getByRole('dialog', { name: 'Editar oficina PRBB' });
+    await d.getByLabel('Letra del expediente').fill('zzz');
+    await confirmar(mesa, d, 'Guardar', 'Se guardó la oficina.');
+    await mesa.getByRole('row', { name: new RegExp(CONTADURIA) }).getByRole('cell', { name: 'ZZZ', exact: true }).waitFor();
+    ok('Mesa de Entradas carga la letra de una oficina');
+
+    // Reconocimiento de voz simulado: el navegador de prueba no tiene micrófono. Devuelve una frase.
+    const celular = await nueva({ ...devices['iPhone 13'], locale: 'es-AR' });
+    await celular.addInitScript(() => {
+      window.__idiomasDictado = [];
+      class VozDePrueba {
+        start() {
+          window.__idiomasDictado.push(this.lang);
+          setTimeout(() => {
+            const resultado = Object.assign([{ transcript: 'carátula dictada desde el celular PRUEBA-E2E' }], {
+              isFinal: true,
+            });
+            this.onresult?.({ resultIndex: 0, results: [resultado] });
+            this.onend?.();
+          }, 100);
+        }
+        stop() {
+          this.onend?.();
+        }
+        abort() {}
+      }
+      window.SpeechRecognition = VozDePrueba;
+      window.webkitSpeechRecognition = VozDePrueba;
+    });
+    await ingresar(celular, 'mesa.prueba', 'Prueba-Mesa-2026');
+    await celular.goto(`${WEB}/expedientes`);
+    await celular.getByRole('button', { name: 'Registrar carátula' }).click();
+    d = celular.getByRole('dialog', { name: 'Registrar carátula de expediente' });
+    await d.waitFor();
+    const pantalla = celular.viewportSize();
+    const caja = await d.boundingBox();
+    assert.ok(caja && caja.x >= 0 && caja.width <= pantalla.width + 1, 'la ventana entra a lo ancho del celular');
+    const desborde = await d.evaluate((el) => el.scrollWidth - el.clientWidth);
+    assert.ok(desborde <= 1, `nada se corta a lo ancho (sobra ${desborde}px)`);
+    const registrar = d.getByRole('button', { name: 'Registrar', exact: true });
+    const boton = await registrar.boundingBox();
+    assert.ok(boton && boton.y >= 0 && boton.y + boton.height <= pantalla.height, 'el botón Registrar está a la vista');
+    assert.ok(boton.height >= 40, `el botón Registrar es cómodo para el dedo (${boton.height}px)`);
+    await d.getByLabel('Oficina iniciadora').selectOption({ label: CONTADURIA });
+    assert.equal(await d.locator('#c-letra-auto').textContent(), 'ZZZ');
+    assert.equal(await d.getByLabel('Letra').count(), 0, 'la letra no se escribe: sale de la oficina');
+    await celular.screenshot({ path: path.join(CAPTURAS, 'expedientes-caratula-celular.png') });
+    ok('en el celular la ventana ocupa la pantalla, sin cortes, y la letra sale de la oficina');
+
+    await d.getByRole('button', { name: 'Dictar el asunto' }).click();
+    await celular.waitForFunction(
+      () => document.querySelector('#c-asunto')?.value === 'Carátula dictada desde el celular PRUEBA-E2E',
+    );
+    assert.deepEqual(await celular.evaluate(() => window.__idiomasDictado), ['es-AR']);
+    await d.getByRole('button', { name: 'Dictar el asunto' }).waitFor();
+    ok('el asunto se dicta (en castellano de Argentina) y queda escrito en el campo');
+    await registrar.click();
+    const dictado = `${proximo + 1}-ZZZ-${ANIO}`;
+    await celular.getByRole('heading', { name: `Expediente ${dictado}` }).waitFor();
+    await celular.getByText('Carátula dictada desde el celular PRUEBA-E2E').first().waitFor();
+    ok(`desde el celular se registra ${dictado} con la letra de la oficina y el asunto dictado`);
+
+    // Navegador sin reconocimiento de voz (por ejemplo, Firefox): no aparece un botón que no anda.
+    const sinVoz = await nueva({ ...devices['iPhone 13'], locale: 'es-AR' });
+    await sinVoz.addInitScript(() => {
+      delete window.SpeechRecognition;
+      delete window.webkitSpeechRecognition;
+    });
+    await ingresar(sinVoz, 'mesa.prueba', 'Prueba-Mesa-2026');
+    await sinVoz.goto(`${WEB}/expedientes`);
+    await sinVoz.getByRole('button', { name: 'Registrar carátula' }).click();
+    d = sinVoz.getByRole('dialog', { name: 'Registrar carátula de expediente' });
+    await d.getByLabel('Asunto').waitFor();
+    assert.equal(await d.getByRole('button', { name: /Dictar/ }).count(), 0);
+    ok('si el navegador no puede dictar, no se muestra el botón');
 
     assert.deepEqual(erroresConsola, [], 'sin errores en la consola del navegador');
     ok('sin errores en la consola');

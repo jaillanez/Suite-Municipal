@@ -72,6 +72,7 @@ def _error(exc: Exception) -> HTTPException:
 class OficinaOut(BaseModel):
     codigo: str
     nombre: str
+    letra: str | None
     activa: bool
     actualizado_en: datetime
     actualizado_por: str
@@ -81,6 +82,7 @@ def _oficina(f: OficinaModel) -> OficinaOut:
     return OficinaOut(
         codigo=f.codigo,
         nombre=f.nombre,
+        letra=f.letra,
         activa=f.activa,
         actualizado_en=f.actualizado_en,
         actualizado_por=f.actualizado_por,
@@ -245,7 +247,8 @@ class CaratulaIn(BaseModel):
     que ya viene del sistema anterior, y entonces el año y la fecha son obligatorios."""
 
     numero: int | None = None
-    letra: str = Field(max_length=10)
+    # Con número automático se toma la de la oficina iniciadora si la tiene cargada.
+    letra: str = Field(default="", max_length=10)
     anio: int | None = None
     asunto: str = Field(max_length=1000)
     fecha_caratula: date | None = None
@@ -553,11 +556,13 @@ async def fijar_numeracion(
 class OficinaIn(BaseModel):
     codigo: str = Field(max_length=20)
     nombre: str = Field(max_length=200)
+    letra: str | None = Field(default=None, max_length=10)
 
 
 class OficinaCambio(BaseModel):
     nombre: str = Field(max_length=200)
     activa: bool
+    letra: str | None = Field(default=None, max_length=10)
 
 
 @config_router.get("/oficinas", response_model=list[OficinaOut])
@@ -571,7 +576,9 @@ async def oficinas(alcance: AlcanceDep, session: SessionDep) -> list[OficinaOut]
 async def crear_oficina(cuerpo: OficinaIn, alcance: AlcanceDep, session: SessionDep) -> OficinaOut:
     try:
         return _oficina(
-            await servicio.crear_oficina(session, alcance, cuerpo.codigo, cuerpo.nombre)
+            await servicio.crear_oficina(
+                session, alcance, cuerpo.codigo, cuerpo.nombre, cuerpo.letra
+            )
         )
     except ERRORES as exc:
         raise _error(exc) from exc
@@ -584,7 +591,7 @@ async def actualizar_oficina(
     try:
         return _oficina(
             await servicio.actualizar_oficina(
-                session, alcance, codigo, cuerpo.nombre, cuerpo.activa
+                session, alcance, codigo, cuerpo.nombre, cuerpo.activa, cuerpo.letra
             )
         )
     except ERRORES as exc:

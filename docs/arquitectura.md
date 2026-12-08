@@ -177,7 +177,12 @@ Etapa 6 del circuito del expediente de compra. Código en `modules/expedientes`;
   carátulas simultáneas reciben números distintos y, si una falla, el rollback devuelve el número
   (sin huecos). Un expediente anterior se registra con su número (`numero_automatico = false`); el
   automático lo saltea. Mesa de Entradas puede fijar el próximo número para seguir al sistema
-  anterior. Número, letra y año siguen siendo únicos. Un expediente que ya viene en papel se
+  anterior. Número, letra y año siguen siendo únicos. La letra del número automático es la de la
+  oficina iniciadora (`expedientes.oficina.letra`, migración 0026, la carga Mesa de Entradas); si
+  la oficina no tiene, se escribe. Cambiarla no toca los expedientes ya registrados.
+- **Dictado**: botón `Dictado` (Web Speech API del navegador, `es-AR`, una frase por vez). Sin
+  dependencias ni servicios nuevos; si el navegador no la trae o la página no es https, el botón no
+  se muestra. El audio lo procesa el proveedor del navegador (Google o Apple). Un expediente que ya viene en papel se
   registra con sus fojas, y la foliatura sigue desde ahí.
 - **Quién es quién**: Mesa de Entradas = rol `expedientes` de Keycloak. El resto actúa por su oficina:
   Mesa de Entradas suma a cada persona con su correo, que solo cuenta si Keycloak lo marca como

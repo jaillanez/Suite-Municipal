@@ -83,6 +83,9 @@ export default async function Oficinas() {
                   Nombre
                 </th>
                 <th scope="col" className="px-3 py-2">
+                  Letra
+                </th>
+                <th scope="col" className="px-3 py-2">
                   Estado
                 </th>
                 <th scope="col" className="px-3 py-2">
@@ -98,6 +101,7 @@ export default async function Oficinas() {
                 <tr key={o.codigo}>
                   <td className="px-3 py-2 font-mono">{o.codigo}</td>
                   <td className="px-3 py-2">{o.nombre}</td>
+                  <td className="px-3 py-2 font-mono">{o.letra ?? <span className="font-sans text-suave">Sin cargar</span>}</td>
                   <td className="px-3 py-2">{o.activa ? 'Activa' : <span className="text-suave">Inactiva</span>}</td>
                   <td className="px-3 py-2">
                     {integrantes.filter((i) => i.activo && i.oficina_codigo === o.codigo).length}
