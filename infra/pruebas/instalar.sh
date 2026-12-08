@@ -59,7 +59,7 @@ done
 # 5) Login, API y portal.
 "${C[@]}" up -d
 echo "Esperando que todo quede sano..."
-for _ in $(seq 1 60); do
+for _ in $(seq 1 90); do
   web="$(docker inspect -f '{{.State.Health.Status}}' "$("${C[@]}" ps -q web)" 2>/dev/null || true)"
   [[ "$web" == healthy ]] && break
   sleep 5

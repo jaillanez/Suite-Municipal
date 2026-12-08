@@ -83,6 +83,13 @@ services:
     depends_on:
       db: {condition: service_healthy}
       correo: {condition: service_started}
+    # La imagen no trae curl: se consulta /health/ready del puerto de gestión con bash.
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /kc/health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
     restart: unless-stopped
     mem_limit: 768m
 
@@ -126,6 +133,7 @@ services:
         aliases: [m1908-portal]
     depends_on:
       api: {condition: service_healthy}
+      keycloak: {condition: service_healthy}
     restart: unless-stopped
     mem_limit: 512m
 
