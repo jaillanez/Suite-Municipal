@@ -15,14 +15,6 @@ pruebas-1908.69.10.53.235.nip.io {
 		respond "User-agent: *
 Disallow: /" 200
 	}
-	# La consola de administración de Keycloak y el realm "master" no se publican.
-	@kc_admin path /kc/admin /kc/admin/* /kc/realms/master /kc/realms/master/*
-	handle @kc_admin {
-		respond "Not Found" 404
-	}
-	handle /kc/* {
-		reverse_proxy m1908-identidad:8080
-	}
 	handle /correo/* {
 		reverse_proxy m1908-correo:8025
 	}

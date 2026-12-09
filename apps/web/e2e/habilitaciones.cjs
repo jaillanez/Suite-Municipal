@@ -1,7 +1,7 @@
 /* Prueba de punta a punta de Habilitaciones comerciales, en un navegador real.
  *
  * Requiere los servicios de desarrollo (con Mailpit), la API en :8000 y el frontend en :3000, con
- * el realm de Keycloak que trae los usuarios de prueba. Usa Playwright (ver docs/desarrollo.md).
+ * los usuarios de prueba cargados (DNI 99xxxxxx). Usa Playwright (ver docs/desarrollo.md).
  *
  *   node apps/web/e2e/habilitaciones.cjs
  *
@@ -23,13 +23,13 @@ const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { dniDe } = require('./usuarios-prueba.cjs');
 const { chromium, devices } = require('playwright');
 
 const WEB = process.env.E2E_WEB_URL ?? 'http://localhost:3000';
-const KEYCLOAK = process.env.E2E_KEYCLOAK_URL ?? 'http://localhost:8080';
 const MAILPIT = process.env.E2E_MAILPIT_URL ?? 'http://localhost:8025';
 const DB_URL = process.env.E2E_DB_URL ?? '';
-for (const url of [WEB, KEYCLOAK, MAILPIT, DB_URL || 'http://localhost']) {
+for (const url of [WEB, MAILPIT, DB_URL || 'http://localhost']) {
   if (!/^[a-z+]+:\/\/([^@]*@)?(localhost|127\.0\.0\.1)(:\d+)?(\/\w*)?$/.test(url)) {
     throw new Error(`La prueba solo corre contra servicios locales, no contra ${url}`);
   }
@@ -152,11 +152,10 @@ async function ultimoCorreo(email, cantidadPrevia) {
 }
 
 async function ingresar(pagina, usuario, clave) {
-  await pagina.goto(`${WEB}/auth/login`);
-  await pagina.waitForURL(`${KEYCLOAK}/**`);
-  await pagina.fill('#username', usuario);
+  await pagina.goto(`${WEB}/ingresar`);
+  await pagina.fill('#dni', dniDe(usuario));
   await pagina.fill('#password', clave);
-  await pagina.click('#kc-login');
+  await pagina.click('#ingresar');
   await pagina.waitForURL(`${WEB}/inicio`);
 }
 

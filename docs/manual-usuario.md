@@ -7,23 +7,18 @@ Cubre lo que el sistema hace hoy. Se amplía con cada módulo.
 ## Ingresar
 
 1. Abrir la dirección del sistema y hacer clic en **Ingresar con mi usuario**.
-2. Escribir el usuario institucional (o el correo) y la contraseña. Es el mismo usuario de los otros
-   sistemas del municipio. El ícono del ojo muestra u oculta lo escrito.
+2. Escribir el **DNI** (sin puntos o con puntos, da igual) y la **misma contraseña de Riva+**. Es un
+   solo usuario para los dos sistemas. El botón **Mostrar** deja ver lo escrito.
 3. Al ingresar se ve el **Inicio**.
 
-Si aparece **Sin acceso**, el usuario existe pero no tiene permiso para este sistema: pedirlo al
-administrador del sistema.
+Si aparece **Sin acceso**, la persona entró bien pero todavía no tiene roles en 1908: un
+administrador se los asigna en **Configuración → Usuarios**. Después de 5 intentos fallidos con el
+mismo DNI hay que esperar 10 minutos.
 
 ## Olvidé mi contraseña
 
-1. En la pantalla de ingreso, clic en **¿Has olvidado tu contraseña?**
-2. Escribir el usuario o el correo y enviar. El mensaje es siempre el mismo, exista o no la cuenta.
-3. Abrir el correo recibido y seguir el enlace. Sirve **una sola vez** y vence a los **30 minutos**.
-4. Escribir la nueva contraseña dos veces. Tiene que tener al menos 10 caracteres y no puede ser el
-   usuario, el correo ni una de las 3 anteriores.
-5. Al guardarla, el sistema ingresa directamente.
-
-Si el enlace venció o ya se usó, pedir uno nuevo desde el paso 1.
+La contraseña es la de Riva+, así que se recupera en Riva+: en la pantalla de ingreso, clic en
+**¿Olvidaste tu contraseña?** y seguir los pasos de Riva+. La nueva sirve para los dos sistemas.
 
 ## Inicio
 
@@ -34,6 +29,21 @@ los módulos que se van a incorporar.
 
 El nombre del municipio (Rivadavia) y la provincia (San Juan) son fijos: el sistema es solo para
 esta municipalidad, así que no aparecen en Configuración ni se pueden cambiar desde la aplicación.
+
+## Configuración: usuarios
+
+Solo administradores. **Configuración → Administrar usuarios** muestra a cada persona con su DNI
+(parcialmente oculto), sus roles, si puede entrar y su último ingreso.
+
+- **Agregar persona**: DNI, nombre y apellido, y roles. Ya puede entrar con su DNI y su contraseña
+  de Riva+. El nombre y el correo se actualizan con los de Riva+ cuando ingresa.
+- Quien entra por primera vez sin haber sido agregado aparece en la lista **sin roles**: hay que
+  darle al menos uno para que pueda operar.
+- **Modificar**: cambiar roles o desmarcar **Puede entrar a 1908** para quitarle el acceso. Rige en
+  pocos minutos, aunque la persona tenga la sesión abierta.
+- Un administrador no puede quitarse a sí mismo el rol de administrador ni desactivarse.
+- Lo que cada persona hace dentro de una oficina (expedientes, compras, etc.) depende además de las
+  oficinas que integra, que se cargan en cada módulo.
 
 ## Configuración: asistente de IA de expedientes
 

@@ -14,13 +14,13 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { dniDe } = require('./usuarios-prueba.cjs');
 const { chromium, devices } = require('playwright');
 
 const WEB = process.env.E2E_WEB_URL ?? 'http://localhost:3000';
-const KEYCLOAK = process.env.E2E_KEYCLOAK_URL ?? 'http://localhost:8080';
 const MAILPIT = process.env.E2E_MAILPIT_URL ?? 'http://localhost:8025';
 
-for (const url of [WEB, KEYCLOAK, MAILPIT]) {
+for (const url of [WEB, MAILPIT]) {
   if (!/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(url)) {
     throw new Error(`La prueba solo corre contra servicios locales, no contra ${url}`);
   }
@@ -46,11 +46,10 @@ function cuitAlAzar() {
 }
 
 async function ingresar(pagina, usuario, clave) {
-  await pagina.goto(`${WEB}/auth/login`);
-  await pagina.waitForURL(`${KEYCLOAK}/**`);
-  await pagina.fill('#username', usuario);
+  await pagina.goto(`${WEB}/ingresar`);
+  await pagina.fill('#dni', dniDe(usuario));
   await pagina.fill('#password', clave);
-  await pagina.click('#kc-login');
+  await pagina.click('#ingresar');
   await pagina.waitForURL(`${WEB}/inicio`);
 }
 

@@ -7,7 +7,7 @@
 | Sistema separado de suite-tarjeta | Aislar la disponibilidad de tarjetas y del diario Riva+ |
 | Monolito modular: una API, una base, un esquema por módulo | Volumen de un municipio; un solo despliegue; los módulos se pueden separar después |
 | Mismo stack y versiones que suite-tarjeta | Portar presupuesto, flota y habilitaciones sin reescribirlos |
-| Proveedor de identidad único (OIDC) para ambas suites | Un usuario y una baja para los dos sistemas. Keycloak, realm `rivadavia`, cliente `suite-municipal-web` |
+| Una sola plataforma de usuarios: la de Riva+ (decisión del 09/12/2026) | Un usuario y una contraseña para los dos sistemas. 1908 verifica DNI y contraseña con Riva+ (endpoint firmado Ed25519); los roles de 1908 se asignan en 1908. Reemplaza al Keycloak propio. Ver `docs/ingreso-rivaplus.md` |
 | Mismo servidor que suite-tarjeta | Decisión del municipio; riesgo aceptado. Mitigación: contenedores con límites de CPU y memoria, bases separadas, despliegues independientes |
 | Sin Redis ni colas por ahora | No hay un problema concreto que lo justifique |
 
@@ -46,14 +46,15 @@ que la operación auditada.
 
 ## Ingreso y permisos
 
-- El login y la recuperación de contraseña los hace **Keycloak** (OIDC, código + PKCE). Ni la API ni
-  el frontend ven contraseñas.
+- Se entra con **DNI y contraseña de Riva+**. La API se los pregunta a Riva+ y no los guarda ni los
+  registra; la recuperación de contraseña es la de Riva+. Detalle en `docs/ingreso-rivaplus.md`.
+- La API emite tokens propios (HS256 con `MUNICIPAL_SESION_SECRETO`): uno de acceso de 15 minutos con
+  nombre, correo y roles, y uno de renovación hasta el máximo de 10 horas. Al renovar relee los roles
+  y si el usuario sigue activo, así un cambio rige en minutos.
 - El servidor de Next.js guarda los tokens en una cookie cifrada (A256GCM) y `httpOnly`; el
-  navegador no puede leerlos. `src/proxy.ts` renueva el token antes de que venza. El ID token va en
-  otra cookie (`/auth`), solo para cerrar la sesión de Keycloak sin pantalla de confirmación.
-- La API valida cada token (firma con las claves públicas de Keycloak, emisor, audiencia
-  `suite-municipal-api`, vencimiento) y toma los roles del cliente `suite-municipal-web`. Los roles de
-  otras suites no dan acceso.
+  navegador no puede leerlos. `src/proxy.ts` renueva el token antes de que venza.
+- Los roles de 1908 viven en `identidad.usuario` y los asigna un administrador en Configuración →
+  Usuarios. Quien entra por primera vez queda sin roles ("Sin acceso") hasta que se los dan.
 - Roles y permisos (`modules/identidad/domain/actor.py`): `usuario` → ingresar; `administrador` →
   ingresar, configurar y consultar todos los expedientes; `registro_proveedores` → ingresar y revisar el registro de proveedores; `contabilidad` → ingresar y
   mantener el plan de cuentas y los clasificadores (consultarlos solo requiere ingresar); `presupuesto` →
@@ -144,9 +145,9 @@ pantallas. Código en `modules/presupuesto`; pantallas en `app/(privado)/presupu
 - **Datos cargados**: crédito vigente y ejecución 2025/2026 de las 151 partidas, del mismo archivo
   oficial de suite-tarjeta (`migrations/data/ejecucion_gastos_2025_2026.csv`; vigente 2026 total
   $ 36.475.747.610,00). Catálogos iniciales iguales a los de suite-tarjeta.
-- **Quién es quién**: Hacienda = rol `presupuesto` de Keycloak. El responsable de un sector se
-  habilita en la app con su correo (una persona, un sector). El correo solo cuenta si Keycloak lo
-  marca como verificado (`email_verified`), para que nadie pueda hacerse pasar por responsable
+- **Quién es quién**: Hacienda = rol `presupuesto` de 1908. El responsable de un sector se
+  habilita en la app con su correo (una persona, un sector). El correo solo cuenta si Riva+ lo
+  marca como verificado (`email_verificado`), para que nadie pueda hacerse pasar por responsable
   cambiando su correo.
 - **Circuito**: Hacienda abre el ejercicio con una pauta (%). El sector carga necesidades
   (borrador → enviada → aprobada con partida, o devuelta con motivo). Cada sector tiene una
@@ -185,8 +186,8 @@ Etapa 6 del circuito del expediente de compra. Código en `modules/expedientes`;
   dependencias ni servicios nuevos; si el navegador no la trae o la página no es https, el botón no
   se muestra. El audio lo procesa el proveedor del navegador (Google o Apple). Un expediente que ya viene en papel se
   registra con sus fojas, y la foliatura sigue desde ahí.
-- **Quién es quién**: Mesa de Entradas = rol `expedientes` de Keycloak. El resto actúa por su oficina:
-  Mesa de Entradas suma a cada persona con su correo, que solo cuenta si Keycloak lo marca como
+- **Quién es quién**: Mesa de Entradas = rol `expedientes` de 1908. El resto actúa por su oficina:
+  Mesa de Entradas suma a cada persona con su correo, que solo cuenta si Riva+ lo marca como
   verificado (igual que los responsables del presupuesto).
 - **Circuito**: solo la oficina que tiene el expediente agrega actuaciones (con PDF/JPG/PNG, el tipo
   se controla por el contenido del archivo), da pase o archiva. Cada actuación toma folios

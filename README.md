@@ -8,13 +8,13 @@ tesorería (órdenes de pago, bancos, caja y conciliación), compras y contratac
 proveedores, habilitaciones comerciales y flota.
 
 Es un sistema **separado de suite-tarjeta**, para no afectar la disponibilidad de la tarjeta de
-beneficios ni del diario Riva+. Con suite-tarjeta solo se comparten los usuarios, a través de un
-proveedor de identidad único (Keycloak, OIDC).
+beneficios ni del diario Riva+. Con suite-tarjeta solo se comparten los usuarios: se entra con el DNI y
+la contraseña de Riva+ (ver [`docs/ingreso-rivaplus.md`](docs/ingreso-rivaplus.md)).
 
 ## Estado
 
 **Etapa 1, base del proyecto.** Hay backend con base de datos, migraciones y auditoría de solo
-agregado; login único con Keycloak (incluida la recuperación de contraseña); frontend con página
+agregado; ingreso con el usuario de Riva+; frontend con página
 pública, menú, dashboard y configuración del municipio. Todavía no hay módulos funcionales. Detalle
 en [`docs/estado.md`](docs/estado.md).
 
@@ -23,7 +23,7 @@ en [`docs/estado.md`](docs/estado.md).
 ```
 apps/api/        Backend FastAPI (Python 3.14, SQLAlchemy 2, Alembic)
 apps/web/        Frontend Next.js (React, TypeScript, Tailwind)
-infra/           Servicios de desarrollo (Docker): PostgreSQL, Keycloak, Mailpit
+infra/           Servicios de desarrollo (Docker): PostgreSQL, Mailpit
 docs/            Arquitectura, decisiones, versiones y estado
 ```
 

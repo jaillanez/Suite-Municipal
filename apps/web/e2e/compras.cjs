@@ -1,7 +1,7 @@
 /* Prueba de punta a punta de compras (pedido, presupuestos y cuadro comparativo), en un navegador real.
  *
- * Requiere los servicios de desarrollo, la API en :8000 y el frontend en :3000, con el realm de
- * Keycloak que trae los usuarios admin.prueba, mesa.prueba, compras.prueba, contador.prueba y
+ * Requiere los servicios de desarrollo, la API en :8000 y el frontend en :3000, con los usuarios
+ * de prueba cargados (DNI 99xxxxxx, ver usuarios-prueba.cjs): admin.prueba, mesa.prueba, compras.prueba, contador.prueba y
  * usuario.prueba. Usa Playwright (ver docs/desarrollo.md).
  *
  *   node apps/web/e2e/compras.cjs
@@ -23,12 +23,12 @@ const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const { dniDe } = require('./usuarios-prueba.cjs');
 const { chromium, devices } = require('playwright');
 
 const WEB = process.env.E2E_WEB_URL ?? 'http://localhost:3000';
-const KEYCLOAK = process.env.E2E_KEYCLOAK_URL ?? 'http://localhost:8080';
 const DB_URL = process.env.E2E_DB_URL ?? '';
-for (const url of [WEB, KEYCLOAK, DB_URL || 'http://localhost']) {
+for (const url of [WEB, DB_URL || 'http://localhost']) {
   if (!/^[a-z+]+:\/\/([^@]*@)?(localhost|127\.0\.0\.1)(:\d+)?(\/\w*)?$/.test(url)) {
     throw new Error(`La prueba solo corre contra servicios locales, no contra ${url}`);
   }
@@ -132,11 +132,10 @@ function preparar() {
 }
 
 async function ingresar(pagina, usuario, clave) {
-  await pagina.goto(`${WEB}/auth/login`);
-  await pagina.waitForURL(`${KEYCLOAK}/**`);
-  await pagina.fill('#username', usuario);
+  await pagina.goto(`${WEB}/ingresar`);
+  await pagina.fill('#dni', dniDe(usuario));
   await pagina.fill('#password', clave);
-  await pagina.click('#kc-login');
+  await pagina.click('#ingresar');
   await pagina.waitForURL(`${WEB}/inicio`);
 }
 

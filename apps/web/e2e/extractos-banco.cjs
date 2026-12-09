@@ -18,12 +18,12 @@ const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const { dniDe } = require('./usuarios-prueba.cjs');
 const { chromium } = require('playwright');
 
 const WEB = process.env.E2E_WEB_URL ?? 'http://localhost:3000';
-const KEYCLOAK = process.env.E2E_KEYCLOAK_URL ?? 'http://localhost:8080';
 const DB_URL = process.env.E2E_DB_URL ?? '';
-for (const url of [WEB, KEYCLOAK, DB_URL || 'http://localhost']) {
+for (const url of [WEB, DB_URL || 'http://localhost']) {
   if (!/^[a-z+]+:\/\/([^@]*@)?(localhost|127\.0\.0\.1)(:\d+)?(\/\w*)?$/.test(url)) {
     throw new Error(`La prueba solo corre contra servicios locales, no contra ${url}`);
   }
@@ -128,11 +128,10 @@ async function main() {
     p.on('console', (m) => {
       if (m.type() === 'error') errores.push(m.text().slice(0, 500));
     });
-    await p.goto(`${WEB}/auth/login`);
-    await p.waitForURL(`${KEYCLOAK}/**`);
-    await p.fill('#username', OF[2]);
+    await p.goto(`${WEB}/ingresar`);
+    await p.fill('#dni', dniDe(OF[2]));
     await p.fill('#password', OF[3]);
-    await p.click('#kc-login');
+    await p.click('#ingresar');
     await p.waitForURL(`${WEB}/inicio`);
 
     // Abrir el libro el 01/09/2026 con $ 1.000.

@@ -64,7 +64,4 @@ jobs:
           # Valores de compilación, no secretos: el build no se conecta a nada.
           APP_URL: http://localhost:3000
           API_URL: http://localhost:8000
-          OIDC_ISSUER: http://localhost:8080/realms/rivadavia
-          OIDC_CLIENT_ID: suite-municipal-web
-          OIDC_CLIENT_SECRET: solo-ci
           SESSION_SECRET: solo-ci-no-es-un-secreto-real-0123456789
