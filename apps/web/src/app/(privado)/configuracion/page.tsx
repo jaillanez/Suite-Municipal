@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 
 import { ErrorApi, llamarApi, type DocumentoRequeridoApi, type RubroConfigApi } from '@/lib/api';
 import { dolares, porcentajeUsadas, type ConfiguracionAsistenteApi } from '@/lib/asistente';
@@ -61,6 +62,27 @@ export default async function Configuracion() {
           ? 'Cada cambio queda registrado con tu usuario y la fecha.'
           : 'Solo los administradores pueden modificarlas.'}
       </p>
+
+      {puedeConfigurar && (
+        <section aria-labelledby="t-usuarios" className="mt-6 rounded-lg border border-borde bg-white px-4 py-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 id="t-usuarios" className="font-semibold">
+                Usuarios
+              </h2>
+              <p className="text-sm text-suave">
+                Quién puede entrar y qué roles tiene. Se ingresa con el DNI y la contraseña de Riva+.
+              </p>
+            </div>
+            <Link
+              href="/configuracion/usuarios"
+              className="inline-flex items-center gap-1 rounded-md bg-marca-600 px-3 py-1.5 text-sm font-medium text-white"
+            >
+              Administrar usuarios
+            </Link>
+          </div>
+        </section>
+      )}
 
       <section aria-labelledby="t-documentos" className="mt-6 rounded-lg border border-borde bg-white">
         <div className="flex flex-col gap-3 border-b border-borde px-4 py-3 sm:flex-row sm:items-center sm:justify-between">

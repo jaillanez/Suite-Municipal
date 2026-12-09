@@ -1,30 +1,19 @@
 import { cifrar, descifrar } from './cifrado';
 
 export const COOKIE_SESION = 'municipal_sesion';
-export const COOKIE_LOGIN = 'municipal_login';
-/** Guarda el ID token aparte (no entra junto a los otros en una cookie) para cerrar la sesión. */
-export const COOKIE_CIERRE = 'municipal_cierre';
 
 /** Los navegadores descartan sin aviso las cookies de más de 4096 bytes. */
 export const TAMANO_MAXIMO_COOKIE = 4000;
 
-/** Máximo que vive una sesión, aunque se renueve. Coincide con ssoSessionMaxLifespan (10 h). */
+/** Máximo que vive una sesión, aunque se renueve. Coincide con MUNICIPAL_SESION_HORAS_MAXIMO (10 h). */
 export const DURACION_MAXIMA_SESION = 10 * 60 * 60;
-/** Vida de los datos temporales del login (estado, verificador PKCE). */
-export const DURACION_LOGIN = 10 * 60;
 
 export interface Sesion {
   accessToken: string;
+  /** Token de renovación que emite la API de 1908 al ingresar. */
   refreshToken: string;
   /** Vencimiento del access token, en segundos desde epoch. */
   venceEn: number;
-}
-
-export interface DatosLogin {
-  state: string;
-  codeVerifier: string;
-  nonce: string;
-  volverA: string;
 }
 
 export async function sellarSesion(sesion: Sesion, secreto: string): Promise<string> {
@@ -40,35 +29,9 @@ export async function abrirSesion(valor: string | undefined, secreto: string): P
   return { accessToken: datos.accessToken, refreshToken: datos.refreshToken, venceEn: datos.venceEn };
 }
 
-export async function sellarLogin(datos: DatosLogin, secreto: string): Promise<string> {
-  return cifrar({ ...datos }, secreto, DURACION_LOGIN);
-}
-
-export async function abrirLogin(valor: string | undefined, secreto: string): Promise<DatosLogin | null> {
-  if (!valor) return null;
-  const datos = await descifrar<Partial<DatosLogin>>(valor, secreto);
-  if (!datos?.state || !datos.codeVerifier || !datos.nonce) return null;
-  return {
-    state: datos.state,
-    codeVerifier: datos.codeVerifier,
-    nonce: datos.nonce,
-    volverA: rutaInternaSegura(datos.volverA),
-  };
-}
-
-export async function sellarCierre(idToken: string, secreto: string): Promise<string> {
-  return cifrar({ idToken }, secreto, DURACION_MAXIMA_SESION);
-}
-
-export async function abrirCierre(valor: string | undefined, secreto: string): Promise<string | null> {
-  if (!valor) return null;
-  const datos = await descifrar<{ idToken?: unknown }>(valor, secreto);
-  return typeof datos?.idToken === 'string' ? datos.idToken : null;
-}
-
-/** Debe renovarse si al access token le quedan menos de 30 segundos. */
+/** Debe renovarse si al access token le quedan menos de 60 segundos. */
 export function requiereRenovacion(sesion: Sesion, ahoraSegundos: number): boolean {
-  return sesion.venceEn - ahoraSegundos < 30;
+  return sesion.venceEn - ahoraSegundos < 60;
 }
 
 /** Solo rutas internas del área privada: evita redirecciones abiertas a otros sitios. */
@@ -77,4 +40,13 @@ export function rutaInternaSegura(ruta: unknown): string {
     return '/inicio';
   }
   return ruta;
+}
+
+/** Deja solo dígitos de un DNI escrito con puntos o espacios. */
+export function limpiarDni(texto: string): string {
+  return texto.replace(/[\s.-]/g, '');
+}
+
+export function dniValido(dni: string): boolean {
+  return /^\d{7,9}$/.test(dni);
 }

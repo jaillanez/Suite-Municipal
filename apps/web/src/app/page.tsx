@@ -35,7 +35,7 @@ export default async function PaginaPublica({
             )}
           </div>
           <a
-            href="/auth/login"
+            href="/ingresar"
             className="inline-flex items-center gap-2 rounded-md bg-marca-600 px-4 py-2 text-sm font-medium text-white hover:bg-marca-700"
           >
             <LogIn aria-hidden className="size-4" />
@@ -54,11 +54,11 @@ export default async function PaginaPublica({
           Gestión administrativa del municipio
         </h1>
         <p className="mt-4 max-w-2xl text-suave">
-          Sistema interno para el personal municipal. El acceso es con el usuario institucional, el mismo
-          para todos los sistemas del municipio.
+          Sistema interno para el personal municipal. Se ingresa con el DNI y la misma contraseña de Riva+:
+          un solo usuario para los sistemas del municipio.
         </p>
         <a
-          href="/auth/login"
+          href="/ingresar"
           className="mt-6 inline-flex items-center gap-2 rounded-md bg-marca-600 px-5 py-3 font-medium text-white hover:bg-marca-700"
         >
           <LogIn aria-hidden className="size-5" />
@@ -133,8 +133,8 @@ export default async function PaginaPublica({
       </main>
 
       <footer className="border-t border-borde bg-white py-4 text-center text-xs text-suave">
-        ¿Olvidaste tu contraseña? Elegí <span className="font-medium">Ingresar</span> y luego
-        «¿Olvidó su contraseña?» para recibir un enlace por correo.
+        ¿Olvidaste tu contraseña? Se recupera en Riva+: elegí <span className="font-medium">Ingresar</span> y luego
+        «¿Olvidaste tu contraseña?».
       </footer>
     </div>
   );
