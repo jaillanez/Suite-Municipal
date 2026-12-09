@@ -44,6 +44,7 @@ def test_verifica_token_valido() -> None:
         {"exp": int(time.time()) - 120},
         {"iss": "https://otro-emisor.test/realms/x"},
         {"aud": "otra-api"},
+        {"typ": "renovacion"},
     ],
 )
 def test_rechaza_token_vencido_de_otro_emisor_o_audiencia(cambios: dict[str, object]) -> None:
@@ -56,8 +57,8 @@ def test_rechaza_firma_de_otra_clave() -> None:
         verificador_de_prueba(CFG).verificar(emitir(CFG, ["usuario"], clave=OTRA_CLAVE))
 
 
-def test_roles_de_otra_suite_no_dan_acceso() -> None:
-    token = emitir(CFG, resource_access={"suite-tarjeta-web": {"roles": ["administrador"]}})
+def test_roles_desconocidos_no_dan_acceso() -> None:
+    token = emitir(CFG, ["cajero-tarjeta"])
     respuesta = _cliente().get("/api/v1/sesion", headers={"Authorization": f"Bearer {token}"})
     assert respuesta.status_code == 403
 

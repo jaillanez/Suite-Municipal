@@ -30,6 +30,7 @@ from municipal.modules.habilitaciones.api.rutas import (
     router_publico as habilitaciones_publico_router,
 )
 from municipal.modules.identidad.api.rutas import router as sesion_router
+from municipal.modules.identidad.api.rutas import usuarios_router
 from municipal.modules.presupuesto.api.rutas import router as presupuesto_router
 from municipal.modules.proveedores.api.inscripcion import router as inscripcion_router
 from municipal.modules.proveedores.api.inscripcion import router_publico as proveedores_publico
@@ -69,6 +70,7 @@ def crear_app(settings: Settings | None = None) -> FastAPI:
     )
     registrar_manejadores(app)
     app.include_router(sesion_router)
+    app.include_router(usuarios_router)
     app.include_router(publico_router)
     app.include_router(proveedores_router)
     app.include_router(inscripcion_router)

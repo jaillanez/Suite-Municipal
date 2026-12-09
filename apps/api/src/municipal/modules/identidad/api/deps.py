@@ -7,7 +7,6 @@ from functools import lru_cache
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request
-from fastapi.concurrency import run_in_threadpool
 
 from municipal.config import get_settings
 from municipal.modules.identidad.domain.actor import Actor, Permiso
@@ -34,8 +33,7 @@ async def actor_actual(
     if tipo.lower() != "bearer" or not token:
         raise HTTPException(401, SESION_INVALIDA, headers={"WWW-Authenticate": "Bearer"})
     try:
-        # La primera vez descarga las claves públicas: fuera del loop de eventos.
-        actor = await run_in_threadpool(verificador.verificar, token)
+        actor = verificador.verificar(token)
     except TokenInvalido as exc:
         raise HTTPException(401, SESION_INVALIDA, headers={"WWW-Authenticate": "Bearer"}) from exc
     if not actor.puede(Permiso.INGRESAR):
