@@ -127,6 +127,14 @@ Con los servicios, la API (`:8000`) y el frontend (`:3000`) levantados:
 node apps/web/e2e/recorrido.cjs
 ```
 
+El asistente de IA se prueba con un servicio FALSO (nunca con el real): un servidor local que
+responda como `/chat/completions` (por ejemplo en `127.0.0.1:8099`) y la API arrancada con
+`MUNICIPAL_IA_BASE_URL=http://127.0.0.1:8099` y `MUNICIPAL_IA_API_KEY=cualquiera`:
+
+```bash
+E2E_DB_URL=postgresql://municipal_migrator:...@localhost:5433/municipal node apps/web/e2e/asistente.cjs
+```
+
 Y el registro de proveedores (necesita la API con `MUNICIPAL_CORREO_MODO=smtp`):
 
 ```bash
@@ -338,6 +346,10 @@ Todas llevan el prefijo `MUNICIPAL_`. Ver `apps/api/.env.example`.
 | `MUNICIPAL_HABILITACIONES_ENLACE_DIAS` | Vigencia del enlace de seguimiento de la solicitud de habilitación (180) |
 | `MUNICIPAL_HABILITACIONES_ARCHIVO_MAX_MB` | Tamaño máximo de cada papel o acta de Habilitaciones (8) |
 | `MUNICIPAL_EXPEDIENTES_ARCHIVO_MAX_MB` | Tamaño máximo de cada archivo de una actuación (10). Hasta 10 archivos y 30 MB por actuación |
+| `MUNICIPAL_IA_API_KEY` | Clave del servicio de IA del asistente de expedientes (secreta: solo en el `.env` del servidor, nunca en el código). Vacía: el asistente no responde |
+| `MUNICIPAL_IA_BASE_URL` | Dirección del servicio, compatible con OpenAI (`https://api.deepseek.com`). Solo https, salvo `http://127.0.0.1:` o `http://localhost:` para un servicio falso local |
+| `MUNICIPAL_IA_MODELO` | Modelo (`deepseek-chat`) |
+| `MUNICIPAL_IA_TIMEOUT_SEGUNDOS` | Espera máxima de cada pedido (60) |
 
 ## Migraciones
 

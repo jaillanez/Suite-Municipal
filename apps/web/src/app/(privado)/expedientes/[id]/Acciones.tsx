@@ -6,26 +6,39 @@ import type { DetalleExpedienteApi, OficinaApi } from '@/lib/expedientes';
 
 import { Accion } from '../../presupuesto/Accion';
 import { agregarActuacion, anularPase, archivar, darPase, desarchivar, recibir } from '../acciones';
+import { RedactarConIA } from './Asistente';
 
 interface Props {
   detalle: DetalleExpedienteApi;
   oficinas: OficinaApi[];
   limites: { maxArchivos: number; maxMb: number; totalMb: number; tipos: string[] };
+  /** Principales (recibir, actuación, pase) o secundarias (archivar, anular pase, desarchivar). */
+  parte?: 'principal' | 'secundaria';
+  /** Oficina y providencia que sugiere el asistente para el pase (la persona puede cambiarlas). */
+  paseSugerido?: { oficina: string; texto: string } | null;
+  /** Qué botón se destaca: la actuación (por defecto), el pase, o ninguno (hay otra acción principal). */
+  destacar?: 'actuacion' | 'pase' | null;
+  /** Si el asistente de IA está disponible para esta persona (ofrece redactar el texto). */
+  ia?: boolean;
 }
 
 /** Botones del expediente. Solo se muestran los que la API dice que corresponden; la API vuelve a
  * controlar cada acción. */
-export function AccionesExpediente({ detalle, oficinas, limites }: Props) {
+export function AccionesExpediente({ detalle, oficinas, limites, parte = 'principal', paseSugerido, destacar = 'actuacion', ia = false }: Props) {
   const { expediente: e, acciones, pase_pendiente: pase } = detalle;
   const ocultos = { id: e.id };
   const destinos = oficinas.filter((o) => o.activa && o.codigo !== e.oficina_actual);
   const proximo = e.ultimo_folio + 1;
-  const hay = acciones.actuar || acciones.recibir || acciones.anular_pase || acciones.desarchivar;
+  const principal = parte === 'principal';
+  const hay = principal
+    ? acciones.actuar || acciones.recibir
+    : acciones.actuar || acciones.anular_pase || acciones.desarchivar;
   if (!hay) return null;
+  const sugerida = paseSugerido && destinos.some((o) => o.codigo === paseSugerido.oficina) ? paseSugerido : null;
 
   return (
     <div className="flex flex-wrap gap-2">
-      {acciones.recibir && pase && (
+      {principal && acciones.recibir && pase && (
         <Accion
           accion={recibir}
           ocultos={{ ...ocultos, pase: pase.id }}
@@ -36,7 +49,7 @@ export function AccionesExpediente({ detalle, oficinas, limites }: Props) {
           variante="exito"
         />
       )}
-      {acciones.actuar && (
+      {principal && acciones.actuar && (
         <>
           <Accion
             accion={agregarActuacion}
@@ -45,13 +58,14 @@ export function AccionesExpediente({ detalle, oficinas, limites }: Props) {
             titulo="Agregar actuación"
             descripcion={`Una nota, informe, dictamen o documento. Empieza en la foja ${proximo}.`}
             textoConfirmar="Agregar"
-            variante="principal"
+            variante={destacar === 'actuacion' ? 'principal' : 'secundario'}
           >
             <label htmlFor="a-texto" className="mt-4 block text-sm font-medium">
               Texto
             </label>
             <textarea id="a-texto" name="texto" required minLength={3} maxLength={4000} rows={6} className={CLASE_CAMPO} />
             <Dictado campo="a-texto" etiqueta="el texto" />
+            {ia && <RedactarConIA expediente={e.id} tipo="actuacion" campo="a-texto" />}
             <label htmlFor="a-fojas" className="mt-4 block text-sm font-medium">
               Fojas que ocupa
             </label>
@@ -88,11 +102,18 @@ export function AccionesExpediente({ detalle, oficinas, limites }: Props) {
             titulo="Dar pase a otra oficina"
             descripcion={`La providencia de pase empieza en la foja ${proximo}. El expediente queda en pase hasta que la oficina de destino lo reciba.`}
             textoConfirmar="Dar pase"
+            variante={destacar === 'pase' ? 'principal' : 'secundario'}
           >
             <label htmlFor="p-destino" className="mt-4 block text-sm font-medium">
               Pasar a
             </label>
-            <select id="p-destino" name="hacia_oficina" required defaultValue="" className={CLASE_CAMPO}>
+            <select
+              id="p-destino"
+              name="hacia_oficina"
+              required
+              defaultValue={sugerida?.oficina ?? ''}
+              className={CLASE_CAMPO}
+            >
               <option value="" disabled>
                 Elegí una oficina
               </option>
@@ -112,10 +133,17 @@ export function AccionesExpediente({ detalle, oficinas, limites }: Props) {
               minLength={5}
               maxLength={4000}
               rows={4}
+              defaultValue={sugerida?.texto ?? ''}
               placeholder="Por ejemplo: Pasen las presentes actuaciones a Contaduría para su imputación."
               className={CLASE_CAMPO}
             />
+            {sugerida && (
+              <p className="mt-1 text-xs text-suave">
+                Oficina y texto sugeridos según el circuito. Revisalos y cambialos si hace falta.
+              </p>
+            )}
             <Dictado campo="p-texto" etiqueta="la providencia" />
+            {ia && <RedactarConIA expediente={e.id} tipo="pase" campo="p-texto" campoDestino="p-destino" />}
             <label htmlFor="p-fojas" className="mt-4 block text-sm font-medium">
               Fojas que ocupa
             </label>
@@ -129,6 +157,10 @@ export function AccionesExpediente({ detalle, oficinas, limites }: Props) {
               className={`${CLASE_CAMPO} max-w-32`}
             />
           </Accion>
+        </>
+      )}
+      {!principal && acciones.actuar && (
+        <>
           <Accion
             accion={archivar}
             ocultos={ocultos}
@@ -142,7 +174,7 @@ export function AccionesExpediente({ detalle, oficinas, limites }: Props) {
           />
         </>
       )}
-      {acciones.anular_pase && pase && (
+      {!principal && acciones.anular_pase && pase && (
         <Accion
           accion={anularPase}
           ocultos={{ ...ocultos, pase: pase.id }}
@@ -155,7 +187,7 @@ export function AccionesExpediente({ detalle, oficinas, limites }: Props) {
           variante="peligro"
         />
       )}
-      {acciones.desarchivar && (
+      {!principal && acciones.desarchivar && (
         <Accion
           accion={desarchivar}
           ocultos={ocultos}

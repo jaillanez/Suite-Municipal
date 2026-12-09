@@ -1,14 +1,25 @@
-import { ArrowRight, FileText, Paperclip } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowRight, FileText, Paperclip, Send } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { ErrorApi, llamarApi } from '@/lib/api';
+import { haceDias, providenciaSugerida, type CircuitoApi, type DisponibilidadApi } from '@/lib/asistente';
 import { fechaCalendario, fechaHora } from '@/lib/fechas';
-import { folios, nombreOficina, tamanoLegible, type DetalleExpedienteApi, type PaseApi } from '@/lib/expedientes';
+import { pesos } from '@/lib/presupuesto';
+import {
+  folios,
+  nombreOficina,
+  tamanoLegible,
+  type ActuacionApi,
+  type DetalleExpedienteApi,
+  type PaseApi,
+} from '@/lib/expedientes';
 
 import { accesoExpedientes, parametro, type Parametros } from '../datos';
 import { EstadoEtiqueta } from '../Lista';
 import { AccionesExpediente } from './Acciones';
+import { PanelAsistente } from './Asistente';
+import { BarraCircuito } from './Circuito';
 import { ArmarPedido } from './Pedido';
 
 export const metadata: Metadata = { title: 'Expediente' };
@@ -51,10 +62,83 @@ export default async function Expediente({
   const { expediente: e, pase_pendiente: pendiente } = detalle;
   const of = (codigo: string) => nombreOficina(acceso.oficinas, codigo);
   const pasePorActuacion = new Map<string, PaseApi>(detalle.pases.map((x) => [x.actuacion_id, x]));
-  // Pedido de compra del expediente (etapa 7). Si falla la consulta, la sección no se muestra.
-  const pedidoId = await llamarApi<{ pedido_id: string | null }>(`/api/v1/compras/expedientes/${e.id}`)
-    .then((r) => r.pedido_id)
-    .catch(() => undefined);
+  // Circuito y próximo paso. Si falla la consulta, la pantalla sigue con lo del expediente.
+  const [circuito, disponibilidad] = await Promise.all([
+    llamarApi<CircuitoApi>(`/api/v1/asistente/expedientes/${e.id}/circuito`).catch(() => null),
+    llamarApi<DisponibilidadApi>('/api/v1/asistente/disponibilidad').catch(() => null),
+  ]);
+  // Asistente de IA: solo si está encendido, configurado y habilitado para la oficina de la persona.
+  const ia = disponibilidad?.disponible === true && e.estado !== 'archivado';
+  const compra = circuito?.compra ?? null;
+  const proximo = circuito?.proximo ?? null;
+  const paseSugerido =
+    proximo?.te_toca && proximo.pase_sugerido
+      ? { oficina: proximo.pase_sugerido, texto: providenciaSugerida(of(proximo.pase_sugerido), proximo.texto) }
+      : null;
+  const limites = {
+    maxArchivos: acceso.max_adjuntos,
+    maxMb: acceso.archivo_max_mb,
+    totalMb: acceso.total_max_mb,
+    tipos: acceso.tipos_archivo,
+  };
+  // Las últimas actuaciones a la vista; las anteriores, plegadas.
+  const VISIBLES = 5;
+  const corte = Math.max(0, detalle.actuaciones.length - VISIBLES);
+  const anteriores = detalle.actuaciones.slice(0, corte);
+  const recientes = detalle.actuaciones.slice(corte);
+  const actuacion = (a: ActuacionApi) => {
+                  const pase = pasePorActuacion.get(a.id);
+                  const Icono =
+                    a.tipo === 'pase' ? Send : a.tipo === 'archivo' ? Archive : a.tipo === 'desarchivo' ? ArchiveRestore : FileText;
+                  return (
+                    <li key={a.id} className="relative">
+                      <span
+                        aria-hidden
+                        className="absolute top-3 -left-[2.3rem] flex size-7 items-center justify-center rounded-full border border-borde bg-white text-marca-700"
+                      >
+                        <Icono className="size-3.5" />
+                      </span>
+                      <div className="rounded-lg border border-borde bg-white p-4">
+                        <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
+                          <p className="font-medium">
+                            {a.orden}. {a.tipo_etiqueta}
+                            {pase && <> a {of(pase.hacia_oficina)}</>} · {of(a.oficina_codigo)}
+                          </p>
+                          <p className="text-sm text-suave">
+                            {folios(a.folio_desde, a.folio_hasta) || 'Sin foja'} · {fechaHora(a.creada_en)}
+                          </p>
+                        </div>
+                        <p className="mt-2 text-sm whitespace-pre-line">{a.texto}</p>
+                        {a.adjuntos.length > 0 && (
+                          <ul className="mt-3 flex flex-wrap gap-2">
+                            {a.adjuntos.map((x) => (
+                              <li key={x.id}>
+                                <a
+                                  href={`/expedientes/${e.id}/adjuntos/${x.id}`}
+                                  target="_blank"
+                                  rel="noopener"
+                                  className="inline-flex items-center gap-1 rounded-md border border-borde px-2 py-1 text-sm hover:bg-fondo"
+                                >
+                                  <Paperclip aria-hidden className="size-3.5" />
+                                  {x.nombre_archivo}
+                                  <span className="text-xs text-suave">({tamanoLegible(x.tamano)})</span>
+                                </a>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        <p className="mt-2 text-xs text-suave">
+                          {a.autor_nombre}
+                          {pase?.recibido_en && ` · Recibido por ${pase.recibido_por} el ${fechaHora(pase.recibido_en)}`}
+                          {pase?.anulado_en &&
+                            ` · Pase anulado por ${pase.anulado_por} el ${fechaHora(pase.anulado_en)}: ${pase.motivo_anulacion}`}
+                          {pase && !pase.recibido_en && !pase.anulado_en && ' · Pendiente de recepción'}
+                        </p>
+                      </div>
+                    </li>
+                  );
+                };
+  const hayMasAcciones = detalle.acciones.actuar || detalle.acciones.anular_pase || detalle.acciones.desarchivar;
 
   return (
     <div className="space-y-6">
@@ -70,11 +154,22 @@ export default async function Expediente({
             <h2 id="t-caratula" className="text-xl font-semibold">
               Expediente {e.identificacion}
             </h2>
-            <p className="mt-1">{e.asunto}</p>
+            <p className="mt-1 text-lg">{e.asunto}</p>
           </div>
           <EstadoEtiqueta estado={e.estado} etiqueta={e.estado_etiqueta} />
         </div>
-        <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+        <p className="mt-3 text-sm">
+          {e.estado === 'archivado' ? 'Archivado en ' : 'Está en '}
+          <strong>{of(e.oficina_actual)}</strong>
+          {e.estado !== 'archivado' && circuito && <span className="text-suave"> · {haceDias(circuito.dias_en_oficina)}</span>}
+          {compra?.importe_adjudicado && (
+            <>
+              {' '}
+              · Compra por <strong>{pesos(compra.importe_adjudicado)}</strong>
+            </>
+          )}
+        </p>
+        <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-3">
           <div>
             <dt className="text-suave">Iniciador</dt>
             <dd>{of(e.oficina_iniciadora)}</dd>
@@ -82,10 +177,6 @@ export default async function Expediente({
           <div>
             <dt className="text-suave">Fecha de carátula</dt>
             <dd>{fechaCalendario(e.fecha_caratula)}</dd>
-          </div>
-          <div>
-            <dt className="text-suave">{e.estado === 'archivado' ? 'Archivado en' : 'Está en'}</dt>
-            <dd className="font-medium">{of(e.oficina_actual)}</dd>
           </div>
           <div>
             <dt className="text-suave">Fojas</dt>
@@ -100,6 +191,12 @@ export default async function Expediente({
         <p className="mt-3 text-xs text-suave">
           Registrado por {detalle.creado_por} el {fechaHora(detalle.creado_en)}.
         </p>
+        {circuito?.parado && e.estado !== 'archivado' && (
+          <p role="status" className="mt-4 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            Lleva {circuito.dias_en_oficina} días en <strong>{of(e.oficina_actual)}</strong> sin moverse (se avisa a partir
+            de {circuito.dias_parado} días).
+          </p>
+        )}
         {pendiente && (
           <p className="mt-4 flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
             En pase de <strong>{of(pendiente.desde_oficina)}</strong>
@@ -107,104 +204,161 @@ export default async function Expediente({
             <strong>{of(pendiente.hacia_oficina)}</strong> desde el {fechaHora(pendiente.enviado_en)}. Falta que lo reciban.
           </p>
         )}
-        <div className="mt-4">
-          <AccionesExpediente
-            detalle={detalle}
-            oficinas={acceso.oficinas}
-            limites={{
-              maxArchivos: acceso.max_adjuntos,
-              maxMb: acceso.archivo_max_mb,
-              totalMb: acceso.total_max_mb,
-              tipos: acceso.tipos_archivo,
-            }}
-          />
-        </div>
       </section>
 
-      {pedidoId !== undefined && (pedidoId || detalle.acciones.actuar) && (
-        <section
-          aria-labelledby="t-pedido-compra"
-          className="flex flex-col gap-2 rounded-lg border border-borde bg-white p-4 sm:flex-row sm:items-center sm:justify-between"
-        >
-          <div>
-            <h2 id="t-pedido-compra" className="font-semibold">
-              Pedido de compra
+      {circuito && <BarraCircuito etapas={circuito.etapas} />}
+
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="min-w-0 space-y-6">
+          <section
+            aria-labelledby="t-proximo"
+            className={`rounded-lg border p-4 ${proximo?.te_toca ? 'border-marca-600 bg-marca-50' : 'border-borde bg-white'}`}
+          >
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 id="t-proximo" className="font-semibold">
+                Próximo paso
+              </h2>
+              {proximo?.te_toca && (
+                <span className="rounded-full bg-marca-600 px-2 py-0.5 text-xs font-medium text-white">Le toca a tu oficina</span>
+              )}
+            </div>
+            {e.estado === 'archivado' ? (
+              <p className="mt-2 text-sm">El expediente está archivado.</p>
+            ) : proximo ? (
+              <p className="mt-2">
+                {proximo.texto}
+                {proximo.oficina && !proximo.te_toca && (
+                  <span className="text-suave"> · lo tiene que hacer {of(proximo.oficina)}</span>
+                )}
+                {proximo.pase_sugerido && (
+                  <span className="text-suave"> a {of(proximo.pase_sugerido)}</span>
+                )}
+                .
+              </p>
+            ) : (
+              <p className="mt-2 text-sm text-suave">No pudimos calcular el próximo paso. Podés seguir con las acciones del expediente.</p>
+            )}
+            <div className="mt-4 flex flex-wrap gap-2">
+              {proximo?.te_toca && proximo.destino === 'pedido' && compra && (
+                <Link
+                  href={`/compras/pedidos/${compra.pedido_id}`}
+                  className="rounded-md bg-marca-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-marca-700"
+                >
+                  Ir al pedido para hacerlo
+                </Link>
+              )}
+              <AccionesExpediente
+                detalle={detalle}
+                oficinas={acceso.oficinas}
+                limites={limites}
+                paseSugerido={paseSugerido}
+                ia={ia}
+                destacar={
+                  paseSugerido ? 'pase' : proximo?.te_toca && proximo.destino === 'pedido' && compra ? null : 'actuacion'
+                }
+              />
+            </div>
+          </section>
+
+          <section aria-labelledby="t-actuaciones">
+            <h2 id="t-actuaciones" className="mb-3 font-semibold">
+              Actuaciones <span className="font-normal text-suave">({detalle.actuaciones.length})</span>
             </h2>
-            <p className="text-sm text-suave">
-              {pedidoId
-                ? 'Artículos pedidos, presupuestos y cuadro comparativo.'
-                : 'Si este expediente es una compra, armá acá el pedido con los artículos y cantidades.'}
-            </p>
-          </div>
-          {pedidoId ? (
-            <Link
-              href={`/compras/pedidos/${pedidoId}`}
-              className="self-start rounded-md border border-borde px-3 py-1.5 text-sm hover:bg-fondo sm:self-center"
-            >
-              Ver pedido
-            </Link>
-          ) : (
-            <ArmarPedido expediente={e.id} oficinaActual={e.oficina_actual} oficinas={acceso.oficinas} />
-          )}
-        </section>
-      )}
+            {detalle.actuaciones.length === 0 ? (
+              <p className="rounded-md border border-borde bg-white p-4 text-sm text-suave">
+                Todavía no hay actuaciones. La oficina que tiene el expediente agrega la primera (por ejemplo, el pedido).
+              </p>
+            ) : (
+              <>
+                {anteriores.length > 0 && (
+                  <details className="mb-4 rounded-md border border-borde bg-white">
+                    <summary className="cursor-pointer px-4 py-2 text-sm text-marca-700">
+                      Ver {anteriores.length === 1 ? 'la actuación anterior' : `las ${anteriores.length} actuaciones anteriores`}
+                    </summary>
+                    <ol className="relative space-y-4 border-l-2 border-borde px-4 pt-2 pb-4 pl-6">
+                      {anteriores.map(actuacion)}
+                    </ol>
+                  </details>
+                )}
+                <ol className="relative space-y-4 border-l-2 border-borde pl-6">{recientes.map(actuacion)}</ol>
+              </>
+            )}
+          </section>
+        </div>
 
-      <section aria-labelledby="t-actuaciones">
-        <h2 id="t-actuaciones" className="mb-2 font-semibold">
-          Actuaciones <span className="font-normal text-suave">({detalle.actuaciones.length})</span>
-        </h2>
-        {detalle.actuaciones.length === 0 ? (
-          <p className="rounded-md border border-borde bg-white p-4 text-sm text-suave">
-            Todavía no hay actuaciones. La oficina que tiene el expediente agrega la primera (por ejemplo, el pedido).
-          </p>
-        ) : (
-          <ol className="space-y-3">
-            {detalle.actuaciones.map((a) => {
-              const pase = pasePorActuacion.get(a.id);
-              return (
-                <li key={a.id} className="rounded-lg border border-borde bg-white p-4">
-                  <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
-                    <p className="font-medium">
-                      {a.orden}. {a.tipo_etiqueta}
-                      {pase && <> a {of(pase.hacia_oficina)}</>} · {of(a.oficina_codigo)}
-                    </p>
-                    <p className="text-sm text-suave">
-                      {folios(a.folio_desde, a.folio_hasta) || 'Sin foja'} · {fechaHora(a.creada_en)}
-                    </p>
+        <aside className="space-y-6">
+          {ia && <PanelAsistente expediente={e.id} />}
+          {compra ? (
+            <section aria-labelledby="t-compra" className="rounded-lg border border-borde bg-white p-4">
+              <h2 id="t-compra" className="font-semibold">
+                Datos de la compra
+              </h2>
+              <dl className="mt-3 space-y-2 text-sm">
+                <div className="flex justify-between gap-2">
+                  <dt className="text-suave">Pedido</dt>
+                  <dd>{compra.pedido}</dd>
+                </div>
+                {compra.importe_adjudicado && (
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-suave">Adjudicado</dt>
+                    <dd>{pesos(compra.importe_adjudicado)}</dd>
                   </div>
-                  <p className="mt-2 text-sm whitespace-pre-line">{a.texto}</p>
-                  {a.adjuntos.length > 0 && (
-                    <ul className="mt-3 flex flex-wrap gap-2">
-                      {a.adjuntos.map((x) => (
-                        <li key={x.id}>
-                          <a
-                            href={`/expedientes/${e.id}/adjuntos/${x.id}`}
-                            target="_blank"
-                            rel="noopener"
-                            className="inline-flex items-center gap-1 rounded-md border border-borde px-2 py-1 text-sm hover:bg-fondo"
-                          >
-                            <Paperclip aria-hidden className="size-3.5" />
-                            {x.nombre_archivo}
-                            <span className="text-xs text-suave">({tamanoLegible(x.tamano)})</span>
-                          </a>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  <p className="mt-2 text-xs text-suave">
-                    <FileText aria-hidden className="mr-1 inline size-3.5" />
-                    {a.autor_nombre}
-                    {pase?.recibido_en && ` · Recibido por ${pase.recibido_por} el ${fechaHora(pase.recibido_en)}`}
-                    {pase?.anulado_en &&
-                      ` · Pase anulado por ${pase.anulado_por} el ${fechaHora(pase.anulado_en)}: ${pase.motivo_anulacion}`}
-                    {pase && !pase.recibido_en && !pase.anulado_en && ' · Pendiente de recepción'}
-                  </p>
-                </li>
-              );
-            })}
-          </ol>
-        )}
-      </section>
+                )}
+                {compra.preventiva && (
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-suave">Preventiva</dt>
+                    <dd>{compra.preventiva}</dd>
+                  </div>
+                )}
+                {compra.decreto && (
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-suave">Decreto</dt>
+                    <dd>{compra.decreto}</dd>
+                  </div>
+                )}
+                {compra.orden_pago && (
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-suave">Orden de pago</dt>
+                    <dd>{compra.orden_pago}</dd>
+                  </div>
+                )}
+              </dl>
+              <Link
+                href={`/compras/pedidos/${compra.pedido_id}`}
+                className="mt-4 inline-block rounded-md border border-borde px-3 py-1.5 text-sm hover:bg-fondo"
+              >
+                Ver pedido, presupuestos y pagos
+              </Link>
+            </section>
+          ) : (
+            circuito &&
+            detalle.acciones.actuar && (
+              <section aria-labelledby="t-pedido-compra" className="rounded-lg border border-borde bg-white p-4">
+                <h2 id="t-pedido-compra" className="font-semibold">
+                  ¿Es una compra?
+                </h2>
+                <p className="mt-1 text-sm text-suave">
+                  Armá el pedido con los artículos y cantidades. El sistema sigue el circuito y te dice qué falta en cada paso.
+                </p>
+                <div className="mt-3">
+                  <ArmarPedido expediente={e.id} oficinaActual={e.oficina_actual} oficinas={acceso.oficinas} />
+                </div>
+              </section>
+            )
+          )}
+
+          {hayMasAcciones && (
+            <section aria-labelledby="t-mas" className="rounded-lg border border-borde bg-white p-4">
+              <h2 id="t-mas" className="text-sm font-semibold">
+                Otras acciones
+              </h2>
+              <div className="mt-3">
+                <AccionesExpediente detalle={detalle} oficinas={acceso.oficinas} limites={limites} parte="secundaria" />
+              </div>
+            </section>
+          )}
+        </aside>
+      </div>
 
       <Link href="/expedientes" className="inline-block text-sm text-marca-700 underline">
         Volver a la bandeja

@@ -241,6 +241,7 @@ def _limpiar() -> None:
                 partidas,
             ),
             ("DELETE FROM contabilidad.partida WHERE codigo IN (:a, :b)", partidas),
+            (f"DELETE FROM asistente.sugerencia WHERE expediente_id IN ({exp})", {}),
             (f"DELETE FROM expedientes.pase WHERE expediente_id IN ({exp})", {}),
             (f"DELETE FROM expedientes.adjunto WHERE expediente_id IN ({exp})", {}),
             (f"DELETE FROM expedientes.actuacion WHERE expediente_id IN ({exp})", {}),
