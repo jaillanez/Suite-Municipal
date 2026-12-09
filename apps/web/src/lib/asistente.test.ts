@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { haceDias, providenciaSugerida } from "./asistente";
+import { dolares, haceDias, porcentajeUsadas, providenciaSugerida } from "./asistente";
 
 describe("asistente", () => {
   it("cuenta los días en la oficina", () => {
@@ -29,5 +29,18 @@ describe("asistente", () => {
     expect(
       providenciaSugerida("Compras", "Faltan las facturas: hay que darle pase"),
     ).toBe("Pasen las presentes actuaciones a Compras para las facturas.");
+  });
+});
+
+describe('dolares y porcentajeUsadas', () => {
+  it('muestra dólares con coma decimal', () => {
+    expect(dolares('1.716')).toBe('US$ 1,72');
+    expect(dolares('0')).toBe('US$ 0,00');
+    expect(dolares('x')).toBe('US$ —');
+  });
+  it('calcula el porcentaje de borradores usados', () => {
+    const base = { gastado_usd: '0', pedidos: 0, aceptadas: 0, editadas: 0, descartadas: 0, sin_usar: 0 };
+    expect(porcentajeUsadas(base)).toBeNull();
+    expect(porcentajeUsadas({ ...base, aceptadas: 1, editadas: 2, descartadas: 1, sin_usar: 5 })).toBe(75);
   });
 });

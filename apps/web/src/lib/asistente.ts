@@ -31,6 +31,60 @@ export interface CircuitoApi {
   etapas: EtapaApi[];
   proximo: ProximoPasoApi | null;
   dias_en_oficina: number;
+  /** A partir de cuántos días sin moverse se avisa (configuración del asistente); null = no avisa. */
+  dias_parado: number | null;
+  parado: boolean;
+}
+
+export interface DisponibilidadApi {
+  disponible: boolean;
+  motivo: string;
+}
+
+export type TipoSugerencia = 'resumen' | 'actuacion' | 'pase';
+
+export interface SugerenciaApi {
+  id: string;
+  tipo: TipoSugerencia;
+  texto: string;
+  advertencias: string[];
+  datos_ocultados: number;
+  costo_usd: string;
+  resultado: 'sugerida' | 'aceptada' | 'editada' | 'descartada';
+}
+
+export interface ConfiguracionAsistenteApi {
+  activo: boolean;
+  oficinas: string[];
+  tope_mensual_usd: string;
+  precio_entrada_usd: string;
+  precio_salida_usd: string;
+  dias_parado: number | null;
+  actualizado_por: string;
+  servicio_configurado: boolean;
+  modelo: string;
+  uso_del_mes: {
+    gastado_usd: string;
+    pedidos: number;
+    aceptadas: number;
+    editadas: number;
+    descartadas: number;
+    sin_usar: number;
+  };
+}
+
+/** «US$ 1,72» (dos decimales; los centavos de dólar alcanzan para controlar el gasto). */
+export function dolares(valor: string | number): string {
+  const n = Number(valor);
+  if (!Number.isFinite(n)) return 'US$ —';
+  return `US$ ${n.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+/** Porcentaje de borradores usados (tal cual o con cambios) sobre los que tuvieron respuesta. */
+export function porcentajeUsadas(uso: ConfiguracionAsistenteApi['uso_del_mes']): number | null {
+  const resueltas = uso.aceptadas + uso.editadas + uso.descartadas;
+  if (resueltas === 0) return null;
+  return Math.round(((uso.aceptadas + uso.editadas) * 100) / resueltas);
 }
 
 /** «hoy», «hace 1 día», «hace 5 días». */

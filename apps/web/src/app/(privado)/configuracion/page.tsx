@@ -1,9 +1,12 @@
 import type { Metadata } from 'next';
 
 import { ErrorApi, llamarApi, type DocumentoRequeridoApi, type RubroConfigApi } from '@/lib/api';
+import { dolares, porcentajeUsadas, type ConfiguracionAsistenteApi } from '@/lib/asistente';
+import type { AccesoExpedientesApi } from '@/lib/expedientes';
 import { fechaHora } from '@/lib/fechas';
 import { sesionActual } from '@/lib/sesion-actual';
 
+import { FormularioAsistente } from './FormularioAsistente';
 import { FormularioDocumento } from './FormularioDocumento';
 import { FormularioRubro } from './FormularioRubro';
 
@@ -30,6 +33,24 @@ export default async function Configuracion() {
   } catch (e) {
     errorRubros = e instanceof ErrorApi ? e.message : 'No pudimos cargar los rubros de proveedores.';
   }
+
+  // Asistente de IA: solo para administradores.
+  let asistente: ConfiguracionAsistenteApi | null = null;
+  let oficinas: { codigo: string; nombre: string }[] = [];
+  let errorAsistente: string | null = null;
+  if (puedeConfigurar) {
+    try {
+      const [cfg, acceso] = await Promise.all([
+        llamarApi<ConfiguracionAsistenteApi>('/api/v1/asistente/configuracion'),
+        llamarApi<AccesoExpedientesApi>('/api/v1/expedientes/acceso'),
+      ]);
+      asistente = cfg;
+      oficinas = acceso.oficinas.filter((o) => o.activa);
+    } catch (e) {
+      errorAsistente = e instanceof ErrorApi ? e.message : 'No pudimos cargar la configuración del asistente.';
+    }
+  }
+  const usadas = asistente ? porcentajeUsadas(asistente.uso_del_mes) : null;
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -122,6 +143,48 @@ export default async function Configuracion() {
           </ul>
         )}
       </section>
+
+      {puedeConfigurar && (
+        <section aria-labelledby="t-asistente" className="mt-6 rounded-lg border border-borde bg-white">
+          <div className="border-b border-borde px-4 py-3">
+            <h2 id="t-asistente" className="font-semibold">
+              Asistente de IA de expedientes
+            </h2>
+            <p className="text-sm text-suave">
+              Resume expedientes y redacta borradores de actuaciones y pases. La persona revisa y confirma; nada se
+              guarda solo.
+            </p>
+          </div>
+          {errorAsistente || !asistente ? (
+            <p role="alert" className="px-4 py-4 text-error">
+              {errorAsistente ?? 'No pudimos cargar la configuración del asistente.'}
+            </p>
+          ) : (
+            <>
+              <div className="space-y-2 border-b border-borde px-4 py-3 text-sm">
+                {!asistente.servicio_configurado && (
+                  <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900">
+                    Falta configurar el servicio de IA en el servidor (variable MUNICIPAL_IA_API_KEY). Hasta entonces el
+                    asistente no responde aunque esté encendido.
+                  </p>
+                )}
+                <p>
+                  Este mes: <strong>{dolares(asistente.uso_del_mes.gastado_usd)}</strong> de{' '}
+                  {dolares(asistente.tope_mensual_usd)} · {asistente.uso_del_mes.pedidos} pedidos ·{' '}
+                  {asistente.uso_del_mes.aceptadas} borradores usados tal cual, {asistente.uso_del_mes.editadas} con
+                  cambios, {asistente.uso_del_mes.descartadas} descartados
+                  {usadas !== null && <> ({usadas} % usados)</>}.
+                </p>
+                <p className="text-xs text-suave">
+                  Modelo: {asistente.modelo}. Última modificación por {asistente.actualizado_por}. Cada pedido queda
+                  registrado en la auditoría.
+                </p>
+              </div>
+              <FormularioAsistente cfg={asistente} oficinas={oficinas} />
+            </>
+          )}
+        </section>
+      )}
     </div>
   );
 }

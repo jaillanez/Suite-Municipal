@@ -12,6 +12,8 @@ import {
 } from '@/lib/expedientes';
 import type { EstadoAccion } from '@/lib/presupuesto';
 
+import { registrarResultado } from './[id]/asistente-acciones';
+
 const API = '/api/v1/expedientes';
 const CONFIG = '/api/v1/expedientes-config';
 
@@ -31,6 +33,13 @@ async function ejecutar(ruta: string, init: RequestInit, exito: string, generico
   } catch (e) {
     return fallo(e, generico);
   }
+}
+
+/** Si el texto partió de un borrador del asistente, registra cómo quedó (tal cual o con cambios). */
+async function conBorrador(datos: FormData, r: EstadoAccion): Promise<EstadoAccion> {
+  const sugerencia = texto(datos, 'sugerencia_id');
+  if (r.ok && sugerencia) await registrarResultado(sugerencia, texto(datos, 'texto'));
+  return r;
 }
 
 const post = (cuerpo: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(cuerpo) });
@@ -83,11 +92,14 @@ export async function agregarActuacion(_a: EstadoAccion | null, datos: FormData)
     totalMb: acceso.total_max_mb,
   });
   if (!archivos.ok) return archivos;
-  return ejecutar(
-    `${API}/${id(datos)}/actuaciones`,
-    post({ texto: texto(datos, 'texto'), fojas, archivos: archivos.archivos }),
-    'Se agregó la actuación al expediente.',
-    'No pudimos guardar la actuación.',
+  return conBorrador(
+    datos,
+    await ejecutar(
+      `${API}/${id(datos)}/actuaciones`,
+      post({ texto: texto(datos, 'texto'), fojas, archivos: archivos.archivos }),
+      'Se agregó la actuación al expediente.',
+      'No pudimos guardar la actuación.',
+    ),
   );
 }
 
@@ -96,11 +108,14 @@ export async function darPase(_a: EstadoAccion | null, datos: FormData): Promise
   if (fojas === null) return { ok: false, mensaje: 'Las fojas de la providencia van de 1 a 500.' };
   const destino = texto(datos, 'hacia_oficina');
   if (!destino) return { ok: false, mensaje: 'Elegí la oficina de destino.' };
-  return ejecutar(
-    `${API}/${id(datos)}/pases`,
-    post({ hacia_oficina: destino, texto: texto(datos, 'texto'), fojas }),
-    'Se dio el pase. La oficina de destino tiene que recibirlo.',
-    'No pudimos dar el pase.',
+  return conBorrador(
+    datos,
+    await ejecutar(
+      `${API}/${id(datos)}/pases`,
+      post({ hacia_oficina: destino, texto: texto(datos, 'texto'), fojas }),
+      'Se dio el pase. La oficina de destino tiene que recibirlo.',
+      'No pudimos dar el pase.',
+    ),
   );
 }
 

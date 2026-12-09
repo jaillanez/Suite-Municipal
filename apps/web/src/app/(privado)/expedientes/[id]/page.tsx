@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { ErrorApi, llamarApi } from '@/lib/api';
-import { haceDias, providenciaSugerida, type CircuitoApi } from '@/lib/asistente';
+import { haceDias, providenciaSugerida, type CircuitoApi, type DisponibilidadApi } from '@/lib/asistente';
 import { fechaCalendario, fechaHora } from '@/lib/fechas';
 import { pesos } from '@/lib/presupuesto';
 import {
@@ -18,6 +18,7 @@ import {
 import { accesoExpedientes, parametro, type Parametros } from '../datos';
 import { EstadoEtiqueta } from '../Lista';
 import { AccionesExpediente } from './Acciones';
+import { PanelAsistente } from './Asistente';
 import { BarraCircuito } from './Circuito';
 import { ArmarPedido } from './Pedido';
 
@@ -62,7 +63,12 @@ export default async function Expediente({
   const of = (codigo: string) => nombreOficina(acceso.oficinas, codigo);
   const pasePorActuacion = new Map<string, PaseApi>(detalle.pases.map((x) => [x.actuacion_id, x]));
   // Circuito y próximo paso. Si falla la consulta, la pantalla sigue con lo del expediente.
-  const circuito = await llamarApi<CircuitoApi>(`/api/v1/asistente/expedientes/${e.id}/circuito`).catch(() => null);
+  const [circuito, disponibilidad] = await Promise.all([
+    llamarApi<CircuitoApi>(`/api/v1/asistente/expedientes/${e.id}/circuito`).catch(() => null),
+    llamarApi<DisponibilidadApi>('/api/v1/asistente/disponibilidad').catch(() => null),
+  ]);
+  // Asistente de IA: solo si está encendido, configurado y habilitado para la oficina de la persona.
+  const ia = disponibilidad?.disponible === true && e.estado !== 'archivado';
   const compra = circuito?.compra ?? null;
   const proximo = circuito?.proximo ?? null;
   const paseSugerido =
@@ -185,6 +191,12 @@ export default async function Expediente({
         <p className="mt-3 text-xs text-suave">
           Registrado por {detalle.creado_por} el {fechaHora(detalle.creado_en)}.
         </p>
+        {circuito?.parado && e.estado !== 'archivado' && (
+          <p role="status" className="mt-4 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            Lleva {circuito.dias_en_oficina} días en <strong>{of(e.oficina_actual)}</strong> sin moverse (se avisa a partir
+            de {circuito.dias_parado} días).
+          </p>
+        )}
         {pendiente && (
           <p className="mt-4 flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
             En pase de <strong>{of(pendiente.desde_oficina)}</strong>
@@ -240,6 +252,7 @@ export default async function Expediente({
                 oficinas={acceso.oficinas}
                 limites={limites}
                 paseSugerido={paseSugerido}
+                ia={ia}
                 destacar={
                   paseSugerido ? 'pase' : proximo?.te_toca && proximo.destino === 'pedido' && compra ? null : 'actuacion'
                 }
@@ -274,6 +287,7 @@ export default async function Expediente({
         </div>
 
         <aside className="space-y-6">
+          {ia && <PanelAsistente expediente={e.id} />}
           {compra ? (
             <section aria-labelledby="t-compra" className="rounded-lg border border-borde bg-white p-4">
               <h2 id="t-compra" className="font-semibold">

@@ -58,7 +58,9 @@ class ProveedorCompatibleOpenAI:
 
     @property
     def configurado(self) -> bool:
-        return bool(self._api_key and self._modelo and self._url.startswith("https://"))
+        # https siempre; http solo hacia el propio equipo (servicio falso de las pruebas locales).
+        seguro = self._url.startswith(("https://", "http://127.0.0.1:", "http://localhost:"))
+        return bool(self._api_key and self._modelo and seguro)
 
     async def proponer(self, sistema: str, pedido: str) -> Propuesta:
         if not self.configurado:

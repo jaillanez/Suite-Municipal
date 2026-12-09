@@ -6,6 +6,7 @@ import type { DetalleExpedienteApi, OficinaApi } from '@/lib/expedientes';
 
 import { Accion } from '../../presupuesto/Accion';
 import { agregarActuacion, anularPase, archivar, darPase, desarchivar, recibir } from '../acciones';
+import { RedactarConIA } from './Asistente';
 
 interface Props {
   detalle: DetalleExpedienteApi;
@@ -17,11 +18,13 @@ interface Props {
   paseSugerido?: { oficina: string; texto: string } | null;
   /** Qué botón se destaca: la actuación (por defecto), el pase, o ninguno (hay otra acción principal). */
   destacar?: 'actuacion' | 'pase' | null;
+  /** Si el asistente de IA está disponible para esta persona (ofrece redactar el texto). */
+  ia?: boolean;
 }
 
 /** Botones del expediente. Solo se muestran los que la API dice que corresponden; la API vuelve a
  * controlar cada acción. */
-export function AccionesExpediente({ detalle, oficinas, limites, parte = 'principal', paseSugerido, destacar = 'actuacion' }: Props) {
+export function AccionesExpediente({ detalle, oficinas, limites, parte = 'principal', paseSugerido, destacar = 'actuacion', ia = false }: Props) {
   const { expediente: e, acciones, pase_pendiente: pase } = detalle;
   const ocultos = { id: e.id };
   const destinos = oficinas.filter((o) => o.activa && o.codigo !== e.oficina_actual);
@@ -62,6 +65,7 @@ export function AccionesExpediente({ detalle, oficinas, limites, parte = 'princi
             </label>
             <textarea id="a-texto" name="texto" required minLength={3} maxLength={4000} rows={6} className={CLASE_CAMPO} />
             <Dictado campo="a-texto" etiqueta="el texto" />
+            {ia && <RedactarConIA expediente={e.id} tipo="actuacion" campo="a-texto" />}
             <label htmlFor="a-fojas" className="mt-4 block text-sm font-medium">
               Fojas que ocupa
             </label>
@@ -139,6 +143,7 @@ export function AccionesExpediente({ detalle, oficinas, limites, parte = 'princi
               </p>
             )}
             <Dictado campo="p-texto" etiqueta="la providencia" />
+            {ia && <RedactarConIA expediente={e.id} tipo="pase" campo="p-texto" campoDestino="p-destino" />}
             <label htmlFor="p-fojas" className="mt-4 block text-sm font-medium">
               Fojas que ocupa
             </label>

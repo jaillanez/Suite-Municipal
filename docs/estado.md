@@ -1,6 +1,6 @@
 # Estado de lo implementado
 
-Actualizado: 01/12/2026 (registro de proveedores, contabilidad, presupuesto, expedientes y compras: 02/12/2026; autorización del gasto, recepción y compromiso: 03/12/2026; orden de pago y tesorería: 04/12/2026; extractos reales del Banco San Juan, libro banco anterior y asientos con partidas: 04/12/2026; extractos del BBVA, Santander y Banco Nación: 07/12/2026; numeración automática de expedientes: 07/12/2026; libro diario, mayor y balance de sumas y saldos: 08/12/2026).
+Actualizado: 01/12/2026 (registro de proveedores, contabilidad, presupuesto, expedientes y compras: 02/12/2026; autorización del gasto, recepción y compromiso: 03/12/2026; orden de pago y tesorería: 04/12/2026; extractos reales del Banco San Juan, libro banco anterior y asientos con partidas: 04/12/2026; extractos del BBVA, Santander y Banco Nación: 07/12/2026; numeración automática de expedientes: 07/12/2026; libro diario, mayor y balance de sumas y saldos: 08/12/2026; pantalla del expediente y asistente de IA: 09/12/2026).
 
 | Pieza | Estado |
 | --- | --- |
@@ -49,6 +49,8 @@ Actualizado: 01/12/2026 (registro de proveedores, contabilidad, presupuesto, exp
 | Expedientes: pase, recepción, anulación de pase con motivo, archivo y desarchivo; bandeja y búsqueda | Implementado y probado contra PostgreSQL y de punta a punta |
 | Expedientes: visibilidad por oficina; Mesa de Entradas y administradores consultan todos (el administrador solo lectura) | Implementado y probado contra PostgreSQL y de punta a punta |
 | Expedientes: lista real de oficinas | Las 10 oficinas del expediente 8192-D-2026, confirmadas el 02/12/2026; Mesa de Entradas agrega las que falten |
+| Expedientes: pantalla nueva con etapas de la compra, próximo paso, pase sugerido (oficina y providencia) y actuaciones en línea de tiempo | Implementado y probado contra PostgreSQL y de punta a punta |
+| Asistente de IA: resumen del expediente y borradores de actuación y de pase; la persona revisa y confirma; DNI, CUIL, correos, teléfonos y CBU se ocultan antes de enviar; registro de cada pedido (costo y si se usó), tope mensual, interruptor y oficinas en Configuración; aviso de expediente parado | Implementado y probado con un servicio de IA falso (unitarias, PostgreSQL y punta a punta). **Apagado de entrada.** Servicio real (DeepSeek): falta la clave en el servidor y la validación de Asesoría Letrada (Ley 25.326: procesa fuera del país) |
 | Expedientes: consulta por oficinas que no lo tienen, firma digital | Pendiente de decisión |
 | Compras: pedido de la oficina en su expediente, con número propio correlativo por año, artículos y cantidades | Implementado y probado contra PostgreSQL y de punta a punta |
 | Compras: catálogo de artículos con código, cargado por Compras; oficina de Compras y máximo de presupuestos configurables | Implementado y probado contra PostgreSQL y de punta a punta |

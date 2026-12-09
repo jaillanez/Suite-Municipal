@@ -35,6 +35,15 @@ los módulos que se van a incorporar.
 El nombre del municipio (Rivadavia) y la provincia (San Juan) son fijos: el sistema es solo para
 esta municipalidad, así que no aparecen en Configuración ni se pueden cambiar desde la aplicación.
 
+## Configuración: asistente de IA de expedientes
+
+Solo administradores. **Asistente encendido** (apagado de entrada: no se manda nada al servicio de
+IA), **Oficinas que lo usan** (ninguna marcada = todas), **Tope de gasto por mes** en dólares (al
+llegar, deja de responder hasta el mes siguiente), precios del servicio por millón de tokens (para
+calcular el gasto) y **Avisar si un expediente lleva más de… días** en una oficina (vacío = no
+avisa). Arriba se ve el gasto del mes y cuántos borradores se usaron tal cual, con cambios o se
+descartaron. Cada pedido queda en la auditoría.
+
 ## Configuración: papeles y rubros de proveedores
 
 En **Configuración** hay dos listas más, que arma el municipio:
@@ -246,6 +255,26 @@ oficina».
   personales sensibles.
 - **Archivar**: con un motivo, cuando el trámite terminó.
 - **Buscar**: por número (por ejemplo 8192-D-2026) o por palabras del asunto, y por estado u oficina.
+
+### Pantalla del expediente y asistente
+
+- Arriba, la carátula, dónde está y hace cuántos días. Si es una compra, una **barra con las
+  etapas** (pedido, cotización, preventiva, Auditoría, dictamen, decreto, recepción, compromiso,
+  orden de pago, pago) y **Próximo paso**: qué falta y qué oficina lo hace. Cuando le toca a otra
+  oficina, **Dar pase** viene con la oficina y la providencia sugeridas (se pueden cambiar).
+- Si un administrador lo configuró, aparece el aviso «Lleva N días en … sin moverse».
+- **Asistente de IA** (solo si un administrador lo encendió): en el panel **Asistente**,
+  **Resumir el expediente** da en pocas líneas qué se pide, en qué está, qué falta y lo que
+  conviene revisar. En **Agregar actuación** y **Dar pase**, **Redactar con IA**: se escribe qué
+  tiene que decir (por ejemplo «para la factibilidad financiera») y se toca **Redactar**; el
+  borrador queda en el campo de texto. **Deshacer** vuelve a lo que estaba escrito. **El
+  borrador no se guarda solo**: hay que revisarlo, corregirlo y tocar **Agregar** o **Dar
+  pase**, y queda a nombre de quien lo confirma. La IA puede equivocarse: verificar números,
+  importes y fechas con las actuaciones.
+- Qué se manda al servicio de IA: número, asunto, oficinas, etapa y el texto de las actuaciones.
+  No se mandan los adjuntos ni los nombres de quienes firmaron, y antes de enviar se ocultan DNI,
+  CUIL de personas, correos, teléfonos y CBU. Aun así, no escribir datos sensibles en la
+  indicación.
 
 ## Compras
 

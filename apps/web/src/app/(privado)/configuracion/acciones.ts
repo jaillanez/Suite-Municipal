@@ -57,3 +57,29 @@ export async function guardarRubro(_anterior: EstadoDocumento | null, datos: For
     return { ok: false, mensaje: error instanceof ErrorApi ? error.message : 'No pudimos guardar el rubro.' };
   }
 }
+
+/** Guarda la configuración del asistente de IA (solo administradores; la API lo controla). */
+export async function guardarAsistente(_anterior: EstadoDocumento | null, datos: FormData): Promise<EstadoDocumento> {
+  const dias = String(datos.get('dias_parado') ?? '').trim();
+  const numeroDias = dias ? Number(dias) : null;
+  if (numeroDias !== null && (!Number.isInteger(numeroDias) || numeroDias < 1 || numeroDias > 365)) {
+    return { ok: false, mensaje: 'Los días para avisar van de 1 a 365, o vacío para no avisar.' };
+  }
+  const cuerpo = {
+    activo: datos.get('activo') === 'on',
+    oficinas: datos.getAll('oficinas').map(String),
+    tope_mensual_usd: String(datos.get('tope_mensual_usd') ?? '').trim(),
+    precio_entrada_usd: String(datos.get('precio_entrada_usd') ?? '').trim(),
+    precio_salida_usd: String(datos.get('precio_salida_usd') ?? '').trim(),
+    dias_parado: numeroDias,
+  };
+  try {
+    await llamarApi('/api/v1/asistente/configuracion', { method: 'PUT', body: JSON.stringify(cuerpo) });
+    revalidatePath('/configuracion');
+    revalidatePath('/expedientes', 'layout');
+    return { ok: true, mensaje: 'Se guardó la configuración del asistente.' };
+  } catch (error) {
+    const mensaje = error instanceof ErrorApi ? error.message : 'No pudimos guardar la configuración del asistente.';
+    return { ok: false, mensaje };
+  }
+}
