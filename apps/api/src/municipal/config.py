@@ -90,6 +90,14 @@ class Settings(BaseSettings):
     # se usa <web_url>/f. Una vez impresos los QR no debe cambiar.
     flota_qr_base_url: str = ""
 
+    # Asistente de IA de los expedientes: servicio compatible con la API de OpenAI (DeepSeek, el
+    # mismo que usa suite-tarjeta). Sin clave el asistente queda desactivado. La clave solo llega
+    # por variable de entorno y nunca se registra.
+    ia_api_key: SecretStr = SecretStr("")
+    ia_base_url: str = "https://api.deepseek.com"
+    ia_modelo: str = "deepseek-chat"
+    ia_timeout_segundos: float = 60.0
+
     @property
     def qr_flota_base(self) -> str:
         return (self.flota_qr_base_url or f"{self.web_url.rstrip('/')}/f").rstrip("/")

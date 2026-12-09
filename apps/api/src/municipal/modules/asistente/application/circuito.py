@@ -24,6 +24,7 @@ from municipal.modules.asistente.domain.circuito import (
     paso_de_compra,
     proximo_paso,
 )
+from municipal.modules.asistente.infrastructure.models import ConfiguracionModel
 from municipal.modules.compras.application import servicio as compras
 from municipal.modules.compras.domain.reglas import EstadoPedido
 from municipal.modules.expedientes.application import servicio as expedientes
@@ -58,6 +59,15 @@ class Resumen:
     etapas: list[EtapaResumen]
     proximo: ProximoPaso | None
     dias_en_oficina: int
+    dias_parado: int | None  # a partir de cuántos días avisar (configuración del asistente)
+
+    @property
+    def parado(self) -> bool:
+        return (
+            self.dias_parado is not None
+            and self.proximo is not None
+            and self.dias_en_oficina >= self.dias_parado
+        )
 
 
 async def oficinas(session: AsyncSession) -> Oficinas:
@@ -132,4 +142,5 @@ async def resumen(session: AsyncSession, alcance: Alcance, id_expediente: uuid.U
     if pendiente is not None:
         llegada = pendiente.enviado_en
     dias = max(0, (hoy_local(tz) - fecha_local(llegada, tz)).days)
-    return Resumen(exp.id, datos, lista, proximo, dias)
+    cfg = await session.get(ConfiguracionModel, 1)
+    return Resumen(exp.id, datos, lista, proximo, dias, cfg.dias_parado if cfg else None)
