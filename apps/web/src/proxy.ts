@@ -1,11 +1,9 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import * as client from 'openid-client';
 
 import { config as ajustes } from '@/lib/config';
 import { COOKIE_SESION, opcionesSesion } from '@/lib/cookies';
-import { proveedor } from '@/lib/oidc';
+import { renovarSesion } from '@/lib/identidad';
 import { abrirSesion, requiereRenovacion, sellarSesion } from '@/lib/sesion';
-import { sesionDesdeTokens } from '@/lib/tokens';
 
 /**
  * Antes de cada página privada: sin sesión, al login; con el token por vencer, se renueva.
@@ -13,7 +11,7 @@ import { sesionDesdeTokens } from '@/lib/tokens';
  */
 export async function proxy(request: NextRequest) {
   const alLogin = () => {
-    const url = new URL(`${ajustes.appUrl}/auth/login`);
+    const url = new URL(`${ajustes.appUrl}/ingresar`);
     url.searchParams.set('volver', `${request.nextUrl.pathname}${request.nextUrl.search}`);
     const r = NextResponse.redirect(url);
     r.cookies.set(COOKIE_SESION, '', { ...opcionesSesion(), maxAge: 0 });
@@ -25,8 +23,14 @@ export async function proxy(request: NextRequest) {
   if (!requiereRenovacion(sesion, Math.floor(Date.now() / 1000))) return NextResponse.next();
 
   try {
-    const tokens = await client.refreshTokenGrant(await proveedor(), sesion.refreshToken);
-    const valor = await sellarSesion(sesionDesdeTokens(tokens, sesion), ajustes.sessionSecret);
+    // Al renovar, la API relee los roles y si el usuario sigue activo.
+    const renovada = await renovarSesion(sesion);
+    if (!renovada.ok) {
+      // Si la API no responde, se deja seguir: la página mostrará el error. Si la sesión venció
+      // o el usuario fue desactivado, a ingresar de nuevo.
+      return renovada.estado === 401 ? alLogin() : NextResponse.next();
+    }
+    const valor = await sellarSesion(renovada.sesion, ajustes.sessionSecret);
     // La página que sigue tiene que ver el token nuevo en este mismo pedido.
     request.cookies.set(COOKIE_SESION, valor);
     const respuesta = NextResponse.next({ request });
@@ -38,5 +42,18 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/inicio/:path*', '/configuracion/:path*', '/registro-proveedores/:path*', '/flota/:path*', '/habilitaciones/:path*'],
+  // Todas las secciones del área privada: así el token se renueva en cualquiera de ellas.
+  matcher: [
+    '/inicio/:path*',
+    '/expedientes/:path*',
+    '/compras/:path*',
+    '/gasto/:path*',
+    '/tesoreria/:path*',
+    '/registro-proveedores/:path*',
+    '/contabilidad/:path*',
+    '/presupuesto/:path*',
+    '/flota/:path*',
+    '/habilitaciones/:path*',
+    '/configuracion/:path*',
+  ],
 };

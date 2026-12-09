@@ -17,7 +17,7 @@ export function EncabezadoPublico({ municipio }: { municipio: { nombre: string; 
           )}
         </Link>
         <a
-          href="/auth/login"
+          href="/ingresar"
           className="inline-flex items-center gap-2 rounded-md border border-borde px-3 py-2 text-sm hover:bg-fondo"
         >
           <LogIn aria-hidden className="size-4" />

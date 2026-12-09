@@ -13,15 +13,15 @@ Actualizado: 01/12/2026 (registro de proveedores, contabilidad, presupuesto, exp
 | Auditoría de solo agregado (`auditoria.evento`) | Implementado y probado contra PostgreSQL |
 | Migraciones Alembic con roles separados | Implementado; subida y bajada probadas |
 | CI en GitHub Actions (API y frontend) | Configurado |
-| Keycloak de desarrollo: realm `rivadavia`, roles, usuarios de prueba, política de contraseñas | Implementado |
-| API: validación de tokens OIDC (firma, emisor, audiencia, vencimiento) y permisos por rol | Implementado y probado (unitarias y punta a punta con Keycloak real) |
-| Configuración del municipio (nombre, provincia) editable por administradores, con auditoría | Implementado y probado contra PostgreSQL y de punta a punta |
-| Frontend Next.js: página pública, login único, menú, dashboard, configuración, "Sin acceso" | Implementado y probado de punta a punta (escritorio y celular) |
-| Mostrar/ocultar contraseña | Lo da la pantalla de Keycloak; probado |
-| Recuperación de contraseña por correo (enlace de un solo uso, 30 min) | Keycloak; probado de punta a punta con Mailpit. Falta SMTP real para producción |
-| Cierre de sesión (local y del proveedor de identidad) | Implementado y probado |
+| Ingreso con DNI y contraseña de Riva+ (una sola plataforma de usuarios, 09/12/2026) | Implementado y probado en 1908 (unitarias, contra PostgreSQL con Riva+ simulado que verifica la firma con la misma librería que Riva+, y de punta a punta). **Falta que Riva+ publique su endpoint** (instrucciones entregadas al agente de suite-tarjeta) |
+| Sesión propia de 1908 (token de 15 min que se renueva releyendo roles, máximo 10 h) y permisos por rol | Implementado y probado |
+| Configuración → Usuarios: roles por DNI, quitar el acceso, administradores fijos por DNI, auditoría | Implementado y probado |
+| Frontend Next.js: página pública, pantalla de ingreso, menú, dashboard, configuración, "Sin acceso" | Implementado y probado de punta a punta |
+| Mostrar/ocultar contraseña | Implementado y probado |
+| Recuperación de contraseña | La hace Riva+ (enlace desde la pantalla de ingreso) |
+| Cierre de sesión | Implementado y probado |
+| Keycloak | Quitado el 09/12/2026 (reemplazado por el ingreso con Riva+) |
 | Base de pruebas separada de la de desarrollo | Pendiente |
-| Pantalla de ingreso con la identidad visual del municipio (tema de Keycloak) | Pendiente; hoy usa el tema estándar en castellano |
 | Registro de proveedores: papeles exigidos y rubros configurables por administradores | Implementado y probado contra PostgreSQL |
 | Registro de proveedores: formulario público sin cuenta, con papeles adjuntos (PDF/JPG/PNG) | Implementado y probado contra PostgreSQL |
 | Registro de proveedores: seguimiento y corrección con enlace personal por correo | Implementado y probado contra PostgreSQL |

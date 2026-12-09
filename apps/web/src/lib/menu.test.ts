@@ -42,9 +42,9 @@ describe('menuPara', () => {
 
 describe('mensajeAviso', () => {
   it('traduce códigos conocidos e ignora el resto', () => {
-    expect(mensajeAviso('login-cancelado')).toMatch(/No se completó/);
+    expect(mensajeAviso('sesion-cerrada')).toMatch(/Cerraste/);
     expect(mensajeAviso('<script>')).toBeNull();
-    expect(mensajeAviso(['login-cancelado'])).toBeNull();
+    expect(mensajeAviso(['sesion-cerrada'])).toBeNull();
     expect(mensajeAviso(undefined)).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 /* Prueba de punta a punta del asistente de IA del expediente, en un navegador real.
  *
- * Requiere los servicios de desarrollo (API :8000, web :3000, Keycloak con los usuarios de prueba)
+ * Requiere los servicios de desarrollo (API :8000, web :3000, usuarios de prueba cargados)
  * y un servicio de IA FALSO: la API se arranca con MUNICIPAL_IA_BASE_URL=http://127.0.0.1:<puerto>
  * y MUNICIPAL_IA_API_KEY con cualquier valor (ver docs/desarrollo.md). Nunca usa el servicio real.
  *
@@ -15,10 +15,10 @@ const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const { dniDe } = require('./usuarios-prueba.cjs');
 const { chromium, devices } = require('playwright');
 
 const WEB = process.env.E2E_WEB_URL ?? 'http://localhost:3000';
-const KEYCLOAK = process.env.E2E_KEYCLOAK_URL ?? 'http://localhost:8080';
 const DB_URL = process.env.E2E_DB_URL ?? '';
 const ULTIMO = process.env.E2E_IA_ULTIMO ?? '';
 const ANIO = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/San_Juan', year: 'numeric' }).format(
@@ -61,11 +61,10 @@ function limpiar() {
 }
 
 async function ingresar(pagina, usuario, clave) {
-  await pagina.goto(`${WEB}/auth/login`);
-  await pagina.waitForURL(`${KEYCLOAK}/**`);
-  await pagina.fill('#username', usuario);
+  await pagina.goto(`${WEB}/ingresar`);
+  await pagina.fill('#dni', dniDe(usuario));
   await pagina.fill('#password', clave);
-  await pagina.click('#kc-login');
+  await pagina.click('#ingresar');
   await pagina.waitForURL(`${WEB}/inicio`);
 }
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Ensayo completo del entorno de PRUEBAS en una máquina descartable (GitHub Actions):
 # simula la red y el Caddy de suite-tarjeta, corre instalar.sh y caddy-sitio.sh tal cual se
-# usarán en el servidor, y recorre el login de punta a punta con un usuario de prueba.
+# usarán en el servidor, y recorre el ingreso de punta a punta con un usuario de prueba.
 # Uso: sudo -E bash infra/pruebas/ensayo.sh <etiqueta-de-imágenes-ya-construidas>
 set -euo pipefail
 ETIQUETA="${1:?etiqueta}"
@@ -40,23 +40,30 @@ CURL=(curl -sS --cacert ensayo-ca/ca.crt --resolve "$HOST:443:127.0.0.1" -b /tmp
 B="https://$HOST"
 codigo() { "${CURL[@]}" -o /dev/null -w '%{http_code}' "$1"; }
 [[ "$(codigo "$B/")" == 200 ]] || { echo "FALLA portal"; exit 1; }
-"${CURL[@]}" "$B/kc/realms/rivadavia/.well-known/openid-configuration" | grep -q "\"issuer\":\"$B/kc/realms/rivadavia\"" \
-  || { echo "FALLA issuer"; exit 1; }
-[[ "$(codigo "$B/kc/admin/")" == 404 ]] || { echo "FALLA consola admin expuesta"; exit 1; }
-[[ "$(codigo "$B/kc/realms/master/")" == 404 ]] || { echo "FALLA realm master expuesto"; exit 1; }
 [[ "$(codigo "$B/correo/")" == 401 ]] || { echo "FALLA bandeja sin clave"; exit 1; }
+[[ "$(codigo "$B/ingresar")" == 200 ]] || { echo "FALLA pantalla de ingreso"; exit 1; }
+# Sin sesión, una página privada manda a ingresar.
+destino="$("${CURL[@]}" -o /dev/null -w '%{redirect_url}' "$B/expedientes")"
+[[ "$destino" == "$B/ingresar?volver="* ]] || { echo "FALLA sin sesión: $destino"; exit 1; }
 grep -q "^PRUEBAS_CLAVE_USUARIOS=" .env
+grep -q "^PRUEBAS_RIVAPLUS_CLAVE_PRIVADA=" .env || { echo "FALLA credencial de Riva+"; exit 1; }
+grep -q "TARJETA_GESTION1908_CLAVE_PUBLICA=" riva-publicos.txt || { echo "FALLA valores públicos"; exit 1; }
 CLAVE="$(grep '^PRUEBAS_CLAVE_USUARIOS=' .env | cut -d= -f2-)"
-# Login con admin.prueba: portal -> Keycloak -> formulario -> callback -> inicio.
-form="$("${CURL[@]}" -L "$B/auth/login")"
-accion="$(printf '%s' "$form" | grep -o 'action="[^"]*"' | head -1 | sed 's/^action="//; s/"$//; s/&amp;/\&/g')"
-[[ "$accion" == "$B/kc/"* ]] || { echo "FALLA formulario de login"; exit 1; }
-final="$("${CURL[@]}" -L -o /tmp/inicio.html -w '%{url_effective} %{http_code}' \
-  --data-urlencode username=admin.prueba --data-urlencode "password=$CLAVE" "$accion")"
-echo "Después del login: $final"
-[[ "$final" == "$B/inicio 200" || "$final" == "$B/ 200" ]] || { echo "FALLA login"; exit 1; }
-[[ "$(codigo "$B/expedientes")" == 200 ]] || { echo "FALLA página privada"; exit 1; }
-grep -qi "admin" /tmp/inicio.html || { echo "FALLA: no muestra al usuario"; exit 1; }
+# Ingreso con el administrador de prueba (DNI 99000001), como lo hace el portal, y sesión.
+docker compose --env-file .env -f compose.yml exec -T -e CLAVE="$CLAVE" m1908-portal node -e '
+  const api = "http://m1908-api:8000/api/v1/sesion";
+  (async () => {
+    const mala = await fetch(api + "/ingresar", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dni: "99000001", password: "otra" }) });
+    if (mala.status !== 401) throw new Error("clave incorrecta: " + mala.status);
+    const r = await fetch(api + "/ingresar", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dni: "99000001", password: process.env.CLAVE }) });
+    if (r.status !== 200) throw new Error("ingreso: " + r.status);
+    const t = await r.json();
+    const s = await (await fetch(api, { headers: { Authorization: "Bearer " + t.acceso } })).json();
+    if (!s.permisos.includes("configurar")) throw new Error("sin permisos de administrador");
+    console.log("Ingreso OK:", s.nombre);
+  })().catch((e) => { console.error("FALLA", e.message); process.exit(1); });'
 # Datos DEMO cargados.
 docker compose --env-file .env -f compose.yml exec -T m1908-db psql -U postgres -d municipal -tAc \
   "select count(*) from proveedores.proveedor where cuit like '30999999%'" | grep -qx 3

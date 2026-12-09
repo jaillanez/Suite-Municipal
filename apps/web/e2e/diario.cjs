@@ -1,7 +1,7 @@
 /* Prueba de punta a punta del libro diario, el libro mayor y el balance de sumas y saldos, en un
  * navegador real.
  *
- * Requiere Keycloak con el realm de desarrollo, la API en :8000 y el frontend en :3000. Usa
+ * Requiere los usuarios de prueba cargados (DNI 99xxxxxx), la API en :8000 y el frontend en :3000. Usa
  * Playwright (ver docs/desarrollo.md).
  *
  *   node apps/web/e2e/diario.cjs
@@ -21,12 +21,12 @@ const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const { dniDe } = require('./usuarios-prueba.cjs');
 const { chromium, devices } = require('playwright');
 
 const WEB = process.env.E2E_WEB_URL ?? 'http://localhost:3000';
-const KEYCLOAK = process.env.E2E_KEYCLOAK_URL ?? 'http://localhost:8080';
 const DB_URL = process.env.E2E_DB_URL ?? '';
-for (const url of [WEB, KEYCLOAK, DB_URL || 'http://localhost']) {
+for (const url of [WEB, DB_URL || 'http://localhost']) {
   if (!/^[a-z+]+:\/\/([^@]*@)?(localhost|127\.0\.0\.1)(:\d+)?(\/\w*)?$/.test(url)) {
     throw new Error(`La prueba solo corre contra servicios locales, no contra ${url}`);
   }
@@ -178,11 +178,10 @@ function preparar() {
 }
 
 async function ingresar(pagina, usuario, clave) {
-  await pagina.goto(`${WEB}/auth/login`);
-  await pagina.waitForURL(`${KEYCLOAK}/**`);
-  await pagina.fill('#username', usuario);
+  await pagina.goto(`${WEB}/ingresar`);
+  await pagina.fill('#dni', dniDe(usuario));
   await pagina.fill('#password', clave);
-  await pagina.click('#kc-login');
+  await pagina.click('#ingresar');
   await pagina.waitForURL(`${WEB}/inicio`);
 }
 

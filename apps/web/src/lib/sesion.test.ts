@@ -2,13 +2,11 @@ import { EncryptJWT } from 'jose';
 import { describe, expect, it } from 'vitest';
 
 import {
-  abrirCierre,
-  abrirLogin,
   abrirSesion,
+  dniValido,
+  limpiarDni,
   requiereRenovacion,
   rutaInternaSegura,
-  sellarCierre,
-  sellarLogin,
   sellarSesion,
   type Sesion,
 } from './sesion';
@@ -22,11 +20,6 @@ describe('cookie de sesión', () => {
     const valor = await sellarSesion(SESION, SECRETO);
     expect(valor).not.toContain('at-prueba');
     expect(await abrirSesion(valor, SECRETO)).toEqual(SESION);
-  });
-
-  it('guarda el ID token para el cierre en una cookie aparte', async () => {
-    expect(await abrirCierre(await sellarCierre('id-prueba', SECRETO), SECRETO)).toBe('id-prueba');
-    expect(await abrirCierre(await sellarCierre('id-prueba', SECRETO), OTRO_SECRETO)).toBeNull();
   });
 
   it('no se abre con otro secreto', async () => {
@@ -53,25 +46,10 @@ describe('cookie de sesión', () => {
   });
 });
 
-describe('datos de login', () => {
-  it('conservan state, verificador y nonce, y sanean la ruta de regreso', async () => {
-    const valor = await sellarLogin(
-      { state: 's', codeVerifier: 'v', nonce: 'n', volverA: 'https://otro.sitio/robar' },
-      SECRETO,
-    );
-    expect(await abrirLogin(valor, SECRETO)).toEqual({
-      state: 's',
-      codeVerifier: 'v',
-      nonce: 'n',
-      volverA: '/inicio',
-    });
-  });
-});
-
 describe('requiereRenovacion', () => {
-  it('pide renovar con menos de 30 segundos de vida', () => {
-    expect(requiereRenovacion({ ...SESION, venceEn: 1_000 }, 971)).toBe(true);
-    expect(requiereRenovacion({ ...SESION, venceEn: 1_000 }, 970)).toBe(false);
+  it('pide renovar con menos de 60 segundos de vida', () => {
+    expect(requiereRenovacion({ ...SESION, venceEn: 1_000 }, 941)).toBe(true);
+    expect(requiereRenovacion({ ...SESION, venceEn: 1_000 }, 940)).toBe(false);
   });
 });
 
@@ -86,5 +64,14 @@ describe('rutaInternaSegura', () => {
     [undefined, '/inicio'],
   ])('%s → %s', (entrada, esperado) => {
     expect(rutaInternaSegura(entrada)).toBe(esperado);
+  });
+});
+
+describe('DNI', () => {
+  it('acepta puntos y espacios y exige de 7 a 9 dígitos', () => {
+    expect(limpiarDni('20.123.456')).toBe('20123456');
+    expect(dniValido(limpiarDni(' 20 123 456 '))).toBe(true);
+    expect(dniValido('123456')).toBe(false);
+    expect(dniValido('20123456a')).toBe(false);
   });
 });

@@ -1,6 +1,8 @@
 # Servicios de DESARROLLO. Nada de este archivo sirve para producción.
 #   docker compose -f infra/docker-compose.yml up -d
-# Puertos elegidos para no chocar con suite-tarjeta: base 5433, Keycloak 8080, correo 8025.
+# Puertos elegidos para no chocar con suite-tarjeta: base 5433, correo 8025.
+# El ingreso es con DNI y contraseña de Riva+; en desarrollo se usan los usuarios de PRUEBA
+# (DNI 99000001 a 99000009, ver docs/desarrollo.md). No hace falta Keycloak.
 services:
   db:
     image: postgres:18.6
@@ -19,23 +21,7 @@ services:
       interval: 5s
       retries: 10
 
-  # Proveedor de identidad único (OIDC). En desarrollo importa el dominio "rivadavia" con
-  # usuarios de prueba. En producción lo comparten suite-municipal y suite-tarjeta.
-  keycloak:
-    image: keycloak/keycloak:26.8.2
-    command: ["start-dev", "--import-realm", "--http-port=8080"]
-    environment:
-      KC_BOOTSTRAP_ADMIN_USERNAME: admin
-      KC_BOOTSTRAP_ADMIN_PASSWORD: admin_dev
-      KC_HOSTNAME: http://localhost:8080
-      TZ: America/Argentina/San_Juan
-    ports: ["8080:8080"]
-    volumes:
-      - ./keycloak:/opt/keycloak/data/import:ro
-    depends_on: [mailpit]
-
-  # Correo simulado: captura los correos de Keycloak (recuperación de contraseña) y de la API
-  # (registro de proveedores). No entrega nada afuera. Bandeja: http://localhost:8025
+  # Correo simulado: captura los correos de la API (registro de proveedores, habilitaciones). No entrega nada afuera. Bandeja: http://localhost:8025
   mailpit:
     image: axllent/mailpit:v1.29.1
     ports: ["8025:8025", "1025:1025"]

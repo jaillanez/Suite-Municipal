@@ -4,13 +4,16 @@
 #   docker compose --env-file .env -f compose.yml up -d
 #
 # Reglas para no afectar a suite-tarjeta (Riva+, diario, comercio):
-# - Base, Keycloak y correo PROPIOS, con volúmenes propios. Nada se comparte con tarjeta.
+# - Base y correo PROPIOS, con volúmenes propios. Nada se comparte con tarjeta.
+# - El ingreso es con DNI y contraseña de Riva+: la API se los pregunta a Riva+ por su dirección
+#   pública (endpoint firmado, ver docs/servidor-pruebas.md). Además, como los datos son DEMO,
+#   siguen los usuarios de PRUEBA (DNI 99000001 a 99000009) con la clave PRUEBAS_CLAVE_USUARIOS.
 # - Ningún puerto publicado: entra solo por el Caddy de tarjeta, por el sitio
 #   pruebas-1908.69.10.53.235.nip.io (ver caddy-sitio.txt).
-# - Solo tres contenedores (portal, identidad y correo) se conectan a la red de tarjeta para
-#   que Caddy los alcance. TODOS los servicios se llaman m1908-*: en la red de tarjeta ya
+# - Solo el portal y el correo se conectan a la red de tarjeta para que Caddy los alcance; la
+#   API también, solo para salir a Internet (Riva+ y el asistente de IA). TODOS los servicios se llaman m1908-*: en la red de tarjeta ya
 #   existen "db", "web", "api", etc., y un nombre genérico haría que 1908 le hable a tarjeta.
-#   La base y la API quedan solo en la red interna de 1908.
+#   La base queda solo en la red interna de 1908.
 # - Límites de memoria en todos los contenedores.
 
 name: municipal-pruebas
@@ -27,7 +30,6 @@ services:
       # Los usa sql/00-roles.sh en el primer arranque (base vacía).
       PRUEBAS_MIGRATOR_PASSWORD: ${PRUEBAS_MIGRATOR_PASSWORD:?Falta PRUEBAS_MIGRATOR_PASSWORD}
       PRUEBAS_APP_PASSWORD: ${PRUEBAS_APP_PASSWORD:?Falta PRUEBAS_APP_PASSWORD}
-      PRUEBAS_KC_DB_PASSWORD: ${PRUEBAS_KC_DB_PASSWORD:?Falta PRUEBAS_KC_DB_PASSWORD}
     volumes:
       - datos:/var/lib/postgresql
       - ./sql:/docker-entrypoint-initdb.d:ro
@@ -53,45 +55,6 @@ services:
     restart: unless-stopped
     mem_limit: 96m
 
-  m1908-identidad:
-    image: keycloak/keycloak:26.8.2
-    command: ["start", "--import-realm"]
-    environment:
-      KC_DB: postgres
-      KC_DB_URL: jdbc:postgresql://m1908-db:5432/keycloak
-      KC_DB_USERNAME: keycloak
-      KC_DB_PASSWORD: ${PRUEBAS_KC_DB_PASSWORD:?Falta PRUEBAS_KC_DB_PASSWORD}
-      KC_HTTP_ENABLED: "true"
-      KC_HTTP_RELATIVE_PATH: /kc
-      KC_HOSTNAME: https://${PRUEBAS_HOST:?Falta PRUEBAS_HOST}/kc
-      KC_PROXY_HEADERS: xforwarded
-      KC_HEALTH_ENABLED: "true"
-      KC_BOOTSTRAP_ADMIN_USERNAME: admin
-      KC_BOOTSTRAP_ADMIN_PASSWORD: ${PRUEBAS_KC_ADMIN_PASSWORD:?Falta PRUEBAS_KC_ADMIN_PASSWORD}
-      JAVA_OPTS_KC_HEAP: "-XX:MaxRAMPercentage=60"
-      TZ: America/Argentina/San_Juan
-      # Valores que el realm de pruebas toma al importarse (realm-pruebas.json).
-      PRUEBAS_HOST: ${PRUEBAS_HOST}
-      PRUEBAS_OIDC_CLIENT_SECRET: ${PRUEBAS_OIDC_CLIENT_SECRET:?Falta PRUEBAS_OIDC_CLIENT_SECRET}
-      PRUEBAS_CLAVE_USUARIOS: ${PRUEBAS_CLAVE_USUARIOS:?Falta PRUEBAS_CLAVE_USUARIOS}
-    volumes:
-      - ./keycloak:/opt/keycloak/data/import:ro
-    networks:
-      interna: {}
-      borde: {}
-    depends_on:
-      m1908-db: {condition: service_healthy}
-      m1908-correo: {condition: service_started}
-    # La imagen no trae curl: se consulta /health/ready del puerto de gestión con bash.
-    healthcheck:
-      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /kc/health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
-      interval: 10s
-      timeout: 5s
-      retries: 30
-      start_period: 60s
-    restart: unless-stopped
-    mem_limit: 768m
-
   m1908-api:
     image: ${REGISTRY:-ghcr.io/jaillanez}/suite-municipal-api:${IMAGE_TAG:?Falta IMAGE_TAG}
     environment:
@@ -100,18 +63,23 @@ services:
       MUNICIPAL_DATABASE_URL: postgresql+psycopg://municipal_app:${PRUEBAS_APP_PASSWORD:?Falta PRUEBAS_APP_PASSWORD}@m1908-db:5432/municipal
       MUNICIPAL_DATABASE_MIGRATOR_URL: postgresql+psycopg://municipal_migrator:${PRUEBAS_MIGRATOR_PASSWORD:?Falta PRUEBAS_MIGRATOR_PASSWORD}@m1908-db:5432/municipal
       MUNICIPAL_CORS_ORIGINS: '["https://${PRUEBAS_HOST}"]'
-      MUNICIPAL_OIDC_ISSUER: https://${PRUEBAS_HOST}/kc/realms/rivadavia
-      # Las claves públicas se leen por la red interna (no hace falta salir a Internet).
-      MUNICIPAL_OIDC_JWKS_URL: http://m1908-identidad:8080/kc/realms/rivadavia/protocol/openid-connect/certs
-      MUNICIPAL_OIDC_AUDIENCE: suite-municipal-api
-      MUNICIPAL_OIDC_CLIENTE_ROLES: suite-municipal-web
+      # Ingreso con DNI y contraseña de Riva+ (la clave y la clave privada solo están en .env).
+      MUNICIPAL_RIVAPLUS_URL: ${PRUEBAS_RIVAPLUS_URL:-https://rivaplus.rivadavia.gob.ar/api/integracion/v1/gestion/verificar-credencial}
+      MUNICIPAL_RIVAPLUS_API_KEY: ${PRUEBAS_RIVAPLUS_API_KEY:?Falta PRUEBAS_RIVAPLUS_API_KEY}
+      MUNICIPAL_RIVAPLUS_CLAVE_PRIVADA: ${PRUEBAS_RIVAPLUS_CLAVE_PRIVADA:?Falta PRUEBAS_RIVAPLUS_CLAVE_PRIVADA}
+      MUNICIPAL_USUARIOS_PRUEBA: "true"
+      # DNI que siempre son administradores, como lista JSON: ["20123456"].
+      MUNICIPAL_ADMINISTRADORES_DNI: ${PRUEBAS_ADMINISTRADORES_DNI:-[]}
+      MUNICIPAL_SESION_SECRETO: ${PRUEBAS_API_SESION_SECRETO:?Falta PRUEBAS_API_SESION_SECRETO}
       MUNICIPAL_WEB_URL: https://${PRUEBAS_HOST}
       MUNICIPAL_CORREO_MODO: smtp
       MUNICIPAL_CORREO_REMITENTE: "1908 PRUEBAS <no-responder@rivadavia.test>"
       MUNICIPAL_SMTP_HOST: m1908-correo
       MUNICIPAL_SMTP_PORT: "1025"
       UVICORN_WORKERS: "1"
-    networks: [interna]
+    networks:
+      interna: {}
+      borde: {}
     depends_on:
       m1908-db: {condition: service_healthy}
     restart: unless-stopped
@@ -122,16 +90,12 @@ services:
     environment:
       APP_URL: https://${PRUEBAS_HOST}
       API_URL: http://m1908-api:8000
-      OIDC_ISSUER: https://${PRUEBAS_HOST}/kc/realms/rivadavia
-      OIDC_CLIENT_ID: suite-municipal-web
-      OIDC_CLIENT_SECRET: ${PRUEBAS_OIDC_CLIENT_SECRET}
       SESSION_SECRET: ${PRUEBAS_SESSION_SECRET:?Falta PRUEBAS_SESSION_SECRET}
     networks:
       interna: {}
       borde: {}
     depends_on:
       m1908-api: {condition: service_healthy}
-      m1908-identidad: {condition: service_healthy}
     restart: unless-stopped
     mem_limit: 512m
 
@@ -139,8 +103,8 @@ networks:
   # Sin salida a Internet: la base y la API no la necesitan.
   interna:
     internal: true
-  # Red de tarjeta donde está su Caddy. Solo se usa para que Caddy llegue al portal,
-  # a Keycloak y a la bandeja de correo de pruebas.
+  # Red de tarjeta donde está su Caddy. Se usa para que Caddy llegue al portal y a la bandeja de
+  # correo de pruebas, y para que la API salga a Internet.
   borde:
     external: true
     name: tarjeta_default

@@ -6,17 +6,9 @@ import { llamarApi, type ListadoProveedoresApi } from '@/lib/api';
 import type { ResumenBandejaApi } from '@/lib/expedientes';
 import { sesionActual } from '@/lib/sesion-actual';
 import { NOMBRE_SISTEMA } from '@/lib/marca';
+import { NOMBRE_ROL } from '@/lib/usuarios';
 
 export const metadata: Metadata = { title: 'Inicio' };
-
-const NOMBRE_ROL: Record<string, string> = {
-  administrador: 'Administrador',
-  usuario: 'Usuario',
-  registro_proveedores: 'Registro de proveedores',
-  contabilidad: 'Contabilidad',
-  presupuesto: 'Presupuesto (Hacienda)',
-  expedientes: 'Expedientes (Mesa de Entradas)',
-};
 
 // Orden acordado con el municipio el 02/12/2026: el circuito de compra va antes de tesorería.
 const PROXIMAS_ETAPAS = [

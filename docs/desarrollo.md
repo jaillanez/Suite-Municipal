@@ -15,46 +15,43 @@ docker compose -f infra/docker-compose.yml up -d
 | Servicio | Puerto | Para qué |
 | --- | --- | --- |
 | PostgreSQL 18.6 | 5433 | Base `municipal` (5433 para no chocar con suite-tarjeta en 5432) |
-| Keycloak | 8080 | Proveedor de identidad. Consola: `http://localhost:8080/admin` (admin / admin_dev, solo desarrollo) |
-| Mailpit | 8025 (web), 1025 (SMTP) | Recibe los correos de Keycloak y de la API; no envía nada afuera |
+| Mailpit | 8025 (web), 1025 (SMTP) | Recibe los correos de la API; no envía nada afuera |
 
 PostgreSQL crea los roles `municipal_migrator` (dueño del esquema, lo usa Alembic) y `municipal_app` (lo usa la API, sin
 permisos de DDL). Las contraseñas de `infra/sql/00-roles.sql` son solo para desarrollo.
 
-Keycloak importa el realm `rivadavia` desde `infra/keycloak/realm-rivadavia.json` la primera vez
-que arranca. Para volver a importarlo: `docker compose -f infra/docker-compose.yml rm -sf keycloak`
-y levantarlo de nuevo.
+### Ingreso y usuarios de prueba
 
-### Usuarios de prueba
+Se entra con **DNI y contraseña de Riva+** (ver `docs/ingreso-rivaplus.md`). 1908 no guarda
+contraseñas: la API se las pregunta a Riva+. En desarrollo no hace falta Riva+: con
+`MUNICIPAL_USUARIOS_PRUEBA=true`, los DNI `99000001` a `99000009` se comprueban contra la tabla
+`identidad.usuario_prueba`. Cargarlos (se puede repetir):
 
-Solo existen en el realm de desarrollo. Datos ficticios, dominio `rivadavia.test`.
+```bash
+cd apps/api && uv run python -m municipal.modules.identidad.usuarios_prueba
+```
 
-| Usuario | Contraseña | Roles en suite-municipal |
-| --- | --- | --- |
-| `admin.prueba` | `Prueba-Admin-2026` | administrador, usuario, registro_proveedores, contabilidad, presupuesto, expedientes |
-| `usuario.prueba` | `Prueba-Usuario-2026` | usuario |
-| `revisor.prueba` | `Prueba-Revisor-2026` | usuario, registro_proveedores |
-| `contador.prueba` | `Prueba-Contador-2026` | usuario, contabilidad |
-| `hacienda.prueba` | `Prueba-Hacienda-2026` | usuario, presupuesto (Hacienda) |
-| `sector.prueba` | `Prueba-Sector-2026` | usuario (se lo habilita como responsable de un sector desde Presupuesto → Configuración) |
-| `mesa.prueba` | `Prueba-Mesa-2026` | usuario, expedientes (Mesa de Entradas) |
-| `compras.prueba` | `Prueba-Compras-2026` | usuario (Mesa de Entradas lo suma a una oficina desde Expedientes → Oficinas e integrantes) |
-| `sin.acceso` | `Prueba-SinAcceso-2026` | ninguno (ve "Sin acceso") |
+Datos ficticios, dominio `rivadavia.test`. Los roles se cambian en Configuración → Usuarios.
 
-Tras 5 intentos fallidos Keycloak bloquea el usuario por unos minutos. Para desbloquearlo:
-consola de Keycloak → realm `rivadavia` → Users → el usuario → desbloquear.
+| DNI | Antes | Contraseña | Roles en 1908 |
+| --- | --- | --- | --- |
+| `99000001` | `admin.prueba` | `Prueba-Admin-2026` | administrador, usuario, registro_proveedores, contabilidad, presupuesto, expedientes |
+| `99000002` | `usuario.prueba` | `Prueba-Usuario-2026` | usuario |
+| `99000003` | `revisor.prueba` | `Prueba-Revisor-2026` | usuario, registro_proveedores |
+| `99000004` | `contador.prueba` | `Prueba-Contador-2026` | usuario, contabilidad |
+| `99000005` | `hacienda.prueba` | `Prueba-Hacienda-2026` | usuario, presupuesto (Hacienda) |
+| `99000006` | `sector.prueba` | `Prueba-Sector-2026` | usuario (se lo habilita como responsable de un sector desde Presupuesto → Configuración) |
+| `99000007` | `mesa.prueba` | `Prueba-Mesa-2026` | usuario, expedientes (Mesa de Entradas) |
+| `99000008` | `compras.prueba` | `Prueba-Compras-2026` | usuario (Mesa de Entradas lo suma a una oficina desde Expedientes → Oficinas e integrantes) |
+| `99000009` | `sin.acceso` | `Prueba-SinAcceso-2026` | ninguno (ve "Sin acceso") |
 
-### Correo de recuperación de contraseña
+Tras 5 intentos fallidos con un mismo DNI en 10 minutos, la API pide esperar
+(`MUNICIPAL_INGRESO_INTENTOS`, `MUNICIPAL_INGRESO_VENTANA_MINUTOS`).
 
-La recuperación la hace Keycloak: en la pantalla de ingreso, "¿Has olvidado tu contraseña?", se
-escribe el usuario o el correo y Keycloak responde siempre el mismo mensaje (no revela si la cuenta
-existe). El correo llega a **Mailpit**: abrir `http://localhost:8025`, abrir el mensaje y seguir el
-enlace. El enlace es de un solo uso y vence a los 30 minutos (`actionTokenGeneratedByUserLifespan` del realm). La nueva
-contraseña tiene que cumplir la política: 10 caracteres o más, distinta del usuario, del correo y de
-las 3 anteriores. Keycloak la guarda con hash; nunca se ve ni se registra en texto plano.
+### Recuperación de contraseña
 
-En producción se configura el SMTP real del realm (servidor, usuario y contraseña) desde la consola
-de Keycloak o por variables del despliegue, nunca en este repositorio.
+La hace **Riva+** (https://rivaplus.rivadavia.gob.ar/recuperar): es la misma contraseña para los
+dos sistemas. La pantalla de ingreso de 1908 tiene el enlace «¿Olvidaste tu contraseña?».
 
 ### Correos del registro de proveedores
 
@@ -90,16 +87,15 @@ cp apps/web/.env.example apps/web/.env.local   # completar SESSION_SECRET (opens
 pnpm --filter @municipal/web dev   # http://localhost:3000
 ```
 
-El frontend es Next.js. El navegador nunca recibe los tokens: el servidor de Next hace el login con
-Keycloak (código + PKCE), guarda los tokens en una cookie cifrada y `httpOnly`, y llama a la API con
-ellos. La API vuelve a validar cada token y aplica los permisos.
+El frontend es Next.js. El navegador nunca recibe los tokens: la pantalla `/ingresar` manda DNI y
+contraseña al servidor de Next, que se los pasa a la API; la API devuelve tokens propios de 1908, que
+quedan en una cookie cifrada y `httpOnly`. La API valida cada token y aplica los permisos.
 
 | Variable (`apps/web/.env.local`) | Para qué |
 | --- | --- |
-| `APP_URL` | URL pública del frontend (arma la dirección de retorno del login) |
+| `APP_URL` | URL pública del frontend |
 | `API_URL` | URL de la API, vista desde el servidor de Next |
-| `OIDC_ISSUER` | Realm de Keycloak |
-| `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | Cliente `suite-municipal-web`. El secreto del realm de desarrollo no sirve en producción |
+| `RIVAPLUS_RECUPERAR_URL` | Opcional: página de Riva+ para recuperar la contraseña |
 | `SESSION_SECRET` | Clave para cifrar la cookie de sesión (32 caracteres o más, al azar) |
 
 ## Pruebas y controles
@@ -154,9 +150,6 @@ node apps/web/e2e/contabilidad.cjs
 Recorre partidas (búsqueda y filtros), objetos del gasto y sectores, importación de cuentas patrimoniales
 (planilla con error y correcta), alta y baja de cuentas, modo consulta y vista en celular. Borra las
 cuentas `PRUEBA-E2E` al terminar con `docker compose exec db psql`.
-
-Si el realm de Keycloak ya estaba importado antes de esta etapa, falta el usuario `contador.prueba` y
-el rol `contabilidad`: volver a importarlo (ver arriba).
 
 Y el libro diario, mayor y balance de sumas y saldos:
 
@@ -310,11 +303,10 @@ registra un decreto con número 9xxxxx; se abre el certificado con QR y la verif
 oficina de consulta mira sin botones. Al terminar borra todo y deja la configuración como estaba.
 
 `recorrido.cjs` recorre en un navegador real: página pública, protección del área privada, mostrar/ocultar
-contraseña, ingreso de cada usuario de prueba, edición de la configuración (administrador), modo
-lectura (usuario), pantalla "Sin acceso", salida, y la recuperación de contraseña completa leyendo
-el correo en Mailpit (pide el enlace, verifica que la respuesta no revela si el correo existe, cambia
-la contraseña, comprueba que el enlace no se puede reusar). Crea un usuario descartable para la
-recuperación y lo borra al terminar. Solo acepta direcciones `localhost`. Usa Playwright, que no es
+contraseña, DNI mal escrito, datos incorrectos (sin decir cuál falló), enlace de recuperación a Riva+,
+ingreso de los usuarios de prueba, configuración, Configuración → Usuarios (agrega una persona
+ficticia con DNI 98xxxxxx, le quita el acceso, verifica la auditoría y la borra), modo lectura,
+pantalla "Sin acceso" y salida. Necesita `E2E_DB_URL` (rol migrador) o la base en Docker. Solo acepta direcciones `localhost`. Usa Playwright, que no es
 dependencia del proyecto: instalarlo aparte (`npx playwright@1 install chromium` y
 `NODE_PATH` apuntando a esa instalación) o correrlo donde ya esté disponible. Las capturas quedan en
 `apps/web/e2e/resultados/` (no se suben al repositorio).
@@ -331,10 +323,13 @@ Todas llevan el prefijo `MUNICIPAL_`. Ver `apps/api/.env.example`.
 | `MUNICIPAL_DATABASE_MIGRATOR_URL` | Conexión de Alembic (rol `municipal_migrator`) |
 | `MUNICIPAL_CORS_ORIGINS` | Orígenes del frontend permitidos, en formato JSON |
 | `MUNICIPAL_MUNICIPIO_TIMEZONE` | Zona horaria del municipio |
-| `MUNICIPAL_OIDC_ISSUER` | Realm del proveedor de identidad; la API valida que los tokens vengan de ahí |
-| `MUNICIPAL_OIDC_AUDIENCE` | Audiencia que tienen que traer los tokens (`suite-municipal-api`) |
-| `MUNICIPAL_OIDC_CLIENTE_ROLES` | Cliente de Keycloak cuyos roles dan acceso a suite-municipal |
-| `MUNICIPAL_OIDC_JWKS_URL` | Opcional: dirección de las claves públicas, si no es la de Keycloak |
+| `MUNICIPAL_RIVAPLUS_URL` | Endpoint de Riva+ que verifica DNI y contraseña. Vacío: ingreso con Riva+ apagado |
+| `MUNICIPAL_RIVAPLUS_API_KEY` / `_CLAVE_PRIVADA` | Credencial firmada para Riva+ (secretas; se generan con `python -m municipal.modules.identidad.rivaplus generar`) |
+| `MUNICIPAL_RIVAPLUS_ID_CLAVE` | Identificador de la clave de firma (`gestion-1908`) |
+| `MUNICIPAL_USUARIOS_PRUEBA` | `true` habilita los usuarios ficticios 99xxxxxx. Nunca en producción |
+| `MUNICIPAL_ADMINISTRADORES_DNI` | DNI que siempre son administradores, en JSON: `["20123456"]` |
+| `MUNICIPAL_SESION_SECRETO` | Clave de los tokens de sesión de 1908 (32+ caracteres; en servidores, al azar) |
+| `MUNICIPAL_SESION_MINUTOS_TOKEN` / `_HORAS_MAXIMO` | Vida del token (15 min, se renueva solo) y de la sesión (10 h) |
 | `MUNICIPAL_WEB_URL` | URL pública del frontend; arma los enlaces que se mandan por correo |
 | `MUNICIPAL_CORREO_MODO` | `smtp` o `desactivado` (por defecto) |
 | `MUNICIPAL_CORREO_REMITENTE` | Remitente de los correos |

@@ -16,14 +16,9 @@ export const config = {
   get apiUrl() {
     return requerida('API_URL').replace(/\/$/, '');
   },
-  get oidcIssuer() {
-    return requerida('OIDC_ISSUER');
-  },
-  get oidcClientId() {
-    return requerida('OIDC_CLIENT_ID');
-  },
-  get oidcClientSecret() {
-    return requerida('OIDC_CLIENT_SECRET');
+  /** Página de Riva+ para recuperar la contraseña (es la misma para 1908). */
+  get recuperarUrl() {
+    return process.env.RIVAPLUS_RECUPERAR_URL || 'https://rivaplus.rivadavia.gob.ar/recuperar';
   },
   get sessionSecret() {
     const valor = requerida('SESSION_SECRET');

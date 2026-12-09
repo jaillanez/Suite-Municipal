@@ -33,17 +33,30 @@ class Settings(BaseSettings):
     # Municipio. El nombre y la provincia se administran desde Configuración (base de datos).
     municipio_timezone: str = "America/Argentina/San_Juan"
 
-    # Proveedor de identidad (OIDC). La API solo valida tokens; el login lo hace el frontend.
-    oidc_issuer: str = "http://localhost:8080/realms/rivadavia"
-    oidc_audience: str = "suite-municipal-api"
-    # Cliente cuyos roles habilitan el acceso a suite-municipal (resource_access.<cliente>.roles).
-    oidc_cliente_roles: str = "suite-municipal-web"
-    # Si queda vacío se usa <issuer>/protocol/openid-connect/certs (ruta de Keycloak).
-    oidc_jwks_url: str = ""
+    # Ingreso: DNI y contraseña de Riva+ (una sola plataforma de usuarios). 1908 no guarda
+    # contraseñas: se las pregunta a Riva+ por un endpoint firmado (Ed25519, RFC 9421). Los roles
+    # de 1908 se asignan en 1908 (Configuración → Usuarios). Sin URL, el ingreso con Riva+ queda
+    # apagado. La clave y la clave privada solo llegan por variables seguras.
+    rivaplus_url: str = ""
+    rivaplus_id_clave: str = "gestion-1908"
+    rivaplus_api_key: SecretStr = SecretStr("")
+    rivaplus_clave_privada: SecretStr = SecretStr("")  # Ed25519, 32 bytes en Base64
+    rivaplus_timeout_segundos: float = 10.0
+    rivaplus_recuperar_url: str = "https://rivaplus.rivadavia.gob.ar/recuperar"
+    # Usuarios de PRUEBA (DNI 99xxxxxx, tabla identidad.usuario_prueba). Solo desarrollo y el
+    # servidor de pruebas con datos DEMO; nunca en producción.
+    usuarios_prueba: bool = False
+    # DNI que siempre tienen el rol administrador (para el primer ingreso, antes de que exista
+    # alguien que asigne roles desde la aplicación).
+    administradores_dni: list[str] = []
+    # Intentos fallidos admitidos por DNI dentro de la ventana, antes de esperar.
+    ingreso_intentos: int = 5
+    ingreso_ventana_minutos: int = 10
 
-    @property
-    def jwks_url(self) -> str:
-        return self.oidc_jwks_url or f"{self.oidc_issuer}/protocol/openid-connect/certs"
+    # Sesión de 1908: tokens propios firmados con este secreto (32 caracteres o más).
+    sesion_secreto: SecretStr = SecretStr("desarrollo-solo-local-no-usar-en-servidores-0000")
+    sesion_minutos_token: int = 15  # el token se renueva solo; al renovar se releen los roles
+    sesion_horas_maximo: int = 10  # después hay que volver a ingresar
 
     # CORS
     cors_origins: list[str] = ["http://localhost:3000"]
