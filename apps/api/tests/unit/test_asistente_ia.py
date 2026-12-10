@@ -178,3 +178,14 @@ def test_cliente_falla_con_mensaje_claro(
 def test_once_digitos_sueltos_son_partida_no_cuil() -> None:
     assert ocultar_datos("partida 20102010232")[1] == 0
     assert ocultar_datos("CUIT 20102010232")[1] == 1
+
+
+def test_leer_modelo_valida_variables_y_largo() -> None:
+    from municipal.modules.asistente.domain.reglas import LARGO_MODELO, leer_modelo
+
+    assert leer_modelo(" {oficina} solicita: {asunto}.\r\n ") == "{oficina} solicita: {asunto}."
+    assert leer_modelo("") == ""
+    with pytest.raises(AsistenteInvalido, match=r"\{fecha\}"):
+        leer_modelo("Hoy {fecha}")
+    with pytest.raises(AsistenteInvalido):
+        leer_modelo("x" * (LARGO_MODELO + 1))

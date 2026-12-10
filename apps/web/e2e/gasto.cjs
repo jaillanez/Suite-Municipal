@@ -214,7 +214,7 @@ async function main() {
   const pase = async (desde, hacia) => {
     const p = paginas[desde];
     await p.goto(urlExpediente);
-    const d = await abrir(p, 'Dar pase', 'Dar pase a otra oficina');
+    const d = await abrir(p, /^Dar pase/, 'Dar pase a otra oficina');
     await d.getByLabel('Pasar a').selectOption({ label: OF[hacia][1] });
     await d.getByLabel('Providencia').fill('Pasen a sus efectos (PRUEBA-E2E).');
     await confirmar(p, d, 'Dar pase', 'Se dio el pase.');

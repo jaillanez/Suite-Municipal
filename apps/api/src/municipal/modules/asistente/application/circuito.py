@@ -129,7 +129,10 @@ async def resumen(session: AsyncSession, alcance: Alcance, id_expediente: uuid.U
 
     pendiente = det.pase_pendiente
     situacion = Situacion(
-        exp.estado, exp.oficina_actual, pendiente.hacia_oficina if pendiente else None
+        exp.estado,
+        exp.oficina_actual,
+        pendiente.hacia_oficina if pendiente else None,
+        len(det.actuaciones),
     )
     proximo = proximo_paso(situacion, paso, alcance.oficinas, pedido is not None)
 

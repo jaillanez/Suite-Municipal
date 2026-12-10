@@ -265,7 +265,18 @@ oficina».
 - Arriba, la carátula, dónde está y hace cuántos días. Si es una compra, una **barra con las
   etapas** (pedido, cotización, preventiva, Auditoría, dictamen, decreto, recepción, compromiso,
   orden de pago, pago) y **Próximo paso**: qué falta y qué oficina lo hace. Cuando le toca a otra
-  oficina, **Dar pase** viene con la oficina y la providencia sugeridas (se pueden cambiar).
+  oficina, el botón dice a cuál pasarlo (por ejemplo **Dar pase a Contaduría**) y viene con esa
+  oficina elegida (se puede cambiar).
+- **El botón principal dice qué sigue**: en un expediente recién caratulado, **Agregar la nota
+  inicial**; en una compra, el paso concreto (por ejemplo **Hacer la imputación preventiva**, que
+  lleva a la pantalla donde se hace). Si no hay un paso que sugerir, **Agregar actuación**.
+- **Texto sugerido en gris**: al escribir la actuación o la providencia aparece un texto en gris
+  (como el autocompletado de un chat). Con **Tab**, o tocando **Usar el texto sugerido** en el
+  celular, queda escrito y se corrige como cualquier texto. Si se escribe otra cosa, desaparece.
+  No usa IA: sale de **Configuración → Textos sugeridos del expediente**, donde un administrador
+  los modifica. Los de entrada son borradores a revisar con los modelos reales del municipio.
+- **Archivos y fotos**: **Subir archivos** (PDF, JPG o PNG) y **Sacar foto**, que en el celular
+  abre la cámara. Lo elegido aparece en una lista y se puede quitar con la cruz antes de agregar.
 - Si un administrador lo configuró, aparece el aviso «Lleva N días en … sin moverse».
 - **Asistente de IA** (solo si un administrador lo encendió): en el panel **Asistente**,
   **Resumir el expediente** da en pocas líneas qué se pide, en qué está, qué falta y lo que

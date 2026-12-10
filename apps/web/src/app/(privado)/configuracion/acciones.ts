@@ -83,3 +83,18 @@ export async function guardarAsistente(_anterior: EstadoDocumento | null, datos:
     return { ok: false, mensaje };
   }
 }
+
+export async function guardarModeloTexto(_anterior: EstadoDocumento | null, datos: FormData): Promise<EstadoDocumento> {
+  const clave = String(datos.get('clave') ?? '');
+  if (!/^[a-z_]{1,30}$/.test(clave)) return { ok: false, mensaje: 'El modelo no existe.' };
+  const texto = String(datos.get('texto') ?? '');
+  try {
+    await llamarApi(`/api/v1/asistente/modelos/${clave}`, { method: 'PUT', body: JSON.stringify({ texto }) });
+    revalidatePath('/configuracion');
+    revalidatePath('/expedientes', 'layout');
+    return { ok: true, mensaje: 'Se guardó el modelo.' };
+  } catch (error) {
+    const mensaje = error instanceof ErrorApi ? error.message : 'No pudimos guardar el modelo.';
+    return { ok: false, mensaje };
+  }
+}

@@ -37,9 +37,14 @@ from municipal.modules.asistente.domain.reglas import (
     leer_dias,
     leer_dolares,
     leer_instruccion,
+    leer_modelo,
     resultado_de,
 )
-from municipal.modules.asistente.infrastructure.models import ConfiguracionModel, SugerenciaModel
+from municipal.modules.asistente.infrastructure.models import (
+    ConfiguracionModel,
+    ModeloTextoModel,
+    SugerenciaModel,
+)
 from municipal.modules.asistente.infrastructure.proveedor_ia import (
     ProveedorFallo,
     ProveedorIA,
@@ -212,6 +217,40 @@ async def actualizar_configuracion(
     )
     await session.commit()
     return cfg
+
+
+# --- Modelos de texto ----------------------------------------------------------------------------
+
+
+async def modelos(session: AsyncSession, alcance: Alcance) -> list[ModeloTextoModel]:
+    """Los ven quienes participan en expedientes (los usan al escribir) y los administradores."""
+    if not (alcance.participa or alcance.actor.puede(Permiso.CONFIGURAR)):
+        raise SinPermisoExpediente("No participás en expedientes.")
+    filas = await session.execute(select(ModeloTextoModel).order_by(ModeloTextoModel.clave))
+    return list(filas.scalars().all())
+
+
+async def actualizar_modelo(
+    session: AsyncSession, alcance: Alcance, clave: str, texto: str
+) -> ModeloTextoModel:
+    if not alcance.actor.puede(Permiso.CONFIGURAR):
+        raise SinPermisoExpediente("Solo un administrador cambia los modelos de texto.")
+    fila = await session.get(ModeloTextoModel, clave)
+    if fila is None:
+        raise LookupError("El modelo no existe.")
+    fila.texto = leer_modelo(texto)
+    fila.actualizado_en = ahora_utc()
+    fila.actualizado_por = (alcance.actor.nombre or alcance.actor.id)[:120]
+    _evento(
+        session,
+        alcance,
+        "asistente.modelo_texto",
+        "modelo_texto",
+        clave,
+        {"caracteres": len(fila.texto)},
+    )
+    await session.commit()
+    return fila
 
 
 # --- Pedido de una sugerencia -------------------------------------------------------------------

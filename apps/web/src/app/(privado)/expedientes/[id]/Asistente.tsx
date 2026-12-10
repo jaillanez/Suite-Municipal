@@ -80,6 +80,7 @@ export function RedactarConIA({
       if (t) {
         setAnterior(t.value);
         t.value = r.sugerencia.texto;
+        t.dispatchEvent(new Event('input', { bubbles: true }));
         t.focus();
       }
       setSugerencia(r.sugerencia);
@@ -88,7 +89,10 @@ export function RedactarConIA({
 
   function deshacer() {
     const t = textarea();
-    if (t && anterior !== null) t.value = anterior;
+    if (t && anterior !== null) {
+      t.value = anterior;
+      t.dispatchEvent(new Event('input', { bubbles: true }));
+    }
     if (sugerencia) void registrarResultado(sugerencia.id, null);
     setSugerencia(null);
     setAnterior(null);

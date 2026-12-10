@@ -59,3 +59,16 @@ class SugerenciaModel(Base):
     texto_final: Mapped[str | None] = mapped_column(Text)
     resuelta_en: Mapped[datetime | None] = mapped_column(TS)
     creada_en: Mapped[datetime] = mapped_column(TS)
+
+
+class ModeloTextoModel(Base):
+    """Texto sugerido para una actuación o un pase (ver migración 0028)."""
+
+    __tablename__ = "modelo_texto"
+    __table_args__ = {"schema": ESQUEMA}
+
+    clave: Mapped[str] = mapped_column(String(30), primary_key=True)
+    titulo: Mapped[str] = mapped_column(String(120))
+    texto: Mapped[str] = mapped_column(Text)
+    actualizado_en: Mapped[datetime] = mapped_column(TS)
+    actualizado_por: Mapped[str] = mapped_column(String(120))

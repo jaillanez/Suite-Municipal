@@ -3,7 +3,15 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { ErrorApi, llamarApi } from '@/lib/api';
-import { haceDias, providenciaSugerida, type CircuitoApi, type DisponibilidadApi } from '@/lib/asistente';
+import {
+  haceDias,
+  motivoDelPase,
+  providenciaSugerida,
+  rellenarModelo,
+  type CircuitoApi,
+  type DisponibilidadApi,
+  type ModeloTextoApi,
+} from '@/lib/asistente';
 import { fechaCalendario, fechaHora } from '@/lib/fechas';
 import { pesos } from '@/lib/presupuesto';
 import {
@@ -63,9 +71,13 @@ export default async function Expediente({
   const of = (codigo: string) => nombreOficina(acceso.oficinas, codigo);
   const pasePorActuacion = new Map<string, PaseApi>(detalle.pases.map((x) => [x.actuacion_id, x]));
   // Circuito y próximo paso. Si falla la consulta, la pantalla sigue con lo del expediente.
-  const [circuito, disponibilidad] = await Promise.all([
+  const [circuito, disponibilidad, listaModelos] = await Promise.all([
     llamarApi<CircuitoApi>(`/api/v1/asistente/expedientes/${e.id}/circuito`).catch(() => null),
     llamarApi<DisponibilidadApi>('/api/v1/asistente/disponibilidad').catch(() => null),
+    // Textos sugeridos en gris. Si no se pueden leer, el pase usa el texto de siempre.
+    detalle.acciones.actuar
+      ? llamarApi<ModeloTextoApi[]>('/api/v1/asistente/modelos').catch(() => [] as ModeloTextoApi[])
+      : Promise.resolve([] as ModeloTextoApi[]),
   ]);
   // Asistente de IA: solo si está encendido, configurado y habilitado para la oficina de la persona.
   const ia = disponibilidad?.disponible === true && e.estado !== 'archivado';
@@ -75,6 +87,26 @@ export default async function Expediente({
     proximo?.te_toca && proximo.pase_sugerido
       ? { oficina: proximo.pase_sugerido, texto: providenciaSugerida(of(proximo.pase_sugerido), proximo.texto) }
       : null;
+  // Qué actuación sigue (el botón lo dice) y su texto sugerido.
+  const textoActuacion =
+    proximo?.te_toca && proximo.destino === 'expediente' && proximo.accion.startsWith('Agregar')
+      ? proximo.accion
+      : undefined;
+  const modelo = (clave: string) => listaModelos.find((m) => m.clave === clave)?.texto;
+  const valores = {
+    asunto: e.asunto,
+    expediente: e.identificacion,
+    oficina: of(e.oficina_actual),
+    motivo: motivoDelPase(proximo?.pase_sugerido ? proximo.texto : null),
+  };
+  const modelos = {
+    actuacion: rellenarModelo(
+      (textoActuacion === 'Agregar la nota inicial' ? modelo('nota_inicial') : modelo('actuacion')) ?? '',
+      valores,
+    ),
+    pase: modelo('pase') ?? 'Pasen las presentes actuaciones a {oficina_destino}{motivo}.',
+    valores,
+  };
   const limites = {
     maxArchivos: acceso.max_adjuntos,
     maxMb: acceso.archivo_max_mb,
@@ -247,7 +279,7 @@ export default async function Expediente({
                   href={`/compras/pedidos/${compra.pedido_id}`}
                   className="rounded-md bg-marca-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-marca-700"
                 >
-                  Ir al pedido para hacerlo
+                  {proximo.accion || 'Ir al pedido para hacerlo'}
                 </Link>
               )}
               {sinAcciones && (
@@ -279,6 +311,8 @@ export default async function Expediente({
                 limites={limites}
                 paseSugerido={paseSugerido}
                 ia={ia}
+                textoActuacion={textoActuacion}
+                modelos={modelos}
                 destacar={
                   paseSugerido ? 'pase' : proximo?.te_toca && proximo.destino === 'pedido' && compra ? null : 'actuacion'
                 }

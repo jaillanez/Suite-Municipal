@@ -1,6 +1,11 @@
 'use client';
 
+import { useState } from 'react';
+
 import { Dictado } from '@/components/Dictado';
+import { CampoConSugerencia } from '@/components/CampoConSugerencia';
+import { SelectorArchivos } from '@/components/SelectorArchivos';
+import { rellenarModelo, type ValoresModelo } from '@/lib/asistente';
 import { CLASE_CAMPO } from '@/components/Modal';
 import type { DetalleExpedienteApi, OficinaApi } from '@/lib/expedientes';
 
@@ -20,11 +25,17 @@ interface Props {
   destacar?: 'actuacion' | 'pase' | null;
   /** Si el asistente de IA está disponible para esta persona (ofrece redactar el texto). */
   ia?: boolean;
+  /** Nombre concreto de la actuación que sigue según el circuito (por ejemplo, «Agregar la nota
+   * inicial»). Sin dato, «Agregar actuación». */
+  textoActuacion?: string;
+  /** Textos sugeridos en gris (modelos de Configuración): el de la actuación ya completo; el del
+   * pase, con sus datos, porque la oficina de destino la elige la persona. */
+  modelos?: { actuacion: string; pase: string; valores: ValoresModelo };
 }
 
 /** Botones del expediente. Solo se muestran los que la API dice que corresponden; la API vuelve a
  * controlar cada acción. */
-export function AccionesExpediente({ detalle, oficinas, limites, parte = 'principal', paseSugerido, destacar = 'actuacion', ia = false }: Props) {
+export function AccionesExpediente({ detalle, oficinas, limites, parte = 'principal', paseSugerido, destacar = 'actuacion', ia = false, textoActuacion, modelos }: Props) {
   const { expediente: e, acciones, pase_pendiente: pase } = detalle;
   const ocultos = { id: e.id };
   const destinos = oficinas.filter((o) => o.activa && o.codigo !== e.oficina_actual);
@@ -34,6 +45,7 @@ export function AccionesExpediente({ detalle, oficinas, limites, parte = 'princi
     ? acciones.actuar || acciones.recibir
     : acciones.actuar || acciones.anular_pase || acciones.desarchivar;
   if (!hay) return null;
+  const nombreDe = (codigo: string) => oficinas.find((o) => o.codigo === codigo)?.nombre ?? codigo;
   const sugerida = paseSugerido && destinos.some((o) => o.codigo === paseSugerido.oficina) ? paseSugerido : null;
 
   return (
@@ -54,8 +66,8 @@ export function AccionesExpediente({ detalle, oficinas, limites, parte = 'princi
           <Accion
             accion={agregarActuacion}
             ocultos={ocultos}
-            texto="Agregar actuación"
-            titulo="Agregar actuación"
+            texto={textoActuacion ?? 'Agregar actuación'}
+            titulo={textoActuacion ?? 'Agregar actuación'}
             descripcion={`Una nota, informe, dictamen o documento. Empieza en la foja ${proximo}.`}
             textoConfirmar="Agregar"
             variante={destacar === 'actuacion' ? 'principal' : 'secundario'}
@@ -63,7 +75,15 @@ export function AccionesExpediente({ detalle, oficinas, limites, parte = 'princi
             <label htmlFor="a-texto" className="mt-4 block text-sm font-medium">
               Texto
             </label>
-            <textarea id="a-texto" name="texto" required minLength={3} maxLength={4000} rows={6} className={CLASE_CAMPO} />
+            <CampoConSugerencia
+              id="a-texto"
+              name="texto"
+              required
+              minLength={3}
+              maxLength={4000}
+              rows={6}
+              sugerencia={modelos?.actuacion ?? ''}
+            />
             <Dictado campo="a-texto" etiqueta="el texto" />
             {ia && <RedactarConIA expediente={e.id} tipo="actuacion" campo="a-texto" />}
             <label htmlFor="a-fojas" className="mt-4 block text-sm font-medium">
@@ -78,68 +98,29 @@ export function AccionesExpediente({ detalle, oficinas, limites, parte = 'princi
               defaultValue="1"
               className={`${CLASE_CAMPO} max-w-32`}
             />
-            <label htmlFor="a-archivos" className="mt-4 block text-sm font-medium">
-              Archivos <span className="font-normal text-suave">(opcional)</span>
-            </label>
-            <input
-              id="a-archivos"
-              name="archivos"
-              type="file"
-              multiple
-              accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
-              aria-describedby="a-archivos-ayuda"
-              className="mt-1 block w-full text-sm"
-            />
-            <p id="a-archivos-ayuda" className="mt-1 text-xs text-suave">
-              {limites.tipos.join(', ')}. Hasta {limites.maxArchivos} archivos de {limites.maxMb} MB cada uno y{' '}
-              {limites.totalMb} MB entre todos. Una vez agregada, la actuación no se puede modificar.
+            <p className="mt-4 block text-sm font-medium">
+              Archivos o fotos <span className="font-normal text-suave">(opcional)</span>
             </p>
+            <SelectorArchivos
+              id="a-archivos"
+              nombre="archivos"
+              aceptar=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+              ayuda={`${limites.tipos.join(', ')}. Hasta ${limites.maxArchivos} archivos de ${limites.maxMb} MB cada uno y ${limites.totalMb} MB entre todos. Una vez agregada, la actuación no se puede modificar.`}
+            />
           </Accion>
           <Accion
             accion={darPase}
             ocultos={ocultos}
-            texto="Dar pase"
+            texto={sugerida ? `Dar pase a ${nombreDe(sugerida.oficina)}` : 'Dar pase'}
             titulo="Dar pase a otra oficina"
             descripcion={`La providencia de pase empieza en la foja ${proximo}. El expediente queda en pase hasta que la oficina de destino lo reciba.`}
             textoConfirmar="Dar pase"
             variante={destacar === 'pase' ? 'principal' : 'secundario'}
           >
-            <label htmlFor="p-destino" className="mt-4 block text-sm font-medium">
-              Pasar a
-            </label>
-            <select
-              id="p-destino"
-              name="hacia_oficina"
-              required
-              defaultValue={sugerida?.oficina ?? ''}
-              className={CLASE_CAMPO}
-            >
-              <option value="" disabled>
-                Elegí una oficina
-              </option>
-              {destinos.map((o) => (
-                <option key={o.codigo} value={o.codigo}>
-                  {o.nombre}
-                </option>
-              ))}
-            </select>
-            <label htmlFor="p-texto" className="mt-4 block text-sm font-medium">
-              Providencia
-            </label>
-            <textarea
-              id="p-texto"
-              name="texto"
-              required
-              minLength={5}
-              maxLength={4000}
-              rows={4}
-              defaultValue={sugerida?.texto ?? ''}
-              placeholder="Por ejemplo: Pasen las presentes actuaciones a Contaduría para su imputación."
-              className={CLASE_CAMPO}
-            />
+            <DestinoYProvidencia destinos={destinos} sugerida={sugerida?.oficina ?? null} modelos={modelos} />
             {sugerida && (
               <p className="mt-1 text-xs text-suave">
-                Oficina y texto sugeridos según el circuito. Revisalos y cambialos si hace falta.
+                La oficina sugerida sale del circuito de la compra. Revisala y cambiala si hace falta.
               </p>
             )}
             <Dictado campo="p-texto" etiqueta="la providencia" />
@@ -200,5 +181,65 @@ export function AccionesExpediente({ detalle, oficinas, limites, parte = 'princi
         />
       )}
     </div>
+  );
+}
+
+/** Oficina de destino y providencia del pase. El texto sugerido en gris se arma con la oficina
+ * elegida; el motivo del circuito solo va si es la oficina que sugiere el circuito. */
+function DestinoYProvidencia({
+  destinos,
+  sugerida,
+  modelos,
+}: {
+  destinos: OficinaApi[];
+  sugerida: string | null;
+  modelos?: Props['modelos'];
+}) {
+  const [destino, setDestino] = useState(sugerida ?? '');
+  const nombre = destinos.find((o) => o.codigo === destino)?.nombre ?? '';
+  const texto =
+    modelos && destino
+      ? rellenarModelo(modelos.pase, {
+          ...modelos.valores,
+          oficina_destino: nombre,
+          motivo: destino === sugerida ? modelos.valores.motivo : '',
+        })
+      : '';
+  return (
+    <>
+      <label htmlFor="p-destino" className="mt-4 block text-sm font-medium">
+        Pasar a
+      </label>
+      <select
+        id="p-destino"
+        name="hacia_oficina"
+        required
+        value={destino}
+        onChange={(ev) => setDestino(ev.target.value)}
+        className={CLASE_CAMPO}
+      >
+        <option value="" disabled>
+          Elegí una oficina
+        </option>
+        {destinos.map((o) => (
+          <option key={o.codigo} value={o.codigo}>
+            {o.nombre}
+          </option>
+        ))}
+      </select>
+      <label htmlFor="p-texto" className="mt-4 block text-sm font-medium">
+        Providencia
+      </label>
+      <CampoConSugerencia
+        id="p-texto"
+        name="texto"
+        required
+        minLength={5}
+        maxLength={4000}
+        rows={4}
+        sugerencia={texto}
+        placeholder="Por ejemplo: Pasen las presentes actuaciones a Contaduría para su imputación."
+      />
+    </>
   );
 }
