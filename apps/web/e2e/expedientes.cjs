@@ -185,6 +185,9 @@ async function main() {
     const urlExpediente = mesa.url().split('?')[0];
     ok(`registra la carátula ${IDENT} con 2 fojas en papel; queda en Compras`);
     assert.equal(await mesa.getByRole('button', { name: 'Agregar actuación' }).count(), 0, 'Mesa no actúa por Compras');
+    // En vez de quedar sin salida, la pantalla explica por qué no hay botones y dónde sumar integrantes.
+    await mesa.getByRole('note').filter({ hasText: `Solo los integrantes de ${COMPRAS} pueden agregar actuaciones` }).waitFor();
+    await mesa.getByRole('link', { name: `Sumar integrantes a ${COMPRAS} en Oficinas e integrantes` }).waitFor();
 
     // --- Visibilidad: otra oficina no lo ve; el administrador sí, sin actuar ---
     const conta = await nueva();

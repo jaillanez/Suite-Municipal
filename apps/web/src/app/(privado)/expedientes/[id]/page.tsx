@@ -139,6 +139,9 @@ export default async function Expediente({
                   );
                 };
   const hayMasAcciones = detalle.acciones.actuar || detalle.acciones.anular_pase || detalle.acciones.desarchivar;
+  // Sin botones: se explica por qué y qué hacer, en vez de dejar la pantalla sin salida.
+  const sinAcciones = e.estado !== 'archivado' && !detalle.acciones.actuar && !detalle.acciones.recibir;
+  const oficinaQueActua = pendiente ? pendiente.hacia_oficina : e.oficina_actual;
 
   return (
     <div className="space-y-6">
@@ -246,6 +249,29 @@ export default async function Expediente({
                 >
                   Ir al pedido para hacerlo
                 </Link>
+              )}
+              {sinAcciones && (
+                <div role="note" className="w-full rounded-md border border-borde bg-fondo px-3 py-2 text-sm">
+                  <p>
+                    {pendiente ? (
+                      <>
+                        El expediente va en pase a <strong>{of(oficinaQueActua)}</strong>. Cuando esa oficina lo reciba,
+                        sus integrantes pueden agregar actuaciones, adjuntar archivos y darle pase.
+                      </>
+                    ) : (
+                      <>
+                        Solo los integrantes de <strong>{of(oficinaQueActua)}</strong> pueden agregar actuaciones,
+                        adjuntar archivos y darle pase. Vos no figurás como integrante de esa oficina, por eso no ves
+                        esos botones.
+                      </>
+                    )}
+                  </p>
+                  {acceso.gestiona && (
+                    <Link href="/expedientes/oficinas" className="mt-2 inline-block text-marca-700 underline">
+                      Sumar integrantes a {of(oficinaQueActua)} en Oficinas e integrantes
+                    </Link>
+                  )}
+                </div>
               )}
               <AccionesExpediente
                 detalle={detalle}

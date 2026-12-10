@@ -226,6 +226,10 @@ oficina».
   **El número lo da el sistema** al registrar: es correlativo en el año y vuelve a empezar en 1 cada 1 de enero (por
   ejemplo, 1-D-2027, 2-D-2027…). La fecha es la de hoy. Aunque varias personas registren al mismo
   tiempo, nunca se repite un número ni se saltea uno. El expediente queda en la oficina iniciadora.
+  Registrar la carátula **no** habilita a Mesa de Entradas a actuar: la primera actuación (por
+  ejemplo, la nota del pedido) y el primer pase los hacen los integrantes de la oficina iniciadora.
+  Si quien abre el expediente no integra esa oficina, la pantalla lo avisa y ofrece el enlace para
+  sumar integrantes.
 - **Expediente anterior que ya tiene número**: para cargar uno que viene en trámite del sistema de
   escritorio, se marca **Es un expediente anterior que ya tiene número** y se escriben su número,
   letra, año, fecha y las **Fojas que ya tiene en papel**. El número automático nunca repite uno
