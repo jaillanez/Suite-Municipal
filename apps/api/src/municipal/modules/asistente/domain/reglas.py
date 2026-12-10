@@ -5,6 +5,7 @@ Este módulo no importa SQLAlchemy ni FastAPI.
 
 from __future__ import annotations
 
+import re
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from enum import StrEnum
 
@@ -96,3 +97,27 @@ def leer_dias(valor: int | None) -> int | None:
     if not 1 <= valor <= 365:
         raise AsistenteInvalido("Los días para avisar van de 1 a 365, o vacío para no avisar.")
     return valor
+
+
+# --- Modelos de texto (sugerencia en gris del expediente) ---------------------------------------
+
+LARGO_MODELO = 4000
+# Variables que la pantalla completa con los datos del expediente. {motivo} se reemplaza por
+# « para …» (lo que falta según el circuito) o por nada.
+VARIABLES_MODELO: tuple[str, ...] = ("asunto", "expediente", "oficina", "oficina_destino", "motivo")
+_VARIABLE = re.compile(r"\{([^{}]*)\}")
+
+
+def leer_modelo(texto: str) -> str:
+    """Valida el texto de un modelo: largo y solo variables conocidas."""
+    limpio = texto.replace("\r\n", "\n").strip()
+    if len(limpio) > LARGO_MODELO:
+        raise AsistenteInvalido(f"El modelo puede tener hasta {LARGO_MODELO} caracteres.")
+    desconocidas = sorted({v for v in _VARIABLE.findall(limpio) if v not in VARIABLES_MODELO})
+    if desconocidas:
+        permitidas = ", ".join(f"{{{v}}}" for v in VARIABLES_MODELO)
+        raise AsistenteInvalido(
+            f"No se reconoce {', '.join(f'{{{v}}}' for v in desconocidas)}. "
+            f"Se pueden usar: {permitidas}."
+        )
+    return limpio

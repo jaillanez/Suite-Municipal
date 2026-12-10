@@ -254,7 +254,7 @@ async function main() {
 
     await secre.goto(urlExpediente);
     await secre.getByText(`Pedido n.º ${numeroPedido}/${ANIO}. Se solicita:`).waitFor();
-    d = await abrir(secre, 'Dar pase', 'Dar pase a otra oficina');
+    d = await abrir(secre, /^Dar pase/, 'Dar pase a otra oficina');
     await d.getByLabel('Pasar a').selectOption({ label: COMPRAS });
     await d.getByLabel('Providencia').fill('Pasen a Compras para cotizar (PRUEBA-E2E).');
     await confirmar(secre, d, 'Dar pase', 'Se dio el pase.');

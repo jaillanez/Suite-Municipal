@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { dolares, haceDias, porcentajeUsadas, providenciaSugerida } from "./asistente";
+import { dolares, haceDias, motivoDelPase, porcentajeUsadas, providenciaSugerida, rellenarModelo } from "./asistente";
 
 describe("asistente", () => {
   it("cuenta los días en la oficina", () => {
@@ -42,5 +42,22 @@ describe('dolares y porcentajeUsadas', () => {
     const base = { gastado_usd: '0', pedidos: 0, aceptadas: 0, editadas: 0, descartadas: 0, sin_usar: 0 };
     expect(porcentajeUsadas(base)).toBeNull();
     expect(porcentajeUsadas({ ...base, aceptadas: 1, editadas: 2, descartadas: 1, sin_usar: 5 })).toBe(75);
+  });
+});
+
+describe("modelos de texto", () => {
+  it("completa las variables y saca el punto final del asunto", () => {
+    expect(
+      rellenarModelo("{oficina} solicita: {asunto}.", { oficina: "Educación", asunto: "útiles escolares." }),
+    ).toBe("Educación solicita: útiles escolares.");
+    expect(rellenarModelo("Pasen a {oficina_destino}{motivo}.", { oficina_destino: "Contaduría" })).toBe(
+      "Pasen a Contaduría.",
+    );
+    expect(rellenarModelo("", {})).toBe("");
+  });
+
+  it("arma el motivo del pase desde lo que falta", () => {
+    expect(motivoDelPase("Falta la imputación preventiva: hay que darle pase")).toBe(" para la imputación preventiva");
+    expect(motivoDelPase(null)).toBe("");
   });
 });

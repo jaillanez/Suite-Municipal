@@ -205,7 +205,7 @@ async function main() {
     await admin.getByRole('button', { name: 'Buscar' }).click();
     await admin.getByRole('link', { name: new RegExp(`Expediente ${IDENT}`) }).click();
     await admin.getByRole('heading', { name: `Expediente ${IDENT}` }).waitFor();
-    for (const boton of ['Agregar actuación', 'Dar pase', 'Archivar', 'Recibir expediente']) {
+    for (const boton of ['Agregar actuación', 'Agregar la nota inicial', 'Dar pase', 'Archivar', 'Recibir expediente']) {
       assert.equal(await admin.getByRole('button', { name: boton }).count(), 0, `el administrador no ve «${boton}»`);
     }
     ok('Contaduría no lo ve todavía; el administrador lo consulta sin poder actuar');
@@ -219,12 +219,27 @@ async function main() {
     );
     await abrirDesdeBandeja(compras, /En mi oficina/);
     assert.equal(await compras.getByRole('link', { name: 'Oficinas e integrantes' }).count(), 0, 'Compras no administra oficinas');
-    await compras.getByRole('button', { name: 'Agregar actuación' }).click();
-    d = compras.getByRole('dialog', { name: 'Agregar actuación' });
+    // Recién caratulado: el botón dice qué actuación sigue y el texto sugerido aparece en gris.
+    await compras.getByRole('button', { name: 'Agregar la nota inicial' }).click();
+    d = compras.getByRole('dialog', { name: 'Agregar la nota inicial' });
     await d.getByText('Empieza en la foja 3.').waitFor();
-    await d.getByLabel('Texto').fill('Nota de pedido de insumos de prueba (PRUEBA-E2E).');
+    const texto = d.getByLabel('Texto');
+    await d.getByText('Texto sugerido en gris').waitFor();
+    assert.equal(await texto.inputValue(), '', 'la sugerencia no se escribe sola');
+    await texto.focus();
+    await compras.keyboard.press('Tab');
+    assert.match(await texto.inputValue(), new RegExp(`^${COMPRAS} solicita: Compra de insumos de prueba`));
+    assert.equal(await d.getByText('Texto sugerido en gris').count(), 0, 'usada la sugerencia, ya no se muestra');
+    await texto.fill('Nota de pedido de insumos de prueba (PRUEBA-E2E).');
     await d.getByLabel('Fojas que ocupa').fill('3');
-    await d.getByLabel('Archivos').setInputFiles({ name: 'pedido-prueba.pdf', mimeType: 'application/pdf', buffer: PDF });
+    // Archivos y fotos: botones visibles; la foto abre la cámara en el celular.
+    assert.equal(await d.locator('input[type=file][capture=environment]').count(), 1, 'hay botón de cámara');
+    const [elegir] = await Promise.all([
+      compras.waitForEvent('filechooser'),
+      d.getByRole('button', { name: 'Subir archivos' }).click(),
+    ]);
+    await elegir.setFiles({ name: 'pedido-prueba.pdf', mimeType: 'application/pdf', buffer: PDF });
+    await d.getByRole('list', { name: 'Archivos elegidos' }).getByText('pedido-prueba.pdf').waitFor();
     await confirmar(compras, d, 'Agregar', 'Se agregó la actuación al expediente.');
     await compras.getByText('fs. 3 a 5').waitFor();
     ok('Compras agrega el pedido: ocupa fs. 3 a 5 (sigue después de las 2 en papel)');

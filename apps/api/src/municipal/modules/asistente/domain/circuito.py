@@ -69,46 +69,90 @@ class EstadoCompra:
 
 @dataclass(frozen=True, slots=True)
 class Paso:
-    """Qué falta. `oficina` es la que tiene que hacerlo; None si ya no falta nada."""
+    """Qué falta. `oficina` es la que tiene que hacerlo; None si ya no falta nada. `accion` es el
+    mismo paso dicho como orden, para el botón principal (por ejemplo, «Hacer la imputación
+    preventiva»)."""
 
     etapa: str | None
     texto: str
     oficina: str | None
+    accion: str = ""
 
 
 def paso_de_compra(e: EstadoCompra, o: Oficinas) -> Paso:
     if e.pedido == "borrador":
-        return Paso("pedido", "Falta confirmar el pedido", e.oficina_solicitante)
+        return Paso(
+            "pedido", "Falta confirmar el pedido", e.oficina_solicitante, "Confirmar el pedido"
+        )
     if e.pedido == "confirmado":
-        return Paso("cotizacion", "Faltan los presupuestos y el cuadro comparativo", o.compras)
+        return Paso(
+            "cotizacion",
+            "Faltan los presupuestos y el cuadro comparativo",
+            o.compras,
+            "Cargar presupuestos y cuadro comparativo",
+        )
     gasto = {
-        "preventiva": Paso("preventiva", "Falta la imputación preventiva", o.contaduria),
-        "factibilidad": Paso("preventiva", "Falta la factibilidad financiera", o.hacienda),
-        "intervencion": Paso("auditoria", "Falta la intervención preventiva", o.auditoria),
-        "dictamen": Paso("dictamen", "Falta el dictamen", o.legal),
-        "decreto": Paso("decreto", "Falta registrar el decreto", o.intendencia),
+        "preventiva": Paso(
+            "preventiva",
+            "Falta la imputación preventiva",
+            o.contaduria,
+            "Hacer la imputación preventiva",
+        ),
+        "factibilidad": Paso(
+            "preventiva",
+            "Falta la factibilidad financiera",
+            o.hacienda,
+            "Dar la factibilidad financiera",
+        ),
+        "intervencion": Paso(
+            "auditoria",
+            "Falta la intervención preventiva",
+            o.auditoria,
+            "Hacer la intervención preventiva",
+        ),
+        "dictamen": Paso("dictamen", "Falta el dictamen", o.legal, "Hacer el dictamen"),
+        "decreto": Paso(
+            "decreto", "Falta registrar el decreto", o.intendencia, "Registrar el decreto"
+        ),
     }
     if e.gasto in gasto:
         return gasto[e.gasto]
     ejecucion = {
-        "recepcion": Paso("recepcion", "Falta el remito conformado", o.suministro),
-        "facturas": Paso("recepcion", "Faltan las facturas", o.compras),
-        "compromiso": Paso("compromiso", "Falta el compromiso de gastos", o.contaduria),
+        "recepcion": Paso(
+            "recepcion", "Falta el remito conformado", o.suministro, "Conformar el remito"
+        ),
+        "facturas": Paso("recepcion", "Faltan las facturas", o.compras, "Cargar las facturas"),
+        "compromiso": Paso(
+            "compromiso",
+            "Falta el compromiso de gastos",
+            o.contaduria,
+            "Hacer el compromiso de gastos",
+        ),
     }
     if e.ejecucion in ejecucion:
         return ejecucion[e.ejecucion]
     tesoreria = {
-        "orden": Paso("orden", "Falta la orden de pago", o.contaduria),
-        "intervencion": Paso("orden", "Falta la intervención concomitante", o.auditoria),
-        "pago": Paso("pago", "Falta pagar", o.tesoreria),
-        "recibos": Paso("pago", "Faltan los recibos de los proveedores", o.tesoreria),
+        "orden": Paso("orden", "Falta la orden de pago", o.contaduria, "Hacer la orden de pago"),
+        "intervencion": Paso(
+            "orden",
+            "Falta la intervención concomitante",
+            o.auditoria,
+            "Hacer la intervención concomitante",
+        ),
+        "pago": Paso("pago", "Falta pagar", o.tesoreria, "Pagar"),
+        "recibos": Paso(
+            "pago",
+            "Faltan los recibos de los proveedores",
+            o.tesoreria,
+            "Cargar los recibos",
+        ),
     }
     if e.tesoreria in tesoreria:
         return tesoreria[e.tesoreria]
     if e.tesoreria == "pagada":
-        return Paso(None, "Pagado: el expediente está listo para archivar", None)
+        return Paso(None, "Pagado: el expediente está listo para archivar", None, "Archivar")
     # Autorizado y comprometido sin estado de Tesorería todavía: falta la orden de pago.
-    return Paso("orden", "Falta la orden de pago", o.contaduria)
+    return Paso("orden", "Falta la orden de pago", o.contaduria, "Hacer la orden de pago")
 
 
 def etapas(actual: str | None) -> list[tuple[str, str, EstadoEtapa]]:
@@ -135,6 +179,7 @@ class Situacion:
     estado: str  # en_oficina | en_pase | archivado
     oficina_actual: str
     pase_destino: str | None
+    actuaciones: int = 0  # cuántas tiene (sin contar la carátula)
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,6 +189,10 @@ class ProximoPaso:
     destino: Destino | None
     te_toca: bool  # el usuario está en la oficina que tiene que hacerlo y el expediente está ahí
     pase_sugerido: str | None  # a qué oficina conviene darle pase para que siga
+    # Texto del botón principal: el paso dicho como orden («Agregar la nota inicial», «Hacer la
+    # imputación preventiva»). Vacío = no hay una acción concreta que sugerir. El pase sugerido lo
+    # arma la pantalla con el nombre de la oficina.
+    accion: str = ""
 
 
 def proximo_paso(
@@ -164,9 +213,20 @@ def proximo_paso(
             Destino.EXPEDIENTE,
             s.pase_destino in mias,
             None,
+            "Recibir expediente",
         )
     tiene = s.oficina_actual in mias
     if paso is None:
+        if not es_compra and s.actuaciones == 0:
+            # Recién caratulado: lo primero es la nota de la oficina que lo inicia.
+            return ProximoPaso(
+                "Falta la nota inicial de la oficina que lo inicia (por ejemplo, el pedido)",
+                s.oficina_actual,
+                Destino.EXPEDIENTE,
+                tiene,
+                None,
+                "Agregar la nota inicial",
+            )
         texto = (
             "Agregar una actuación, dar pase o archivar"
             if not es_compra
@@ -174,7 +234,9 @@ def proximo_paso(
         )
         return ProximoPaso(texto, s.oficina_actual, Destino.EXPEDIENTE, tiene, None)
     if paso.oficina is None:  # pagado
-        return ProximoPaso(paso.texto, s.oficina_actual, Destino.EXPEDIENTE, tiene, None)
+        return ProximoPaso(
+            paso.texto, s.oficina_actual, Destino.EXPEDIENTE, tiene, None, paso.accion
+        )
     if paso.oficina != s.oficina_actual:
         return ProximoPaso(
             f"{paso.texto}: hay que darle pase",
@@ -183,4 +245,4 @@ def proximo_paso(
             tiene,
             paso.oficina,
         )
-    return ProximoPaso(paso.texto, paso.oficina, Destino.PEDIDO, tiene, None)
+    return ProximoPaso(paso.texto, paso.oficina, Destino.PEDIDO, tiene, None, paso.accion)

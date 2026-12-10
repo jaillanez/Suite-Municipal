@@ -23,6 +23,9 @@ export interface ProximoPasoApi {
   destino: "pedido" | "expediente" | null;
   te_toca: boolean;
   pase_sugerido: string | null;
+  /** El paso dicho como orden, para el botón principal («Hacer la imputación preventiva»). Vacío =
+   * no hay una acción concreta que sugerir. */
+  accion: string;
 }
 
 export interface CircuitoApi {
@@ -100,4 +103,36 @@ export function providenciaSugerida(oficina: string, falta: string): string {
     .replace(/^Falta(n)? /, "")
     .trim();
   return `Pasen las presentes actuaciones a ${oficina}${motivo ? ` para ${motivo}` : ""}.`;
+}
+
+/** Modelo de texto que se sugiere en gris (se edita en Configuración). */
+export interface ModeloTextoApi {
+  clave: 'nota_inicial' | 'pase' | 'actuacion' | string;
+  titulo: string;
+  texto: string;
+  actualizado_por: string;
+}
+
+export type ValoresModelo = Partial<Record<'asunto' | 'expediente' | 'oficina' | 'oficina_destino' | 'motivo', string>>;
+
+/** Completa las variables {asunto}, {oficina}… de un modelo. Una variable sin dato queda vacía;
+ * el asunto pierde el punto final para no repetirlo. */
+export function rellenarModelo(texto: string, valores: ValoresModelo): string {
+  return texto
+    .replace(/\{(asunto|expediente|oficina|oficina_destino|motivo)\}/g, (_, v: keyof ValoresModelo) => {
+      const valor = (valores[v] ?? '').trim();
+      return v === 'asunto' ? valor.replace(/[.\s]+$/, '') : valor;
+    })
+    .trim();
+}
+
+/** « para la imputación preventiva» a partir de «Falta la imputación preventiva: hay que darle
+ * pase», para la variable {motivo} de la providencia. Vacío si no hay paso pendiente. */
+export function motivoDelPase(falta: string | null | undefined): string {
+  if (!falta) return '';
+  const motivo = falta
+    .replace(/: hay que darle pase$/, '')
+    .replace(/^Falta(n)? /, '')
+    .trim();
+  return motivo ? ` para ${motivo}` : '';
 }

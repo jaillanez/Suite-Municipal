@@ -1,13 +1,14 @@
 import type { Metadata } from 'next';
 
 import { ErrorApi, llamarApi, type DocumentoRequeridoApi, type RubroConfigApi } from '@/lib/api';
-import { dolares, porcentajeUsadas, type ConfiguracionAsistenteApi } from '@/lib/asistente';
+import { dolares, porcentajeUsadas, type ConfiguracionAsistenteApi, type ModeloTextoApi } from '@/lib/asistente';
 import type { AccesoExpedientesApi } from '@/lib/expedientes';
 import { fechaHora } from '@/lib/fechas';
 import { sesionActual } from '@/lib/sesion-actual';
 
 import { FormularioAsistente } from './FormularioAsistente';
 import { FormularioDocumento } from './FormularioDocumento';
+import { FormularioModelo } from './FormularioModelo';
 import { FormularioRubro } from './FormularioRubro';
 
 export const metadata: Metadata = { title: 'Configuración' };
@@ -48,6 +49,16 @@ export default async function Configuracion() {
       oficinas = acceso.oficinas.filter((o) => o.activa);
     } catch (e) {
       errorAsistente = e instanceof ErrorApi ? e.message : 'No pudimos cargar la configuración del asistente.';
+    }
+  }
+  // Modelos de texto (sugerencia en gris al escribir en un expediente): solo administradores.
+  let modelos: ModeloTextoApi[] = [];
+  let errorModelos: string | null = null;
+  if (puedeConfigurar) {
+    try {
+      modelos = await llamarApi<ModeloTextoApi[]>('/api/v1/asistente/modelos');
+    } catch (e) {
+      errorModelos = e instanceof ErrorApi ? e.message : 'No pudimos cargar los modelos de texto.';
     }
   }
   const usadas = asistente ? porcentajeUsadas(asistente.uso_del_mes) : null;
@@ -143,6 +154,39 @@ export default async function Configuracion() {
           </ul>
         )}
       </section>
+
+      {puedeConfigurar && (
+        <section aria-labelledby="t-modelos" className="mt-6 rounded-lg border border-borde bg-white">
+          <div className="border-b border-borde px-4 py-3">
+            <h2 id="t-modelos" className="font-semibold">
+              Textos sugeridos del expediente
+            </h2>
+            <p className="text-sm text-suave">
+              Al agregar una actuación o dar un pase, el texto aparece en gris y se usa con Tab (o con el botón «Usar el
+              texto sugerido»). Funciona sin IA. Los textos de entrada son borradores: revisalos con los modelos reales
+              del municipio.
+            </p>
+          </div>
+          {errorModelos ? (
+            <p role="alert" className="px-4 py-4 text-error">
+              {errorModelos}
+            </p>
+          ) : (
+            <ul className="divide-y divide-borde">
+              {modelos.map((m) => (
+                <li key={m.clave} className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0">
+                    <p className="font-medium">{m.titulo}</p>
+                    <p className="mt-1 text-sm whitespace-pre-line text-suave">{m.texto || 'Sin texto sugerido.'}</p>
+                    <p className="mt-1 text-xs text-suave">Última modificación por {m.actualizado_por}</p>
+                  </div>
+                  <FormularioModelo modelo={m} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
       {puedeConfigurar && (
         <section aria-labelledby="t-asistente" className="mt-6 rounded-lg border border-borde bg-white">

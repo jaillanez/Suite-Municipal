@@ -72,6 +72,40 @@ def test_proximo_paso_segun_donde_esta() -> None:
     assert p is not None and p.oficina == "LEG" and p.te_toca and p.destino == Destino.EXPEDIENTE
     # Archivado: nada.
     assert proximo_paso(Situacion("archivado", "AUD", None), paso, mias, True) is None
-    # Sin compra.
-    p = proximo_paso(Situacion("en_oficina", "EDU", None), None, frozenset(), False)
+    # Sin compra y con actuaciones (recién caratulado: ver test_recien_caratulado...).
+    p = proximo_paso(Situacion("en_oficina", "EDU", None, 1), None, frozenset(), False)
     assert p is not None and not p.te_toca and p.texto.startswith("Agregar una actuación")
+
+
+def test_cada_paso_de_compra_tiene_su_accion() -> None:
+    """El botón principal dice el paso concreto, nunca queda vacío en una compra."""
+    casos = [
+        EstadoCompra("borrador", "EDU"),
+        EstadoCompra("confirmado", "EDU"),
+        EstadoCompra("adjudicado", "EDU", gasto="preventiva"),
+        EstadoCompra("adjudicado", "EDU", "autorizado", "recepcion"),
+        EstadoCompra("adjudicado", "EDU", "autorizado", "comprometido", "pago"),
+        EstadoCompra("adjudicado", "EDU", "autorizado", "comprometido", "pagada"),
+    ]
+    acciones = [paso_de_compra(e, OFI).accion for e in casos]
+    assert all(acciones)
+    assert acciones[2] == "Hacer la imputación preventiva"
+
+
+def test_recien_caratulado_sugiere_la_nota_inicial() -> None:
+    nuevo = Situacion("en_oficina", "EDU", None, actuaciones=0)
+    p = proximo_paso(nuevo, None, frozenset({"EDU"}), es_compra=False)
+    assert p is not None
+    assert (p.accion, p.te_toca, p.destino) == ("Agregar la nota inicial", True, Destino.EXPEDIENTE)
+    # Con actuaciones ya no hay una acción concreta que sugerir fuera de una compra.
+    con_nota = Situacion("en_oficina", "EDU", None, actuaciones=1)
+    p = proximo_paso(con_nota, None, frozenset({"EDU"}), es_compra=False)
+    assert p is not None and p.accion == ""
+
+
+def test_accion_del_paso_en_su_oficina_y_al_recibir() -> None:
+    paso = paso_de_compra(EstadoCompra("adjudicado", "EDU", gasto="dictamen"), OFI)
+    aca = proximo_paso(Situacion("en_oficina", "LEG", None), paso, frozenset({"LEG"}), True)
+    assert aca is not None and aca.accion == "Hacer el dictamen"
+    en_pase = proximo_paso(Situacion("en_pase", "CONT", "LEG"), paso, frozenset({"LEG"}), True)
+    assert en_pase is not None and en_pase.accion == "Recibir expediente"

@@ -114,7 +114,8 @@ def test_circuito_de_compra_y_proximo_paso(cliente: TestClient) -> None:  # noqa
     assert r.status_code == 201, r.text
     d = _circuito(c, r.json()["id"], _de("pide"))
     assert d["compra"] is None and d["etapas"] == []
-    assert d["proximo"]["texto"] == "Agregar una actuación, dar pase o archivar"
+    # Recién caratulado, sin actuaciones: lo primero es la nota de la oficina que lo inicia.
+    assert d["proximo"]["accion"] == "Agregar la nota inicial" and d["proximo"]["te_toca"] is True
     assert d["proximo"]["te_toca"] is True
 
 
@@ -258,3 +259,31 @@ def test_asistente_ia_borradores_tope_y_registro(cliente: TestClient) -> None:  
             precio_entrada_usd=str(original["precio_entrada_usd"]),
             precio_salida_usd=str(original["precio_salida_usd"]),
         )
+
+
+def test_modelos_de_texto(cliente: TestClient) -> None:  # noqa: F811
+    c = cliente
+    r = c.get(f"{ASI}/modelos", headers=_mesa())
+    assert r.status_code == 200, r.text
+    claves = {m["clave"]: m for m in r.json()}
+    assert {"nota_inicial", "pase", "actuacion"} <= set(claves)
+    anterior = claves["nota_inicial"]["texto"]
+    try:
+        # Mesa de Entradas los usa pero no los cambia.
+        r = c.put(f"{ASI}/modelos/nota_inicial", json={"texto": "x"}, headers=_mesa())
+        assert r.status_code == 403, r.text
+        # Variable desconocida: error claro.
+        r = c.put(f"{ASI}/modelos/nota_inicial", json={"texto": "Hola {nombre}"}, headers=_admin())
+        assert r.status_code == 422 and "{nombre}" in r.json()["mensaje"], r.text
+        r = c.put(f"{ASI}/modelos/no_existe", json={"texto": "x"}, headers=_admin())
+        assert r.status_code == 404, r.text
+        r = c.put(
+            f"{ASI}/modelos/nota_inicial",
+            json={"texto": "  PRUEBA {oficina} pide {asunto}.  "},
+            headers=_admin(),
+        )
+        assert r.status_code == 200, r.text
+        assert r.json()["texto"] == "PRUEBA {oficina} pide {asunto}."
+    finally:
+        r = c.put(f"{ASI}/modelos/nota_inicial", json={"texto": anterior}, headers=_admin())
+        assert r.status_code == 200, r.text

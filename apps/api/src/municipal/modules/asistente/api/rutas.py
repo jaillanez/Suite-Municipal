@@ -91,6 +91,7 @@ class ProximoOut(BaseModel):
     destino: str | None
     te_toca: bool
     pase_sugerido: str | None
+    accion: str
 
 
 class CircuitoOut(BaseModel):
@@ -132,6 +133,7 @@ async def circuito_de_expediente(
             destino=p.destino.value if p.destino else None,
             te_toca=p.te_toca,
             pase_sugerido=p.pase_sugerido,
+            accion=p.accion,
         )
         if p
         else None,
@@ -239,6 +241,42 @@ async def guardar_configuracion(
     except _ERRORES as exc:
         raise _error(exc) from exc
     return await _configuracion_out(session, proveedor)
+
+
+class ModeloOut(BaseModel):
+    clave: str
+    titulo: str
+    texto: str
+    actualizado_por: str
+
+
+class ModeloIn(BaseModel):
+    texto: str = Field(max_length=8000)
+
+
+@router.get("/modelos", response_model=list[ModeloOut])
+async def ver_modelos(alcance: AlcanceDep, session: SessionDep) -> list[ModeloOut]:
+    try:
+        filas = await asistente.modelos(session, alcance)
+    except _ERRORES as exc:
+        raise _error(exc) from exc
+    return [
+        ModeloOut(clave=f.clave, titulo=f.titulo, texto=f.texto, actualizado_por=f.actualizado_por)
+        for f in filas
+    ]
+
+
+@router.put("/modelos/{clave}", response_model=ModeloOut)
+async def guardar_modelo(
+    clave: str, datos: ModeloIn, alcance: AlcanceDep, session: SessionDep
+) -> ModeloOut:
+    try:
+        f = await asistente.actualizar_modelo(session, alcance, clave[:30], datos.texto)
+    except _ERRORES as exc:
+        raise _error(exc) from exc
+    return ModeloOut(
+        clave=f.clave, titulo=f.titulo, texto=f.texto, actualizado_por=f.actualizado_por
+    )
 
 
 class SugerenciaIn(BaseModel):
