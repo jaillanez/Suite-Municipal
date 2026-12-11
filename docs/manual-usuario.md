@@ -275,7 +275,8 @@ oficina».
   No usa IA: sale de **Configuración → Textos sugeridos del expediente**, donde un administrador
   los modifica. Los de entrada son borradores a revisar con los modelos reales del municipio.
 - **Archivos y fotos**: **Subir archivos** (PDF, JPG o PNG) y **Sacar foto**, que en el celular
-  abre la cámara. Lo elegido aparece en una lista y se puede quitar con la cruz antes de agregar.
+  abre la cámara del teléfono y en la computadora abre la cámara web en una ventana (**Tomar la
+  foto**; la primera vez el navegador pide permiso). Lo elegido aparece en una lista y se puede quitar con la cruz antes de agregar.
 - Si un administrador lo configuró, aparece el aviso «Lleva N días en … sin moverse».
 - **Asistente de IA** (solo si un administrador lo encendió): en el panel **Asistente**,
   **Resumir el expediente** da en pocas líneas qué se pide, en qué está, qué falta y lo que
