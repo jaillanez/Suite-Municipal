@@ -13,6 +13,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
+from municipal.modules.expedientes.domain.flujos import Requisito, hitos_hasta
+
 
 class EstadoEtapa(StrEnum):
     HECHA = "hecha"
@@ -246,3 +248,47 @@ def proximo_paso(
             paso.oficina,
         )
     return ProximoPaso(paso.texto, paso.oficina, Destino.PEDIDO, tiene, None, paso.accion)
+
+
+# Lo que falta según cada módulo → primer hito del flujo que todavía no se cumplió.
+_FALTA_GASTO: dict[str, Requisito] = {
+    "preventiva": Requisito.PREVENTIVA,
+    "factibilidad": Requisito.FACTIBILIDAD,
+    "intervencion": Requisito.INTERVENCION_PREVENTIVA,
+    "dictamen": Requisito.DICTAMEN,
+    "decreto": Requisito.DECRETO,
+}
+_FALTA_EJECUCION: dict[str, Requisito] = {
+    "recepcion": Requisito.REMITO,
+    "facturas": Requisito.FACTURAS,
+    "compromiso": Requisito.COMPROMISO,
+}
+_FALTA_TESORERIA: dict[str, Requisito] = {
+    "orden": Requisito.ORDEN_PAGO,
+    "intervencion": Requisito.INTERVENCION_CONCOMITANTE,
+    "pago": Requisito.PAGADO,
+    "recibos": Requisito.PAGADO,
+}
+
+
+def primer_hito_faltante(e: EstadoCompra) -> Requisito | None:
+    """Mismo orden que `paso_de_compra`, dicho como hito de los flujos. None = todo cumplido."""
+    if e.pedido == "borrador":
+        return Requisito.PEDIDO_CONFIRMADO
+    if e.pedido == "confirmado":
+        return Requisito.COMPRA_ADJUDICADA
+    if e.gasto in _FALTA_GASTO:
+        return _FALTA_GASTO[e.gasto]
+    if e.ejecucion in _FALTA_EJECUCION:
+        return _FALTA_EJECUCION[e.ejecucion]
+    if e.tesoreria in _FALTA_TESORERIA:
+        return _FALTA_TESORERIA[e.tesoreria]
+    if e.tesoreria == "pagada":
+        return None
+    return Requisito.ORDEN_PAGO
+
+
+def hitos_cumplidos(e: EstadoCompra | None) -> frozenset[Requisito]:
+    if e is None:
+        return hitos_hasta(None, hay_pedido=False)
+    return hitos_hasta(primer_hito_faltante(e), hay_pedido=True)

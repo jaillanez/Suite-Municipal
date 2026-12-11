@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
+from typing import Any
 
 from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, LargeBinary, String, Text
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, deferred, mapped_column
 
 from municipal.shared.infrastructure.database import Base
@@ -67,6 +68,10 @@ class ExpedienteModel(Base):
     fojas_iniciales: Mapped[int] = mapped_column(Integer)
     ultimo_folio: Mapped[int] = mapped_column(Integer)
     cantidad_actuaciones: Mapped[int] = mapped_column(Integer)
+    # Tipo de trámite y flujo (versión con la que empezó) y paso en que está. Todo None: sin tipo.
+    tipo_codigo: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    flujo_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    paso_actual: Mapped[int | None] = mapped_column(Integer, nullable=True)
     creado_en: Mapped[datetime] = mapped_column(TS)
     creado_por: Mapped[str] = mapped_column(String(120))
     actualizado_en: Mapped[datetime] = mapped_column(TS)
@@ -127,3 +132,47 @@ class PaseModel(Base):
     anulado_en: Mapped[datetime | None] = mapped_column(TS)
     anulado_por: Mapped[str | None] = mapped_column(String(120))
     motivo_anulacion: Mapped[str] = mapped_column(Text)
+    # Expedientes con flujo: paso al que lleva el pase y si es una devolución a un paso anterior.
+    paso_hacia: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    devolucion: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class TipoTramiteModel(Base):
+    __tablename__ = "tipo_tramite"
+    __table_args__ = {"schema": ESQUEMA}
+
+    codigo: Mapped[str] = mapped_column(String(12), primary_key=True)
+    nombre: Mapped[str] = mapped_column(String(80))
+    activo: Mapped[bool] = mapped_column(Boolean)
+    actualizado_en: Mapped[datetime] = mapped_column(TS)
+    actualizado_por: Mapped[str] = mapped_column(String(120))
+
+
+class FlujoModel(Base):
+    """Una versión del flujo de un tipo de trámite. Las versiones no se modifican: un cambio crea
+    una versión nueva y los expedientes en trámite siguen con la suya."""
+
+    __tablename__ = "flujo"
+    __table_args__ = {"schema": ESQUEMA}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    tipo_codigo: Mapped[str] = mapped_column(
+        String(12), ForeignKey(f"{ESQUEMA}.tipo_tramite.codigo")
+    )
+    version: Mapped[int] = mapped_column(Integer)
+    creado_en: Mapped[datetime] = mapped_column(TS)
+    creado_por: Mapped[str] = mapped_column(String(120))
+
+
+class FlujoPasoModel(Base):
+    __tablename__ = "flujo_paso"
+    __table_args__ = {"schema": ESQUEMA}
+
+    flujo_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.flujo.id"), primary_key=True
+    )
+    orden: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    # None = la oficina que inicia el expediente.
+    oficina_codigo: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    tarea: Mapped[str] = mapped_column(String(200))
+    requisitos: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)

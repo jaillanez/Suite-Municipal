@@ -16,8 +16,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from municipal.config import get_settings
+from municipal.modules.asistente.application.circuito import hitos as hitos_de_compra
 from municipal.modules.expedientes.application import servicio
 from municipal.modules.expedientes.application.servicio import Alcance, NoExiste, Repetido
+from municipal.modules.expedientes.domain.flujos import texto_requisito
 from municipal.modules.expedientes.domain.reglas import (
     ETIQUETA_ACTUACION,
     ETIQUETA_ESTADO,
@@ -37,6 +39,7 @@ from municipal.modules.expedientes.infrastructure.models import (
     IntegranteModel,
     OficinaModel,
     PaseModel,
+    TipoTramiteModel,
 )
 from municipal.modules.identidad.api.deps import ActorDep
 from municipal.shared.domain.tiempo import hoy_local
@@ -89,6 +92,16 @@ def _oficina(f: OficinaModel) -> OficinaOut:
     )
 
 
+class TipoTramiteOut(BaseModel):
+    codigo: str
+    nombre: str
+    activo: bool
+
+
+def _tipo(t: TipoTramiteModel) -> TipoTramiteOut:
+    return TipoTramiteOut(codigo=t.codigo, nombre=t.nombre, activo=t.activo)
+
+
 class AccesoOut(BaseModel):
     gestiona: bool
     consulta_todo: bool
@@ -101,6 +114,7 @@ class AccesoOut(BaseModel):
     tipos_archivo: list[str]
     hoy: date  # fecha de hoy en Argentina (el año de la numeración automática)
     proximo_numero: int | None  # el que recibiría la próxima carátula; solo Mesa de Entradas
+    tipos_tramite: list[TipoTramiteOut]  # activos, para la carátula
 
 
 @router.get("/acceso", response_model=AccesoOut)
@@ -121,6 +135,9 @@ async def acceso(alcance: AlcanceDep, session: SessionDep) -> AccesoOut:
         tipos_archivo=sorted(TIPOS_ADJUNTO.values()),
         hoy=hoy,
         proximo_numero=proximo,
+        tipos_tramite=[_tipo(t) for t in await servicio.listar_tipos(session, solo_activos=True)]
+        if alcance.participa
+        else [],
     )
 
 
@@ -139,6 +156,7 @@ class ExpedienteResumen(BaseModel):
     estado_etiqueta: str
     ultimo_folio: int
     actualizado_en: datetime
+    tipo_codigo: str | None
 
 
 def _resumen(e: ExpedienteModel) -> ExpedienteResumen:
@@ -157,6 +175,7 @@ def _resumen(e: ExpedienteModel) -> ExpedienteResumen:
         estado_etiqueta=ETIQUETA_ESTADO[EstadoExpediente(e.estado)],
         ultimo_folio=e.ultimo_folio,
         actualizado_en=e.actualizado_en,
+        tipo_codigo=e.tipo_codigo,
     )
 
 
@@ -172,6 +191,7 @@ class PaseOut(BaseModel):
     anulado_en: datetime | None
     anulado_por: str | None
     motivo_anulacion: str
+    devolucion: bool
 
 
 def _pase(p: PaseModel) -> PaseOut:
@@ -187,6 +207,7 @@ def _pase(p: PaseModel) -> PaseOut:
         anulado_en=p.anulado_en,
         anulado_por=p.anulado_por,
         motivo_anulacion=p.motivo_anulacion,
+        devolucion=p.devolucion,
     )
 
 
@@ -254,6 +275,8 @@ class CaratulaIn(BaseModel):
     fecha_caratula: date | None = None
     oficina_iniciadora: str = Field(max_length=12)
     fojas_iniciales: int = 0
+    # Tipo de trámite (Compra…). Vacío: sin tipo, el pase es libre como antes.
+    tipo: str | None = Field(default=None, max_length=12)
 
 
 @router.post("", response_model=ExpedienteResumen, status_code=201)
@@ -272,6 +295,7 @@ async def caratular(
             fojas_iniciales=cuerpo.fojas_iniciales,
             oficina_iniciadora=cuerpo.oficina_iniciadora,
             hoy=_hoy(),
+            tipo=cuerpo.tipo or None,
         )
     except ERRORES as exc:
         raise _error(exc) from exc
@@ -327,6 +351,56 @@ class AccionesOut(BaseModel):
     recibir: bool
     anular_pase: bool
     desarchivar: bool
+    asignar_tipo: bool  # sin tipo de trámite: Mesa de Entradas o la oficina que lo tiene
+    devolver: bool  # con flujo: a una oficina anterior
+
+
+class RequisitoOut(BaseModel):
+    clave: str
+    texto: str
+    cumplido: bool
+
+
+class PasoFlujoOut(BaseModel):
+    orden: int
+    oficina: str
+    tarea: str
+    estado: str  # hecho | actual | pendiente
+
+
+class FlujoOut(BaseModel):
+    tipo_codigo: str
+    tipo_nombre: str
+    version: int
+    paso_actual: int
+    pasos: list[PasoFlujoOut]
+    requisitos: list[RequisitoOut]
+    siguiente: str | None
+    siguiente_tarea: str | None
+    listo_para_pasar: bool
+    devolver_a: list[str]
+    falta_aprobacion_aqui: bool
+
+
+def _flujo(f: servicio.EstadoFlujo) -> FlujoOut:
+    return FlujoOut(
+        tipo_codigo=f.tipo_codigo,
+        tipo_nombre=f.tipo_nombre,
+        version=f.version,
+        paso_actual=f.paso_actual,
+        pasos=[
+            PasoFlujoOut(orden=p.orden, oficina=p.oficina, tarea=p.tarea, estado=p.estado)
+            for p in f.pasos
+        ],
+        requisitos=[
+            RequisitoOut(clave=r.clave, texto=r.texto, cumplido=r.cumplido) for r in f.requisitos
+        ],
+        siguiente=f.siguiente,
+        siguiente_tarea=f.siguiente_tarea,
+        listo_para_pasar=f.listo_para_pasar,
+        devolver_a=f.devolver_a,
+        falta_aprobacion_aqui=f.falta_aprobacion_aqui,
+    )
 
 
 class DetalleOut(BaseModel):
@@ -338,11 +412,15 @@ class DetalleOut(BaseModel):
     pases: list[PaseOut]
     pase_pendiente: PaseOut | None
     acciones: AccionesOut
+    flujo: FlujoOut | None
 
 
-def _detalle(d: servicio.Detalle, alcance: Alcance) -> DetalleOut:
+def _detalle(
+    d: servicio.Detalle, alcance: Alcance, flujo: servicio.EstadoFlujo | None
+) -> DetalleOut:
     e = d.expediente
     pendiente = d.pase_pendiente
+    actua = e.estado == EstadoExpediente.EN_OFICINA and e.oficina_actual in alcance.oficinas
     return DetalleOut(
         expediente=_resumen(e),
         fojas_iniciales=e.fojas_iniciales,
@@ -351,8 +429,13 @@ def _detalle(d: servicio.Detalle, alcance: Alcance) -> DetalleOut:
         actuaciones=[_actuacion(a, d.adjuntos.get(a.id, [])) for a in d.actuaciones],
         pases=[_pase(p) for p in d.pases],
         pase_pendiente=_pase(pendiente) if pendiente else None,
+        flujo=_flujo(flujo) if flujo else None,
         acciones=AccionesOut(
-            actuar=e.estado == EstadoExpediente.EN_OFICINA and e.oficina_actual in alcance.oficinas,
+            actuar=actua,
+            asignar_tipo=e.tipo_codigo is None
+            and e.estado == EstadoExpediente.EN_OFICINA
+            and (actua or alcance.gestiona),
+            devolver=actua and flujo is not None and bool(flujo.devolver_a),
             recibir=pendiente is not None and pendiente.hacia_oficina in alcance.oficinas,
             anular_pase=pendiente is not None
             and (alcance.gestiona or pendiente.desde_oficina in alcance.oficinas),
@@ -364,7 +447,9 @@ def _detalle(d: servicio.Detalle, alcance: Alcance) -> DetalleOut:
 async def _respuesta_detalle(
     session: AsyncSession, alcance: Alcance, id_expediente: uuid.UUID
 ) -> DetalleOut:
-    return _detalle(await servicio.detalle(session, alcance, id_expediente), alcance)
+    d = await servicio.detalle(session, alcance, id_expediente)
+    flujo = await servicio.estado_flujo(session, alcance, d.expediente, hitos_de_compra)
+    return _detalle(d, alcance, flujo)
 
 
 @router.get("/{id_expediente}", response_model=DetalleOut)
@@ -384,6 +469,7 @@ class ActuacionIn(BaseModel):
     texto: str = Field(max_length=8000)
     fojas: int = 1
     archivos: list[ArchivoIn] = Field(default_factory=list, max_length=MAX_ADJUNTOS)
+    aprobacion: bool = False  # el OK de la oficina (un flujo puede exigirlo para el pase)
 
 
 @router.post("/{id_expediente}/actuaciones", response_model=DetalleOut, status_code=201)
@@ -406,6 +492,7 @@ async def agregar_actuacion(
             fojas=cuerpo.fojas,
             archivos=archivos,
             tamano_maximo=get_settings().expedientes_archivo_max_mb * 1024 * 1024,
+            aprobacion=cuerpo.aprobacion,
         )
         return await _respuesta_detalle(session, alcance, id_expediente)
     except ERRORES as exc:
@@ -430,7 +517,47 @@ async def dar_pase(
             destino=cuerpo.hacia_oficina,
             contenido=cuerpo.texto,
             fojas=cuerpo.fojas,
+            hitos=hitos_de_compra,
         )
+        return await _respuesta_detalle(session, alcance, id_expediente)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+
+
+class DevolucionIn(BaseModel):
+    hacia_oficina: str = Field(max_length=12)
+    motivo: str = Field(max_length=8000)
+    fojas: int = 1
+
+
+@router.post("/{id_expediente}/devoluciones", response_model=DetalleOut, status_code=201)
+async def devolver(
+    id_expediente: uuid.UUID, cuerpo: DevolucionIn, alcance: AlcanceDep, session: SessionDep
+) -> DetalleOut:
+    try:
+        await servicio.devolver(
+            session,
+            alcance,
+            id_expediente,
+            destino=cuerpo.hacia_oficina,
+            motivo=cuerpo.motivo,
+            fojas=cuerpo.fojas,
+        )
+        return await _respuesta_detalle(session, alcance, id_expediente)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+
+
+class TipoIn(BaseModel):
+    tipo: str = Field(max_length=12)
+
+
+@router.put("/{id_expediente}/tipo", response_model=DetalleOut)
+async def asignar_tipo(
+    id_expediente: uuid.UUID, cuerpo: TipoIn, alcance: AlcanceDep, session: SessionDep
+) -> DetalleOut:
+    try:
+        await servicio.asignar_tipo(session, alcance, id_expediente, cuerpo.tipo)
         return await _respuesta_detalle(session, alcance, id_expediente)
     except ERRORES as exc:
         raise _error(exc) from exc
@@ -551,6 +678,48 @@ async def fijar_numeracion(
     return NumeracionOut(
         anio=cuerpo.anio, proximo=await servicio.proximo_numero(session, cuerpo.anio)
     )
+
+
+class PasoConfigOut(BaseModel):
+    orden: int
+    oficina: str | None  # None = la oficina que inicia
+    tarea: str
+    requisitos: list[str]  # cómo se leen («Tiene la aprobación de Intendencia»)
+
+
+class FlujoConfigOut(BaseModel):
+    tipo: TipoTramiteOut
+    version: int
+    pasos: list[PasoConfigOut]
+
+
+@config_router.get("/flujos", response_model=list[FlujoConfigOut])
+async def flujos(alcance: AlcanceDep, session: SessionDep) -> list[FlujoConfigOut]:
+    """Tipos de trámite con su flujo vigente. Lo consulta quien participa en expedientes."""
+    if not alcance.participa:
+        raise HTTPException(403, servicio.SIN_ACCESO)
+    nombres = {o.codigo: o.nombre for o in await servicio.listar_oficinas(session)}
+    resultado: list[FlujoConfigOut] = []
+    for t, f, pasos in await servicio.flujos_vigentes(session):
+        resultado.append(
+            FlujoConfigOut(
+                tipo=_tipo(t),
+                version=f.version,
+                pasos=[
+                    PasoConfigOut(
+                        orden=p.orden,
+                        oficina=p.oficina,
+                        tarea=p.tarea,
+                        requisitos=[
+                            texto_requisito(c, nombres, p.oficina or "", True)
+                            for c in p.condiciones
+                        ],
+                    )
+                    for p in pasos
+                ],
+            )
+        )
+    return resultado
 
 
 class OficinaIn(BaseModel):

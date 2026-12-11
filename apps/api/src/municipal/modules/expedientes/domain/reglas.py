@@ -39,6 +39,8 @@ class TipoActuacion(StrEnum):
     PASE = "pase"  # providencia de pase a otra oficina
     ARCHIVO = "archivo"  # se archiva
     DESARCHIVO = "desarchivo"  # se reabre
+    APROBACION = "aprobacion"  # el OK de una oficina (Intendencia, una Secretaría)
+    DEVOLUCION = "devolucion"  # pase de vuelta a una oficina anterior del flujo, con motivo
 
 
 ETIQUETA_ACTUACION: dict[TipoActuacion, str] = {
@@ -46,6 +48,8 @@ ETIQUETA_ACTUACION: dict[TipoActuacion, str] = {
     TipoActuacion.PASE: "Pase",
     TipoActuacion.ARCHIVO: "Archivo",
     TipoActuacion.DESARCHIVO: "Desarchivo",
+    TipoActuacion.APROBACION: "Aprobación",
+    TipoActuacion.DEVOLUCION: "Devolución",
 }
 
 LARGO_ASUNTO = 500
