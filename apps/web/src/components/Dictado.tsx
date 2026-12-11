@@ -39,6 +39,11 @@ function constructorVoz(): ConstructorVoz | null {
 
 const sinSuscripcion = () => () => {};
 
+/** Sin hablar durante este tiempo, el dictado se apaga solo. */
+const SILENCIO_MAXIMO_MS = 60_000;
+/** Cortes seguidos del navegador sin que se reconozca nada antes de darse por vencido. */
+const CORTES_MAXIMOS = 12;
+
 const MENSAJES_ERROR: Record<string, string> = {
   'not-allowed': 'El navegador no tiene permiso para usar el micrófono. Permitilo en la configuración del sitio y probá de nuevo.',
   'service-not-allowed': 'El navegador no permite dictar en este sitio. Podés usar el micrófono del teclado del celular.',
@@ -62,54 +67,111 @@ export function Dictado({ campo, etiqueta }: { campo: string; etiqueta: string }
   const [parcial, setParcial] = useState('');
   const [error, setError] = useState('');
   const reconocimiento = useRef<ReconocimientoVoz | null>(null);
+  // La persona quiere seguir dictando hasta tocar «Terminar de dictar». El navegador corta solo en
+  // cada pausa (se usa una frase por vez porque el modo continuo repite palabras en Chrome para
+  // Android), así que al cortarse se vuelve a empezar mientras esto siga en true.
+  const sigue = useRef(false);
+  // Texto del campo antes de la frase en curso: lo provisorio se muestra en el campo y se reemplaza.
+  const base = useRef<string | null>(null);
+  const ultimaVoz = useRef(0);
+  const cortesSeguidos = useRef(0);
 
   // Si se cierra la ventana mientras escucha, se corta el micrófono.
-  useEffect(() => () => reconocimiento.current?.abort(), []);
+  useEffect(
+    () => () => {
+      sigue.current = false;
+      reconocimiento.current?.abort();
+    },
+    [],
+  );
 
   if (!disponible) return null;
 
-  function escribir(texto: string) {
-    const el = document.getElementById(campo) as HTMLTextAreaElement | HTMLInputElement | null;
-    if (!el) return;
-    const maximo = el.maxLength > 0 ? el.maxLength : undefined;
-    el.value = unirDictado(el.value, texto, maximo);
-    el.dispatchEvent(new Event('input', { bubbles: true }));
+  function campoTexto() {
+    return document.getElementById(campo) as HTMLTextAreaElement | HTMLInputElement | null;
   }
 
-  function empezar() {
+  /** Muestra en el campo lo dictado de la frase en curso (provisorio o final). */
+  function mostrar(texto: string, final: boolean) {
+    const el = campoTexto();
+    if (!el) return;
+    if (base.current === null) base.current = el.value;
+    const maximo = el.maxLength > 0 ? el.maxLength : undefined;
+    el.value = unirDictado(base.current, texto, maximo);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    if (final) base.current = null;
+  }
+
+  function terminar() {
+    sigue.current = false;
+    reconocimiento.current?.stop();
+  }
+
+  function escuchar() {
     const Voz = constructorVoz();
     if (!Voz) return;
-    setError('');
-    setParcial('');
     const r = new Voz();
     r.lang = 'es-AR';
-    // Una frase por vez: el modo continuo repite palabras en Chrome para Android.
     r.continuous = false;
     r.interimResults = true;
     r.maxAlternatives = 1;
     r.onresult = (e) => {
+      ultimaVoz.current = Date.now();
+      cortesSeguidos.current = 0;
+      let finales = '';
       let provisorio = '';
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const res = e.results[i];
         if (!res) continue;
-        if (res.isFinal) escribir(res[0].transcript);
-        else provisorio += res[0].transcript;
+        if (res.isFinal) finales += ` ${res[0].transcript}`;
+        else provisorio += ` ${res[0].transcript}`;
       }
-      setParcial(provisorio);
+      if (finales.trim()) mostrar(`${finales} ${provisorio}`, !provisorio.trim());
+      else if (provisorio.trim()) mostrar(provisorio, false);
+      setParcial(provisorio.trim());
     };
     r.onerror = (e) => {
-      if (e.error !== 'aborted') setError(MENSAJES_ERROR[e.error] ?? 'No se pudo dictar. Probá de nuevo o escribilo.');
+      // Silencio o corte del navegador: se sigue escuchando. Lo demás detiene el dictado.
+      if (e.error === 'aborted' || e.error === 'no-speech') return;
+      sigue.current = false;
+      setError(MENSAJES_ERROR[e.error] ?? 'No se pudo dictar. Probá de nuevo o escribilo.');
     };
     r.onend = () => {
-      setEscuchando(false);
-      setParcial('');
       reconocimiento.current = null;
+      setParcial('');
+      // Si quedó una frase provisoria sin confirmar, se deja escrita tal como se ve.
+      base.current = null;
+      cortesSeguidos.current += 1;
+      const callado = Date.now() - ultimaVoz.current > SILENCIO_MAXIMO_MS;
+      // Varios cortes sin nada dicho en el medio (por ejemplo, el micrófono ocupado) o un rato
+      // largo en silencio: se apaga solo para no dejar el micrófono abierto.
+      if (sigue.current && !callado && cortesSeguidos.current <= CORTES_MAXIMOS) {
+        try {
+          escuchar();
+          return;
+        } catch {
+          // Algunos navegadores no dejan volver a empezar sin un toque: se detiene.
+        }
+      }
+      sigue.current = false;
+      setEscuchando(false);
     };
     reconocimiento.current = r;
+    r.start();
+  }
+
+  function empezar() {
+    setError('');
+    setParcial('');
+    base.current = null;
+    ultimaVoz.current = Date.now();
+    cortesSeguidos.current = 0;
+    sigue.current = true;
     try {
-      r.start();
+      escuchar();
       setEscuchando(true);
     } catch {
+      sigue.current = false;
       setError('No se pudo dictar. Probá de nuevo o escribilo.');
     }
   }
@@ -118,7 +180,7 @@ export function Dictado({ campo, etiqueta }: { campo: string; etiqueta: string }
     <div className="mt-2">
       <button
         type="button"
-        onClick={() => (escuchando ? reconocimiento.current?.stop() : empezar())}
+        onClick={() => (escuchando ? terminar() : empezar())}
         aria-pressed={escuchando}
         aria-describedby={`${campo}-dictado-estado`}
         className={`inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm max-sm:w-full max-sm:justify-center max-sm:py-3 ${
@@ -129,7 +191,11 @@ export function Dictado({ campo, etiqueta }: { campo: string; etiqueta: string }
         {escuchando ? 'Terminar de dictar' : `Dictar ${etiqueta}`}
       </button>
       <p id={`${campo}-dictado-estado`} aria-live="polite" className="mt-1 text-xs text-suave">
-        {escuchando ? (parcial ? `Escuchando: «${parcial}»` : 'Escuchando… hablá ahora.') : ''}
+        {escuchando
+          ? parcial
+            ? `Escuchando: «${parcial}»`
+            : 'Escuchando… podés hacer pausas. Tocá «Terminar de dictar» al final.'
+          : ''}
       </p>
       {error && (
         <p role="alert" className="mt-1 text-sm text-error">
