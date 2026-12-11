@@ -251,8 +251,7 @@ oficina».
   no lo recibieron, **Anular pase** con el motivo.
 - **Desde el celular**: las ventanas ocupan toda la pantalla y los botones (**Cancelar**,
   **Registrar**…) quedan siempre abajo. Debajo del asunto, del texto de la actuación y de la
-  providencia hay un botón **Dictar**: se toca, se habla y el texto queda escrito (se puede
-  corregir antes de registrar). La primera vez el navegador pide permiso para usar el micrófono.
+  providencia hay un botón **Dictar**: se toca, se habla y el texto se va escribiendo en el campo. Se puede hacer pausas: sigue escuchando hasta tocar **Terminar de dictar** (o se apaga solo tras un minuto en silencio). Después se puede corregir. La primera vez el navegador pide permiso para usar el micrófono.
   Anda en Chrome, Edge y Safari, y solo con la dirección segura (https); en otros navegadores el
   botón no aparece y se puede usar el micrófono del teclado del celular. El dictado lo hace el
   propio navegador (Google en Chrome, Apple en Safari), no el sistema municipal: no dictar datos

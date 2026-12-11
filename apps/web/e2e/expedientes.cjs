@@ -368,20 +368,30 @@ async function main() {
     await mesa.getByRole('row', { name: new RegExp(CONTADURIA) }).getByRole('cell', { name: 'ZZZ', exact: true }).waitFor();
     ok('Mesa de Entradas carga la letra de una oficina');
 
-    // Reconocimiento de voz simulado: el navegador de prueba no tiene micrófono. Devuelve una frase.
+    // Reconocimiento de voz simulado: el navegador de prueba no tiene micrófono. Como el real, corta
+    // en cada pausa: dos frases (la primera con un resultado provisorio antes del final) y después
+    // silencio hasta que se toca «Terminar de dictar».
     const celular = await nueva({ ...devices['iPhone 13'], locale: 'es-AR' });
     await celular.addInitScript(() => {
       window.__idiomasDictado = [];
+      const frases = [
+        ['carátula dictada', 'carátula dictada desde el celular'],
+        ['PRUEBA-E2E', 'PRUEBA-E2E'],
+      ];
       class VozDePrueba {
         start() {
           window.__idiomasDictado.push(this.lang);
+          const frase = frases.shift();
+          if (!frase) return; // silencio: sigue escuchando
+          const resultado = (texto, isFinal) => ({
+            resultIndex: 0,
+            results: [Object.assign([{ transcript: texto }], { isFinal })],
+          });
+          setTimeout(() => this.onresult?.(resultado(frase[0], false)), 50);
           setTimeout(() => {
-            const resultado = Object.assign([{ transcript: 'carátula dictada desde el celular PRUEBA-E2E' }], {
-              isFinal: true,
-            });
-            this.onresult?.({ resultIndex: 0, results: [resultado] });
-            this.onend?.();
-          }, 100);
+            this.onresult?.(resultado(frase[1], true));
+            this.onend?.(); // pausa: el navegador corta
+          }, 150);
         }
         stop() {
           this.onend?.();
@@ -415,9 +425,14 @@ async function main() {
     await celular.waitForFunction(
       () => document.querySelector('#c-asunto')?.value === 'Carátula dictada desde el celular PRUEBA-E2E',
     );
-    assert.deepEqual(await celular.evaluate(() => window.__idiomasDictado), ['es-AR']);
+    // Las pausas no cortan el dictado: después de la segunda frase vuelve a escuchar (tercer
+    // arranque) y sigue así hasta que la persona lo termina.
+    await celular.waitForFunction(() => window.__idiomasDictado.length === 3);
+    await d.getByRole('button', { name: 'Terminar de dictar' }).waitFor();
+    await d.getByRole('button', { name: 'Terminar de dictar' }).click();
     await d.getByRole('button', { name: 'Dictar el asunto' }).waitFor();
-    ok('el asunto se dicta (en castellano de Argentina) y queda escrito en el campo');
+    assert.deepEqual(await celular.evaluate(() => window.__idiomasDictado), ['es-AR', 'es-AR', 'es-AR']);
+    ok('el asunto se dicta con pausas (en castellano de Argentina), sin cortarse, y queda escrito en el campo');
     await registrar.click();
     const dictado = `${proximo + 1}-ZZZ-${ANIO}`;
     await celular.getByRole('heading', { name: `Expediente ${dictado}` }).waitFor();
