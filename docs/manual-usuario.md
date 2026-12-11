@@ -238,6 +238,12 @@ oficina».
   para el cambio de sistema: si el sistema anterior ya numeró expedientes este año, con **Cambiar**
   se pone el que sigue (por ejemplo, 8193). No puede quedar por debajo de un número que el sistema
   ya dio.
+- **Tipo de trámite** (al registrar la carátula): por ejemplo **Compra**. Con tipo, el expediente
+  sigue el recorrido de oficinas de ese trámite (ver «Recorridos de trámites» más abajo). **Sin
+  tipo**, el pase es libre como siempre. A un expediente sin tipo (por ejemplo, uno registrado antes)
+  se le puede dar uno con **Elegir tipo de trámite** en **Otras acciones** (Mesa de Entradas o la
+  oficina que lo tiene); empieza en el paso que corresponde a la oficina donde está. El tipo no se
+  cambia después.
 - **Desarchivar**: solo Mesa de Entradas, con un motivo. Vuelve a la última oficina que lo tuvo.
 
 ### Cada oficina
@@ -258,6 +264,29 @@ oficina».
   personales sensibles.
 - **Archivar**: con un motivo, cuando el trámite terminó.
 - **Buscar**: por número (por ejemplo 8192-D-2026) o por palabras del asunto, y por estado u oficina.
+
+### Recorridos de trámites (expedientes con tipo)
+
+- La pestaña **Recorridos de trámites** muestra cada tipo con sus pasos: qué oficina, qué hace y qué
+  tiene que estar hecho para pasar a la siguiente. Viene cargado el de **Compra** (14 pasos, del
+  circuito del expediente 8192-D-2026): oficina que inicia (nota y pedido confirmado) →
+  Intendencia (aprobación) → Hacienda → Compras (cuadro comparativo) → Contaduría (preventiva) →
+  Hacienda (factibilidad) → Auditoría → Asesoría Letrada (dictamen) → Intendencia (decreto) →
+  Suministro (remito) → Compras (facturas) → Contaduría (compromiso y orden de pago) → Auditoría
+  (concomitante) → Tesorería (pago y recibo). Por ahora solo se consultan: el editor de fichas para
+  armarlos y cambiarlos llega en la próxima etapa.
+- En el expediente, **Recorrido del trámite** muestra los pasos hechos, el actual y los que siguen.
+  En **Próximo paso**, la lista **Para pasar a …** dice qué está hecho y qué falta.
+- **Dar pase a …** aparece recién cuando está todo lo del paso, y va solo a la oficina que sigue.
+  Si falta algo, el sistema no deja pasar y dice qué falta (por ejemplo «Falta la aprobación de
+  Intendencia»).
+- **Registrar la aprobación**: aparece cuando el paso pide el OK de la oficina que tiene el
+  expediente (por ejemplo, Intendencia). Queda como una actuación «Aprobación».
+- **Devolver**: a una oficina anterior del recorrido, con motivo obligatorio (por ejemplo «Falta la
+  firma en la nota»). Al recibirlo, esa oficina vuelve a su paso y tiene que cumplir de nuevo lo que
+  pide (por ejemplo, agregar una actuación nueva). Las aprobaciones ya dadas se conservan.
+- Cada expediente sigue la versión del recorrido con la que empezó: si el recorrido cambia, los que
+  están en trámite no se desordenan.
 
 ### Pantalla del expediente y asistente
 

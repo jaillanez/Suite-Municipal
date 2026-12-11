@@ -4,7 +4,7 @@ import { useState } from 'react';
 
 import { Dictado } from '@/components/Dictado';
 import { CLASE_CAMPO } from '@/components/Modal';
-import type { OficinaApi } from '@/lib/expedientes';
+import type { OficinaApi, TipoTramiteApi } from '@/lib/expedientes';
 
 import { Accion } from '../presupuesto/Accion';
 import { caratular } from './acciones';
@@ -18,10 +18,13 @@ export function Caratular({
   oficinas,
   hoy,
   proximo,
+  tipos = [],
 }: {
   oficinas: OficinaApi[];
   hoy: string;
   proximo: number | null;
+  /** Tipos de trámite activos: el elegido define el recorrido de oficinas del expediente. */
+  tipos?: TipoTramiteApi[];
 }) {
   const [anterior, setAnterior] = useState(false);
   const [iniciadora, setIniciadora] = useState('');
@@ -62,7 +65,14 @@ export function Caratular({
               <label htmlFor="c-numero" className="block text-xs text-suave">
                 Número
               </label>
-              <input id="c-numero" name="numero" inputMode="numeric" pattern="\d{1,7}" required className={CLASE_CAMPO} />
+              <input
+                id="c-numero"
+                name="numero"
+                inputMode="numeric"
+                pattern="\d{1,7}"
+                required
+                className={CLASE_CAMPO}
+              />
             </div>
             <CampoLetra />
             <div>
@@ -107,8 +117,8 @@ export function Caratular({
               : letraOficina
                 ? 'La letra es la de la oficina iniciadora. '
                 : 'Esta oficina todavía no tiene letra cargada: escribila (Mesa de Entradas la puede cargar en «Oficinas e integrantes»). '}
-            Si otra persona registra un expediente al mismo tiempo, puede tocarte el número siguiente. El número final se
-            muestra al registrar.
+            Si otra persona registra un expediente al mismo tiempo, puede tocarte el número siguiente. El número final
+            se muestra al registrar.
           </p>
         )}
       </fieldset>
@@ -118,7 +128,15 @@ export function Caratular({
           <label htmlFor="c-fecha" className="mt-4 block text-sm font-medium">
             Fecha de la carátula
           </label>
-          <input id="c-fecha" name="fecha_caratula" type="date" required max={hoy} defaultValue={hoy} className={CLASE_CAMPO} />
+          <input
+            id="c-fecha"
+            name="fecha_caratula"
+            type="date"
+            required
+            max={hoy}
+            defaultValue={hoy}
+            className={CLASE_CAMPO}
+          />
         </>
       )}
       <label htmlFor="c-iniciador" className="mt-4 block text-sm font-medium">
@@ -142,6 +160,24 @@ export function Caratular({
         ))}
       </select>
       <p className="mt-1 text-xs text-suave">El expediente queda en esta oficina para que agregue el pedido.</p>
+      {tipos.length > 0 && (
+        <>
+          <label htmlFor="c-tipo" className="mt-4 block text-sm font-medium">
+            Tipo de trámite
+          </label>
+          <select id="c-tipo" name="tipo" defaultValue="" className={CLASE_CAMPO}>
+            <option value="">Sin tipo (el pase es libre)</option>
+            {tipos.map((t) => (
+              <option key={t.codigo} value={t.codigo}>
+                {t.nombre}
+              </option>
+            ))}
+          </select>
+          <p className="mt-1 text-xs text-suave">
+            Con tipo, el expediente sigue el recorrido de oficinas de ese trámite y el pase no sale si falta algo.
+          </p>
+        </>
+      )}
       <label htmlFor="c-asunto" className="mt-4 block text-sm font-medium">
         Asunto
       </label>

@@ -7,10 +7,19 @@ import { CampoConSugerencia } from '@/components/CampoConSugerencia';
 import { SelectorArchivos } from '@/components/SelectorArchivos';
 import { rellenarModelo, type ValoresModelo } from '@/lib/asistente';
 import { CLASE_CAMPO } from '@/components/Modal';
-import type { DetalleExpedienteApi, OficinaApi } from '@/lib/expedientes';
+import type { DetalleExpedienteApi, OficinaApi, TipoTramiteApi } from '@/lib/expedientes';
 
 import { Accion } from '../../presupuesto/Accion';
-import { agregarActuacion, anularPase, archivar, darPase, desarchivar, recibir } from '../acciones';
+import {
+  agregarActuacion,
+  anularPase,
+  archivar,
+  asignarTipo,
+  darPase,
+  desarchivar,
+  devolver,
+  recibir,
+} from '../acciones';
 import { RedactarConIA } from './Asistente';
 
 interface Props {
@@ -21,8 +30,11 @@ interface Props {
   parte?: 'principal' | 'secundaria';
   /** Oficina y providencia que sugiere el asistente para el pase (la persona puede cambiarlas). */
   paseSugerido?: { oficina: string; texto: string } | null;
-  /** Qué botón se destaca: la actuación (por defecto), el pase, o ninguno (hay otra acción principal). */
-  destacar?: 'actuacion' | 'pase' | null;
+  /** Qué botón se destaca: la actuación (por defecto), el pase, la aprobación, o ninguno (hay otra
+   * acción principal). */
+  destacar?: 'actuacion' | 'pase' | 'aprobacion' | null;
+  /** Tipos de trámite activos, para darle tipo a un expediente que no tiene. */
+  tipos?: TipoTramiteApi[];
   /** Si el asistente de IA está disponible para esta persona (ofrece redactar el texto). */
   ia?: boolean;
   /** Nombre concreto de la actuación que sigue según el circuito (por ejemplo, «Agregar la nota
@@ -35,18 +47,38 @@ interface Props {
 
 /** Botones del expediente. Solo se muestran los que la API dice que corresponden; la API vuelve a
  * controlar cada acción. */
-export function AccionesExpediente({ detalle, oficinas, limites, parte = 'principal', paseSugerido, destacar = 'actuacion', ia = false, textoActuacion, modelos }: Props) {
-  const { expediente: e, acciones, pase_pendiente: pase } = detalle;
+export function AccionesExpediente({
+  detalle,
+  oficinas,
+  limites,
+  parte = 'principal',
+  paseSugerido,
+  destacar = 'actuacion',
+  ia = false,
+  textoActuacion,
+  modelos,
+  tipos = [],
+}: Props) {
+  const { expediente: e, acciones, pase_pendiente: pase, flujo } = detalle;
   const ocultos = { id: e.id };
-  const destinos = oficinas.filter((o) => o.activa && o.codigo !== e.oficina_actual);
+  // Con flujo, el pase va solo a la oficina que sigue y cuando está todo lo que pide el paso.
+  const destinos = flujo
+    ? oficinas.filter((o) => flujo.listo_para_pasar && o.codigo === flujo.siguiente)
+    : oficinas.filter((o) => o.activa && o.codigo !== e.oficina_actual);
   const proximo = e.ultimo_folio + 1;
   const principal = parte === 'principal';
   const hay = principal
     ? acciones.actuar || acciones.recibir
-    : acciones.actuar || acciones.anular_pase || acciones.desarchivar;
+    : acciones.actuar || acciones.anular_pase || acciones.desarchivar || (acciones.asignar_tipo && tipos.length > 0);
   if (!hay) return null;
   const nombreDe = (codigo: string) => oficinas.find((o) => o.codigo === codigo)?.nombre ?? codigo;
-  const sugerida = paseSugerido && destinos.some((o) => o.codigo === paseSugerido.oficina) ? paseSugerido : null;
+  const sugerida = flujo
+    ? destinos[0]
+      ? { oficina: destinos[0].codigo, texto: '' }
+      : null
+    : paseSugerido && destinos.some((o) => o.codigo === paseSugerido.oficina)
+      ? paseSugerido
+      : null;
 
   return (
     <div className="flex flex-wrap gap-2">
@@ -108,6 +140,45 @@ export function AccionesExpediente({ detalle, oficinas, limites, parte = 'princi
               ayuda={`${limites.tipos.join(', ')}. Hasta ${limites.maxArchivos} archivos de ${limites.maxMb} MB cada uno y ${limites.totalMb} MB entre todos. Una vez agregada, la actuación no se puede modificar.`}
             />
           </Accion>
+          {flujo?.falta_aprobacion_aqui && (
+            <Accion
+              accion={agregarActuacion}
+              ocultos={{ ...ocultos, aprobacion: 'si' }}
+              texto="Registrar la aprobación"
+              titulo={`Registrar la aprobación de ${nombreDe(e.oficina_actual)}`}
+              descripcion={`Queda como el OK de ${nombreDe(e.oficina_actual)} en el expediente; el recorrido lo pide para seguir. Empieza en la foja ${proximo}.`}
+              textoConfirmar="Registrar la aprobación"
+              variante={destacar === 'aprobacion' ? 'principal' : 'secundario'}
+            >
+              <label htmlFor="ap-texto" className="mt-4 block text-sm font-medium">
+                Texto de la aprobación
+              </label>
+              <textarea
+                id="ap-texto"
+                name="texto"
+                required
+                minLength={3}
+                maxLength={4000}
+                rows={4}
+                placeholder="Por ejemplo: Apruébase lo solicitado. Siga su trámite."
+                className={CLASE_CAMPO}
+              />
+              <Dictado campo="ap-texto" etiqueta="el texto" />
+              <label htmlFor="ap-fojas" className="mt-4 block text-sm font-medium">
+                Fojas que ocupa
+              </label>
+              <input
+                id="ap-fojas"
+                name="fojas"
+                inputMode="numeric"
+                pattern="\d{1,3}"
+                required
+                defaultValue="1"
+                className={`${CLASE_CAMPO} max-w-32`}
+              />
+            </Accion>
+          )}
+          {destinos.length > 0 && (
           <Accion
             accion={darPase}
             ocultos={ocultos}
@@ -120,7 +191,9 @@ export function AccionesExpediente({ detalle, oficinas, limites, parte = 'princi
             <DestinoYProvidencia destinos={destinos} sugerida={sugerida?.oficina ?? null} modelos={modelos} />
             {sugerida && (
               <p className="mt-1 text-xs text-suave">
-                La oficina sugerida sale del circuito de la compra. Revisala y cambiala si hace falta.
+                {flujo
+                  ? `La oficina sale del recorrido del trámite ${flujo.tipo_nombre}. Para volver a una oficina anterior, usá «Devolver».`
+                  : 'La oficina sugerida sale del circuito de la compra. Revisala y cambiala si hace falta.'}
               </p>
             )}
             <Dictado campo="p-texto" etiqueta="la providencia" />
@@ -138,7 +211,79 @@ export function AccionesExpediente({ detalle, oficinas, limites, parte = 'princi
               className={`${CLASE_CAMPO} max-w-32`}
             />
           </Accion>
+          )}
+          {acciones.devolver && flujo && (
+            <Accion
+              accion={devolver}
+              ocultos={ocultos}
+              texto="Devolver"
+              titulo="Devolver a una oficina anterior"
+              descripcion={`Para que corrijan o completen algo. El motivo queda en el expediente, empieza en la foja ${proximo}.`}
+              textoConfirmar="Devolver"
+            >
+              <label htmlFor="d-destino" className="mt-4 block text-sm font-medium">
+                Devolver a
+              </label>
+              <select id="d-destino" name="hacia_oficina" required defaultValue={flujo.devolver_a[0]} className={CLASE_CAMPO}>
+                {flujo.devolver_a.map((codigo) => (
+                  <option key={codigo} value={codigo}>
+                    {nombreDe(codigo)}
+                  </option>
+                ))}
+              </select>
+              <label htmlFor="d-motivo" className="mt-4 block text-sm font-medium">
+                Motivo
+              </label>
+              <textarea
+                id="d-motivo"
+                name="motivo"
+                required
+                minLength={5}
+                maxLength={4000}
+                rows={4}
+                placeholder="Por ejemplo: Falta la firma del secretario en la nota de pedido."
+                className={CLASE_CAMPO}
+              />
+              <Dictado campo="d-motivo" etiqueta="el motivo" />
+              <label htmlFor="d-fojas" className="mt-4 block text-sm font-medium">
+                Fojas que ocupa
+              </label>
+              <input
+                id="d-fojas"
+                name="fojas"
+                inputMode="numeric"
+                pattern="\d{1,3}"
+                required
+                defaultValue="1"
+                className={`${CLASE_CAMPO} max-w-32`}
+              />
+            </Accion>
+          )}
         </>
+      )}
+      {!principal && acciones.asignar_tipo && tipos.length > 0 && (
+        <Accion
+          accion={asignarTipo}
+          ocultos={ocultos}
+          texto="Elegir tipo de trámite"
+          titulo={`Tipo de trámite del expediente ${e.identificacion}`}
+          descripcion="Desde ahora el expediente sigue el recorrido de oficinas de ese trámite y el pase no sale si falta algo. El tipo no se puede cambiar después."
+          textoConfirmar="Guardar"
+        >
+          <label htmlFor="t-tipo" className="mt-4 block text-sm font-medium">
+            Tipo de trámite
+          </label>
+          <select id="t-tipo" name="tipo" required defaultValue="" className={CLASE_CAMPO}>
+            <option value="" disabled>
+              Elegí un tipo
+            </option>
+            {tipos.map((t) => (
+              <option key={t.codigo} value={t.codigo}>
+                {t.nombre}
+              </option>
+            ))}
+          </select>
+        </Accion>
       )}
       {!principal && acciones.actuar && (
         <>

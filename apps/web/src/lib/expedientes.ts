@@ -27,6 +27,40 @@ export interface AccesoExpedientesApi {
   hoy: string;
   /** Número que recibiría la próxima carátula del año. Solo para Mesa de Entradas. */
   proximo_numero: number | null;
+  /** Tipos de trámite activos (Compra…), para la carátula. */
+  tipos_tramite: TipoTramiteApi[];
+}
+
+export interface TipoTramiteApi {
+  codigo: string;
+  nombre: string;
+  activo: boolean;
+}
+
+/** Recorrido del expediente según el flujo de su tipo de trámite. */
+export interface FlujoExpedienteApi {
+  tipo_codigo: string;
+  tipo_nombre: string;
+  version: number;
+  paso_actual: number;
+  pasos: { orden: number; oficina: string; tarea: string; estado: 'hecho' | 'actual' | 'pendiente' }[];
+  /** Lo que pide el paso actual para dar el pase, cumplido o no. */
+  requisitos: { clave: string; texto: string; cumplido: boolean }[];
+  /** Oficina a la que va el pase cuando esté todo. null: es el último paso. */
+  siguiente: string | null;
+  siguiente_tarea: string | null;
+  listo_para_pasar: boolean;
+  /** Oficinas anteriores del flujo a las que se puede devolver. */
+  devolver_a: string[];
+  /** El paso pide la aprobación de la oficina que tiene el expediente y todavía no está. */
+  falta_aprobacion_aqui: boolean;
+}
+
+/** Tipo de trámite con su flujo vigente (para consultar en Expedientes → Flujos). */
+export interface FlujoConfigApi {
+  tipo: TipoTramiteApi;
+  version: number;
+  pasos: { orden: number; oficina: string | null; tarea: string; requisitos: string[] }[];
 }
 
 export interface NumeracionApi {
@@ -50,6 +84,8 @@ export interface ExpedienteResumenApi {
   estado_etiqueta: string;
   ultimo_folio: number;
   actualizado_en: string;
+  /** Tipo de trámite. null: sin tipo (el pase es libre). */
+  tipo_codigo: string | null;
 }
 
 export interface PaseApi {
@@ -64,6 +100,8 @@ export interface PaseApi {
   anulado_en: string | null;
   anulado_por: string | null;
   motivo_anulacion: string;
+  /** Devolución a una oficina anterior del flujo. */
+  devolucion: boolean;
 }
 
 export interface BandejaApi {
@@ -88,7 +126,7 @@ export interface AdjuntoApi {
 export interface ActuacionApi {
   id: string;
   orden: number;
-  tipo: 'nota' | 'pase' | 'archivo' | 'desarchivo';
+  tipo: 'nota' | 'pase' | 'archivo' | 'desarchivo' | 'aprobacion' | 'devolucion';
   tipo_etiqueta: string;
   oficina_codigo: string;
   texto: string;
@@ -108,7 +146,17 @@ export interface DetalleExpedienteApi {
   actuaciones: ActuacionApi[];
   pases: PaseApi[];
   pase_pendiente: PaseApi | null;
-  acciones: { actuar: boolean; recibir: boolean; anular_pase: boolean; desarchivar: boolean };
+  acciones: {
+    actuar: boolean;
+    recibir: boolean;
+    anular_pase: boolean;
+    desarchivar: boolean;
+    /** Sin tipo de trámite: se le puede dar uno. */
+    asignar_tipo: boolean;
+    /** Con flujo: se puede devolver a una oficina anterior. */
+    devolver: boolean;
+  };
+  flujo: FlujoExpedienteApi | null;
 }
 
 export interface IntegranteApi {

@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, ArrowRight, FileText, Paperclip, Send } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowRight, BadgeCheck, FileText, Paperclip, Send, Undo2 } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
@@ -28,6 +28,7 @@ import { EstadoEtiqueta } from '../Lista';
 import { AccionesExpediente } from './Acciones';
 import { PanelAsistente } from './Asistente';
 import { BarraCircuito } from './Circuito';
+import { BarraFlujo, RequisitosDelPase } from './Flujo';
 import { ArmarPedido } from './Pedido';
 
 export const metadata: Metadata = { title: 'Expediente' };
@@ -83,8 +84,9 @@ export default async function Expediente({
   const ia = disponibilidad?.disponible === true && e.estado !== 'archivado';
   const compra = circuito?.compra ?? null;
   const proximo = circuito?.proximo ?? null;
+  const flujo = detalle.flujo;
   const paseSugerido =
-    proximo?.te_toca && proximo.pase_sugerido
+    !flujo && proximo?.te_toca && proximo.pase_sugerido
       ? { oficina: proximo.pase_sugerido, texto: providenciaSugerida(of(proximo.pase_sugerido), proximo.texto) }
       : null;
   // Qué actuación sigue (el botón lo dice) y su texto sugerido.
@@ -97,7 +99,8 @@ export default async function Expediente({
     asunto: e.asunto,
     expediente: e.identificacion,
     oficina: of(e.oficina_actual),
-    motivo: motivoDelPase(proximo?.pase_sugerido ? proximo.texto : null),
+    // Con recorrido, la providencia no repite el texto del próximo paso.
+    motivo: flujo ? '' : motivoDelPase(proximo?.pase_sugerido ? proximo.texto : null),
   };
   const modelos = {
     actuacion: rellenarModelo(
@@ -121,7 +124,17 @@ export default async function Expediente({
   const actuacion = (a: ActuacionApi) => {
                   const pase = pasePorActuacion.get(a.id);
                   const Icono =
-                    a.tipo === 'pase' ? Send : a.tipo === 'archivo' ? Archive : a.tipo === 'desarchivo' ? ArchiveRestore : FileText;
+                    a.tipo === 'pase'
+                      ? Send
+                      : a.tipo === 'devolucion'
+                        ? Undo2
+                        : a.tipo === 'aprobacion'
+                          ? BadgeCheck
+                          : a.tipo === 'archivo'
+                            ? Archive
+                            : a.tipo === 'desarchivo'
+                              ? ArchiveRestore
+                              : FileText;
                   return (
                     <li key={a.id} className="relative">
                       <span
@@ -170,7 +183,11 @@ export default async function Expediente({
                     </li>
                   );
                 };
-  const hayMasAcciones = detalle.acciones.actuar || detalle.acciones.anular_pase || detalle.acciones.desarchivar;
+  const hayMasAcciones =
+    detalle.acciones.actuar ||
+    detalle.acciones.anular_pase ||
+    detalle.acciones.desarchivar ||
+    (detalle.acciones.asignar_tipo && acceso.tipos_tramite.length > 0);
   // Sin botones: se explica por qué y qué hacer, en vez de dejar la pantalla sin salida.
   const sinAcciones = e.estado !== 'archivado' && !detalle.acciones.actuar && !detalle.acciones.recibir;
   const oficinaQueActua = pendiente ? pendiente.hacia_oficina : e.oficina_actual;
@@ -204,7 +221,11 @@ export default async function Expediente({
             </>
           )}
         </p>
-        <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-3">
+        <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <dt className="text-suave">Tipo de trámite</dt>
+            <dd>{flujo ? flujo.tipo_nombre : 'Sin tipo'}</dd>
+          </div>
           <div>
             <dt className="text-suave">Iniciador</dt>
             <dd>{of(e.oficina_iniciadora)}</dd>
@@ -241,7 +262,7 @@ export default async function Expediente({
         )}
       </section>
 
-      {circuito && <BarraCircuito etapas={circuito.etapas} />}
+      {flujo ? <BarraFlujo flujo={flujo} nombre={of} /> : circuito && <BarraCircuito etapas={circuito.etapas} />}
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-6">
@@ -273,6 +294,7 @@ export default async function Expediente({
             ) : (
               <p className="mt-2 text-sm text-suave">No pudimos calcular el próximo paso. Podés seguir con las acciones del expediente.</p>
             )}
+            {flujo && e.estado === 'en_oficina' && <RequisitosDelPase flujo={flujo} nombre={of} />}
             <div className="mt-4 flex flex-wrap gap-2">
               {proximo?.te_toca && proximo.destino === 'pedido' && compra && (
                 <Link
@@ -313,8 +335,15 @@ export default async function Expediente({
                 ia={ia}
                 textoActuacion={textoActuacion}
                 modelos={modelos}
+                tipos={acceso.tipos_tramite}
                 destacar={
-                  paseSugerido ? 'pase' : proximo?.te_toca && proximo.destino === 'pedido' && compra ? null : 'actuacion'
+                  paseSugerido || (flujo?.listo_para_pasar && flujo.siguiente)
+                    ? 'pase'
+                    : proximo?.accion === 'Registrar la aprobación'
+                      ? 'aprobacion'
+                      : proximo?.te_toca && proximo.destino === 'pedido' && compra
+                        ? null
+                        : 'actuacion'
                 }
               />
             </div>
@@ -392,7 +421,9 @@ export default async function Expediente({
             </section>
           ) : (
             circuito &&
-            detalle.acciones.actuar && (
+            detalle.acciones.actuar &&
+            // Con tipo de trámite, solo si el recorrido pide el pedido de compra en este paso.
+            (!flujo || flujo.requisitos.some((r) => r.clave === 'pedido_confirmado')) && (
               <section aria-labelledby="t-pedido-compra" className="rounded-lg border border-borde bg-white p-4">
                 <h2 id="t-pedido-compra" className="font-semibold">
                   ¿Es una compra?
@@ -413,7 +444,13 @@ export default async function Expediente({
                 Otras acciones
               </h2>
               <div className="mt-3">
-                <AccionesExpediente detalle={detalle} oficinas={acceso.oficinas} limites={limites} parte="secundaria" />
+                <AccionesExpediente
+                  detalle={detalle}
+                  oficinas={acceso.oficinas}
+                  limites={limites}
+                  parte="secundaria"
+                  tipos={acceso.tipos_tramite}
+                />
               </div>
             </section>
           )}

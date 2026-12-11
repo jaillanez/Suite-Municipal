@@ -146,16 +146,15 @@ def _proximo_con_flujo(
     if ef.listo_para_pasar:
         if ef.siguiente is None:
             return ProximoPaso(
-                "Se completó el flujo: el expediente está listo para archivar",
+                "Se completó el recorrido: el expediente está listo para archivar",
                 s.oficina_actual,
                 Destino.EXPEDIENTE,
                 tiene,
                 None,
                 "Archivar",
             )
-        tarea = f" ({ef.siguiente_tarea.lower()})" if ef.siguiente_tarea else ""
         return ProximoPaso(
-            f"Está todo lo que pide el flujo{tarea}: hay que darle pase",
+            "Está todo lo que pide el recorrido: hay que darle pase",
             s.oficina_actual,
             Destino.EXPEDIENTE,
             tiene,

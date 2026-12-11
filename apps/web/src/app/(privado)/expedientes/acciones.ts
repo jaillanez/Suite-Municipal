@@ -53,6 +53,7 @@ export async function caratular(_a: EstadoAccion | null, datos: FormData): Promi
     letra: texto(datos, 'letra'),
     asunto: texto(datos, 'asunto'),
     oficina_iniciadora: texto(datos, 'oficina_iniciadora'),
+    tipo: texto(datos, 'tipo') || null,
   };
   let cuerpo: Record<string, unknown> = { ...comunes, fojas_iniciales: 0 };
   if (texto(datos, 'anterior') === 'si') {
@@ -96,7 +97,12 @@ export async function agregarActuacion(_a: EstadoAccion | null, datos: FormData)
     datos,
     await ejecutar(
       `${API}/${id(datos)}/actuaciones`,
-      post({ texto: texto(datos, 'texto'), fojas, archivos: archivos.archivos }),
+      post({
+        texto: texto(datos, 'texto'),
+        fojas,
+        archivos: archivos.archivos,
+        aprobacion: texto(datos, 'aprobacion') === 'si',
+      }),
       'Se agregó la actuación al expediente.',
       'No pudimos guardar la actuación.',
     ),
@@ -116,6 +122,30 @@ export async function darPase(_a: EstadoAccion | null, datos: FormData): Promise
       'Se dio el pase. La oficina de destino tiene que recibirlo.',
       'No pudimos dar el pase.',
     ),
+  );
+}
+
+export async function devolver(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const fojas = leerFojas(texto(datos, 'fojas'));
+  if (fojas === null) return { ok: false, mensaje: 'Las fojas de la devolución van de 1 a 500.' };
+  const destino = texto(datos, 'hacia_oficina');
+  if (!destino) return { ok: false, mensaje: 'Elegí la oficina a la que lo devolvés.' };
+  return ejecutar(
+    `${API}/${id(datos)}/devoluciones`,
+    post({ hacia_oficina: destino, motivo: texto(datos, 'motivo'), fojas }),
+    'Se devolvió el expediente. La oficina tiene que recibirlo.',
+    'No pudimos devolver el expediente.',
+  );
+}
+
+export async function asignarTipo(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const tipo = texto(datos, 'tipo');
+  if (!tipo) return { ok: false, mensaje: 'Elegí el tipo de trámite.' };
+  return ejecutar(
+    `${API}/${id(datos)}/tipo`,
+    put({ tipo }),
+    'Listo: el expediente sigue ahora el recorrido de ese trámite.',
+    'No pudimos asignar el tipo de trámite.',
   );
 }
 
