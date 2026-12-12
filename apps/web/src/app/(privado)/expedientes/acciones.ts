@@ -9,6 +9,7 @@ import {
   leerFojas,
   type AccesoExpedientesApi,
   type ExpedienteResumenApi,
+  type IntegridadApi,
 } from '@/lib/expedientes';
 import type { EstadoAccion } from '@/lib/presupuesto';
 
@@ -42,6 +43,9 @@ async function conBorrador(datos: FormData, r: EstadoAccion): Promise<EstadoAcci
   return r;
 }
 
+/** Clave de firma escrita en la acción (vacía: sin firma). No se guarda en ningún lado. */
+const clave = (datos: FormData) => String(datos.get('clave_firma') ?? '') || null;
+
 const post = (cuerpo: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(cuerpo) });
 const put = (cuerpo: unknown): RequestInit => ({ method: 'PUT', body: JSON.stringify(cuerpo) });
 const id = (datos: FormData) => encodeURIComponent(texto(datos, 'id'));
@@ -53,6 +57,7 @@ export async function caratular(_a: EstadoAccion | null, datos: FormData): Promi
     letra: texto(datos, 'letra'),
     asunto: texto(datos, 'asunto'),
     oficina_iniciadora: texto(datos, 'oficina_iniciadora'),
+    tipo: texto(datos, 'tipo') || null,
   };
   let cuerpo: Record<string, unknown> = { ...comunes, fojas_iniciales: 0 };
   if (texto(datos, 'anterior') === 'si') {
@@ -96,7 +101,13 @@ export async function agregarActuacion(_a: EstadoAccion | null, datos: FormData)
     datos,
     await ejecutar(
       `${API}/${id(datos)}/actuaciones`,
-      post({ texto: texto(datos, 'texto'), fojas, archivos: archivos.archivos }),
+      post({
+        texto: texto(datos, 'texto'),
+        fojas,
+        archivos: archivos.archivos,
+        aprobacion: texto(datos, 'aprobacion') === 'si',
+        clave_firma: clave(datos),
+      }),
       'Se agregó la actuación al expediente.',
       'No pudimos guardar la actuación.',
     ),
@@ -112,10 +123,34 @@ export async function darPase(_a: EstadoAccion | null, datos: FormData): Promise
     datos,
     await ejecutar(
       `${API}/${id(datos)}/pases`,
-      post({ hacia_oficina: destino, texto: texto(datos, 'texto'), fojas }),
+      post({ hacia_oficina: destino, texto: texto(datos, 'texto'), fojas, clave_firma: clave(datos) }),
       'Se dio el pase. La oficina de destino tiene que recibirlo.',
       'No pudimos dar el pase.',
     ),
+  );
+}
+
+export async function devolver(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const fojas = leerFojas(texto(datos, 'fojas'));
+  if (fojas === null) return { ok: false, mensaje: 'Las fojas de la devolución van de 1 a 500.' };
+  const destino = texto(datos, 'hacia_oficina');
+  if (!destino) return { ok: false, mensaje: 'Elegí la oficina a la que lo devolvés.' };
+  return ejecutar(
+    `${API}/${id(datos)}/devoluciones`,
+    post({ hacia_oficina: destino, motivo: texto(datos, 'motivo'), fojas, clave_firma: clave(datos) }),
+    'Se devolvió el expediente. La oficina tiene que recibirlo.',
+    'No pudimos devolver el expediente.',
+  );
+}
+
+export async function asignarTipo(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const tipo = texto(datos, 'tipo');
+  if (!tipo) return { ok: false, mensaje: 'Elegí el tipo de trámite.' };
+  return ejecutar(
+    `${API}/${id(datos)}/tipo`,
+    put({ tipo }),
+    'Listo: el expediente sigue ahora el recorrido de ese trámite.',
+    'No pudimos asignar el tipo de trámite.',
   );
 }
 
@@ -140,7 +175,7 @@ export async function anularPase(_a: EstadoAccion | null, datos: FormData): Prom
 export async function archivar(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
   return ejecutar(
     `${API}/${id(datos)}/archivar`,
-    post({ motivo: texto(datos, 'observacion') }),
+    post({ motivo: texto(datos, 'observacion'), clave_firma: clave(datos) }),
     'El expediente quedó archivado.',
     'No pudimos archivar el expediente.',
   );
@@ -149,7 +184,7 @@ export async function archivar(_a: EstadoAccion | null, datos: FormData): Promis
 export async function desarchivar(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
   return ejecutar(
     `${API}/${id(datos)}/desarchivar`,
-    post({ motivo: texto(datos, 'observacion') }),
+    post({ motivo: texto(datos, 'observacion'), clave_firma: clave(datos) }),
     'El expediente se desarchivó y volvió a su oficina.',
     'No pudimos desarchivar el expediente.',
   );
@@ -209,5 +244,138 @@ export async function fijarNumeracion(_a: EstadoAccion | null, datos: FormData):
     put({ anio: Number(texto(datos, 'anio')), proximo }),
     'Se guardó el próximo número de expediente.',
     'No pudimos guardar el número.',
+  );
+}
+
+// --- Firma e integridad ------------------------------------------------------------------------
+
+export async function verificarIntegridad(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  try {
+    const r = await llamarApi<IntegridadApi>(`${API}/${id(datos)}/integridad`);
+    return r.integro
+      ? {
+          ok: true,
+          mensaje:
+            r.actuaciones === 1
+              ? 'Integridad verificada: la actuación y sus archivos están como se guardaron.'
+              : `Integridad verificada: las ${r.actuaciones} actuaciones y sus archivos están como se guardaron.`,
+        }
+      : { ok: false, mensaje: `Se encontraron diferencias: ${r.problemas.join(' ')}` };
+  } catch (e) {
+    return fallo(e, 'No pudimos verificar la integridad.');
+  }
+}
+
+export async function guardarClaveFirma(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const nueva = String(datos.get('nueva') ?? '');
+  if (nueva.length < 6) return { ok: false, mensaje: 'La clave de firma tiene que tener al menos 6 caracteres.' };
+  if (nueva !== String(datos.get('repetida') ?? '')) return { ok: false, mensaje: 'Las dos claves no coinciden.' };
+  return ejecutar(
+    '/api/v1/expedientes-firma',
+    put({ actual: String(datos.get('actual') ?? '') || null, nueva, repetida: String(datos.get('repetida') ?? '') }),
+    'Listo: tu clave de firma quedó guardada.',
+    'No pudimos guardar la clave de firma.',
+  );
+}
+
+export async function blanquearClaveFirma(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${CONFIG}/claves-firma/${encodeURIComponent(texto(datos, 'actor'))}`,
+    { method: 'DELETE' },
+    'Se borró la clave: la persona tiene que crear una nueva.',
+    'No pudimos borrar la clave de firma.',
+  );
+}
+
+export async function fijarFirmaObligatoria(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const obligatoria = texto(datos, 'obligatoria') === 'si';
+  return ejecutar(
+    `${CONFIG}/firma-obligatoria`,
+    put({ obligatoria }),
+    obligatoria ? 'Desde ahora las actuaciones se firman siempre.' : 'La firma pasó a ser opcional.',
+    'No pudimos cambiar la configuración de la firma.',
+  );
+}
+
+// --- Plazos por paso (Mesa de Entradas) ----------------------------------------------------------
+
+export async function fijarPlazo(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const valor = texto(datos, 'dias');
+  const dias = valor === '' ? null : Number(valor);
+  if (dias !== null && (!Number.isInteger(dias) || dias < 1 || dias > 365)) {
+    return { ok: false, mensaje: 'El plazo tiene que ser un número de días hábiles de 1 a 365, o quedar vacío.' };
+  }
+  return ejecutar(
+    `${CONFIG}/flujos/${id(datos)}/pasos/${encodeURIComponent(texto(datos, 'orden'))}/plazo`,
+    put({ dias }),
+    dias === null ? 'El paso quedó sin plazo.' : `El plazo del paso quedó en ${dias} días hábiles.`,
+    'No pudimos guardar el plazo.',
+  );
+}
+
+// --- Conservación de archivados (Mesa de Entradas) -----------------------------------------------
+
+export async function fijarConservacion(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const valor = texto(datos, 'anios');
+  const anios = valor === '' ? null : Number(valor);
+  if (anios !== null && (!Number.isInteger(anios) || anios < 1 || anios > 100)) {
+    return { ok: false, mensaje: 'El plazo de conservación tiene que ser de 1 a 100 años, o quedar vacío.' };
+  }
+  const tipo = texto(datos, 'tipo') || null;
+  return ejecutar(
+    `${CONFIG}/conservacion`,
+    put({ tipo, anios }),
+    anios === null ? 'El plazo de conservación quedó sin definir.' : `Se conservan ${anios} años después de archivados.`,
+    'No pudimos guardar el plazo de conservación.',
+  );
+}
+
+// --- Reservados (Mesa de Entradas) ---------------------------------------------------------------
+
+export async function marcarReservado(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const reservado = texto(datos, 'reservado') === 'si';
+  return ejecutar(
+    `${API}/${id(datos)}/reserva`,
+    put({ reservado, motivo: texto(datos, 'observacion') }),
+    reservado ? 'El expediente quedó reservado.' : 'Se quitó la reserva del expediente.',
+    'No pudimos cambiar la reserva del expediente.',
+  );
+}
+
+// --- Vincular y agregar expedientes ------------------------------------------------------------
+
+export async function vincularExpediente(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${API}/${id(datos)}/vinculos`,
+    post({ expediente: texto(datos, 'otro'), motivo: texto(datos, 'observacion') }),
+    'Se vinculó el expediente.',
+    'No pudimos vincular el expediente.',
+  );
+}
+
+export async function quitarVinculo(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${API}/${id(datos)}/vinculos/${encodeURIComponent(texto(datos, 'vinculo'))}/quitar`,
+    post({ motivo: texto(datos, 'observacion') }),
+    'Se quitó el vínculo.',
+    'No pudimos quitar el vínculo.',
+  );
+}
+
+export async function agregarExpediente(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${API}/${id(datos)}/agregados`,
+    post({ expediente: texto(datos, 'otro'), motivo: texto(datos, 'observacion'), clave_firma: clave(datos) }),
+    'Se agregó el expediente.',
+    'No pudimos agregar el expediente.',
+  );
+}
+
+export async function desagregarExpediente(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${API}/${id(datos)}/desagregar`,
+    post({ motivo: texto(datos, 'observacion'), clave_firma: clave(datos) }),
+    'El expediente se desagregó: vuelve a circular solo.',
+    'No pudimos desagregar el expediente.',
   );
 }

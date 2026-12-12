@@ -117,7 +117,10 @@ async function main() {
     throw new Error('La base ya tiene oficinas PRBA/PRBB o expedientes ZZZ: esta prueba no corre para no tocarlos.');
   }
   contadorPrevio = sql(`SELECT ultimo FROM expedientes.numerador WHERE anio = ${Number(ANIO)}`);
-  const navegador = await chromium.launch();
+  // Cámara falsa de Chromium para probar «Sacar foto» en la computadora (sin pedir permiso).
+  const navegador = await chromium.launch({
+    args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+  });
   const erroresConsola = [];
   const nueva = async (opciones = {}) => {
     const ctx = await navegador.newContext({ locale: 'es-AR', ...opciones });
@@ -240,6 +243,13 @@ async function main() {
     ]);
     await elegir.setFiles({ name: 'pedido-prueba.pdf', mimeType: 'application/pdf', buffer: PDF });
     await d.getByRole('list', { name: 'Archivos elegidos' }).getByText('pedido-prueba.pdf').waitFor();
+    // En la computadora, «Sacar foto» abre la cámara web en una ventana y suma la foto a la lista.
+    await compras.context().grantPermissions(['camera'], { origin: WEB });
+    await d.getByRole('button', { name: 'Sacar foto' }).click();
+    const camara = compras.getByRole('dialog', { name: 'Sacar foto' });
+    await camara.getByRole('button', { name: 'Tomar la foto' }).click();
+    await d.getByRole('list', { name: 'Archivos elegidos' }).getByText(/foto-.*\.jpg/).waitFor();
+    assert.equal(await camara.count(), 0, 'la ventana de la cámara se cierra al sacar la foto');
     await confirmar(compras, d, 'Agregar', 'Se agregó la actuación al expediente.');
     await compras.getByText('fs. 3 a 5').waitFor();
     ok('Compras agrega el pedido: ocupa fs. 3 a 5 (sigue después de las 2 en papel)');

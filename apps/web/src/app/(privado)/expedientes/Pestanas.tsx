@@ -6,6 +6,9 @@ import { usePathname } from 'next/navigation';
 const PESTANAS = [
   { ruta: '/expedientes', etiqueta: 'Mi bandeja', gestiona: false },
   { ruta: '/expedientes/buscar', etiqueta: 'Buscar', gestiona: false },
+  { ruta: '/expedientes/flujos', etiqueta: 'Recorridos de trámites', gestiona: false },
+  { ruta: '/expedientes/firma', etiqueta: 'Mi clave de firma', gestiona: false },
+  { ruta: '/expedientes/archivo', etiqueta: 'Archivo', gestiona: true },
   { ruta: '/expedientes/oficinas', etiqueta: 'Oficinas e integrantes', gestiona: true },
 ];
 

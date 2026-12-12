@@ -25,12 +25,14 @@ class EstadoExpediente(StrEnum):
     EN_OFICINA = "en_oficina"  # está en una oficina, que puede actuar
     EN_PASE = "en_pase"  # se le dio pase y la oficina de destino todavía no lo recibió
     ARCHIVADO = "archivado"
+    AGREGADO = "agregado"  # se unió a otro expediente: no circula solo
 
 
 ETIQUETA_ESTADO: dict[EstadoExpediente, str] = {
     EstadoExpediente.EN_OFICINA: "En oficina",
     EstadoExpediente.EN_PASE: "En pase, sin recibir",
     EstadoExpediente.ARCHIVADO: "Archivado",
+    EstadoExpediente.AGREGADO: "Agregado a otro expediente",
 }
 
 
@@ -39,6 +41,10 @@ class TipoActuacion(StrEnum):
     PASE = "pase"  # providencia de pase a otra oficina
     ARCHIVO = "archivo"  # se archiva
     DESARCHIVO = "desarchivo"  # se reabre
+    APROBACION = "aprobacion"  # el OK de una oficina (Intendencia, una Secretaría)
+    DEVOLUCION = "devolucion"  # pase de vuelta a una oficina anterior del flujo, con motivo
+    AGREGACION = "agregacion"  # se une otro expediente (o, en el agregado, a cuál se unió)
+    DESAGREGACION = "separacion"  # se separa un expediente que estaba agregado
 
 
 ETIQUETA_ACTUACION: dict[TipoActuacion, str] = {
@@ -46,6 +52,10 @@ ETIQUETA_ACTUACION: dict[TipoActuacion, str] = {
     TipoActuacion.PASE: "Pase",
     TipoActuacion.ARCHIVO: "Archivo",
     TipoActuacion.DESARCHIVO: "Desarchivo",
+    TipoActuacion.APROBACION: "Aprobación",
+    TipoActuacion.DEVOLUCION: "Devolución",
+    TipoActuacion.AGREGACION: "Agregación",
+    TipoActuacion.DESAGREGACION: "Desagregación",
 }
 
 LARGO_ASUNTO = 500
@@ -202,6 +212,10 @@ def exigir_en_oficina(s: Situacion, oficinas_del_usuario: frozenset[str]) -> Non
     if s.estado == EstadoExpediente.EN_PASE:
         raise ExpedienteInvalido(
             "El expediente está en pase: la oficina de destino tiene que recibirlo primero."
+        )
+    if s.estado == EstadoExpediente.AGREGADO:
+        raise ExpedienteInvalido(
+            "El expediente está agregado a otro: se actúa en el expediente principal."
         )
     if s.oficina_actual not in oficinas_del_usuario:
         raise SinPermisoExpediente("El expediente no está en tu oficina.")

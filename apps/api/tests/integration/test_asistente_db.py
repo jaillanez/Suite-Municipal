@@ -140,6 +140,18 @@ class _IAFalsa:
         )
 
 
+def _pdf_con_texto(texto: str) -> str:
+    import base64
+
+    from fpdf import FPDF
+
+    p = FPDF()
+    p.add_page()
+    p.set_font("Helvetica")
+    p.cell(0, 10, texto)
+    return base64.b64encode(bytes(p.output())).decode()
+
+
 def _config(c: TestClient, **cambios: Any) -> dict[str, Any]:
     datos: dict[str, Any] = {
         "activo": False,
@@ -223,6 +235,80 @@ def test_asistente_ia_borradores_tope_y_registro(cliente: TestClient) -> None:  
         r = c.post(pedir, json={"tipo": "actuacion"}, headers=_de("hacienda"))
         assert r.status_code in (403, 404)
 
+        # Pregunta libre: hace falta escribirla; la ve quien ve el expediente.
+        r = c.post(pedir, json={"tipo": "pregunta"}, headers=_de("conta"))
+        assert r.status_code == 422 and "Escribí la pregunta" in r.json()["mensaje"]
+        r = c.post(
+            pedir,
+            json={"tipo": "pregunta", "instruccion": "¿Cuánto se adjudicó?"},
+            headers=_de("conta"),
+        )
+        assert r.status_code == 201, r.text
+        assert "Respondé la PREGUNTA" in ia.pedidos[-1]
+        assert "¿Cuánto se adjudicó?" in ia.pedidos[-1]
+
+        # Texto de los PDF adjuntos: solo si está encendido, y con los datos ocultos.
+        pdf = _pdf_con_texto("Presupuesto PRUEBA-PDF del proveedor. Contacto DNI 30.123.456")
+        archivo = {"nombre_archivo": "presupuesto.pdf", "contenido_base64": pdf}
+        r = c.post(
+            f"/api/v1/expedientes/{exp_id}/actuaciones",
+            json={"texto": "Se agrega el presupuesto.", "archivos": [archivo]},
+            headers=_de("conta"),
+        )
+        assert r.status_code == 201, r.text
+        c.post(pedir, json={"tipo": "resumen"}, headers=_de("conta"))
+        assert "PRUEBA-PDF" not in ia.pedidos[-1]
+        _config(
+            c, activo=True, oficinas=[], tope_mensual_usd="100", dias_parado=1, leer_adjuntos=True
+        )
+        c.post(pedir, json={"tipo": "resumen"}, headers=_de("conta"))
+        enviado = ia.pedidos[-1]
+        assert "TEXTO DE LOS ARCHIVOS PDF" in enviado and "PRUEBA-PDF" in enviado
+        assert "30.123.456" not in enviado and "[DNI OCULTO]" in enviado
+        _config(
+            c, activo=True, oficinas=[], tope_mensual_usd="100", dias_parado=1, leer_adjuntos=False
+        )
+
+        # Borrador con precedentes: textos anteriores de la oficina en otros expedientes del
+        # mismo tipo (no reservados), como modelo de estilo.
+        tipo = c.get(f"/api/v1/expedientes/{exp_id}", headers=_de("conta")).json()["expediente"][
+            "tipo_codigo"
+        ]
+        r = c.post(
+            "/api/v1/expedientes",
+            json={
+                "numero": 99979,
+                "letra": "zzz",
+                "anio": ANIO,
+                "asunto": "PRUEBA-Otro expediente de la oficina",
+                "fecha_caratula": f"{ANIO}-01-10",
+                "oficina_iniciadora": "CONT",
+                "tipo": tipo,
+            },
+            headers=_mesa(),
+        )
+        assert r.status_code == 201, r.text
+        otro = r.json()["id"]
+        nota = {"texto": "PRUEBA-PRECEDENTE Se toma conocimiento y se continúa el trámite."}
+        r = c.post(f"/api/v1/expedientes/{otro}/actuaciones", json=nota, headers=_de("conta"))
+        assert r.status_code == 201, r.text
+        r = c.post(
+            pedir,
+            json={"tipo": "actuacion", "instruccion": "Tomar conocimiento"},
+            headers=_de("conta"),
+        )
+        assert r.status_code == 201, r.text
+        assert "TEXTOS ANTERIORES DE LA MISMA OFICINA" in ia.pedidos[-1]
+        assert "PRUEBA-PRECEDENTE" in ia.pedidos[-1]
+        # Si el otro es reservado, no se usa.
+        reserva = {"reservado": True, "motivo": "PRUEBA reserva del precedente."}
+        assert (
+            c.put(f"/api/v1/expedientes/{otro}/reserva", json=reserva, headers=_mesa()).status_code
+            == 200
+        )
+        c.post(pedir, json={"tipo": "actuacion", "instruccion": "Otra"}, headers=_de("conta"))
+        assert "PRUEBA-PRECEDENTE" not in ia.pedidos[-1]
+
         # Lo que hizo la persona: lo usó con cambios. Solo quien lo pidió lo registra.
         url = f"{ASI}/sugerencias/{s['id']}/resultado"
         assert c.post(url, json={"texto_final": "x"}, headers=_de("hacienda")).status_code == 404
@@ -237,6 +323,17 @@ def test_asistente_ia_borradores_tope_y_registro(cliente: TestClient) -> None:  
         assert cfg["uso_del_mes"]["editadas"] >= 1
         d = _circuito(c, exp_id, _de("conta"))
         assert d["dias_parado"] == 1 and d["parado"] is False
+
+        # Reservado: el asistente no lo procesa (no se manda nada al servicio de IA).
+        url_reserva = f"/api/v1/expedientes/{exp_id}/reserva"
+        motivo = {"reservado": True, "motivo": "PRUEBA reserva del expediente."}
+        assert c.put(url_reserva, json=motivo, headers=_mesa()).status_code == 200
+        antes = len(ia.pedidos)
+        r = c.post(pedir, json={"tipo": "resumen"}, headers=_de("conta"))
+        assert r.status_code == 409 and "reservado" in r.json()["mensaje"]
+        assert len(ia.pedidos) == antes
+        quitar = {"reservado": False, "motivo": "PRUEBA fin de la reserva."}
+        assert c.put(url_reserva, json=quitar, headers=_mesa()).status_code == 200
 
         # Tope alcanzado: no se manda más.
         _config(c, activo=True, tope_mensual_usd="0")
@@ -258,6 +355,7 @@ def test_asistente_ia_borradores_tope_y_registro(cliente: TestClient) -> None:  
             tope_mensual_usd=str(original["tope_mensual_usd"]),
             precio_entrada_usd=str(original["precio_entrada_usd"]),
             precio_salida_usd=str(original["precio_salida_usd"]),
+            leer_adjuntos=original["leer_adjuntos"],
         )
 
 

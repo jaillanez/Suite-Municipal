@@ -135,7 +135,7 @@ def test_quien_no_integra_una_oficina_no_entra(cliente: TestClient) -> None:
     assert cliente.get(f"{API}/bandeja", headers=_ajeno()).status_code == 403
     assert cliente.get(API, headers=_ajeno()).status_code == 403
     r = cliente.get(f"{API}/bandeja/resumen", headers=_ajeno())
-    assert r.json() == {"participa": False, "en_mi_oficina": 0, "para_recibir": 0}
+    assert r.json() == {"participa": False, "en_mi_oficina": 0, "para_recibir": 0, "vencidos": 0}
 
 
 def test_correo_sin_verificar_no_da_acceso(cliente: TestClient) -> None:
@@ -290,6 +290,11 @@ def test_circuito_completo(cliente: TestClient) -> None:
         "recibir": False,
         "anular_pase": True,
         "desarchivar": False,
+        "asignar_tipo": False,
+        "devolver": False,
+        "vincular": False,
+        "agregar": False,
+        "desagregar": False,
     }
     # En pase nadie agrega actuaciones; el destino lo ve para recibir.
     assert cliente.post(f"{url}/actuaciones", json=nota, headers=_ana()).status_code == 422

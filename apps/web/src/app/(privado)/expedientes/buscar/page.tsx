@@ -14,6 +14,7 @@ const ESTADOS = [
   { valor: 'en_oficina', etiqueta: 'En oficina' },
   { valor: 'en_pase', etiqueta: 'En pase, sin recibir' },
   { valor: 'archivado', etiqueta: 'Archivados' },
+  { valor: 'agregado', etiqueta: 'Agregados a otro' },
 ];
 
 export default async function Buscar({ searchParams }: { searchParams: Promise<Parametros> }) {

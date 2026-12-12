@@ -16,8 +16,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from municipal.config import get_settings
+from municipal.modules.asistente.application.circuito import hitos as hitos_de_compra
 from municipal.modules.expedientes.application import servicio
 from municipal.modules.expedientes.application.servicio import Alcance, NoExiste, Repetido
+from municipal.modules.expedientes.domain.flujos import texto_requisito
+from municipal.modules.expedientes.domain.plazos import EstadoPlazo
 from municipal.modules.expedientes.domain.reglas import (
     ETIQUETA_ACTUACION,
     ETIQUETA_ESTADO,
@@ -37,6 +40,7 @@ from municipal.modules.expedientes.infrastructure.models import (
     IntegranteModel,
     OficinaModel,
     PaseModel,
+    TipoTramiteModel,
 )
 from municipal.modules.identidad.api.deps import ActorDep
 from municipal.shared.domain.tiempo import hoy_local
@@ -89,6 +93,32 @@ def _oficina(f: OficinaModel) -> OficinaOut:
     )
 
 
+class TipoTramiteOut(BaseModel):
+    codigo: str
+    nombre: str
+    activo: bool
+    conservacion_anios: int | None = None  # años que se guarda después de archivado
+
+
+def _tipo(t: TipoTramiteModel) -> TipoTramiteOut:
+    return TipoTramiteOut(
+        codigo=t.codigo, nombre=t.nombre, activo=t.activo, conservacion_anios=t.conservacion_anios
+    )
+
+
+class FirmaOut(BaseModel):
+    tiene_clave: bool
+    obligatoria: bool
+    bloqueada_hasta: datetime | None
+
+
+async def _firma_out(session: AsyncSession, alcance: Alcance) -> FirmaOut:
+    e = await servicio.estado_firma(session, alcance.actor)
+    return FirmaOut(
+        tiene_clave=e.tiene_clave, obligatoria=e.obligatoria, bloqueada_hasta=e.bloqueada_hasta
+    )
+
+
 class AccesoOut(BaseModel):
     gestiona: bool
     consulta_todo: bool
@@ -101,6 +131,8 @@ class AccesoOut(BaseModel):
     tipos_archivo: list[str]
     hoy: date  # fecha de hoy en Argentina (el año de la numeración automática)
     proximo_numero: int | None  # el que recibiría la próxima carátula; solo Mesa de Entradas
+    tipos_tramite: list[TipoTramiteOut]  # activos, para la carátula
+    firma: FirmaOut
 
 
 @router.get("/acceso", response_model=AccesoOut)
@@ -121,7 +153,28 @@ async def acceso(alcance: AlcanceDep, session: SessionDep) -> AccesoOut:
         tipos_archivo=sorted(TIPOS_ADJUNTO.values()),
         hoy=hoy,
         proximo_numero=proximo,
+        tipos_tramite=[_tipo(t) for t in await servicio.listar_tipos(session, solo_activos=True)]
+        if alcance.participa
+        else [],
+        firma=await _firma_out(session, alcance),
     )
+
+
+class ConservacionOut(BaseModel):
+    """Hasta cuándo se conserva un expediente archivado. Nada se borra solo."""
+
+    anios: int | None  # None: el plazo de su tipo no está definido
+    hasta: date | None
+    cumplido: bool
+
+
+class PlazoOut(BaseModel):
+    """Plazo de la oficina que tiene el expediente, en días hábiles (lunes a viernes)."""
+
+    dias: int
+    vence: date
+    restantes: int  # días hábiles que quedan (0 = vence hoy); si venció, los de atraso
+    vencido: bool
 
 
 class ExpedienteResumen(BaseModel):
@@ -139,10 +192,35 @@ class ExpedienteResumen(BaseModel):
     estado_etiqueta: str
     ultimo_folio: int
     actualizado_en: datetime
+    tipo_codigo: str | None
+    plazo: PlazoOut | None = None
+    archivado_en: datetime | None = None
+    conservacion: ConservacionOut | None = None
+    reservado: bool = False
 
 
-def _resumen(e: ExpedienteModel) -> ExpedienteResumen:
+def _conservacion(c: servicio.Conservacion | None) -> ConservacionOut | None:
+    if c is None:
+        return None
+    return ConservacionOut(anios=c.anios, hasta=c.hasta, cumplido=c.cumplido)
+
+
+def _plazo(p: EstadoPlazo | None) -> PlazoOut | None:
+    if p is None:
+        return None
+    return PlazoOut(dias=p.dias, vence=p.vence, restantes=p.restantes, vencido=p.vencido)
+
+
+def _resumen(
+    e: ExpedienteModel,
+    plazos: dict[uuid.UUID, EstadoPlazo] | None = None,
+    conservaciones: dict[uuid.UUID, servicio.Conservacion] | None = None,
+) -> ExpedienteResumen:
     return ExpedienteResumen(
+        plazo=_plazo((plazos or {}).get(e.id)),
+        archivado_en=e.archivado_en,
+        reservado=e.reservado,
+        conservacion=_conservacion((conservaciones or {}).get(e.id)),
         id=e.id,
         identificacion=identificacion(e.numero, e.letra, e.anio),
         numero=e.numero,
@@ -157,6 +235,7 @@ def _resumen(e: ExpedienteModel) -> ExpedienteResumen:
         estado_etiqueta=ETIQUETA_ESTADO[EstadoExpediente(e.estado)],
         ultimo_folio=e.ultimo_folio,
         actualizado_en=e.actualizado_en,
+        tipo_codigo=e.tipo_codigo,
     )
 
 
@@ -172,6 +251,7 @@ class PaseOut(BaseModel):
     anulado_en: datetime | None
     anulado_por: str | None
     motivo_anulacion: str
+    devolucion: bool
 
 
 def _pase(p: PaseModel) -> PaseOut:
@@ -187,6 +267,7 @@ def _pase(p: PaseModel) -> PaseOut:
         anulado_en=p.anulado_en,
         anulado_por=p.anulado_por,
         motivo_anulacion=p.motivo_anulacion,
+        devolucion=p.devolucion,
     )
 
 
@@ -207,8 +288,9 @@ async def bandeja(alcance: AlcanceDep, session: SessionDep) -> BandejaOut:
         b = await servicio.bandeja(session, alcance)
     except ERRORES as exc:
         raise _error(exc) from exc
+    plazos = await servicio.plazos_de(session, b.en_mi_oficina)
     return BandejaOut(
-        en_mi_oficina=[_resumen(e) for e in b.en_mi_oficina],
+        en_mi_oficina=[_resumen(e, plazos) for e in b.en_mi_oficina],
         para_recibir=[ConPase(expediente=_resumen(e), pase=_pase(p)) for e, p in b.para_recibir],
         enviados=[ConPase(expediente=_resumen(e), pase=_pase(p)) for e, p in b.enviados],
     )
@@ -218,6 +300,7 @@ class ResumenBandejaOut(BaseModel):
     participa: bool
     en_mi_oficina: int
     para_recibir: int
+    vencidos: int  # en mis oficinas, con el plazo del paso vencido
 
 
 @router.get("/bandeja/resumen", response_model=ResumenBandejaOut)
@@ -225,6 +308,20 @@ async def resumen_bandeja(alcance: AlcanceDep, session: SessionDep) -> ResumenBa
     """Para el tablero de inicio. Responde también a quien no participa."""
     cuentas = await servicio.contar_bandeja(session, alcance)
     return ResumenBandejaOut(participa=alcance.participa, **cuentas)
+
+
+@router.get("/archivo", response_model=list[ExpedienteResumen])
+async def archivo(
+    alcance: AlcanceDep, session: SessionDep, cumplidos: bool = False
+) -> list[ExpedienteResumen]:
+    """Archivados con su plazo de conservación (Mesa de Entradas y quien consulta todo).
+    `cumplidos`: solo los que ya pasaron el plazo. Nada se borra."""
+    try:
+        filas = await servicio.listar_archivo(session, alcance, cumplidos)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    cons = {e.id: c for e, c in filas}
+    return [_resumen(e, conservaciones=cons) for e, _ in filas]
 
 
 @router.get("", response_model=list[ExpedienteResumen])
@@ -239,7 +336,9 @@ async def buscar(
         filas = await servicio.buscar(session, alcance, consulta=q, estado=estado, oficina=oficina)
     except ERRORES as exc:
         raise _error(exc) from exc
-    return [_resumen(e) for e in filas]
+    plazos = await servicio.plazos_de(session, filas)
+    conservaciones = await servicio.conservacion_de(session, filas)
+    return [_resumen(e, plazos, conservaciones) for e in filas]
 
 
 class CaratulaIn(BaseModel):
@@ -254,6 +353,8 @@ class CaratulaIn(BaseModel):
     fecha_caratula: date | None = None
     oficina_iniciadora: str = Field(max_length=12)
     fojas_iniciales: int = 0
+    # Tipo de trámite (Compra…). Vacío: sin tipo, el pase es libre como antes.
+    tipo: str | None = Field(default=None, max_length=12)
 
 
 @router.post("", response_model=ExpedienteResumen, status_code=201)
@@ -272,6 +373,7 @@ async def caratular(
             fojas_iniciales=cuerpo.fojas_iniciales,
             oficina_iniciadora=cuerpo.oficina_iniciadora,
             hoy=_hoy(),
+            tipo=cuerpo.tipo or None,
         )
     except ERRORES as exc:
         raise _error(exc) from exc
@@ -298,6 +400,8 @@ class ActuacionOut(BaseModel):
     autor_nombre: str
     creada_en: datetime
     adjuntos: list[AdjuntoOut]
+    firmada: bool  # firmada electrónicamente con la clave de firma de su autor
+    huella: str | None  # SHA-256 encadenado (integridad)
 
 
 def _actuacion(a: ActuacionModel, adjuntos: list[AdjuntoModel]) -> ActuacionOut:
@@ -317,6 +421,8 @@ def _actuacion(a: ActuacionModel, adjuntos: list[AdjuntoModel]) -> ActuacionOut:
             AdjuntoOut(id=x.id, nombre_archivo=x.nombre_archivo, tipo=x.tipo, tamano=x.tamano)
             for x in adjuntos
         ],
+        firmada=a.firmada,
+        huella=a.huella,
     )
 
 
@@ -327,10 +433,84 @@ class AccionesOut(BaseModel):
     recibir: bool
     anular_pase: bool
     desarchivar: bool
+    asignar_tipo: bool  # sin tipo de trámite: Mesa de Entradas o la oficina que lo tiene
+    devolver: bool  # con flujo: a una oficina anterior
+    vincular: bool = False  # la oficina que lo tiene o Mesa de Entradas
+    agregar: bool = False  # la oficina que lo tiene
+    desagregar: bool = False  # Mesa de Entradas, si está agregado a otro
+
+
+class VinculoOut(BaseModel):
+    id: uuid.UUID
+    expediente_id: uuid.UUID
+    identificacion: str
+    asunto: str
+    sentido: str  # vinculo | agregado_aqui | agregado_a
+    motivo: str
+    creado_en: datetime
+    creado_por: str
+
+
+class RequisitoOut(BaseModel):
+    clave: str
+    texto: str
+    cumplido: bool
+
+
+class PasoFlujoOut(BaseModel):
+    orden: int
+    oficina: str
+    tarea: str
+    estado: str  # hecho | actual | pendiente
+
+
+class FlujoOut(BaseModel):
+    tipo_codigo: str
+    tipo_nombre: str
+    version: int
+    paso_actual: int
+    pasos: list[PasoFlujoOut]
+    requisitos: list[RequisitoOut]
+    siguiente: str | None
+    siguiente_tarea: str | None
+    listo_para_pasar: bool
+    devolver_a: list[str]
+    falta_aprobacion_aqui: bool
+    plazo: PlazoOut | None
+
+
+def _flujo(f: servicio.EstadoFlujo) -> FlujoOut:
+    return FlujoOut(
+        tipo_codigo=f.tipo_codigo,
+        tipo_nombre=f.tipo_nombre,
+        version=f.version,
+        paso_actual=f.paso_actual,
+        pasos=[
+            PasoFlujoOut(orden=p.orden, oficina=p.oficina, tarea=p.tarea, estado=p.estado)
+            for p in f.pasos
+        ],
+        requisitos=[
+            RequisitoOut(clave=r.clave, texto=r.texto, cumplido=r.cumplido) for r in f.requisitos
+        ],
+        siguiente=f.siguiente,
+        siguiente_tarea=f.siguiente_tarea,
+        listo_para_pasar=f.listo_para_pasar,
+        devolver_a=f.devolver_a,
+        falta_aprobacion_aqui=f.falta_aprobacion_aqui,
+        plazo=_plazo(f.plazo),
+    )
+
+
+class ReservaOut(BaseModel):
+    motivo: str
+    por: str
+    desde: datetime
 
 
 class DetalleOut(BaseModel):
     expediente: ExpedienteResumen
+    reserva: ReservaOut | None = None
+    vinculos: list[VinculoOut] = Field(default_factory=list)
     fojas_iniciales: int
     creado_por: str
     creado_en: datetime
@@ -338,25 +518,59 @@ class DetalleOut(BaseModel):
     pases: list[PaseOut]
     pase_pendiente: PaseOut | None
     acciones: AccionesOut
+    flujo: FlujoOut | None
 
 
-def _detalle(d: servicio.Detalle, alcance: Alcance) -> DetalleOut:
+def _detalle(
+    d: servicio.Detalle,
+    alcance: Alcance,
+    flujo: servicio.EstadoFlujo | None,
+    conservaciones: dict[uuid.UUID, servicio.Conservacion],
+    vinculos: list[servicio.Vinculo],
+) -> DetalleOut:
     e = d.expediente
     pendiente = d.pase_pendiente
+    actua = e.estado == EstadoExpediente.EN_OFICINA and e.oficina_actual in alcance.oficinas
     return DetalleOut(
-        expediente=_resumen(e),
+        expediente=_resumen(e, conservaciones=conservaciones),
+        reserva=ReservaOut(
+            motivo=e.reservado_motivo or "", por=e.reservado_por or "", desde=e.reservado_en
+        )
+        if e.reservado and e.reservado_en is not None
+        else None,
+        vinculos=[
+            VinculoOut(
+                id=v.fila.id,
+                expediente_id=v.otro.id,
+                identificacion=identificacion(v.otro.numero, v.otro.letra, v.otro.anio),
+                asunto=v.otro.asunto,
+                sentido=v.sentido,
+                motivo=v.fila.motivo,
+                creado_en=v.fila.creado_en,
+                creado_por=v.fila.creado_por,
+            )
+            for v in vinculos
+        ],
         fojas_iniciales=e.fojas_iniciales,
         creado_por=e.creado_por,
         creado_en=e.creado_en,
         actuaciones=[_actuacion(a, d.adjuntos.get(a.id, [])) for a in d.actuaciones],
         pases=[_pase(p) for p in d.pases],
         pase_pendiente=_pase(pendiente) if pendiente else None,
+        flujo=_flujo(flujo) if flujo else None,
         acciones=AccionesOut(
-            actuar=e.estado == EstadoExpediente.EN_OFICINA and e.oficina_actual in alcance.oficinas,
+            actuar=actua,
+            asignar_tipo=e.tipo_codigo is None
+            and e.estado == EstadoExpediente.EN_OFICINA
+            and (actua or alcance.gestiona),
+            devolver=actua and flujo is not None and bool(flujo.devolver_a),
             recibir=pendiente is not None and pendiente.hacia_oficina in alcance.oficinas,
             anular_pase=pendiente is not None
             and (alcance.gestiona or pendiente.desde_oficina in alcance.oficinas),
             desarchivar=e.estado == EstadoExpediente.ARCHIVADO and alcance.gestiona,
+            vincular=alcance.gestiona or actua,
+            agregar=actua,
+            desagregar=e.estado == EstadoExpediente.AGREGADO and alcance.gestiona,
         ),
     )
 
@@ -364,7 +578,11 @@ def _detalle(d: servicio.Detalle, alcance: Alcance) -> DetalleOut:
 async def _respuesta_detalle(
     session: AsyncSession, alcance: Alcance, id_expediente: uuid.UUID
 ) -> DetalleOut:
-    return _detalle(await servicio.detalle(session, alcance, id_expediente), alcance)
+    d = await servicio.detalle(session, alcance, id_expediente)
+    flujo = await servicio.estado_flujo(session, alcance, d.expediente, hitos_de_compra)
+    conservaciones = await servicio.conservacion_de(session, [d.expediente])
+    vinculos = await servicio.vinculos(session, alcance, d.expediente)
+    return _detalle(d, alcance, flujo, conservaciones, vinculos)
 
 
 @router.get("/{id_expediente}", response_model=DetalleOut)
@@ -384,6 +602,9 @@ class ActuacionIn(BaseModel):
     texto: str = Field(max_length=8000)
     fojas: int = 1
     archivos: list[ArchivoIn] = Field(default_factory=list, max_length=MAX_ADJUNTOS)
+    aprobacion: bool = False  # el OK de la oficina (un flujo puede exigirlo para el pase)
+    # Clave de firma: la actuación queda firmada electrónicamente. No se guarda ni se loguea.
+    clave_firma: str | None = Field(default=None, max_length=128)
 
 
 @router.post("/{id_expediente}/actuaciones", response_model=DetalleOut, status_code=201)
@@ -406,6 +627,8 @@ async def agregar_actuacion(
             fojas=cuerpo.fojas,
             archivos=archivos,
             tamano_maximo=get_settings().expedientes_archivo_max_mb * 1024 * 1024,
+            aprobacion=cuerpo.aprobacion,
+            clave_firma=cuerpo.clave_firma,
         )
         return await _respuesta_detalle(session, alcance, id_expediente)
     except ERRORES as exc:
@@ -416,6 +639,8 @@ class PaseIn(BaseModel):
     hacia_oficina: str = Field(max_length=12)
     texto: str = Field(max_length=8000)
     fojas: int = 1
+    # Clave de firma: la actuación queda firmada electrónicamente. No se guarda ni se loguea.
+    clave_firma: str | None = Field(default=None, max_length=128)
 
 
 @router.post("/{id_expediente}/pases", response_model=DetalleOut, status_code=201)
@@ -430,7 +655,51 @@ async def dar_pase(
             destino=cuerpo.hacia_oficina,
             contenido=cuerpo.texto,
             fojas=cuerpo.fojas,
+            hitos=hitos_de_compra,
+            clave_firma=cuerpo.clave_firma,
         )
+        return await _respuesta_detalle(session, alcance, id_expediente)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+
+
+class DevolucionIn(BaseModel):
+    hacia_oficina: str = Field(max_length=12)
+    motivo: str = Field(max_length=8000)
+    fojas: int = 1
+    # Clave de firma: la actuación queda firmada electrónicamente. No se guarda ni se loguea.
+    clave_firma: str | None = Field(default=None, max_length=128)
+
+
+@router.post("/{id_expediente}/devoluciones", response_model=DetalleOut, status_code=201)
+async def devolver(
+    id_expediente: uuid.UUID, cuerpo: DevolucionIn, alcance: AlcanceDep, session: SessionDep
+) -> DetalleOut:
+    try:
+        await servicio.devolver(
+            session,
+            alcance,
+            id_expediente,
+            destino=cuerpo.hacia_oficina,
+            motivo=cuerpo.motivo,
+            fojas=cuerpo.fojas,
+            clave_firma=cuerpo.clave_firma,
+        )
+        return await _respuesta_detalle(session, alcance, id_expediente)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+
+
+class TipoIn(BaseModel):
+    tipo: str = Field(max_length=12)
+
+
+@router.put("/{id_expediente}/tipo", response_model=DetalleOut)
+async def asignar_tipo(
+    id_expediente: uuid.UUID, cuerpo: TipoIn, alcance: AlcanceDep, session: SessionDep
+) -> DetalleOut:
+    try:
+        await servicio.asignar_tipo(session, alcance, id_expediente, cuerpo.tipo)
         return await _respuesta_detalle(session, alcance, id_expediente)
     except ERRORES as exc:
         raise _error(exc) from exc
@@ -449,6 +718,8 @@ async def recibir(
 
 class MotivoIn(BaseModel):
     motivo: str = Field(max_length=2000)
+    # Clave de firma: la actuación queda firmada electrónicamente. No se guarda ni se loguea.
+    clave_firma: str | None = Field(default=None, max_length=128)
 
 
 @router.post("/{id_expediente}/pases/{id_pase}/anular", response_model=DetalleOut)
@@ -471,7 +742,7 @@ async def archivar(
     id_expediente: uuid.UUID, cuerpo: MotivoIn, alcance: AlcanceDep, session: SessionDep
 ) -> DetalleOut:
     try:
-        await servicio.archivar(session, alcance, id_expediente, cuerpo.motivo)
+        await servicio.archivar(session, alcance, id_expediente, cuerpo.motivo, cuerpo.clave_firma)
         return await _respuesta_detalle(session, alcance, id_expediente)
     except ERRORES as exc:
         raise _error(exc) from exc
@@ -482,7 +753,9 @@ async def desarchivar(
     id_expediente: uuid.UUID, cuerpo: MotivoIn, alcance: AlcanceDep, session: SessionDep
 ) -> DetalleOut:
     try:
-        await servicio.desarchivar(session, alcance, id_expediente, cuerpo.motivo)
+        await servicio.desarchivar(
+            session, alcance, id_expediente, cuerpo.motivo, cuerpo.clave_firma
+        )
         return await _respuesta_detalle(session, alcance, id_expediente)
     except ERRORES as exc:
         raise _error(exc) from exc
@@ -507,6 +780,152 @@ async def descargar(
             "Cache-Control": "no-store",
         },
     )
+
+
+@router.get("/{id_expediente}/pdf")
+async def descargar_pdf(
+    id_expediente: uuid.UUID, alcance: AlcanceDep, session: SessionDep
+) -> Response:
+    """El expediente completo en un solo PDF: carátula, índice, pases, actuaciones y archivos."""
+    try:
+        caratula, contenido = await servicio.expediente_pdf(
+            session, alcance, id_expediente, get_settings().municipio_timezone
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return Response(
+        content=contenido,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="expediente-{caratula}.pdf"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+class VincularIn(BaseModel):
+    expediente: str = Field(max_length=40)  # número completo del otro: 12-INT-2026
+    motivo: str = Field(max_length=2000)
+    clave_firma: str | None = Field(default=None, max_length=128)
+
+
+@router.post("/{id_expediente}/vinculos", response_model=DetalleOut, status_code=201)
+async def vincular(
+    id_expediente: uuid.UUID, cuerpo: VincularIn, alcance: AlcanceDep, session: SessionDep
+) -> DetalleOut:
+    """Anota que otro expediente está relacionado con este. Cada uno sigue su camino."""
+    try:
+        await servicio.vincular(session, alcance, id_expediente, cuerpo.expediente, cuerpo.motivo)
+        return await _respuesta_detalle(session, alcance, id_expediente)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+
+
+@router.post("/{id_expediente}/vinculos/{id_vinculo}/quitar", response_model=DetalleOut)
+async def desvincular(
+    id_expediente: uuid.UUID,
+    id_vinculo: uuid.UUID,
+    cuerpo: MotivoIn,
+    alcance: AlcanceDep,
+    session: SessionDep,
+) -> DetalleOut:
+    try:
+        await servicio.desvincular(session, alcance, id_expediente, id_vinculo, cuerpo.motivo)
+        return await _respuesta_detalle(session, alcance, id_expediente)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+
+
+@router.post("/{id_expediente}/agregados", response_model=DetalleOut, status_code=201)
+async def agregar_expediente(
+    id_expediente: uuid.UUID, cuerpo: VincularIn, alcance: AlcanceDep, session: SessionDep
+) -> DetalleOut:
+    """Une otro expediente (que está en la misma oficina) a este."""
+    try:
+        await servicio.agregar_expediente(
+            session, alcance, id_expediente, cuerpo.expediente, cuerpo.motivo, cuerpo.clave_firma
+        )
+        return await _respuesta_detalle(session, alcance, id_expediente)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+
+
+@router.post("/{id_expediente}/desagregar", response_model=DetalleOut)
+async def desagregar(
+    id_expediente: uuid.UUID, cuerpo: MotivoIn, alcance: AlcanceDep, session: SessionDep
+) -> DetalleOut:
+    """Mesa de Entradas separa un expediente agregado; vuelve a circular solo."""
+    try:
+        await servicio.desagregar(
+            session, alcance, id_expediente, cuerpo.motivo, cuerpo.clave_firma
+        )
+        return await _respuesta_detalle(session, alcance, id_expediente)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+
+
+class ReservaIn(BaseModel):
+    reservado: bool
+    motivo: str = Field(max_length=2000)
+
+
+@router.put("/{id_expediente}/reserva", response_model=DetalleOut)
+async def reservar(
+    id_expediente: uuid.UUID, cuerpo: ReservaIn, alcance: AlcanceDep, session: SessionDep
+) -> DetalleOut:
+    """Mesa de Entradas marca o desmarca el expediente como reservado (con motivo)."""
+    try:
+        await servicio.marcar_reservado(
+            session, alcance, id_expediente, cuerpo.reservado, cuerpo.motivo
+        )
+        return await _respuesta_detalle(session, alcance, id_expediente)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+
+
+class IntegridadOut(BaseModel):
+    integro: bool
+    problemas: list[str]
+    actuaciones: int
+
+
+@router.get("/{id_expediente}/integridad", response_model=IntegridadOut)
+async def integridad(
+    id_expediente: uuid.UUID, alcance: AlcanceDep, session: SessionDep
+) -> IntegridadOut:
+    """Recalcula las huellas de las actuaciones y de los archivos."""
+    try:
+        problemas = await servicio.verificar_integridad(session, alcance, id_expediente)
+        d = await servicio.detalle(session, alcance, id_expediente)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return IntegridadOut(integro=not problemas, problemas=problemas, actuaciones=len(d.actuaciones))
+
+
+class ClaveFirmaIn(BaseModel):
+    actual: str | None = Field(default=None, max_length=128)
+    nueva: str = Field(max_length=256)
+    repetida: str = Field(max_length=256)
+
+
+firma_router = APIRouter(prefix="/api/v1/expedientes-firma", tags=["expedientes"])
+
+
+@firma_router.get("", response_model=FirmaOut)
+async def mi_firma(alcance: AlcanceDep, session: SessionDep) -> FirmaOut:
+    return await _firma_out(session, alcance)
+
+
+@firma_router.put("", response_model=FirmaOut)
+async def guardar_clave(cuerpo: ClaveFirmaIn, alcance: AlcanceDep, session: SessionDep) -> FirmaOut:
+    try:
+        await servicio.guardar_clave_firma(
+            session, alcance, actual=cuerpo.actual, nueva=cuerpo.nueva, repetida=cuerpo.repetida
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return await _firma_out(session, alcance)
 
 
 # --- Configuración: oficinas e integrantes (Mesa de Entradas) ----------------------------------
@@ -551,6 +970,102 @@ async def fijar_numeracion(
     return NumeracionOut(
         anio=cuerpo.anio, proximo=await servicio.proximo_numero(session, cuerpo.anio)
     )
+
+
+class PasoConfigOut(BaseModel):
+    orden: int
+    oficina: str | None  # None = la oficina que inicia
+    tarea: str
+    requisitos: list[str]  # cómo se leen («Tiene la aprobación de Intendencia»)
+    plazo_dias: int | None = None  # días hábiles; None = sin plazo
+
+
+class FlujoConfigOut(BaseModel):
+    id: uuid.UUID
+    tipo: TipoTramiteOut
+    version: int
+    pasos: list[PasoConfigOut]
+
+
+@config_router.get("/flujos", response_model=list[FlujoConfigOut])
+async def flujos(alcance: AlcanceDep, session: SessionDep) -> list[FlujoConfigOut]:
+    """Tipos de trámite con su flujo vigente. Lo consulta quien participa en expedientes."""
+    if not alcance.participa:
+        raise HTTPException(403, servicio.SIN_ACCESO)
+    nombres = {o.codigo: o.nombre for o in await servicio.listar_oficinas(session)}
+    resultado: list[FlujoConfigOut] = []
+    for t, f, pasos in await servicio.flujos_vigentes(session):
+        resultado.append(
+            FlujoConfigOut(
+                id=f.id,
+                tipo=_tipo(t),
+                version=f.version,
+                pasos=[
+                    PasoConfigOut(
+                        orden=p.orden,
+                        oficina=p.oficina,
+                        tarea=p.tarea,
+                        requisitos=[
+                            texto_requisito(c, nombres, p.oficina or "", True)
+                            for c in p.condiciones
+                        ],
+                        plazo_dias=p.plazo_dias,
+                    )
+                    for p in pasos
+                ],
+            )
+        )
+    return resultado
+
+
+class ConservacionIn(BaseModel):
+    tipo: str | None = Field(default=None, max_length=12)  # None = expedientes sin tipo
+    anios: int | None = None  # vacío = sin definir
+
+
+class ConservacionSinTipoOut(BaseModel):
+    sin_tipo_anios: int | None
+
+
+@config_router.get("/conservacion", response_model=ConservacionSinTipoOut)
+async def conservacion(alcance: AlcanceDep, session: SessionDep) -> ConservacionSinTipoOut:
+    """Años de conservación de los expedientes sin tipo (los de cada tipo vienen en /flujos)."""
+    if not alcance.participa:
+        raise HTTPException(403, servicio.SIN_ACCESO)
+    return ConservacionSinTipoOut(sin_tipo_anios=await servicio.conservacion_sin_tipo(session))
+
+
+@config_router.put("/conservacion", response_model=ConservacionSinTipoOut)
+async def fijar_conservacion(
+    cuerpo: ConservacionIn, alcance: AlcanceDep, session: SessionDep
+) -> ConservacionSinTipoOut:
+    """Mesa de Entradas carga los años que se conserva un tipo de trámite (o los sin tipo)."""
+    try:
+        await servicio.fijar_conservacion(session, alcance, cuerpo.tipo, cuerpo.anios)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return ConservacionSinTipoOut(sin_tipo_anios=await servicio.conservacion_sin_tipo(session))
+
+
+class PlazoIn(BaseModel):
+    dias: int | None = None  # vacío = sin plazo
+
+
+class PlazoPasoOut(BaseModel):
+    orden: int
+    plazo_dias: int | None
+
+
+@config_router.put("/flujos/{id_flujo}/pasos/{orden}/plazo", response_model=PlazoPasoOut)
+async def fijar_plazo(
+    id_flujo: uuid.UUID, orden: int, cuerpo: PlazoIn, alcance: AlcanceDep, session: SessionDep
+) -> PlazoPasoOut:
+    """Mesa de Entradas carga el plazo (días hábiles) de un paso del recorrido."""
+    try:
+        paso = await servicio.fijar_plazo(session, alcance, id_flujo, orden, cuerpo.dias)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return PlazoPasoOut(orden=paso.orden, plazo_dias=paso.plazo_dias)
 
 
 class OficinaIn(BaseModel):
@@ -665,3 +1180,53 @@ async def actualizar_integrante(
         )
     except ERRORES as exc:
         raise _error(exc) from exc
+
+
+class ClaveFirmaOut(BaseModel):
+    actor_id: str
+    nombre: str
+    email: str
+    bloqueada_hasta: datetime | None
+    actualizado_en: datetime
+
+
+@config_router.get("/claves-firma", response_model=list[ClaveFirmaOut])
+async def claves_firma(alcance: AlcanceDep, session: SessionDep) -> list[ClaveFirmaOut]:
+    try:
+        filas = await servicio.listar_claves_firma(session, alcance)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return [
+        ClaveFirmaOut(
+            actor_id=f.actor_id,
+            nombre=f.nombre,
+            email=f.email,
+            bloqueada_hasta=f.bloqueada_hasta,
+            actualizado_en=f.actualizado_en,
+        )
+        for f in filas
+    ]
+
+
+@config_router.delete("/claves-firma/{actor_id}", status_code=204)
+async def blanquear_clave(actor_id: str, alcance: AlcanceDep, session: SessionDep) -> Response:
+    try:
+        await servicio.blanquear_clave_firma(session, alcance, actor_id[:80])
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return Response(status_code=204)
+
+
+class FirmaObligatoriaIn(BaseModel):
+    obligatoria: bool
+
+
+@config_router.put("/firma-obligatoria", response_model=FirmaOut)
+async def firma_obligatoria(
+    cuerpo: FirmaObligatoriaIn, alcance: AlcanceDep, session: SessionDep
+) -> FirmaOut:
+    try:
+        await servicio.fijar_firma_obligatoria(session, alcance, cuerpo.obligatoria)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return await _firma_out(session, alcance)

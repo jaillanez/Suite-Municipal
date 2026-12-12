@@ -1,6 +1,6 @@
 /** Tipos de la API de expedientes y funciones puras (se prueban sin servidor). */
 
-export type EstadoExpediente = 'en_oficina' | 'en_pase' | 'archivado';
+export type EstadoExpediente = 'en_oficina' | 'en_pase' | 'archivado' | 'agregado';
 
 export interface OficinaApi {
   codigo: string;
@@ -27,6 +27,93 @@ export interface AccesoExpedientesApi {
   hoy: string;
   /** Número que recibiría la próxima carátula del año. Solo para Mesa de Entradas. */
   proximo_numero: number | null;
+  /** Tipos de trámite activos (Compra…), para la carátula. */
+  tipos_tramite: TipoTramiteApi[];
+  /** Clave de firma de la persona y si la firma es obligatoria. */
+  firma: FirmaApi;
+}
+
+export interface FirmaApi {
+  tiene_clave: boolean;
+  obligatoria: boolean;
+  /** Bloqueada por intentos fallidos hasta esta hora (null: no está bloqueada). */
+  bloqueada_hasta: string | null;
+}
+
+export interface ClaveFirmaApi {
+  actor_id: string;
+  nombre: string;
+  email: string;
+  bloqueada_hasta: string | null;
+  actualizado_en: string;
+}
+
+export interface IntegridadApi {
+  integro: boolean;
+  problemas: string[];
+  actuaciones: number;
+}
+
+export interface TipoTramiteApi {
+  codigo: string;
+  nombre: string;
+  activo: boolean;
+  /** Años que se conserva después de archivado. null: sin definir. */
+  conservacion_anios?: number | null;
+}
+
+/** Hasta cuándo se conserva un expediente archivado. Nada se borra solo. */
+export interface ConservacionApi {
+  /** null: el plazo de su tipo no está definido. */
+  anios: number | null;
+  hasta: string | null;
+  cumplido: boolean;
+}
+
+/** Plazo de la oficina que tiene el expediente, en días hábiles (lunes a viernes). */
+export interface PlazoApi {
+  dias: number;
+  /** Fecha de vencimiento (aaaa-mm-dd). */
+  vence: string;
+  /** Días hábiles que quedan (0 = vence hoy). Si venció, los días hábiles de atraso. */
+  restantes: number;
+  vencido: boolean;
+}
+
+/** Recorrido del expediente según el flujo de su tipo de trámite. */
+export interface FlujoExpedienteApi {
+  tipo_codigo: string;
+  tipo_nombre: string;
+  version: number;
+  paso_actual: number;
+  pasos: { orden: number; oficina: string; tarea: string; estado: 'hecho' | 'actual' | 'pendiente' }[];
+  /** Lo que pide el paso actual para dar el pase, cumplido o no. */
+  requisitos: { clave: string; texto: string; cumplido: boolean }[];
+  /** Oficina a la que va el pase cuando esté todo. null: es el último paso. */
+  siguiente: string | null;
+  siguiente_tarea: string | null;
+  listo_para_pasar: boolean;
+  /** Oficinas anteriores del flujo a las que se puede devolver. */
+  devolver_a: string[];
+  /** El paso pide la aprobación de la oficina que tiene el expediente y todavía no está. */
+  falta_aprobacion_aqui: boolean;
+  /** Plazo del paso actual. null: el paso no tiene plazo o el expediente no está en la oficina. */
+  plazo: PlazoApi | null;
+}
+
+/** Tipo de trámite con su flujo vigente (para consultar en Expedientes → Flujos). */
+export interface FlujoConfigApi {
+  id: string;
+  tipo: TipoTramiteApi;
+  version: number;
+  pasos: {
+    orden: number;
+    oficina: string | null;
+    tarea: string;
+    requisitos: string[];
+    /** Días hábiles para hacer el paso. null: sin plazo. */
+    plazo_dias: number | null;
+  }[];
 }
 
 export interface NumeracionApi {
@@ -50,6 +137,15 @@ export interface ExpedienteResumenApi {
   estado_etiqueta: string;
   ultimo_folio: number;
   actualizado_en: string;
+  /** Tipo de trámite. null: sin tipo (el pase es libre). */
+  tipo_codigo: string | null;
+  /** Plazo del paso en la oficina que lo tiene (solo en la bandeja y en la búsqueda). */
+  plazo?: PlazoApi | null;
+  archivado_en?: string | null;
+  /** Solo de los archivados. */
+  conservacion?: ConservacionApi | null;
+  /** Reservado: lo ven Mesa de Entradas y las oficinas por las que pasó; la IA no lo procesa. */
+  reservado?: boolean;
 }
 
 export interface PaseApi {
@@ -64,6 +160,8 @@ export interface PaseApi {
   anulado_en: string | null;
   anulado_por: string | null;
   motivo_anulacion: string;
+  /** Devolución a una oficina anterior del flujo. */
+  devolucion: boolean;
 }
 
 export interface BandejaApi {
@@ -76,6 +174,8 @@ export interface ResumenBandejaApi {
   participa: boolean;
   en_mi_oficina: number;
   para_recibir: number;
+  /** En mis oficinas, con el plazo del paso vencido. */
+  vencidos: number;
 }
 
 export interface AdjuntoApi {
@@ -88,7 +188,7 @@ export interface AdjuntoApi {
 export interface ActuacionApi {
   id: string;
   orden: number;
-  tipo: 'nota' | 'pase' | 'archivo' | 'desarchivo';
+  tipo: 'nota' | 'pase' | 'archivo' | 'desarchivo' | 'aprobacion' | 'devolucion';
   tipo_etiqueta: string;
   oficina_codigo: string;
   texto: string;
@@ -98,17 +198,53 @@ export interface ActuacionApi {
   autor_nombre: string;
   creada_en: string;
   adjuntos: AdjuntoApi[];
+  /** Firmada electrónicamente con la clave de firma de su autor. */
+  firmada: boolean;
+  /** Huella SHA-256 encadenada (integridad). */
+  huella: string | null;
+}
+
+export interface VinculoApi {
+  id: string;
+  expediente_id: string;
+  identificacion: string;
+  asunto: string;
+  /** vinculo: relacionado; agregado_aqui: se agregó a este; agregado_a: este se agregó a aquel. */
+  sentido: 'vinculo' | 'agregado_aqui' | 'agregado_a';
+  motivo: string;
+  creado_en: string;
+  creado_por: string;
 }
 
 export interface DetalleExpedienteApi {
   expediente: ExpedienteResumenApi;
+  /** Si es reservado: motivo, quién y desde cuándo. */
+  reserva: { motivo: string; por: string; desde: string } | null;
   fojas_iniciales: number;
   creado_por: string;
   creado_en: string;
   actuaciones: ActuacionApi[];
   pases: PaseApi[];
   pase_pendiente: PaseApi | null;
-  acciones: { actuar: boolean; recibir: boolean; anular_pase: boolean; desarchivar: boolean };
+  acciones: {
+    actuar: boolean;
+    recibir: boolean;
+    anular_pase: boolean;
+    desarchivar: boolean;
+    /** Sin tipo de trámite: se le puede dar uno. */
+    asignar_tipo: boolean;
+    /** Con flujo: se puede devolver a una oficina anterior. */
+    devolver: boolean;
+    /** Vincular con otro expediente: la oficina que lo tiene o Mesa de Entradas. */
+    vincular: boolean;
+    /** Agregar (unir) otro expediente que está en la misma oficina. */
+    agregar: boolean;
+    /** Mesa de Entradas separa este expediente agregado. */
+    desagregar: boolean;
+  };
+  /** Expedientes relacionados que la persona puede ver. */
+  vinculos: VinculoApi[];
+  flujo: FlujoExpedienteApi | null;
 }
 
 export interface IntegranteApi {

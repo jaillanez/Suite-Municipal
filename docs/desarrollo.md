@@ -186,6 +186,21 @@ niega a correr si ya hay algún ejercicio cargado y al terminar borra el ejercic
 usuarios `hacienda.prueba` y `sector.prueba` y el rol `presupuesto`: si el realm se importó antes,
 volver a importarlo.
 
+Firma electrónica e integridad: `node apps/web/e2e/firma.cjs` (mismos usuarios; crea y borra
+oficinas PRBA/PRBB, el expediente 99902-ZZZ y las claves de firma de prueba, y deja la firma opcional).
+
+Recorridos por tipo de trámite (necesita `E2E_DB_URL` o la base en Docker):
+
+```bash
+node apps/web/e2e/flujos.cjs
+```
+
+Crea por SQL las oficinas `PRBA`/`PRBB` (con `compras.prueba` y `contador.prueba`) y un tipo de
+trámite de prueba `PRBFLU` de 3 pasos; registra 99902-ZZZ-2026 con ese tipo y 99903-ZZZ-2026 sin
+tipo, y recorre: pase bloqueado hasta la nota, pase solo a la oficina que sigue, devolución con
+motivo, aprobación y fin del recorrido; da tipo al expediente sin tipo y revisa la pestaña de
+recorridos. Se niega a correr si ya existen esos datos y al terminar los borra.
+
 Y expedientes:
 
 ```bash

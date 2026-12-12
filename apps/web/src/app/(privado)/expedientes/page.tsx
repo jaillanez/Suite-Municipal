@@ -38,7 +38,14 @@ export default async function Bandeja() {
             </Link>
           )}
         </p>
-        {acceso.gestiona && <Caratular oficinas={acceso.oficinas} hoy={acceso.hoy} proximo={acceso.proximo_numero} />}
+        {acceso.gestiona && (
+          <Caratular
+            oficinas={acceso.oficinas}
+            hoy={acceso.hoy}
+            proximo={acceso.proximo_numero}
+            tipos={acceso.tipos_tramite}
+          />
+        )}
       </div>
 
       {error ? (

@@ -12,7 +12,7 @@ Quién puede qué (se controla acá; la interfaz solo lo refleja):
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any
@@ -21,10 +21,54 @@ from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
+from municipal.config import get_settings
 from municipal.modules.auditoria.application.registrar import registrar_evento
 from municipal.modules.auditoria.domain.evento import EventoAuditoria
+from municipal.modules.expedientes.domain.conservacion import conservar_hasta, validar_anios
+from municipal.modules.expedientes.domain.flujos import (
+    HITOS,
+    Condicion,
+    Hechos,
+    PasoFlujo,
+    Requisito,
+    avance,
+    cumple,
+    devoluciones,
+    exigir_pase_del_flujo,
+    faltantes,
+    leer_condiciones,
+    oficina_del_paso,
+    paso_inicial,
+    texto_requisito,
+)
+from municipal.modules.expedientes.domain.integridad import (
+    DatosActuacion,
+    bloqueada,
+    cifrar_clave,
+    clave_correcta,
+    huella_actuacion,
+    huella_archivo,
+    tras_fallo,
+    validar_clave_nueva,
+)
+from municipal.modules.expedientes.domain.pdf_expediente import (
+    ActuacionPdf,
+    AdjuntoPdf,
+    ExpedientePdf,
+    PasePdf,
+    armar_pdf,
+)
+from municipal.modules.expedientes.domain.plazos import (
+    EstadoPlazo,
+    estado_plazo,
+    plazo_de_la_parada,
+    validar_plazo,
+)
 from municipal.modules.expedientes.domain.reglas import (
+    ETIQUETA_ACTUACION,
+    ETIQUETA_ESTADO,
     LARGO_MOTIVO,
     LARGO_TEXTO,
     MAX_ADJUNTOS,
@@ -54,14 +98,20 @@ from municipal.modules.expedientes.domain.reglas import (
 from municipal.modules.expedientes.infrastructure.models import (
     ActuacionModel,
     AdjuntoModel,
+    ClaveFirmaModel,
+    ConfiguracionModel,
     ExpedienteModel,
+    FlujoModel,
+    FlujoPasoModel,
     IntegranteModel,
     NumeradorModel,
     OficinaModel,
     PaseModel,
+    TipoTramiteModel,
+    VinculoModel,
 )
 from municipal.modules.identidad.domain.actor import Actor, Permiso
-from municipal.shared.domain.tiempo import ahora_utc
+from municipal.shared.domain.tiempo import ahora_utc, fecha_local, hoy_local
 
 
 class NoExiste(LookupError):
@@ -110,9 +160,10 @@ async def alcance_de(session: AsyncSession, actor: Actor) -> Alcance:
 
 
 def _visibles(alcance: Alcance) -> ColumnElement[bool] | None:
-    """Expedientes que ve el usuario: todos (Mesa de Entradas, administradores) o los que pasaron
-    por alguna de sus oficinas (iniciadora, actual, o un pase desde o hacia ella). None = todos."""
-    if alcance.consulta_todo:
+    """Expedientes que ve el usuario: todos (Mesa de Entradas), todos menos los reservados que no
+    pasaron por sus oficinas (administradores que consultan todo) o los que pasaron por alguna de
+    sus oficinas (iniciadora, actual, o un pase desde o hacia ella). None = todos."""
+    if alcance.gestiona:
         return None
     oficinas = list(alcance.oficinas)
     por_pase = (
@@ -123,11 +174,37 @@ def _visibles(alcance: Alcance) -> ColumnElement[bool] | None:
         )
         .exists()
     )
-    return or_(
+    # Un expediente agregado se ve también por donde pasó el principal al que se unió.
+    principal = aliased(ExpedienteModel)
+    pase_principal = (
+        select(PaseModel.id)
+        .where(
+            PaseModel.expediente_id == principal.id,
+            or_(PaseModel.desde_oficina.in_(oficinas), PaseModel.hacia_oficina.in_(oficinas)),
+        )
+        .exists()
+    )
+    por_principal = (
+        select(principal.id)
+        .where(
+            principal.id == ExpedienteModel.agregado_a,
+            or_(
+                principal.oficina_iniciadora.in_(oficinas),
+                principal.oficina_actual.in_(oficinas),
+                pase_principal,
+            ),
+        )
+        .exists()
+    )
+    por_oficina = or_(
         ExpedienteModel.oficina_iniciadora.in_(oficinas),
         ExpedienteModel.oficina_actual.in_(oficinas),
         por_pase,
+        por_principal,
     )
+    if alcance.consulta_todo:
+        return or_(ExpedienteModel.reservado.is_(False), por_oficina)
+    return por_oficina
 
 
 condicion_visibles = _visibles
@@ -450,6 +527,7 @@ async def caratular(
     fojas_iniciales: int,
     oficina_iniciadora: str,
     hoy: date,
+    tipo: str | None = None,
 ) -> ExpedienteModel:
     """Sin número: lo da el sistema (año y fecha de hoy en Argentina) y la letra es la de la
     oficina iniciadora (si la oficina todavía no tiene letra, se usa la escrita). Con número:
@@ -476,6 +554,11 @@ async def caratular(
         fojas_iniciales=fojas_iniciales,
         hoy=hoy,
     )
+    flujo: tuple[FlujoModel, int] | None = None
+    if tipo:
+        flujo_vigente = await _flujo_vigente(session, tipo)
+        pasos = await pasos_del_flujo(session, flujo_vigente.id)
+        flujo = (flujo_vigente, paso_inicial(pasos, of.codigo, of.codigo))
     # Con el contador del año tomado, ningún otro registro del mismo año avanza hasta el commit:
     # así el número automático no choca con otro automático ni con uno cargado a mano.
     contador = await _bloquear_numerador(session, c.anio)
@@ -512,6 +595,10 @@ async def caratular(
         fojas_iniciales=c.fojas_iniciales,
         ultimo_folio=c.fojas_iniciales,
         cantidad_actuaciones=0,
+        tipo_codigo=flujo[0].tipo_codigo if flujo else None,
+        flujo_id=flujo[0].id if flujo else None,
+        paso_actual=flujo[1] if flujo else None,
+        llego_en=momento,
         creado_en=momento,
         creado_por=_firma(alcance.actor),
         actualizado_en=momento,
@@ -528,6 +615,7 @@ async def caratular(
             "numero_automatico": automatico,
             "oficina_iniciadora": of.codigo,
             "fojas_iniciales": c.fojas_iniciales,
+            "tipo": fila.tipo_codigo,
         },
     )
     try:
@@ -708,6 +796,279 @@ async def adjunto(
     return fila
 
 
+# --- Tipos de trámite y flujos -----------------------------------------------------------------
+
+# Lo cumplido en Compras, Gasto y Tesorería para un expediente. Lo calcula quien conoce esos
+# módulos (el asistente) y se pasa acá, para no importar módulos que dependen de expedientes.
+CalculadorHitos = Callable[[AsyncSession, Alcance, uuid.UUID], Awaitable[frozenset[Any]]]
+
+
+async def listar_tipos(session: AsyncSession, solo_activos: bool = False) -> list[TipoTramiteModel]:
+    consulta = select(TipoTramiteModel).order_by(TipoTramiteModel.nombre)
+    if solo_activos:
+        consulta = consulta.where(TipoTramiteModel.activo.is_(True))
+    return list((await session.execute(consulta)).scalars())
+
+
+async def _flujo_vigente(session: AsyncSession, tipo: str) -> FlujoModel:
+    t = await session.get(TipoTramiteModel, tipo)
+    if t is None or not t.activo:
+        raise ExpedienteInvalido("Elegí un tipo de trámite válido.")
+    fila = (
+        await session.execute(
+            select(FlujoModel)
+            .where(FlujoModel.tipo_codigo == tipo)
+            .order_by(FlujoModel.version.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if fila is None:
+        raise ExpedienteInvalido(f"El tipo de trámite {t.nombre} todavía no tiene flujo cargado.")
+    return fila
+
+
+async def flujos_vigentes(
+    session: AsyncSession,
+) -> list[tuple[TipoTramiteModel, FlujoModel, list[PasoFlujo]]]:
+    """Cada tipo con su última versión del flujo (para Configuración)."""
+    resultado = []
+    for t in await listar_tipos(session):
+        try:
+            f = await _flujo_vigente(session, t.codigo) if t.activo else None
+        except ExpedienteInvalido:
+            f = None
+        if f is None:
+            f = (
+                await session.execute(
+                    select(FlujoModel)
+                    .where(FlujoModel.tipo_codigo == t.codigo)
+                    .order_by(FlujoModel.version.desc())
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+        if f is not None:
+            resultado.append((t, f, await pasos_del_flujo(session, f.id)))
+    return resultado
+
+
+async def pasos_del_flujo(session: AsyncSession, id_flujo: uuid.UUID) -> list[PasoFlujo]:
+    filas = (
+        await session.execute(
+            select(FlujoPasoModel)
+            .where(FlujoPasoModel.flujo_id == id_flujo)
+            .order_by(FlujoPasoModel.orden)
+        )
+    ).scalars()
+    return [
+        PasoFlujo(f.orden, f.oficina_codigo, f.tarea, leer_condiciones(f.requisitos), f.plazo_dias)
+        for f in filas
+    ]
+
+
+async def _nombres_oficinas(session: AsyncSession) -> dict[str, str]:
+    return {o.codigo: o.nombre for o in await listar_oficinas(session)}
+
+
+async def _hechos(
+    session: AsyncSession,
+    alcance: Alcance,
+    exp: ExpedienteModel,
+    condiciones: Sequence[Condicion],
+    hitos: CalculadorHitos | None,
+) -> Hechos:
+    """Lo que ya tiene el expediente. Las actuaciones «aquí» son las que agregó la oficina actual
+    desde la última vez que recibió el expediente (o desde la carátula)."""
+    desde = 0
+    ultimo = (
+        await session.execute(
+            select(ActuacionModel.orden)
+            .join(PaseModel, PaseModel.actuacion_id == ActuacionModel.id)
+            .where(
+                PaseModel.expediente_id == exp.id,
+                PaseModel.hacia_oficina == exp.oficina_actual,
+                PaseModel.recibido_en.is_not(None),
+            )
+            .order_by(ActuacionModel.orden.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if ultimo is not None:
+        desde = ultimo
+    aqui = (
+        (
+            await session.execute(
+                select(ActuacionModel.id).where(
+                    ActuacionModel.expediente_id == exp.id,
+                    ActuacionModel.oficina_codigo == exp.oficina_actual,
+                    ActuacionModel.orden > desde,
+                    ActuacionModel.tipo.in_([TipoActuacion.NOTA, TipoActuacion.APROBACION]),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    con_adjunto = 0
+    if aqui:
+        con_adjunto = int(
+            await session.scalar(
+                select(func.count(func.distinct(AdjuntoModel.actuacion_id))).where(
+                    AdjuntoModel.actuacion_id.in_(list(aqui))
+                )
+            )
+            or 0
+        )
+    aprobaciones = frozenset(
+        (
+            await session.execute(
+                select(ActuacionModel.oficina_codigo).where(
+                    ActuacionModel.expediente_id == exp.id,
+                    ActuacionModel.tipo == TipoActuacion.APROBACION,
+                )
+            )
+        ).scalars()
+    )
+    cumplidos: frozenset[Any] = frozenset()
+    if hitos is not None and any(c.requisito in HITOS for c in condiciones):
+        cumplidos = await hitos(session, alcance, exp.id)
+    return Hechos(cumplidos, aprobaciones, len(aqui), con_adjunto)
+
+
+@dataclass(frozen=True, slots=True)
+class RequisitoEstado:
+    clave: str  # Requisito (actuacion, aprobacion, preventiva…)
+    texto: str
+    cumplido: bool
+
+
+@dataclass(frozen=True, slots=True)
+class PasoEstado:
+    orden: int
+    oficina: str
+    tarea: str
+    estado: str  # hecho | actual | pendiente
+
+
+@dataclass(frozen=True, slots=True)
+class EstadoFlujo:
+    """Para la pantalla: el recorrido, qué falta para pasar, a quién sigue y a quién devolver."""
+
+    tipo_codigo: str
+    tipo_nombre: str
+    version: int
+    paso_actual: int
+    pasos: list[PasoEstado]
+    requisitos: list[RequisitoEstado]  # los del paso actual (y los siguientes de la misma oficina)
+    siguiente: str | None  # oficina a la que va el pase cuando todo esté hecho
+    siguiente_tarea: str | None
+    listo_para_pasar: bool
+    devolver_a: list[str]
+    falta_aprobacion_aqui: bool  # el paso pide la aprobación de la oficina que lo tiene
+    plazo: EstadoPlazo | None = None  # del paso actual, si tiene plazo y está en la oficina
+
+
+async def estado_flujo(
+    session: AsyncSession,
+    alcance: Alcance,
+    exp: ExpedienteModel,
+    hitos: CalculadorHitos | None,
+) -> EstadoFlujo | None:
+    if exp.flujo_id is None or exp.paso_actual is None or exp.tipo_codigo is None:
+        return None
+    flujo = await session.get(FlujoModel, exp.flujo_id)
+    tipo = await session.get(TipoTramiteModel, exp.tipo_codigo)
+    pasos = await pasos_del_flujo(session, exp.flujo_id)
+    nombre = await _nombres_oficinas(session)
+    a = avance(pasos, exp.paso_actual, exp.oficina_iniciadora)
+    condiciones = [c for p in a.a_cumplir for c in p.condiciones]
+    h = await _hechos(session, alcance, exp, condiciones, hitos)
+    vistas: set[Condicion] = set()
+    requisitos: list[RequisitoEstado] = []
+    for c in condiciones:
+        if c in vistas:
+            continue
+        vistas.add(c)
+        ok = cumple(c, h)
+        requisitos.append(
+            RequisitoEstado(
+                c.requisito.value, texto_requisito(c, nombre, exp.oficina_actual, ok), ok
+            )
+        )
+    ultimo_aqui = a.a_cumplir[-1].orden
+    lista = [
+        PasoEstado(
+            p.orden,
+            oficina_del_paso(p, exp.oficina_iniciadora),
+            p.tarea,
+            "hecho"
+            if p.orden < exp.paso_actual
+            else "actual"
+            if p.orden <= ultimo_aqui
+            else "pendiente",
+        )
+        for p in pasos
+    ]
+    sigue = oficina_del_paso(a.destino, exp.oficina_iniciadora) if a.destino else None
+    return EstadoFlujo(
+        tipo_codigo=exp.tipo_codigo,
+        tipo_nombre=tipo.nombre if tipo else exp.tipo_codigo,
+        version=flujo.version if flujo else 1,
+        paso_actual=exp.paso_actual,
+        pasos=lista,
+        requisitos=requisitos,
+        siguiente=sigue,
+        siguiente_tarea=a.destino.tarea if a.destino else None,
+        listo_para_pasar=not faltantes(a, h),
+        devolver_a=[
+            oficina_del_paso(p, exp.oficina_iniciadora)
+            for p in devoluciones(pasos, exp.paso_actual, exp.oficina_iniciadora)
+        ],
+        falta_aprobacion_aqui=any(
+            c.requisito == Requisito.APROBACION
+            and c.oficina == exp.oficina_actual
+            and not cumple(c, h)
+            for c in condiciones
+        ),
+        plazo=plazo_del_expediente(exp, pasos, _hoy()),
+    )
+
+
+async def asignar_tipo(
+    session: AsyncSession, alcance: Alcance, id_expediente: uuid.UUID, tipo: str
+) -> ExpedienteModel:
+    """Le da tipo de trámite a un expediente que no tiene (por ejemplo, los registrados antes de
+    los flujos). Lo hace Mesa de Entradas o la oficina que lo tiene. Empieza en el primer paso del
+    flujo que corresponde a la oficina donde está."""
+    _exigir_participa(alcance)
+    exp = await _expediente(session, id_expediente, para_actualizar=True)
+    if exp.tipo_codigo is not None:
+        raise ExpedienteInvalido("El expediente ya tiene tipo de trámite.")
+    s = _situacion(exp, await _pase_pendiente(session, exp.id))
+    if not alcance.gestiona:
+        exigir_en_oficina(s, alcance.oficinas)
+    elif s.estado != EstadoExpediente.EN_OFICINA:
+        raise ExpedienteInvalido(
+            "Se le puede dar tipo cuando el expediente está en una oficina "
+            "(no en pase ni archivado)."
+        )
+    flujo = await _flujo_vigente(session, tipo)
+    pasos = await pasos_del_flujo(session, flujo.id)
+    exp.tipo_codigo = flujo.tipo_codigo
+    exp.flujo_id = flujo.id
+    exp.paso_actual = paso_inicial(pasos, exp.oficina_actual, exp.oficina_iniciadora)
+    exp.actualizado_en = ahora_utc()
+    _evento(
+        session,
+        alcance.actor,
+        "expedientes.asignar_tipo",
+        "expediente",
+        str(exp.id),
+        {"tipo": flujo.tipo_codigo, "version": flujo.version, "paso": exp.paso_actual},
+    )
+    await session.commit()
+    return exp
+
+
 # --- Actuaciones, pases y archivo --------------------------------------------------------------
 
 
@@ -719,6 +1080,24 @@ def _situacion(exp: ExpedienteModel, pendiente: PaseModel | None) -> Situacion:
     )
 
 
+def _datos_huella(a: ActuacionModel, adjuntos: tuple[str, ...]) -> DatosActuacion:
+    return DatosActuacion(
+        str(a.expediente_id),
+        a.orden,
+        str(a.tipo),
+        a.oficina_codigo,
+        a.texto,
+        a.fojas,
+        a.folio_desde,
+        a.folio_hasta,
+        a.autor_id,
+        a.autor_nombre,
+        a.creada_en,
+        adjuntos,
+        bool(a.firmada),
+    )
+
+
 def _nueva_actuacion(
     session: AsyncSession,
     exp: ExpedienteModel,
@@ -727,7 +1106,11 @@ def _nueva_actuacion(
     oficina: str,
     contenido: str,
     fojas: int,
+    adjuntos: tuple[str, ...] = (),
+    firmada: bool = False,
 ) -> ActuacionModel:
+    """Agrega la actuación foliada y la sella con su huella, encadenada con la anterior.
+    `adjuntos` son las huellas SHA-256 de sus archivos, en el orden en que se guardan."""
     desde, hasta, ultimo = foliar(exp.ultimo_folio, fojas)
     momento = ahora_utc()
     fila = ActuacionModel(
@@ -743,7 +1126,10 @@ def _nueva_actuacion(
         autor_id=actor.id[:80],
         autor_nombre=_firma(actor),
         creada_en=momento,
+        firmada=firmada,
     )
+    fila.huella = huella_actuacion(exp.ultima_huella, _datos_huella(fila, adjuntos))
+    exp.ultima_huella = fila.huella
     session.add(fila)
     exp.ultimo_folio = ultimo
     exp.cantidad_actuaciones += 1
@@ -825,8 +1211,13 @@ async def agregar_actuacion(
     fojas: int,
     archivos: Sequence[ArchivoRecibido],
     tamano_maximo: int,
+    aprobacion: bool = False,
+    clave_firma: str | None = None,
 ) -> ActuacionModel:
+    """Con `aprobacion`, la actuación queda como el OK de la oficina (por ejemplo, Intendencia);
+    un flujo puede exigirla para dar el pase. Con `clave_firma`, queda firmada."""
     _exigir_participa(alcance)
+    firmada = await _firmar(session, alcance.actor, clave_firma)
     exp = await _expediente(session, id_expediente, para_actualizar=True)
     exigir_en_oficina(_situacion(exp, await _pase_pendiente(session, exp.id)), alcance.oficinas)
     cuerpo = texto_largo(contenido, "el texto de la actuación", 3, LARGO_TEXTO)
@@ -837,14 +1228,17 @@ async def agregar_actuacion(
         mb = MAX_TOTAL_ADJUNTOS // (1024 * 1024)
         raise ExpedienteInvalido(f"Entre todos los archivos no pueden superar {mb} MB.")
     validados = [validar_adjunto(a.nombre_archivo, a.contenido, tamano_maximo) for a in archivos]
+    tipo = TipoActuacion.APROBACION if aprobacion else TipoActuacion.NOTA
+    huellas = tuple(huella_archivo(a.contenido) for a in validados)
     act = _nueva_actuacion(
-        session, exp, alcance.actor, TipoActuacion.NOTA, exp.oficina_actual, cuerpo, fojas
+        session, exp, alcance.actor, tipo, exp.oficina_actual, cuerpo, fojas, huellas, firmada
     )
     await session.flush()
-    for a in validados:
+    for a, h in zip(validados, huellas, strict=True):
         session.add(
             AdjuntoModel(
                 id=uuid.uuid7(),
+                sha256=h,
                 actuacion_id=act.id,
                 expediente_id=exp.id,
                 nombre_archivo=a.nombre_archivo,
@@ -865,6 +1259,9 @@ async def agregar_actuacion(
             "orden": act.orden,
             "folios": [act.folio_desde, act.folio_hasta],
             "adjuntos": [a.nombre_archivo for a in validados],
+            "aprobacion": aprobacion,
+            "firmada": firmada,
+            "huella": act.huella,
         },
     )
     await session.commit()
@@ -879,18 +1276,56 @@ async def dar_pase(
     destino: str,
     contenido: str,
     fojas: int,
+    hitos: CalculadorHitos | None = None,
+    clave_firma: str | None = None,
 ) -> PaseModel:
+    """Sin tipo de trámite: a cualquier oficina activa. Con flujo: solo a la oficina que sigue y
+    con los requisitos hechos (`hitos` calcula lo cumplido en Compras, Gasto y Tesorería)."""
     _exigir_participa(alcance)
+    firmada = await _firmar(session, alcance.actor, clave_firma)
     exp = await _expediente(session, id_expediente, para_actualizar=True)
     exigir_en_oficina(_situacion(exp, await _pase_pendiente(session, exp.id)), alcance.oficinas)
     of = await session.get(OficinaModel, destino)
     validar_destino(exp.oficina_actual, destino, of is not None and of.activa)
     cuerpo = texto_largo(contenido, "la providencia del pase", 5, LARGO_TEXTO)
     validar_fojas(fojas)
+    paso_hacia: int | None = None
+    if exp.flujo_id is not None and exp.paso_actual is not None:
+        pasos = await pasos_del_flujo(session, exp.flujo_id)
+        a = avance(pasos, exp.paso_actual, exp.oficina_iniciadora)
+        condiciones = [c for p in a.a_cumplir for c in p.condiciones]
+        h = await _hechos(session, alcance, exp, condiciones, hitos)
+        paso_hacia = exigir_pase_del_flujo(
+            a,
+            destino,
+            exp.oficina_iniciadora,
+            h,
+            await _nombres_oficinas(session),
+            exp.oficina_actual,
+        ).orden
+    return await _pasar(
+        session, alcance, exp, TipoActuacion.PASE, destino, cuerpo, fojas, paso_hacia, firmada
+    )
+
+
+async def _pasar(
+    session: AsyncSession,
+    alcance: Alcance,
+    exp: ExpedienteModel,
+    tipo: TipoActuacion,
+    destino: str,
+    cuerpo: str,
+    fojas: int,
+    paso_hacia: int | None,
+    firmada: bool = False,
+) -> PaseModel:
     origen = exp.oficina_actual
-    act = _nueva_actuacion(session, exp, alcance.actor, TipoActuacion.PASE, origen, cuerpo, fojas)
+    act = _nueva_actuacion(
+        session, exp, alcance.actor, tipo, origen, cuerpo, fojas, firmada=firmada
+    )
     exp.estado = EstadoExpediente.EN_PASE
     await session.flush()
+    devolucion = tipo == TipoActuacion.DEVOLUCION
     pase = PaseModel(
         id=uuid.uuid7(),
         expediente_id=exp.id,
@@ -900,18 +1335,65 @@ async def dar_pase(
         enviado_en=act.creada_en,
         enviado_por=_firma(alcance.actor),
         motivo_anulacion="",
+        paso_hacia=paso_hacia,
+        devolucion=devolucion,
     )
     session.add(pase)
     _evento(
         session,
         alcance.actor,
-        "expedientes.pase",
+        "expedientes.devolver" if devolucion else "expedientes.pase",
         "expediente",
         str(exp.id),
-        {"desde": origen, "hacia": destino, "orden": act.orden},
+        {
+            "desde": origen,
+            "hacia": destino,
+            "orden": act.orden,
+            "paso": paso_hacia,
+            "firmada": firmada,
+            "huella": act.huella,
+        },
     )
     await session.commit()
     return pase
+
+
+async def devolver(
+    session: AsyncSession,
+    alcance: Alcance,
+    id_expediente: uuid.UUID,
+    *,
+    destino: str,
+    motivo: str,
+    fojas: int,
+    clave_firma: str | None = None,
+) -> PaseModel:
+    """Devuelve un expediente con flujo a una oficina anterior del recorrido, con motivo (por
+    ejemplo, «falta un dato, corríjanlo»). No exige requisitos. Al recibirlo, la oficina vuelve a
+    estar en su paso y tiene que cumplir de nuevo lo que pida."""
+    _exigir_participa(alcance)
+    firmada = await _firmar(session, alcance.actor, clave_firma)
+    exp = await _expediente(session, id_expediente, para_actualizar=True)
+    exigir_en_oficina(_situacion(exp, await _pase_pendiente(session, exp.id)), alcance.oficinas)
+    if exp.flujo_id is None or exp.paso_actual is None:
+        raise ExpedienteInvalido(
+            "Solo los expedientes con tipo de trámite se devuelven. Usá «Dar pase»."
+        )
+    pasos = await pasos_del_flujo(session, exp.flujo_id)
+    anteriores = devoluciones(pasos, exp.paso_actual, exp.oficina_iniciadora)
+    paso = next(
+        (p for p in anteriores if oficina_del_paso(p, exp.oficina_iniciadora) == destino), None
+    )
+    if paso is None:
+        raise ExpedienteInvalido("Elegí una oficina anterior del flujo para devolverlo.")
+    of = await session.get(OficinaModel, destino)
+    if of is None or not of.activa:
+        raise ExpedienteInvalido("La oficina elegida no está activa.")
+    razon = texto_largo(motivo, "el motivo de la devolución", 5, LARGO_TEXTO)
+    validar_fojas(fojas)
+    return await _pasar(
+        session, alcance, exp, TipoActuacion.DEVOLUCION, destino, razon, fojas, paso.orden, firmada
+    )
 
 
 async def recibir(
@@ -926,6 +1408,9 @@ async def recibir(
     momento = ahora_utc()
     pendiente.recibido_en, pendiente.recibido_por = momento, _firma(alcance.actor)
     exp.oficina_actual = pendiente.hacia_oficina
+    exp.llego_en = momento
+    if pendiente.paso_hacia is not None:
+        exp.paso_actual = pendiente.paso_hacia
     exp.estado = EstadoExpediente.EN_OFICINA
     exp.actualizado_en = momento
     _evento(
@@ -979,16 +1464,29 @@ async def anular_pase(
 
 
 async def archivar(
-    session: AsyncSession, alcance: Alcance, id_expediente: uuid.UUID, motivo: str
+    session: AsyncSession,
+    alcance: Alcance,
+    id_expediente: uuid.UUID,
+    motivo: str,
+    clave_firma: str | None = None,
 ) -> ExpedienteModel:
     _exigir_participa(alcance)
+    firmada = await _firmar(session, alcance.actor, clave_firma)
     exp = await _expediente(session, id_expediente, para_actualizar=True)
     exigir_en_oficina(_situacion(exp, await _pase_pendiente(session, exp.id)), alcance.oficinas)
     razon = texto_largo(motivo, "el motivo del archivo", 5, LARGO_MOTIVO)
     _nueva_actuacion(
-        session, exp, alcance.actor, TipoActuacion.ARCHIVO, exp.oficina_actual, razon, 0
+        session,
+        exp,
+        alcance.actor,
+        TipoActuacion.ARCHIVO,
+        exp.oficina_actual,
+        razon,
+        0,
+        firmada=firmada,
     )
     exp.estado = EstadoExpediente.ARCHIVADO
+    exp.archivado_en = ahora_utc()
     _evento(
         session,
         alcance.actor,
@@ -1002,16 +1500,29 @@ async def archivar(
 
 
 async def desarchivar(
-    session: AsyncSession, alcance: Alcance, id_expediente: uuid.UUID, motivo: str
+    session: AsyncSession,
+    alcance: Alcance,
+    id_expediente: uuid.UUID,
+    motivo: str,
+    clave_firma: str | None = None,
 ) -> ExpedienteModel:
     _exigir_gestiona(alcance)
+    firmada = await _firmar(session, alcance.actor, clave_firma)
     exp = await _expediente(session, id_expediente, para_actualizar=True)
     if exp.estado != EstadoExpediente.ARCHIVADO:
         raise ExpedienteInvalido("El expediente no está archivado.")
     razon = texto_largo(motivo, "el motivo para desarchivar", 5, LARGO_MOTIVO)
     _nueva_actuacion(
-        session, exp, alcance.actor, TipoActuacion.DESARCHIVO, exp.oficina_actual, razon, 0
+        session,
+        exp,
+        alcance.actor,
+        TipoActuacion.DESARCHIVO,
+        exp.oficina_actual,
+        razon,
+        0,
+        firmada=firmada,
     )
+    exp.archivado_en = None
     exp.estado = EstadoExpediente.EN_OFICINA
     _evento(
         session,
@@ -1028,7 +1539,7 @@ async def desarchivar(
 async def contar_bandeja(session: AsyncSession, alcance: Alcance) -> dict[str, int]:
     """Para el tablero de inicio: cuántos hay en mis oficinas y cuántos para recibir."""
     if not alcance.oficinas:
-        return {"en_mi_oficina": 0, "para_recibir": 0}
+        return {"en_mi_oficina": 0, "para_recibir": 0, "vencidos": 0}
     oficinas = list(alcance.oficinas)
     en_oficina = await session.scalar(
         select(func.count()).where(
@@ -1043,4 +1554,796 @@ async def contar_bandeja(session: AsyncSession, alcance: Alcance) -> dict[str, i
             PaseModel.anulado_en.is_(None),
         )
     )
-    return {"en_mi_oficina": int(en_oficina or 0), "para_recibir": int(recibir or 0)}
+    con_flujo = list(
+        (
+            await session.execute(
+                select(ExpedienteModel).where(
+                    ExpedienteModel.oficina_actual.in_(oficinas),
+                    ExpedienteModel.estado == EstadoExpediente.EN_OFICINA,
+                    ExpedienteModel.flujo_id.is_not(None),
+                )
+            )
+        ).scalars()
+    )
+    vencidos = sum(1 for p in (await plazos_de(session, con_flujo)).values() if p.vencido)
+    return {
+        "en_mi_oficina": int(en_oficina or 0),
+        "para_recibir": int(recibir or 0),
+        "vencidos": vencidos,
+    }
+
+
+# --- Firma electrónica con clave de firma -------------------------------------------------------
+
+
+async def _configuracion(session: AsyncSession) -> ConfiguracionModel:
+    cfg = await session.get(ConfiguracionModel, 1)
+    if cfg is None:  # la migración la crea; si faltara, firma no obligatoria
+        return ConfiguracionModel(id=1, firma_obligatoria=False, actualizado_por="")
+    return cfg
+
+
+async def _firmar(session: AsyncSession, actor: Actor, clave: str | None) -> bool:
+    """Comprueba la clave de firma de quien actúa. Sin clave: no firma (o error si la firma es
+    obligatoria). Un intento fallido queda contado aunque la acción no se haga; al quinto, la
+    clave se bloquea 15 minutos. Se llama ANTES de tomar el expediente (confirma su propia
+    transacción)."""
+    if not clave:
+        if (await _configuracion(session)).firma_obligatoria:
+            raise ExpedienteInvalido(
+                "Escribí tu clave de firma: en este municipio las actuaciones se firman."
+            )
+        return False
+    fila = await session.get(ClaveFirmaModel, actor.id[:80], with_for_update=True)
+    if fila is None:
+        raise ExpedienteInvalido(
+            "Todavía no creaste tu clave de firma. Creala en Expedientes → Mi clave de firma."
+        )
+    ahora = ahora_utc()
+    if bloqueada(fila.bloqueada_hasta, ahora):
+        raise ExpedienteInvalido(
+            "Tu clave de firma está bloqueada por intentos fallidos. Probá de nuevo en 15 minutos."
+        )
+    if not clave_correcta(clave, fila.clave):
+        fila.intentos_fallidos, fila.bloqueada_hasta = tras_fallo(fila.intentos_fallidos, ahora)
+        _evento(session, actor, "expedientes.firma_fallida", "clave_firma", fila.actor_id, {})
+        await session.commit()
+        raise ExpedienteInvalido("La clave de firma no es correcta.")
+    if fila.intentos_fallidos or fila.bloqueada_hasta:
+        fila.intentos_fallidos, fila.bloqueada_hasta = 0, None
+    await session.commit()
+    return True
+
+
+@dataclass(frozen=True, slots=True)
+class EstadoFirma:
+    tiene_clave: bool
+    obligatoria: bool
+    bloqueada_hasta: Any  # datetime | None
+
+
+async def estado_firma(session: AsyncSession, actor: Actor) -> EstadoFirma:
+    fila = await session.get(ClaveFirmaModel, actor.id[:80])
+    cfg = await _configuracion(session)
+    hasta = fila.bloqueada_hasta if fila and bloqueada(fila.bloqueada_hasta, ahora_utc()) else None
+    return EstadoFirma(fila is not None, cfg.firma_obligatoria, hasta)
+
+
+async def guardar_clave_firma(
+    session: AsyncSession, alcance: Alcance, *, actual: str | None, nueva: str, repetida: str
+) -> None:
+    """Crea la clave de firma de la persona o la cambia (para cambiarla pide la actual)."""
+    _exigir_participa(alcance)
+    validar_clave_nueva(nueva, repetida)
+    actor = alcance.actor
+    fila = await session.get(ClaveFirmaModel, actor.id[:80], with_for_update=True)
+    ahora = ahora_utc()
+    if fila is not None:
+        if bloqueada(fila.bloqueada_hasta, ahora):
+            raise ExpedienteInvalido(
+                "Tu clave de firma está bloqueada por intentos fallidos. Probá en 15 minutos."
+            )
+        if not actual or not clave_correcta(actual, fila.clave):
+            fila.intentos_fallidos, fila.bloqueada_hasta = tras_fallo(fila.intentos_fallidos, ahora)
+            await session.commit()
+            raise ExpedienteInvalido("La clave de firma actual no es correcta.")
+        fila.clave = cifrar_clave(nueva)
+        fila.intentos_fallidos, fila.bloqueada_hasta = 0, None
+        fila.nombre, fila.email = _firma(actor), actor.email[:254]
+        fila.actualizado_en, fila.actualizado_por = ahora, _firma(actor)
+        accion = "expedientes.clave_firma_cambiada"
+    else:
+        session.add(
+            ClaveFirmaModel(
+                actor_id=actor.id[:80],
+                nombre=_firma(actor),
+                email=actor.email[:254],
+                clave=cifrar_clave(nueva),
+                intentos_fallidos=0,
+                bloqueada_hasta=None,
+                actualizado_en=ahora,
+                actualizado_por=_firma(actor),
+            )
+        )
+        accion = "expedientes.clave_firma_creada"
+    _evento(session, actor, accion, "clave_firma", actor.id, {})
+    await session.commit()
+
+
+async def listar_claves_firma(session: AsyncSession, alcance: Alcance) -> list[ClaveFirmaModel]:
+    _exigir_gestiona(alcance)
+    return list(
+        (await session.execute(select(ClaveFirmaModel).order_by(ClaveFirmaModel.nombre))).scalars()
+    )
+
+
+async def blanquear_clave_firma(session: AsyncSession, alcance: Alcance, actor_id: str) -> None:
+    """Mesa de Entradas borra la clave de quien la olvidó; la persona crea una nueva."""
+    _exigir_gestiona(alcance)
+    fila = await session.get(ClaveFirmaModel, actor_id, with_for_update=True)
+    if fila is None:
+        raise NoExiste("Esa persona no tiene clave de firma.")
+    await session.delete(fila)
+    _evento(
+        session,
+        alcance.actor,
+        "expedientes.clave_firma_blanqueada",
+        "clave_firma",
+        actor_id,
+        {"de": fila.nombre},
+    )
+    await session.commit()
+
+
+async def fijar_firma_obligatoria(session: AsyncSession, alcance: Alcance, valor: bool) -> None:
+    _exigir_gestiona(alcance)
+    cfg = await session.get(ConfiguracionModel, 1, with_for_update=True)
+    if cfg is None:
+        raise ExpedienteInvalido("Falta la configuración de expedientes (migración).")
+    anterior = cfg.firma_obligatoria
+    cfg.firma_obligatoria = valor
+    cfg.actualizado_en, cfg.actualizado_por = ahora_utc(), _firma(alcance.actor)
+    _evento(
+        session,
+        alcance.actor,
+        "expedientes.firma_obligatoria",
+        "configuracion",
+        "1",
+        {"antes": anterior, "despues": valor},
+    )
+    await session.commit()
+
+
+# --- Verificación de integridad -----------------------------------------------------------------
+
+
+async def verificar_integridad(
+    session: AsyncSession, alcance: Alcance, id_expediente: uuid.UUID
+) -> list[str]:
+    """Recalcula las huellas de los archivos y de cada actuación, en cadena. Devuelve los
+    problemas encontrados (vacía = íntegro)."""
+    det = await detalle(session, alcance, id_expediente)
+    problemas: list[str] = []
+    huellas_adj: dict[uuid.UUID, list[str]] = {}
+    filas = (
+        await session.execute(
+            select(AdjuntoModel)
+            .where(AdjuntoModel.expediente_id == id_expediente)
+            .order_by(AdjuntoModel.id)
+        )
+    ).scalars()
+    for a in filas:
+        await session.refresh(a, ["contenido"])
+        real = huella_archivo(a.contenido)
+        if a.sha256 != real:
+            problemas.append(f"El archivo «{a.nombre_archivo}» no coincide con su huella.")
+        huellas_adj.setdefault(a.actuacion_id, []).append(a.sha256 or real)
+    anterior: str | None = None
+    for act in det.actuaciones:
+        esperada = huella_actuacion(
+            anterior, _datos_huella(act, tuple(huellas_adj.get(act.id, [])))
+        )
+        if act.huella != esperada:
+            problemas.append(
+                f"La actuación {act.orden} fue modificada o falta una anterior "
+                "(no coincide con su huella)."
+            )
+        anterior = act.huella
+    if det.expediente.ultima_huella != anterior:
+        problemas.append("Falta la última actuación o se agregó una por fuera del sistema.")
+    return problemas
+
+
+# --- Expediente completo en PDF -----------------------------------------------------------------
+
+
+async def expediente_pdf(
+    session: AsyncSession, alcance: Alcance, id_expediente: uuid.UUID, zona: str
+) -> tuple[str, bytes]:
+    """Arma la copia completa en PDF (carátula, índice, pases, actuaciones y archivos) y deja
+    constancia en la auditoría de quién la descargó. Devuelve la carátula y el archivo."""
+    problemas = await verificar_integridad(session, alcance, id_expediente)
+    det = await detalle(session, alcance, id_expediente)
+    exp = det.expediente
+    nombres = await _nombres_oficinas(session)
+    tipos = {t.codigo: t.nombre for t in await listar_tipos(session)}
+    for lista in det.adjuntos.values():
+        for x in lista:
+            await session.refresh(x, ["contenido"])
+
+    def oficina(codigo: str) -> str:
+        return nombres.get(codigo, codigo)
+
+    actuaciones = tuple(
+        ActuacionPdf(
+            orden=a.orden,
+            creada_en=a.creada_en,
+            tipo=ETIQUETA_ACTUACION.get(TipoActuacion(a.tipo), a.tipo),
+            oficina=oficina(a.oficina_codigo),
+            autor=a.autor_nombre,
+            texto=a.texto,
+            fojas=a.fojas,
+            folio_desde=a.folio_desde,
+            folio_hasta=a.folio_hasta,
+            firmada=a.firmada,
+            huella=a.huella,
+            adjuntos=tuple(
+                AdjuntoPdf(x.nombre_archivo, x.tipo, x.sha256, x.contenido)
+                for x in det.adjuntos.get(a.id, [])
+            ),
+        )
+        for a in det.actuaciones
+    )
+    pases = tuple(
+        PasePdf(
+            enviado_en=p.enviado_en,
+            desde=oficina(p.desde_oficina),
+            hacia=oficina(p.hacia_oficina),
+            enviado_por=p.enviado_por,
+            recibido_en=p.recibido_en,
+            recibido_por=p.recibido_por,
+            anulado=p.anulado_en is not None,
+            devolucion=p.devolucion,
+        )
+        for p in det.pases
+    )
+    caratula = identificacion(exp.numero, exp.letra, exp.anio)
+    datos = ExpedientePdf(
+        caratula=caratula,
+        asunto=exp.asunto,
+        fecha_caratula=exp.fecha_caratula,
+        tipo_tramite=tipos.get(exp.tipo_codigo) if exp.tipo_codigo else None,
+        oficina_iniciadora=oficina(exp.oficina_iniciadora),
+        oficina_actual=oficina(exp.oficina_actual),
+        estado=ETIQUETA_ESTADO.get(EstadoExpediente(exp.estado), exp.estado),
+        fojas_iniciales=exp.fojas_iniciales,
+        ultimo_folio=exp.ultimo_folio,
+        ultima_huella=exp.ultima_huella,
+        problemas_integridad=tuple(problemas),
+        generado_en=ahora_utc(),
+        generado_por=_firma(alcance.actor),
+        zona=zona,
+        actuaciones=actuaciones,
+        pases=pases,
+        reservado=exp.reservado,
+    )
+    contenido = armar_pdf(datos)
+    _evento(
+        session,
+        alcance.actor,
+        "expediente.pdf_descargado",
+        "expediente",
+        str(exp.id),
+        {"caratula": caratula, "integro": not problemas, "bytes": len(contenido)},
+    )
+    await session.commit()
+    return caratula, contenido
+
+
+# --- Plazos por paso ----------------------------------------------------------------------------
+
+
+def _hoy() -> date:
+    return hoy_local(get_settings().municipio_timezone)
+
+
+def plazo_del_expediente(
+    exp: ExpedienteModel, pasos: Sequence[PasoFlujo], hoy: date
+) -> EstadoPlazo | None:
+    """El plazo de la oficina que lo tiene ahora: los días de su paso (o de sus pasos seguidos),
+    contados desde que le llegó. Solo si está en la oficina (no en pase ni archivado)."""
+    if exp.estado != EstadoExpediente.EN_OFICINA or exp.paso_actual is None or not pasos:
+        return None
+    a = avance(pasos, exp.paso_actual, exp.oficina_iniciadora)
+    dias = plazo_de_la_parada(p.plazo_dias for p in a.a_cumplir)
+    if dias is None:
+        return None
+    llego = fecha_local(exp.llego_en, get_settings().municipio_timezone)
+    return estado_plazo(llego, dias, hoy)
+
+
+async def plazos_de(
+    session: AsyncSession, expedientes: Sequence[ExpedienteModel]
+) -> dict[uuid.UUID, EstadoPlazo]:
+    """Los plazos de varios expedientes (para las listas), leyendo cada flujo una sola vez."""
+    flujos = {e.flujo_id for e in expedientes if e.flujo_id is not None}
+    pasos: dict[uuid.UUID, list[PasoFlujo]] = {f: await pasos_del_flujo(session, f) for f in flujos}
+    hoy = _hoy()
+    resultado: dict[uuid.UUID, EstadoPlazo] = {}
+    for e in expedientes:
+        if e.flujo_id is None:
+            continue
+        p = plazo_del_expediente(e, pasos[e.flujo_id], hoy)
+        if p is not None:
+            resultado[e.id] = p
+    return resultado
+
+
+async def fijar_plazo(
+    session: AsyncSession, alcance: Alcance, id_flujo: uuid.UUID, orden: int, dias: int | None
+) -> FlujoPasoModel:
+    """Mesa de Entradas carga o cambia el plazo de un paso. Rige también para los expedientes
+    que ya están en ese paso, contando desde que llegaron a la oficina."""
+    _exigir_gestiona(alcance)
+    valor = validar_plazo(dias)
+    paso = await session.get(FlujoPasoModel, (id_flujo, orden), with_for_update=True)
+    if paso is None:
+        raise NoExiste("Ese paso del recorrido no existe.")
+    anterior = paso.plazo_dias
+    paso.plazo_dias = valor
+    _evento(
+        session,
+        alcance.actor,
+        "expedientes.fijar_plazo",
+        "flujo_paso",
+        f"{id_flujo}:{orden}",
+        {"anterior": anterior, "nuevo": valor},
+    )
+    await session.commit()
+    return paso
+
+
+# --- Conservación de archivados -----------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Conservacion:
+    anios: int | None  # None: el plazo no está definido para su tipo
+    hasta: date | None
+    cumplido: bool
+
+
+async def conservacion_de(
+    session: AsyncSession, expedientes: Sequence[ExpedienteModel]
+) -> dict[uuid.UUID, Conservacion]:
+    """Hasta cuándo conservar cada expediente archivado, según el plazo de su tipo."""
+    archivados = [e for e in expedientes if e.archivado_en is not None]
+    if not archivados:
+        return {}
+    anios_tipo = {t.codigo: t.conservacion_anios for t in await listar_tipos(session)}
+    sin_tipo = (await _configuracion(session)).conservacion_sin_tipo_anios
+    zona = get_settings().municipio_timezone
+    hoy = _hoy()
+    resultado: dict[uuid.UUID, Conservacion] = {}
+    for e in archivados:
+        if e.archivado_en is None:
+            continue
+        anios = anios_tipo.get(e.tipo_codigo) if e.tipo_codigo else sin_tipo
+        if anios is None:
+            resultado[e.id] = Conservacion(None, None, False)
+            continue
+        hasta = conservar_hasta(fecha_local(e.archivado_en, zona), anios)
+        resultado[e.id] = Conservacion(anios, hasta, hoy > hasta)
+    return resultado
+
+
+async def listar_archivo(
+    session: AsyncSession, alcance: Alcance, solo_cumplidos: bool = False
+) -> list[tuple[ExpedienteModel, Conservacion]]:
+    """Archivados, del más viejo al más nuevo, con su plazo de conservación. Para Mesa de
+    Entradas y quien consulta todo."""
+    if not (alcance.gestiona or alcance.consulta_todo):
+        raise SinPermisoExpediente("Solo Mesa de Entradas puede ver el archivo completo.")
+    consulta = select(ExpedienteModel).where(ExpedienteModel.estado == EstadoExpediente.ARCHIVADO)
+    condicion = _visibles(alcance)
+    if condicion is not None:
+        consulta = consulta.where(condicion)
+    filas = list(
+        (
+            await session.execute(
+                consulta.order_by(
+                    ExpedienteModel.archivado_en, ExpedienteModel.anio, ExpedienteModel.numero
+                ).limit(1000)
+            )
+        ).scalars()
+    )
+    cons = await conservacion_de(session, filas)
+    lista = [(e, cons[e.id]) for e in filas if e.id in cons]
+    return [x for x in lista if x[1].cumplido] if solo_cumplidos else lista
+
+
+async def conservacion_sin_tipo(session: AsyncSession) -> int | None:
+    return (await _configuracion(session)).conservacion_sin_tipo_anios
+
+
+async def fijar_conservacion(
+    session: AsyncSession, alcance: Alcance, tipo: str | None, anios: int | None
+) -> None:
+    """Mesa de Entradas carga los años de conservación de un tipo (o de los sin tipo)."""
+    _exigir_gestiona(alcance)
+    valor = validar_anios(anios)
+    momento = ahora_utc()
+    if tipo is None:
+        conf = await _configuracion(session)
+        anterior = conf.conservacion_sin_tipo_anios
+        conf.conservacion_sin_tipo_anios = valor
+        conf.actualizado_en, conf.actualizado_por = momento, _firma(alcance.actor)
+    else:
+        fila = await session.get(TipoTramiteModel, tipo, with_for_update=True)
+        if fila is None:
+            raise NoExiste("Ese tipo de trámite no existe.")
+        anterior = fila.conservacion_anios
+        fila.conservacion_anios = valor
+        fila.actualizado_en, fila.actualizado_por = momento, _firma(alcance.actor)
+    _evento(
+        session,
+        alcance.actor,
+        "expedientes.fijar_conservacion",
+        "tipo_tramite",
+        tipo or "SIN_TIPO",
+        {"anterior": anterior, "nuevo": valor},
+    )
+    await session.commit()
+
+
+# --- Reservados ---------------------------------------------------------------------------------
+
+
+async def marcar_reservado(
+    session: AsyncSession,
+    alcance: Alcance,
+    id_expediente: uuid.UUID,
+    reservado: bool,
+    motivo: str,
+) -> ExpedienteModel:
+    """Mesa de Entradas marca o desmarca un expediente como reservado, siempre con motivo."""
+    _exigir_gestiona(alcance)
+    exp = await _expediente(session, id_expediente, para_actualizar=True)
+    if exp.reservado == reservado:
+        raise ExpedienteInvalido(
+            "El expediente ya es reservado." if reservado else "El expediente no es reservado."
+        )
+    razon = texto_largo(motivo, "el motivo", 5, LARGO_MOTIVO)
+    momento = ahora_utc()
+    exp.reservado = reservado
+    exp.reservado_motivo = razon if reservado else None
+    exp.reservado_por = _firma(alcance.actor) if reservado else None
+    exp.reservado_en = momento if reservado else None
+    exp.actualizado_en = momento
+    _evento(
+        session,
+        alcance.actor,
+        "expedientes.reservar" if reservado else "expedientes.quitar_reserva",
+        "expediente",
+        str(exp.id),
+        {"expediente": identificacion(exp.numero, exp.letra, exp.anio), "motivo": razon},
+    )
+    await session.commit()
+    return exp
+
+
+# --- Vincular y agregar expedientes -------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Vinculo:
+    fila: VinculoModel
+    otro: ExpedienteModel
+    # vinculo: relacionado | agregado_aqui: el otro se agregó a este | agregado_a: este se
+    # agregó al otro
+    sentido: str
+
+
+async def _por_identificacion(
+    session: AsyncSession, alcance: Alcance, numero: str
+) -> ExpedienteModel:
+    datos = interpretar_identificacion(numero)
+    if datos is None or datos[1] is None or datos[2] is None:
+        raise ExpedienteInvalido(
+            "Escribí el número completo del otro expediente, por ejemplo 12-INT-2026."
+        )
+    n, letra, anio = datos
+    fila = (
+        await session.execute(
+            select(ExpedienteModel).where(
+                ExpedienteModel.numero == n,
+                ExpedienteModel.letra == letra,
+                ExpedienteModel.anio == anio,
+            )
+        )
+    ).scalar_one_or_none()
+    if fila is None:
+        raise NoExiste(f"No encontramos el expediente {n}-{letra}-{anio}.")
+    await _exigir_visible(session, alcance, fila.id)
+    return fila
+
+
+async def _vinculo_vigente(
+    session: AsyncSession, a: uuid.UUID, b: uuid.UUID
+) -> VinculoModel | None:
+    return (
+        await session.execute(
+            select(VinculoModel).where(
+                VinculoModel.quitado_en.is_(None),
+                or_(
+                    and_(VinculoModel.expediente_id == a, VinculoModel.vinculado_id == b),
+                    and_(VinculoModel.expediente_id == b, VinculoModel.vinculado_id == a),
+                ),
+            )
+        )
+    ).scalar_one_or_none()
+
+
+async def vinculos(session: AsyncSession, alcance: Alcance, exp: ExpedienteModel) -> list[Vinculo]:
+    """Vínculos vigentes del expediente con otros que la persona puede ver."""
+    filas = (
+        await session.execute(
+            select(VinculoModel)
+            .where(
+                VinculoModel.quitado_en.is_(None),
+                or_(VinculoModel.expediente_id == exp.id, VinculoModel.vinculado_id == exp.id),
+            )
+            .order_by(VinculoModel.creado_en)
+        )
+    ).scalars()
+    condicion = _visibles(alcance)
+    resultado: list[Vinculo] = []
+    for v in filas:
+        otro_id = v.vinculado_id if v.expediente_id == exp.id else v.expediente_id
+        consulta = select(ExpedienteModel).where(ExpedienteModel.id == otro_id)
+        if condicion is not None:
+            consulta = consulta.where(condicion)
+        otro = (await session.execute(consulta)).scalar_one_or_none()
+        if otro is None:
+            continue  # no lo puede ver: no se muestra ni el número
+        if v.clase == "agregado":
+            sentido = "agregado_aqui" if v.expediente_id == exp.id else "agregado_a"
+        else:
+            sentido = "vinculo"
+        resultado.append(Vinculo(v, otro, sentido))
+    return resultado
+
+
+def _puede_relacionar(alcance: Alcance, exp: ExpedienteModel) -> bool:
+    return alcance.gestiona or (
+        exp.estado == EstadoExpediente.EN_OFICINA and exp.oficina_actual in alcance.oficinas
+    )
+
+
+async def vincular(
+    session: AsyncSession, alcance: Alcance, id_expediente: uuid.UUID, otro: str, motivo: str
+) -> ExpedienteModel:
+    """Deja anotado que dos expedientes están relacionados. Cada uno sigue su camino."""
+    _exigir_participa(alcance)
+    await _exigir_visible(session, alcance, id_expediente)
+    exp = await _expediente(session, id_expediente, para_actualizar=True)
+    if not _puede_relacionar(alcance, exp):
+        raise SinPermisoExpediente(
+            "Vincula la oficina que tiene el expediente (o Mesa de Entradas)."
+        )
+    vinculado = await _por_identificacion(session, alcance, otro)
+    if vinculado.id == exp.id:
+        raise ExpedienteInvalido("Elegí otro expediente: no se puede vincular consigo mismo.")
+    if await _vinculo_vigente(session, exp.id, vinculado.id) is not None:
+        raise ExpedienteInvalido("Esos expedientes ya están vinculados.")
+    razon = texto_largo(motivo, "el motivo", 5, LARGO_MOTIVO)
+    momento = ahora_utc()
+    session.add(
+        VinculoModel(
+            id=uuid.uuid7(),
+            expediente_id=exp.id,
+            vinculado_id=vinculado.id,
+            clase="vinculo",
+            motivo=razon,
+            creado_en=momento,
+            creado_por=_firma(alcance.actor),
+        )
+    )
+    exp.actualizado_en = momento
+    datos = {
+        "expediente": identificacion(exp.numero, exp.letra, exp.anio),
+        "vinculado": identificacion(vinculado.numero, vinculado.letra, vinculado.anio),
+        "motivo": razon,
+    }
+    _evento(session, alcance.actor, "expedientes.vincular", "expediente", str(exp.id), datos)
+    await session.commit()
+    return exp
+
+
+async def desvincular(
+    session: AsyncSession,
+    alcance: Alcance,
+    id_expediente: uuid.UUID,
+    id_vinculo: uuid.UUID,
+    motivo: str,
+) -> ExpedienteModel:
+    _exigir_participa(alcance)
+    await _exigir_visible(session, alcance, id_expediente)
+    exp = await _expediente(session, id_expediente, para_actualizar=True)
+    v = await session.get(VinculoModel, id_vinculo, with_for_update=True)
+    if v is None or v.quitado_en is not None or exp.id not in (v.expediente_id, v.vinculado_id):
+        raise NoExiste("Ese vínculo ya no está. Actualizá la pantalla.")
+    if v.clase != "vinculo":
+        raise ExpedienteInvalido("Un expediente agregado se separa con «Desagregar».")
+    if not _puede_relacionar(alcance, exp):
+        raise SinPermisoExpediente(
+            "Quita el vínculo la oficina que tiene el expediente (o Mesa de Entradas)."
+        )
+    razon = texto_largo(motivo, "el motivo", 5, LARGO_MOTIVO)
+    momento = ahora_utc()
+    v.quitado_en, v.quitado_por, v.motivo_quitado = momento, _firma(alcance.actor), razon
+    exp.actualizado_en = momento
+    _evento(
+        session,
+        alcance.actor,
+        "expedientes.desvincular",
+        "expediente",
+        str(exp.id),
+        {"vinculo": str(v.id), "motivo": razon},
+    )
+    await session.commit()
+    return exp
+
+
+async def agregar_expediente(
+    session: AsyncSession,
+    alcance: Alcance,
+    id_expediente: uuid.UUID,
+    otro: str,
+    motivo: str,
+    clave_firma: str | None = None,
+) -> ExpedienteModel:
+    """Une otro expediente a este (el principal). Los dos tienen que estar en la oficina de la
+    persona. El agregado deja de circular solo; sus fojas pasan a contarse en el principal."""
+    _exigir_participa(alcance)
+    firmada = await _firmar(session, alcance.actor, clave_firma)
+    await _exigir_visible(session, alcance, id_expediente)
+    exp = await _expediente(session, id_expediente, para_actualizar=True)
+    exigir_en_oficina(_situacion(exp, await _pase_pendiente(session, exp.id)), alcance.oficinas)
+    agregado = await _por_identificacion(session, alcance, otro)
+    if agregado.id == exp.id:
+        raise ExpedienteInvalido("Elegí otro expediente: no se puede agregar a sí mismo.")
+    agregado = await _expediente(session, agregado.id, para_actualizar=True)
+    situacion = _situacion(agregado, await _pase_pendiente(session, agregado.id))
+    exigir_en_oficina(situacion, alcance.oficinas)
+    if agregado.oficina_actual != exp.oficina_actual:
+        raise ExpedienteInvalido(
+            "Los dos expedientes tienen que estar en la misma oficina para agregarlos."
+        )
+    tiene_agregados = await session.scalar(
+        select(func.count()).where(ExpedienteModel.agregado_a == agregado.id)
+    )
+    if tiene_agregados:
+        raise ExpedienteInvalido(
+            "Ese expediente tiene otros agregados: agregá este a aquel, o desagregalos primero."
+        )
+    if await _vinculo_vigente(session, exp.id, agregado.id) is not None:
+        raise ExpedienteInvalido(
+            "Esos expedientes están vinculados: quitá el vínculo antes de agregarlo."
+        )
+    razon = texto_largo(motivo, "el motivo", 5, LARGO_MOTIVO)
+    ident_principal = identificacion(exp.numero, exp.letra, exp.anio)
+    ident_agregado = identificacion(agregado.numero, agregado.letra, agregado.anio)
+    fojas = agregado.ultimo_folio
+    principal_act = _nueva_actuacion(
+        session,
+        exp,
+        alcance.actor,
+        TipoActuacion.AGREGACION,
+        exp.oficina_actual,
+        f"Se agrega el expediente {ident_agregado} ({agregado.asunto}), "
+        f"con {fojas} {'foja' if fojas == 1 else 'fojas'}. Motivo: {razon}",
+        fojas,
+        firmada=firmada,
+    )
+    folios = (
+        f" a fojas {principal_act.folio_desde} a {principal_act.folio_hasta}"
+        if principal_act.folio_desde is not None
+        else ""
+    )
+    _nueva_actuacion(
+        session,
+        agregado,
+        alcance.actor,
+        TipoActuacion.AGREGACION,
+        agregado.oficina_actual,
+        f"Se agrega al expediente {ident_principal}{folios}. Motivo: {razon}",
+        0,
+        firmada=firmada,
+    )
+    momento = ahora_utc()
+    agregado.estado = EstadoExpediente.AGREGADO
+    agregado.agregado_a = exp.id
+    session.add(
+        VinculoModel(
+            id=uuid.uuid7(),
+            expediente_id=exp.id,
+            vinculado_id=agregado.id,
+            clase="agregado",
+            motivo=razon,
+            creado_en=momento,
+            creado_por=_firma(alcance.actor),
+        )
+    )
+    _evento(
+        session,
+        alcance.actor,
+        "expedientes.agregar",
+        "expediente",
+        str(exp.id),
+        {"principal": ident_principal, "agregado": ident_agregado, "motivo": razon},
+    )
+    await session.commit()
+    return exp
+
+
+async def desagregar(
+    session: AsyncSession,
+    alcance: Alcance,
+    id_expediente: uuid.UUID,
+    motivo: str,
+    clave_firma: str | None = None,
+) -> ExpedienteModel:
+    """Mesa de Entradas separa un expediente agregado: vuelve a circular solo, en la oficina que
+    tiene el principal. Las fojas ya contadas en el principal quedan como están."""
+    _exigir_gestiona(alcance)
+    firmada = await _firmar(session, alcance.actor, clave_firma)
+    agregado = await _expediente(session, id_expediente, para_actualizar=True)
+    if agregado.estado != EstadoExpediente.AGREGADO or agregado.agregado_a is None:
+        raise ExpedienteInvalido("El expediente no está agregado a otro.")
+    exp = await _expediente(session, agregado.agregado_a, para_actualizar=True)
+    if exp.estado != EstadoExpediente.EN_OFICINA:
+        raise ExpedienteInvalido(
+            "El expediente principal tiene que estar en una oficina (no en pase ni archivado)."
+        )
+    razon = texto_largo(motivo, "el motivo", 5, LARGO_MOTIVO)
+    ident_principal = identificacion(exp.numero, exp.letra, exp.anio)
+    ident_agregado = identificacion(agregado.numero, agregado.letra, agregado.anio)
+    _nueva_actuacion(
+        session,
+        exp,
+        alcance.actor,
+        TipoActuacion.DESAGREGACION,
+        exp.oficina_actual,
+        f"Se desagrega el expediente {ident_agregado}. Motivo: {razon}",
+        0,
+        firmada=firmada,
+    )
+    _nueva_actuacion(
+        session,
+        agregado,
+        alcance.actor,
+        TipoActuacion.DESAGREGACION,
+        exp.oficina_actual,
+        f"Se desagrega del expediente {ident_principal}. Motivo: {razon}",
+        0,
+        firmada=firmada,
+    )
+    momento = ahora_utc()
+    agregado.estado = EstadoExpediente.EN_OFICINA
+    agregado.oficina_actual = exp.oficina_actual
+    agregado.agregado_a = None
+    agregado.llego_en = momento
+    v = await _vinculo_vigente(session, exp.id, agregado.id)
+    if v is not None:
+        v.quitado_en, v.quitado_por, v.motivo_quitado = momento, _firma(alcance.actor), razon
+    _evento(
+        session,
+        alcance.actor,
+        "expedientes.desagregar",
+        "expediente",
+        str(agregado.id),
+        {"principal": ident_principal, "agregado": ident_agregado, "motivo": razon},
+    )
+    await session.commit()
+    return agregado

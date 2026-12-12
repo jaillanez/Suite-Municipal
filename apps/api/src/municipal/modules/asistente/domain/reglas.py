@@ -22,6 +22,7 @@ class Tipo(StrEnum):
     RESUMEN = "resumen"  # resumen del expediente y qué conviene revisar
     ACTUACION = "actuacion"  # borrador del texto de una actuación
     PASE = "pase"  # borrador de la providencia de pase
+    PREGUNTA = "pregunta"  # pregunta libre de la persona sobre el expediente
 
 
 class Resultado(StrEnum):

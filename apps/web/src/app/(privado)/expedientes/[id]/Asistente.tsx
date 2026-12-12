@@ -111,7 +111,9 @@ export function RedactarConIA({
           onChange={(e) => setIndicacion(e.target.value)}
           maxLength={1000}
           placeholder={
-            tipo === 'pase' ? 'Por ejemplo: para la factibilidad financiera' : 'Por ejemplo: informar que se recibió la mercadería'
+            tipo === 'pase'
+              ? 'Por ejemplo: para la factibilidad financiera'
+              : 'Por ejemplo: informar que se recibió la mercadería'
           }
           className={`${CLASE_CAMPO} mt-0 sm:flex-1`}
         />
@@ -134,7 +136,11 @@ export function RedactarConIA({
         <div role="status" className="mt-2 text-xs">
           <p className="flex flex-wrap items-center gap-2">
             <span>El borrador está en el campo de arriba. {AVISO_IA}</span>
-            <button type="button" onClick={deshacer} className="inline-flex items-center gap-1 text-marca-700 underline">
+            <button
+              type="button"
+              onClick={deshacer}
+              className="inline-flex items-center gap-1 text-marca-700 underline"
+            >
               <Undo2 aria-hidden className="size-3.5" />
               Deshacer
             </button>
@@ -146,11 +152,30 @@ export function RedactarConIA({
   );
 }
 
-/** Panel lateral: resumen del expediente con lo que conviene revisar. */
+/** Panel lateral: resumen del expediente con lo que conviene revisar, y preguntas libres. */
 export function PanelAsistente({ expediente }: { expediente: string }) {
   const [resumen, setResumen] = useState<SugerenciaApi | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cargando, iniciar] = useTransition();
+  const [preguntaAbierta, setPreguntaAbierta] = useState(false);
+  const [pregunta, setPregunta] = useState('');
+  const [respuesta, setRespuesta] = useState<SugerenciaApi | null>(null);
+  const [errorPregunta, setErrorPregunta] = useState<string | null>(null);
+  const [preguntando, iniciarPregunta] = useTransition();
+
+  function preguntar(e: React.FormEvent) {
+    e.preventDefault();
+    setErrorPregunta(null);
+    if (!pregunta.trim()) {
+      setErrorPregunta('Escribí la pregunta.');
+      return;
+    }
+    iniciarPregunta(async () => {
+      const r = await pedirSugerencia(expediente, 'pregunta', pregunta, null);
+      if (r.ok) setRespuesta(r.sugerencia);
+      else setErrorPregunta(r.mensaje);
+    });
+  }
 
   function resumir() {
     setError(null);
@@ -168,8 +193,8 @@ export function PanelAsistente({ expediente }: { expediente: string }) {
         Asistente
       </h2>
       <p className="mt-1 text-sm text-suave">
-        Un resumen de qué se pide, en qué está y qué falta, y lo que conviene revisar. En «Agregar actuación» y «Dar
-        pase» te puede redactar el texto.
+        Un resumen de qué se pide, en qué está y qué falta, y lo que conviene revisar. También le podés hacer preguntas
+        sobre el expediente. En «Agregar actuación» y «Dar pase» te puede redactar el texto.
       </p>
       <button
         type="button"
@@ -190,6 +215,50 @@ export function PanelAsistente({ expediente }: { expediente: string }) {
           <Advertencias s={resumen} />
           <p className="mt-2 text-xs text-suave">{AVISO_IA}</p>
         </div>
+      )}
+      {!preguntaAbierta && (
+        <button
+          type="button"
+          onClick={() => setPreguntaAbierta(true)}
+          className="mt-3 ml-2 inline-flex items-center gap-1 rounded-md border border-borde px-3 py-1.5 text-sm hover:bg-fondo"
+        >
+          Hacer una pregunta
+        </button>
+      )}
+      {preguntaAbierta && (
+        <form onSubmit={preguntar} className="mt-4 border-t border-borde pt-3">
+          <label htmlFor={`pregunta-${expediente}`} className="block text-sm font-medium">
+            Preguntale al asistente
+          </label>
+          <input
+            id={`pregunta-${expediente}`}
+            value={pregunta}
+            onChange={(e) => setPregunta(e.target.value)}
+            maxLength={1000}
+            placeholder="Por ejemplo: ¿qué proveedor ganó y por cuánto?"
+            className={CLASE_CAMPO}
+            autoFocus
+          />
+          <button
+            type="submit"
+            disabled={preguntando}
+            className="mt-2 inline-flex items-center gap-1 rounded-md border border-borde px-3 py-1.5 text-sm hover:bg-fondo disabled:opacity-60"
+          >
+            {preguntando ? 'Buscando en el expediente…' : 'Preguntar'}
+          </button>
+          {errorPregunta && (
+            <p role="alert" className="mt-2 text-sm text-error">
+              {errorPregunta}
+            </p>
+          )}
+          {respuesta && (
+            <div role="status" aria-label="Respuesta del asistente" className="mt-3 rounded-md bg-fondo p-3">
+              <p className="text-sm whitespace-pre-line">{respuesta.texto}</p>
+              <Advertencias s={respuesta} />
+              <p className="mt-2 text-xs text-suave">{AVISO_IA}</p>
+            </div>
+          )}
+        </form>
       )}
     </section>
   );

@@ -129,7 +129,7 @@ export default async function Inicio() {
             <h2 id="t-expedientes" className="font-semibold">
               Expedientes
             </h2>
-            <dl className="mt-3 grid grid-cols-2 gap-2 text-center">
+            <dl className="mt-3 grid grid-cols-3 gap-2 text-center">
               <div className="rounded-md bg-fondo p-2">
                 <dt className="text-xs text-suave">Para recibir</dt>
                 <dd className="text-xl font-semibold">{expedientes.para_recibir}</dd>
@@ -137,6 +137,10 @@ export default async function Inicio() {
               <div className="rounded-md bg-fondo p-2">
                 <dt className="text-xs text-suave">En mi oficina</dt>
                 <dd className="text-xl font-semibold">{expedientes.en_mi_oficina}</dd>
+              </div>
+              <div className={`rounded-md p-2 ${expedientes.vencidos > 0 ? 'bg-red-50 text-error' : 'bg-fondo'}`}>
+                <dt className="text-xs">Con plazo vencido</dt>
+                <dd className="text-xl font-semibold">{expedientes.vencidos}</dd>
               </div>
             </dl>
             <Link

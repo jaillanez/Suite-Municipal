@@ -1,4 +1,14 @@
-import { Archive, ArchiveRestore, ArrowRight, FileText, Paperclip, Send } from 'lucide-react';
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowRight,
+  BadgeCheck,
+  Download,
+  FileText,
+  Paperclip,
+  Send,
+  Undo2,
+} from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
@@ -24,10 +34,21 @@ import {
 } from '@/lib/expedientes';
 
 import { accesoExpedientes, parametro, type Parametros } from '../datos';
-import { EstadoEtiqueta } from '../Lista';
+import { EstadoEtiqueta, textoConservacion } from '../Lista';
+import { Accion } from '../../presupuesto/Accion';
+import {
+  agregarExpediente,
+  desagregarExpediente,
+  marcarReservado,
+  quitarVinculo,
+  verificarIntegridad,
+  vincularExpediente,
+} from '../acciones';
+import { CampoFirma } from './CampoFirma';
 import { AccionesExpediente } from './Acciones';
 import { PanelAsistente } from './Asistente';
 import { BarraCircuito } from './Circuito';
+import { BarraFlujo, RequisitosDelPase } from './Flujo';
 import { ArmarPedido } from './Pedido';
 
 export const metadata: Metadata = { title: 'Expediente' };
@@ -80,11 +101,12 @@ export default async function Expediente({
       : Promise.resolve([] as ModeloTextoApi[]),
   ]);
   // Asistente de IA: solo si está encendido, configurado y habilitado para la oficina de la persona.
-  const ia = disponibilidad?.disponible === true && e.estado !== 'archivado';
+  const ia = disponibilidad?.disponible === true && e.estado !== 'archivado' && !e.reservado;
   const compra = circuito?.compra ?? null;
   const proximo = circuito?.proximo ?? null;
+  const flujo = detalle.flujo;
   const paseSugerido =
-    proximo?.te_toca && proximo.pase_sugerido
+    !flujo && proximo?.te_toca && proximo.pase_sugerido
       ? { oficina: proximo.pase_sugerido, texto: providenciaSugerida(of(proximo.pase_sugerido), proximo.texto) }
       : null;
   // Qué actuación sigue (el botón lo dice) y su texto sugerido.
@@ -97,7 +119,8 @@ export default async function Expediente({
     asunto: e.asunto,
     expediente: e.identificacion,
     oficina: of(e.oficina_actual),
-    motivo: motivoDelPase(proximo?.pase_sugerido ? proximo.texto : null),
+    // Con recorrido, la providencia no repite el texto del próximo paso.
+    motivo: flujo ? '' : motivoDelPase(proximo?.pase_sugerido ? proximo.texto : null),
   };
   const modelos = {
     actuacion: rellenarModelo(
@@ -121,7 +144,17 @@ export default async function Expediente({
   const actuacion = (a: ActuacionApi) => {
                   const pase = pasePorActuacion.get(a.id);
                   const Icono =
-                    a.tipo === 'pase' ? Send : a.tipo === 'archivo' ? Archive : a.tipo === 'desarchivo' ? ArchiveRestore : FileText;
+                    a.tipo === 'pase'
+                      ? Send
+                      : a.tipo === 'devolucion'
+                        ? Undo2
+                        : a.tipo === 'aprobacion'
+                          ? BadgeCheck
+                          : a.tipo === 'archivo'
+                            ? Archive
+                            : a.tipo === 'desarchivo'
+                              ? ArchiveRestore
+                              : FileText;
                   return (
                     <li key={a.id} className="relative">
                       <span
@@ -159,20 +192,35 @@ export default async function Expediente({
                             ))}
                           </ul>
                         )}
+                        {a.firmada && (
+                          <p className="mt-2 inline-flex items-center gap-1 rounded-full bg-green-50 px-2 py-0.5 text-xs font-medium text-exito">
+                            <BadgeCheck aria-hidden className="size-3.5" />
+                            Firmada electrónicamente por {a.autor_nombre}
+                          </p>
+                        )}
                         <p className="mt-2 text-xs text-suave">
                           {a.autor_nombre}
                           {pase?.recibido_en && ` · Recibido por ${pase.recibido_por} el ${fechaHora(pase.recibido_en)}`}
                           {pase?.anulado_en &&
                             ` · Pase anulado por ${pase.anulado_por} el ${fechaHora(pase.anulado_en)}: ${pase.motivo_anulacion}`}
                           {pase && !pase.recibido_en && !pase.anulado_en && ' · Pendiente de recepción'}
+                          {a.huella && (
+                            <span title={`Huella de integridad: ${a.huella}`}> · Huella {a.huella.slice(0, 8)}</span>
+                          )}
                         </p>
                       </div>
                     </li>
                   );
                 };
-  const hayMasAcciones = detalle.acciones.actuar || detalle.acciones.anular_pase || detalle.acciones.desarchivar;
+  const hayMasAcciones =
+    detalle.acciones.actuar ||
+    detalle.acciones.anular_pase ||
+    detalle.acciones.desarchivar ||
+    (detalle.acciones.asignar_tipo && acceso.tipos_tramite.length > 0);
   // Sin botones: se explica por qué y qué hacer, en vez de dejar la pantalla sin salida.
-  const sinAcciones = e.estado !== 'archivado' && !detalle.acciones.actuar && !detalle.acciones.recibir;
+  const sinAcciones =
+    e.estado !== 'archivado' && e.estado !== 'agregado' && !detalle.acciones.actuar && !detalle.acciones.recibir;
+  const principal = detalle.vinculos.find((v) => v.sentido === 'agregado_a') ?? null;
   const oficinaQueActua = pendiente ? pendiente.hacia_oficina : e.oficina_actual;
 
   return (
@@ -180,6 +228,14 @@ export default async function Expediente({
       {parametro(p, 'aviso', 20) === 'caratulado' && (
         <p role="status" className="rounded-md border border-exito/30 bg-green-50 px-3 py-2 text-sm text-exito">
           Se registró la carátula {e.identificacion}. El expediente está en {of(e.oficina_actual)}.
+        </p>
+      )}
+
+      {detalle.reserva && (
+        <p role="note" className="rounded-md border border-error/40 bg-white px-3 py-2 text-sm">
+          <strong className="text-error">Expediente reservado.</strong> Lo ven solo Mesa de Entradas y las oficinas por las
+          que pasó; el asistente de IA no lo procesa. Motivo: {detalle.reserva.motivo} ({detalle.reserva.por},{' '}
+          {fechaHora(detalle.reserva.desde)}).
         </p>
       )}
 
@@ -204,11 +260,21 @@ export default async function Expediente({
             </>
           )}
         </p>
-        <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-3">
+        <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <dt className="text-suave">Tipo de trámite</dt>
+            <dd>{flujo ? flujo.tipo_nombre : 'Sin tipo'}</dd>
+          </div>
           <div>
             <dt className="text-suave">Iniciador</dt>
             <dd>{of(e.oficina_iniciadora)}</dd>
           </div>
+          {e.conservacion && (
+            <div>
+              <dt className="text-suave">Conservación</dt>
+              <dd className={e.conservacion.cumplido ? 'text-error' : ''}>{textoConservacion(e.conservacion)}</dd>
+            </div>
+          )}
           <div>
             <dt className="text-suave">Fecha de carátula</dt>
             <dd>{fechaCalendario(e.fecha_caratula)}</dd>
@@ -241,7 +307,7 @@ export default async function Expediente({
         )}
       </section>
 
-      {circuito && <BarraCircuito etapas={circuito.etapas} />}
+      {flujo ? <BarraFlujo flujo={flujo} nombre={of} /> : circuito && <BarraCircuito etapas={circuito.etapas} />}
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-6">
@@ -259,6 +325,22 @@ export default async function Expediente({
             </div>
             {e.estado === 'archivado' ? (
               <p className="mt-2 text-sm">El expediente está archivado.</p>
+            ) : e.estado === 'agregado' ? (
+              <p className="mt-2 text-sm">
+                Está agregado
+                {principal ? (
+                  <>
+                    {' '}
+                    al expediente{' '}
+                    <Link href={`/expedientes/${principal.expediente_id}`} className="font-medium underline">
+                      {principal.identificacion}
+                    </Link>
+                  </>
+                ) : (
+                  ' a otro expediente'
+                )}
+                : se actúa en el principal.
+              </p>
             ) : proximo ? (
               <p className="mt-2">
                 {proximo.texto}
@@ -273,6 +355,7 @@ export default async function Expediente({
             ) : (
               <p className="mt-2 text-sm text-suave">No pudimos calcular el próximo paso. Podés seguir con las acciones del expediente.</p>
             )}
+            {flujo && e.estado === 'en_oficina' && <RequisitosDelPase flujo={flujo} nombre={of} />}
             <div className="mt-4 flex flex-wrap gap-2">
               {proximo?.te_toca && proximo.destino === 'pedido' && compra && (
                 <Link
@@ -313,8 +396,16 @@ export default async function Expediente({
                 ia={ia}
                 textoActuacion={textoActuacion}
                 modelos={modelos}
+                tipos={acceso.tipos_tramite}
+                firma={acceso.firma}
                 destacar={
-                  paseSugerido ? 'pase' : proximo?.te_toca && proximo.destino === 'pedido' && compra ? null : 'actuacion'
+                  paseSugerido || (flujo?.listo_para_pasar && flujo.siguiente)
+                    ? 'pase'
+                    : proximo?.accion === 'Registrar la aprobación'
+                      ? 'aprobacion'
+                      : proximo?.te_toca && proximo.destino === 'pedido' && compra
+                        ? null
+                        : 'actuacion'
                 }
               />
             </div>
@@ -392,7 +483,9 @@ export default async function Expediente({
             </section>
           ) : (
             circuito &&
-            detalle.acciones.actuar && (
+            detalle.acciones.actuar &&
+            // Con tipo de trámite, solo si el recorrido pide el pedido de compra en este paso.
+            (!flujo || flujo.requisitos.some((r) => r.clave === 'pedido_confirmado')) && (
               <section aria-labelledby="t-pedido-compra" className="rounded-lg border border-borde bg-white p-4">
                 <h2 id="t-pedido-compra" className="font-semibold">
                   ¿Es una compra?
@@ -407,16 +500,148 @@ export default async function Expediente({
             )
           )}
 
-          {hayMasAcciones && (
-            <section aria-labelledby="t-mas" className="rounded-lg border border-borde bg-white p-4">
-              <h2 id="t-mas" className="text-sm font-semibold">
-                Otras acciones
+          {(detalle.vinculos.length > 0 || detalle.acciones.vincular || detalle.acciones.agregar) && (
+            <section aria-labelledby="t-vinculos" className="rounded-lg border border-borde bg-white p-4">
+              <h2 id="t-vinculos" className="text-sm font-semibold">
+                Expedientes vinculados
               </h2>
-              <div className="mt-3">
-                <AccionesExpediente detalle={detalle} oficinas={acceso.oficinas} limites={limites} parte="secundaria" />
+              {detalle.vinculos.length === 0 ? (
+                <p className="mt-2 text-sm text-suave">Ninguno.</p>
+              ) : (
+                <ul className="mt-2 space-y-2 text-sm">
+                  {detalle.vinculos.map((v) => (
+                    <li key={v.id} className="rounded-md border border-borde p-2">
+                      <p>
+                        <span className="text-suave">
+                          {v.sentido === 'agregado_aqui'
+                            ? 'Agregado a este: '
+                            : v.sentido === 'agregado_a'
+                              ? 'Este está agregado a: '
+                              : 'Vinculado con: '}
+                        </span>
+                        <Link href={`/expedientes/${v.expediente_id}`} className="font-medium underline">
+                          {v.identificacion}
+                        </Link>
+                      </p>
+                      <p className="text-suave">{v.asunto}</p>
+                      <p className="text-xs text-suave">
+                        {v.motivo} · {v.creado_por}, {fechaHora(v.creado_en)}
+                      </p>
+                      {v.sentido === 'vinculo' && detalle.acciones.vincular && (
+                        <div className="mt-1">
+                          <Accion
+                            accion={quitarVinculo}
+                            ocultos={{ id: e.id, vinculo: v.id }}
+                            texto="Quitar vínculo"
+                            accesible={`con ${v.identificacion}`}
+                            titulo={`Quitar el vínculo con ${v.identificacion}`}
+                            descripcion="Los dos expedientes siguen igual; solo deja de mostrarse la relación. Queda registrado."
+                            observacion="obligatoria"
+                            etiquetaObservacion="Motivo"
+                            textoConfirmar="Quitar vínculo"
+                          />
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="mt-3 flex flex-wrap gap-2">
+                {detalle.acciones.vincular && (
+                  <Accion
+                    accion={vincularExpediente}
+                    ocultos={{ id: e.id }}
+                    texto="Vincular expediente"
+                    titulo="Vincular con otro expediente"
+                    descripcion="Deja anotado que los dos expedientes están relacionados. Cada uno sigue su camino."
+                    observacion="obligatoria"
+                    etiquetaObservacion="Motivo"
+                    textoConfirmar="Vincular"
+                  >
+                    <CampoOtroExpediente id="v-otro" />
+                  </Accion>
+                )}
+                {detalle.acciones.agregar && (
+                  <Accion
+                    accion={agregarExpediente}
+                    ocultos={{ id: e.id }}
+                    texto="Agregar un expediente"
+                    titulo="Agregar otro expediente a este"
+                    descripcion="El otro expediente tiene que estar en tu oficina. Se une a este: deja de circular solo y sus fojas se cuentan a continuación de las de este. Solo Mesa de Entradas puede separarlo después."
+                    observacion="obligatoria"
+                    etiquetaObservacion="Motivo"
+                    textoConfirmar="Agregar"
+                  >
+                    <CampoOtroExpediente id="ag-otro" />
+                    <CampoFirma firma={acceso.firma} id="ag-firma" />
+                  </Accion>
+                )}
               </div>
             </section>
           )}
+
+          <section aria-labelledby="t-mas" className="rounded-lg border border-borde bg-white p-4">
+            <h2 id="t-mas" className="text-sm font-semibold">
+              Otras acciones
+            </h2>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {hayMasAcciones && (
+                <AccionesExpediente
+                  detalle={detalle}
+                  oficinas={acceso.oficinas}
+                  limites={limites}
+                  parte="secundaria"
+                  tipos={acceso.tipos_tramite}
+                  firma={acceso.firma}
+                />
+              )}
+              <a
+                href={`/expedientes/${e.id}/pdf`}
+                className="inline-flex items-center gap-1.5 rounded-md border border-borde bg-white px-3 py-1.5 text-sm hover:bg-fondo"
+              >
+                <Download aria-hidden className="h-4 w-4" />
+                Descargar expediente completo (PDF)
+              </a>
+              {detalle.acciones.desagregar && (
+                <Accion
+                  accion={desagregarExpediente}
+                  ocultos={{ id: e.id }}
+                  texto="Desagregar"
+                  titulo={`Desagregar el expediente ${e.identificacion}`}
+                  descripcion="Vuelve a circular solo, en la oficina que tiene el expediente principal. Las fojas ya contadas en el principal quedan como están."
+                  observacion="obligatoria"
+                  etiquetaObservacion="Motivo"
+                  textoConfirmar="Desagregar"
+                >
+                  <CampoFirma firma={acceso.firma} id="des-firma" />
+                </Accion>
+              )}
+              {acceso.gestiona && (
+                <Accion
+                  accion={marcarReservado}
+                  ocultos={{ id: e.id, reservado: e.reservado ? 'no' : 'si' }}
+                  texto={e.reservado ? 'Quitar la reserva' : 'Marcar como reservado'}
+                  titulo={e.reservado ? 'Quitar la reserva del expediente' : 'Marcar el expediente como reservado'}
+                  descripcion={
+                    e.reservado
+                      ? 'Lo volverán a ver los administradores que consultan todos los expedientes, y el asistente de IA podrá procesarlo.'
+                      : 'Solo lo verán Mesa de Entradas y las oficinas por las que pasó (los administradores que consultan todo, no). El asistente de IA no lo procesa. El motivo queda registrado.'
+                  }
+                  observacion="obligatoria"
+                  etiquetaObservacion="Motivo"
+                  textoConfirmar={e.reservado ? 'Quitar la reserva' : 'Marcar como reservado'}
+                />
+              )}
+              <Accion
+                accion={verificarIntegridad}
+                ocultos={{ id: e.id }}
+                texto="Verificar integridad"
+                titulo="Verificar la integridad del expediente"
+                descripcion="El sistema vuelve a calcular la huella de cada actuación y de cada archivo y la compara con la que guardó al agregarlos. Si alguien cambió, borró o reordenó algo por fuera del sistema, lo avisa."
+                textoConfirmar="Verificar"
+              />
+            </div>
+          </section>
         </aside>
       </div>
 
@@ -424,5 +649,23 @@ export default async function Expediente({
         Volver a la bandeja
       </Link>
     </div>
+  );
+}
+
+function CampoOtroExpediente({ id }: { id: string }) {
+  return (
+    <>
+      <label htmlFor={id} className="mt-4 block text-sm font-medium">
+        Número del otro expediente
+      </label>
+      <input
+        id={id}
+        name="otro"
+        required
+        maxLength={40}
+        placeholder="Por ejemplo 12-INT-2026"
+        className="mt-1 w-full rounded-md border border-borde px-3 py-2"
+      />
+    </>
   );
 }

@@ -72,6 +72,7 @@ export async function guardarAsistente(_anterior: EstadoDocumento | null, datos:
     precio_entrada_usd: String(datos.get('precio_entrada_usd') ?? '').trim(),
     precio_salida_usd: String(datos.get('precio_salida_usd') ?? '').trim(),
     dias_parado: numeroDias,
+    leer_adjuntos: datos.get('leer_adjuntos') === 'on',
   };
   try {
     await llamarApi('/api/v1/asistente/configuracion', { method: 'PUT', body: JSON.stringify(cuerpo) });

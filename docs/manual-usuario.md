@@ -41,7 +41,9 @@ Solo administradores. **Asistente encendido** (apagado de entrada: no se manda n
 IA), **Oficinas que lo usan** (ninguna marcada = todas), **Tope de gasto por mes** en dólares (al
 llegar, deja de responder hasta el mes siguiente), precios del servicio por millón de tokens (para
 calcular el gasto) y **Avisar si un expediente lleva más de… días** en una oficina (vacío = no
-avisa). Arriba se ve el gasto del mes y cuántos borradores se usaron tal cual, con cambios o se
+avisa). **Leer el texto de los PDF adjuntos** (apagado de entrada): encendido, el asistente también
+manda el texto de los PDF del expediente, con los datos personales ocultos; los PDF escaneados no
+tienen texto y las fotos no se leen. Arriba se ve el gasto del mes y cuántos borradores se usaron tal cual, con cambios o se
 descartaron. Cada pedido queda en la auditoría.
 
 ## Configuración: papeles y rubros de proveedores
@@ -238,6 +240,12 @@ oficina».
   para el cambio de sistema: si el sistema anterior ya numeró expedientes este año, con **Cambiar**
   se pone el que sigue (por ejemplo, 8193). No puede quedar por debajo de un número que el sistema
   ya dio.
+- **Tipo de trámite** (al registrar la carátula): por ejemplo **Compra**. Con tipo, el expediente
+  sigue el recorrido de oficinas de ese trámite (ver «Recorridos de trámites» más abajo). **Sin
+  tipo**, el pase es libre como siempre. A un expediente sin tipo (por ejemplo, uno registrado antes)
+  se le puede dar uno con **Elegir tipo de trámite** en **Otras acciones** (Mesa de Entradas o la
+  oficina que lo tiene); empieza en el paso que corresponde a la oficina donde está. El tipo no se
+  cambia después.
 - **Desarchivar**: solo Mesa de Entradas, con un motivo. Vuelve a la última oficina que lo tuvo.
 
 ### Cada oficina
@@ -259,6 +267,104 @@ oficina».
 - **Archivar**: con un motivo, cuando el trámite terminó.
 - **Buscar**: por número (por ejemplo 8192-D-2026) o por palabras del asunto, y por estado u oficina.
 
+### Recorridos de trámites (expedientes con tipo)
+
+- La pestaña **Recorridos de trámites** muestra cada tipo con sus pasos: qué oficina, qué hace y qué
+  tiene que estar hecho para pasar a la siguiente. Viene cargado el de **Compra** (14 pasos, del
+  circuito del expediente 8192-D-2026): oficina que inicia (nota y pedido confirmado) →
+  Intendencia (aprobación) → Hacienda → Compras (cuadro comparativo) → Contaduría (preventiva) →
+  Hacienda (factibilidad) → Auditoría → Asesoría Letrada (dictamen) → Intendencia (decreto) →
+  Suministro (remito) → Compras (facturas) → Contaduría (compromiso y orden de pago) → Auditoría
+  (concomitante) → Tesorería (pago y recibo). Por ahora solo se consultan: el editor de fichas para
+  armarlos y cambiarlos llega en la próxima etapa.
+- En el expediente, **Recorrido del trámite** muestra los pasos hechos, el actual y los que siguen.
+  En **Próximo paso**, la lista **Para pasar a …** dice qué está hecho y qué falta.
+- **Dar pase a …** aparece recién cuando está todo lo del paso, y va solo a la oficina que sigue.
+  Si falta algo, el sistema no deja pasar y dice qué falta (por ejemplo «Falta la aprobación de
+  Intendencia»).
+- **Registrar la aprobación**: aparece cuando el paso pide el OK de la oficina que tiene el
+  expediente (por ejemplo, Intendencia). Queda como una actuación «Aprobación».
+- **Devolver**: a una oficina anterior del recorrido, con motivo obligatorio (por ejemplo «Falta la
+  firma en la nota»). Al recibirlo, esa oficina vuelve a su paso y tiene que cumplir de nuevo lo que
+  pide (por ejemplo, agregar una actuación nueva). Las aprobaciones ya dadas se conservan.
+- Cada expediente sigue la versión del recorrido con la que empezó: si el recorrido cambia, los que
+  están en trámite no se desordenan.
+
+### Plazos por paso
+
+- En **Recorridos de trámites**, Mesa de Entradas toca **Poner plazo** (o **Cambiar plazo**) en un
+  paso y escribe los **días hábiles** que tiene esa oficina (de 1 a 365; vacío = sin plazo). Se
+  cuentan de lunes a viernes desde el día siguiente a que el expediente llegó a la oficina. Los
+  feriados todavía no se descuentan. Si dos pasos seguidos son de la misma oficina, los plazos se
+  suman. El cambio rige también para los expedientes que ya están en ese paso.
+- En el expediente, debajo del título del recorrido: **Vence el …** (faltan N días hábiles), **El
+  plazo vence hoy** o, en rojo, **Plazo vencido el …** con los días de atraso. Lo mismo aparece en
+  la bandeja, y el inicio muestra cuántos de mis oficinas tienen el **plazo vencido**.
+- El plazo no frena nada: es un aviso. Al dar pase, la oficina siguiente empieza con su propio
+  plazo cuando lo recibe.
+
+### Conservación de archivados
+
+- En **Recorridos de trámites**, Mesa de Entradas toca **Definir conservación** en cada tipo de
+  trámite (y en **Expedientes sin tipo**) y escribe cuántos **años** se guarda el expediente
+  después de archivado (de 1 a 100; vacío = sin definir). No vienen cargados: los decide el
+  municipio.
+- Un expediente archivado muestra **Conservar hasta el …** (o **Cumplió el plazo de
+  conservación**). Si se desarchiva, deja de contar; al volver a archivarlo cuenta desde la nueva
+  fecha.
+- Pestaña **Archivo** (Mesa de Entradas): todos los archivados, del más viejo al más nuevo, y el
+  filtro **Cumplieron el plazo de conservación**. El sistema no borra nada: la lista sirve para
+  decidir qué hacer con ellos.
+
+### Expedientes reservados
+
+- Mesa de Entradas, en **Otras acciones**, toca **Marcar como reservado** y escribe el motivo
+  (por ejemplo, un sumario). Desde ahí el expediente lo ven solo Mesa de Entradas y las oficinas
+  por las que pasó: los administradores que consultan todos los expedientes ya no lo ven (ni en la
+  búsqueda ni en compras, gasto o tesorería). El asistente de IA no lo procesa.
+- El expediente muestra el aviso **Expediente reservado** con el motivo, quién lo marcó y cuándo;
+  en las listas aparece **Reservado** y el PDF dice RESERVADO.
+- **Quitar la reserva** (también con motivo) lo vuelve a la visibilidad normal. Las dos acciones
+  quedan en la auditoría.
+
+### Vincular y agregar expedientes
+
+- **Vincular expediente** (sección **Expedientes vinculados**): la oficina que tiene el
+  expediente, o Mesa de Entradas, escribe el número completo del otro (por ejemplo 12-INT-2026) y
+  el motivo. Solo deja anotada la relación: cada uno sigue su camino. **Quitar vínculo** la saca
+  (con motivo).
+- **Agregar un expediente**: une otro expediente que está en la misma oficina a este (el
+  principal). Queda una actuación de **Agregación** en los dos: en el principal se cuentan las
+  fojas del agregado a continuación (por ejemplo, un agregado de 3 fojas ocupa las fojas 4 a 6), y
+  el agregado pasa al estado **Agregado a otro expediente**: no se actúa en él, viaja con el
+  principal y lo ven las oficinas por donde pasa el principal.
+- **Desagregar** (solo Mesa de Entradas, en el agregado): vuelve a circular solo, en la oficina
+  que tiene el principal. Las fojas ya contadas en el principal quedan como están.
+- Solo se muestran los vínculos con expedientes que la persona puede ver.
+
+### Firma electrónica e integridad
+
+- **Mi clave de firma** (pestaña de Expedientes): cada persona crea su clave de firma, distinta de la
+  de ingreso (al menos 6 caracteres; el ojo muestra lo escrito). Para cambiarla pide la actual. Si la
+  olvida, Mesa de Entradas la borra en esa misma pestaña y la persona crea una nueva.
+- Al agregar una actuación, una aprobación, un pase, una devolución, o al archivar, aparece **Clave
+  de firma**: con ella la actuación queda **Firmada electrónicamente** a nombre de quien la escribe.
+  Es firma electrónica (Ley 25.506, art. 5), no firma digital con certificado. Tras 5 claves
+  equivocadas seguidas se bloquea 15 minutos.
+- **Firma obligatoria**: Mesa de Entradas la activa en **Mi clave de firma** (arranca opcional).
+  Con la firma obligatoria nadie puede actuar sin su clave. Conviene activarla cuando todos ya
+  crearon la suya.
+- **Huella**: cada actuación guarda una huella (un código que cambia si se toca una sola letra),
+  encadenada con la anterior, y cada archivo la suya. En **Otras acciones**, **Verificar
+  integridad** recalcula todo y avisa si algo se cambió, se borró o se reordenó por fuera del
+  sistema. Las actuaciones anteriores al 12/12/2026 tienen huella desde ese día.
+- **Descargar expediente completo (PDF)**, en **Otras acciones**: un solo PDF con la carátula, el
+  índice de actuaciones (fecha, oficina, autor, fojas, firma), los pases, el texto de cada actuación
+  con su huella y, al final, cada archivo (los PDF con todas sus hojas, las fotos una por hoja),
+  precedido por una hoja que dice de qué actuación es. Al armarlo se verifica la integridad y el
+  resultado queda escrito en la carátula. Queda registrado quién lo descargó. Lo puede descargar
+  quien puede ver el expediente.
+
 ### Pantalla del expediente y asistente
 
 - Arriba, la carátula, dónde está y hace cuántos días. Si es una compra, una **barra con las
@@ -275,18 +381,24 @@ oficina».
   No usa IA: sale de **Configuración → Textos sugeridos del expediente**, donde un administrador
   los modifica. Los de entrada son borradores a revisar con los modelos reales del municipio.
 - **Archivos y fotos**: **Subir archivos** (PDF, JPG o PNG) y **Sacar foto**, que en el celular
-  abre la cámara. Lo elegido aparece en una lista y se puede quitar con la cruz antes de agregar.
+  abre la cámara del teléfono y en la computadora abre la cámara web en una ventana (**Tomar la
+  foto**; la primera vez el navegador pide permiso). Lo elegido aparece en una lista y se puede quitar con la cruz antes de agregar.
 - Si un administrador lo configuró, aparece el aviso «Lleva N días en … sin moverse».
 - **Asistente de IA** (solo si un administrador lo encendió): en el panel **Asistente**,
   **Resumir el expediente** da en pocas líneas qué se pide, en qué está, qué falta y lo que
-  conviene revisar. En **Agregar actuación** y **Dar pase**, **Redactar con IA**: se escribe qué
+  conviene revisar. **Hacer una pregunta** permite preguntar algo del expediente (por ejemplo
+  «¿qué proveedor ganó y por cuánto?»): responde solo con lo que está en el expediente y dice en
+  qué actuación o archivo lo encontró. En **Agregar actuación** y **Dar pase**, **Redactar con IA**: se escribe qué
   tiene que decir (por ejemplo «para la factibilidad financiera») y se toca **Redactar**; el
   borrador queda en el campo de texto. **Deshacer** vuelve a lo que estaba escrito. **El
   borrador no se guarda solo**: hay que revisarlo, corregirlo y tocar **Agregar** o **Dar
   pase**, y queda a nombre de quien lo confirma. La IA puede equivocarse: verificar números,
   importes y fechas con las actuaciones.
-- Qué se manda al servicio de IA: número, asunto, oficinas, etapa y el texto de las actuaciones.
-  No se mandan los adjuntos ni los nombres de quienes firmaron, y antes de enviar se ocultan DNI,
+- Para los borradores, el asistente toma como modelo de estilo hasta 3 textos anteriores de la
+  misma oficina en otros expedientes del mismo tipo (nunca de expedientes reservados).
+- Qué se manda al servicio de IA: número, asunto, oficinas, etapa y el texto de las actuaciones
+  (y el de los PDF adjuntos, solo si está encendido en Configuración). Los expedientes reservados
+  no se procesan. No se mandan las fotos ni los nombres de quienes firmaron, y antes de enviar se ocultan DNI,
   CUIL de personas, correos, teléfonos y CBU. Aun así, no escribir datos sensibles en la
   indicación.
 
