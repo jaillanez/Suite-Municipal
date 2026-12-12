@@ -135,7 +135,7 @@ def test_quien_no_integra_una_oficina_no_entra(cliente: TestClient) -> None:
     assert cliente.get(f"{API}/bandeja", headers=_ajeno()).status_code == 403
     assert cliente.get(API, headers=_ajeno()).status_code == 403
     r = cliente.get(f"{API}/bandeja/resumen", headers=_ajeno())
-    assert r.json() == {"participa": False, "en_mi_oficina": 0, "para_recibir": 0}
+    assert r.json() == {"participa": False, "en_mi_oficina": 0, "para_recibir": 0, "vencidos": 0}
 
 
 def test_correo_sin_verificar_no_da_acceso(cliente: TestClient) -> None:

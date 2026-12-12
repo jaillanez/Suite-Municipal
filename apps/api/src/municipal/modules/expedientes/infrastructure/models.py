@@ -74,6 +74,8 @@ class ExpedienteModel(Base):
     paso_actual: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # Huella de la última actuación, para encadenar la siguiente (ver domain/integridad.py).
     ultima_huella: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Cuándo llegó a la oficina que lo tiene (carátula o recepción del pase): ahí empieza el plazo.
+    llego_en: Mapped[datetime] = mapped_column(TS)
     creado_en: Mapped[datetime] = mapped_column(TS)
     creado_por: Mapped[str] = mapped_column(String(120))
     actualizado_en: Mapped[datetime] = mapped_column(TS)
@@ -181,6 +183,8 @@ class FlujoPasoModel(Base):
     oficina_codigo: Mapped[str | None] = mapped_column(String(12), nullable=True)
     tarea: Mapped[str] = mapped_column(String(200))
     requisitos: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    # Días hábiles para hacer el paso. None = sin plazo.
+    plazo_dias: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class ClaveFirmaModel(Base):

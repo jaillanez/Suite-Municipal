@@ -296,3 +296,19 @@ export async function fijarFirmaObligatoria(_a: EstadoAccion | null, datos: Form
     'No pudimos cambiar la configuración de la firma.',
   );
 }
+
+// --- Plazos por paso (Mesa de Entradas) ----------------------------------------------------------
+
+export async function fijarPlazo(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const valor = texto(datos, 'dias');
+  const dias = valor === '' ? null : Number(valor);
+  if (dias !== null && (!Number.isInteger(dias) || dias < 1 || dias > 365)) {
+    return { ok: false, mensaje: 'El plazo tiene que ser un número de días hábiles de 1 a 365, o quedar vacío.' };
+  }
+  return ejecutar(
+    `${CONFIG}/flujos/${id(datos)}/pasos/${encodeURIComponent(texto(datos, 'orden'))}/plazo`,
+    put({ dias }),
+    dias === null ? 'El paso quedó sin plazo.' : `El plazo del paso quedó en ${dias} días hábiles.`,
+    'No pudimos guardar el plazo.',
+  );
+}

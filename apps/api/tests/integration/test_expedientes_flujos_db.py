@@ -310,3 +310,56 @@ def test_flujo_de_compra_cargado(cliente: TestClient) -> None:
     circuito = c.get(f"/api/v1/asistente/expedientes/{exp['id']}/circuito", headers=_ana())
     assert circuito.status_code == 200, circuito.text
     assert circuito.json()["proximo"]["accion"] == "Agregar la nota inicial"
+
+
+def test_plazo_por_paso_y_vencido(cliente: TestClient) -> None:
+    c = cliente
+    flujo = next(
+        f
+        for f in c.get(f"{CONFIG}/flujos", headers=_ana()).json()
+        if f["tipo"]["codigo"] == "PRBFLU"
+    )
+    assert [p["plazo_dias"] for p in flujo["pasos"]] == [None, None, None, None]
+    url_plazo = f"{CONFIG}/flujos/{flujo['id']}/pasos/1/plazo"
+    # Solo Mesa de Entradas lo carga; y con un valor razonable.
+    assert c.put(url_plazo, json={"dias": 3}, headers=_ana()).status_code == 403
+    r = c.put(url_plazo, json={"dias": 0}, headers=_mesa())
+    assert r.status_code == 422 and "de 1 a 365" in r.json()["mensaje"]
+
+    exp = _caratular(c, 99974, "PRBFLU")
+    id_ = exp["id"]
+    assert c.get(f"{API}/{id_}", headers=_ana()).json()["flujo"]["plazo"] is None
+
+    r = c.put(url_plazo, json={"dias": 3}, headers=_mesa())
+    assert r.status_code == 200 and r.json() == {"orden": 1, "plazo_dias": 3}
+    # Rige para el que ya está en ese paso.
+    plazo = c.get(f"{API}/{id_}", headers=_ana()).json()["flujo"]["plazo"]
+    assert plazo["dias"] == 3 and plazo["vencido"] is False and plazo["restantes"] >= 0
+
+    # Llegó hace un mes: venció. Se ve en la bandeja y en el tablero.
+    _sql(
+        [
+            (
+                "UPDATE expedientes.expediente SET llego_en = now() - interval '30 days' "
+                "WHERE id = :id",
+                {"id": id_},
+            )
+        ]
+    )
+    plazo = c.get(f"{API}/{id_}", headers=_ana()).json()["flujo"]["plazo"]
+    assert plazo["vencido"] is True and plazo["restantes"] > 0
+    bandeja = c.get(f"{API}/bandeja", headers=_ana()).json()
+    fila = next(e for e in bandeja["en_mi_oficina"] if e["id"] == id_)
+    assert fila["plazo"]["vencido"] is True
+    assert c.get(f"{API}/bandeja/resumen", headers=_ana()).json()["vencidos"] == 1
+
+    # Al pasar a la oficina siguiente, el plazo viejo ya no corre (B no tiene plazo cargado).
+    assert _actuar(c, id_, _ana()).status_code == 201
+    assert _pase(c, id_, _ana(), "PRBB").status_code == 201
+    assert c.get(f"{API}/{id_}", headers=_ana()).json()["flujo"]["plazo"] is None
+    _recibir(c, id_, _beto())
+    assert c.get(f"{API}/{id_}", headers=_beto()).json()["flujo"]["plazo"] is None
+
+    # Vaciarlo lo saca.
+    r = c.put(url_plazo, json={"dias": None}, headers=_mesa())
+    assert r.status_code == 200 and r.json()["plazo_dias"] is None

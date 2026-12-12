@@ -60,6 +60,16 @@ export interface TipoTramiteApi {
   activo: boolean;
 }
 
+/** Plazo de la oficina que tiene el expediente, en días hábiles (lunes a viernes). */
+export interface PlazoApi {
+  dias: number;
+  /** Fecha de vencimiento (aaaa-mm-dd). */
+  vence: string;
+  /** Días hábiles que quedan (0 = vence hoy). Si venció, los días hábiles de atraso. */
+  restantes: number;
+  vencido: boolean;
+}
+
 /** Recorrido del expediente según el flujo de su tipo de trámite. */
 export interface FlujoExpedienteApi {
   tipo_codigo: string;
@@ -77,13 +87,23 @@ export interface FlujoExpedienteApi {
   devolver_a: string[];
   /** El paso pide la aprobación de la oficina que tiene el expediente y todavía no está. */
   falta_aprobacion_aqui: boolean;
+  /** Plazo del paso actual. null: el paso no tiene plazo o el expediente no está en la oficina. */
+  plazo: PlazoApi | null;
 }
 
 /** Tipo de trámite con su flujo vigente (para consultar en Expedientes → Flujos). */
 export interface FlujoConfigApi {
+  id: string;
   tipo: TipoTramiteApi;
   version: number;
-  pasos: { orden: number; oficina: string | null; tarea: string; requisitos: string[] }[];
+  pasos: {
+    orden: number;
+    oficina: string | null;
+    tarea: string;
+    requisitos: string[];
+    /** Días hábiles para hacer el paso. null: sin plazo. */
+    plazo_dias: number | null;
+  }[];
 }
 
 export interface NumeracionApi {
@@ -109,6 +129,8 @@ export interface ExpedienteResumenApi {
   actualizado_en: string;
   /** Tipo de trámite. null: sin tipo (el pase es libre). */
   tipo_codigo: string | null;
+  /** Plazo del paso en la oficina que lo tiene (solo en la bandeja y en la búsqueda). */
+  plazo?: PlazoApi | null;
 }
 
 export interface PaseApi {
@@ -137,6 +159,8 @@ export interface ResumenBandejaApi {
   participa: boolean;
   en_mi_oficina: number;
   para_recibir: number;
+  /** En mis oficinas, con el plazo del paso vencido. */
+  vencidos: number;
 }
 
 export interface AdjuntoApi {

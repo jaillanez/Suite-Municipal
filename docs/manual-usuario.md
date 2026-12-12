@@ -288,6 +288,19 @@ oficina».
 - Cada expediente sigue la versión del recorrido con la que empezó: si el recorrido cambia, los que
   están en trámite no se desordenan.
 
+### Plazos por paso
+
+- En **Recorridos de trámites**, Mesa de Entradas toca **Poner plazo** (o **Cambiar plazo**) en un
+  paso y escribe los **días hábiles** que tiene esa oficina (de 1 a 365; vacío = sin plazo). Se
+  cuentan de lunes a viernes desde el día siguiente a que el expediente llegó a la oficina. Los
+  feriados todavía no se descuentan. Si dos pasos seguidos son de la misma oficina, los plazos se
+  suman. El cambio rige también para los expedientes que ya están en ese paso.
+- En el expediente, debajo del título del recorrido: **Vence el …** (faltan N días hábiles), **El
+  plazo vence hoy** o, en rojo, **Plazo vencido el …** con los días de atraso. Lo mismo aparece en
+  la bandeja, y el inicio muestra cuántos de mis oficinas tienen el **plazo vencido**.
+- El plazo no frena nada: es un aviso. Al dar pase, la oficina siguiente empieza con su propio
+  plazo cuando lo recibe.
+
 ### Firma electrónica e integridad
 
 - **Mi clave de firma** (pestaña de Expedientes): cada persona crea su clave de firma, distinta de la

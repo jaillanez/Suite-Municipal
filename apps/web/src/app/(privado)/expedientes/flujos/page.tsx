@@ -4,6 +4,7 @@ import { ErrorApi, llamarApi } from '@/lib/api';
 import { nombreOficina, type FlujoConfigApi } from '@/lib/expedientes';
 
 import { accesoExpedientes } from '../datos';
+import { EditarPlazo } from './Plazo';
 
 export const metadata: Metadata = { title: 'Recorridos de trámites' };
 
@@ -33,6 +34,8 @@ export default async function Flujos() {
       <p className="text-sm text-suave">
         Cada tipo de trámite tiene un recorrido de oficinas. El pase va a la oficina que sigue y no sale si falta algo
         de lo que pide el paso; para volver atrás se usa «Devolver». Los expedientes sin tipo siguen con el pase libre.
+        Cada paso puede tener un plazo en días hábiles: si se pasa, el expediente se marca «Plazo vencido» en la bandeja
+        y en el inicio.
       </p>
       {flujos.length === 0 && (
         <p className="rounded-md border border-borde bg-white p-4 text-sm text-suave">
@@ -56,7 +59,7 @@ export default async function Flujos() {
                 <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-marca-50 text-xs font-semibold text-marca-700">
                   {p.orden}
                 </span>
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <p className="font-medium">
                     {of(p.oficina)} <span className="font-normal text-suave">· {p.tarea}</span>
                   </p>
@@ -65,7 +68,17 @@ export default async function Flujos() {
                   ) : (
                     <p className="text-sm text-suave">Sin requisitos para pasar.</p>
                   )}
+                  <p className="text-sm text-suave">
+                    {p.plazo_dias === null
+                      ? 'Sin plazo.'
+                      : `Plazo: ${p.plazo_dias} ${p.plazo_dias === 1 ? 'día hábil' : 'días hábiles'}.`}
+                  </p>
                 </div>
+                {acceso.gestiona && (
+                  <div className="shrink-0 self-center">
+                    <EditarPlazo flujo={f.id} orden={p.orden} oficina={of(p.oficina)} plazo={p.plazo_dias} />
+                  </div>
+                )}
               </li>
             ))}
           </ol>

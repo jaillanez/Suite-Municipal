@@ -22,6 +22,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from municipal.config import get_settings
 from municipal.modules.auditoria.application.registrar import registrar_evento
 from municipal.modules.auditoria.domain.evento import EventoAuditoria
 from municipal.modules.expedientes.domain.flujos import (
@@ -56,6 +57,12 @@ from municipal.modules.expedientes.domain.pdf_expediente import (
     ExpedientePdf,
     PasePdf,
     armar_pdf,
+)
+from municipal.modules.expedientes.domain.plazos import (
+    EstadoPlazo,
+    estado_plazo,
+    plazo_de_la_parada,
+    validar_plazo,
 )
 from municipal.modules.expedientes.domain.reglas import (
     ETIQUETA_ACTUACION,
@@ -101,7 +108,7 @@ from municipal.modules.expedientes.infrastructure.models import (
     TipoTramiteModel,
 )
 from municipal.modules.identidad.domain.actor import Actor, Permiso
-from municipal.shared.domain.tiempo import ahora_utc
+from municipal.shared.domain.tiempo import ahora_utc, fecha_local, hoy_local
 
 
 class NoExiste(LookupError):
@@ -561,6 +568,7 @@ async def caratular(
         tipo_codigo=flujo[0].tipo_codigo if flujo else None,
         flujo_id=flujo[0].id if flujo else None,
         paso_actual=flujo[1] if flujo else None,
+        llego_en=momento,
         creado_en=momento,
         creado_por=_firma(alcance.actor),
         actualizado_en=momento,
@@ -822,7 +830,8 @@ async def pasos_del_flujo(session: AsyncSession, id_flujo: uuid.UUID) -> list[Pa
         )
     ).scalars()
     return [
-        PasoFlujo(f.orden, f.oficina_codigo, f.tarea, leer_condiciones(f.requisitos)) for f in filas
+        PasoFlujo(f.orden, f.oficina_codigo, f.tarea, leer_condiciones(f.requisitos), f.plazo_dias)
+        for f in filas
     ]
 
 
@@ -925,6 +934,7 @@ class EstadoFlujo:
     listo_para_pasar: bool
     devolver_a: list[str]
     falta_aprobacion_aqui: bool  # el paso pide la aprobación de la oficina que lo tiene
+    plazo: EstadoPlazo | None = None  # del paso actual, si tiene plazo y está en la oficina
 
 
 async def estado_flujo(
@@ -989,6 +999,7 @@ async def estado_flujo(
             and not cumple(c, h)
             for c in condiciones
         ),
+        plazo=plazo_del_expediente(exp, pasos, _hoy()),
     )
 
 
@@ -1367,6 +1378,7 @@ async def recibir(
     momento = ahora_utc()
     pendiente.recibido_en, pendiente.recibido_por = momento, _firma(alcance.actor)
     exp.oficina_actual = pendiente.hacia_oficina
+    exp.llego_en = momento
     if pendiente.paso_hacia is not None:
         exp.paso_actual = pendiente.paso_hacia
     exp.estado = EstadoExpediente.EN_OFICINA
@@ -1495,7 +1507,7 @@ async def desarchivar(
 async def contar_bandeja(session: AsyncSession, alcance: Alcance) -> dict[str, int]:
     """Para el tablero de inicio: cuántos hay en mis oficinas y cuántos para recibir."""
     if not alcance.oficinas:
-        return {"en_mi_oficina": 0, "para_recibir": 0}
+        return {"en_mi_oficina": 0, "para_recibir": 0, "vencidos": 0}
     oficinas = list(alcance.oficinas)
     en_oficina = await session.scalar(
         select(func.count()).where(
@@ -1510,7 +1522,23 @@ async def contar_bandeja(session: AsyncSession, alcance: Alcance) -> dict[str, i
             PaseModel.anulado_en.is_(None),
         )
     )
-    return {"en_mi_oficina": int(en_oficina or 0), "para_recibir": int(recibir or 0)}
+    con_flujo = list(
+        (
+            await session.execute(
+                select(ExpedienteModel).where(
+                    ExpedienteModel.oficina_actual.in_(oficinas),
+                    ExpedienteModel.estado == EstadoExpediente.EN_OFICINA,
+                    ExpedienteModel.flujo_id.is_not(None),
+                )
+            )
+        ).scalars()
+    )
+    vencidos = sum(1 for p in (await plazos_de(session, con_flujo)).values() if p.vencido)
+    return {
+        "en_mi_oficina": int(en_oficina or 0),
+        "para_recibir": int(recibir or 0),
+        "vencidos": vencidos,
+    }
 
 
 # --- Firma electrónica con clave de firma -------------------------------------------------------
@@ -1777,3 +1805,66 @@ async def expediente_pdf(
     )
     await session.commit()
     return caratula, contenido
+
+
+# --- Plazos por paso ----------------------------------------------------------------------------
+
+
+def _hoy() -> date:
+    return hoy_local(get_settings().municipio_timezone)
+
+
+def plazo_del_expediente(
+    exp: ExpedienteModel, pasos: Sequence[PasoFlujo], hoy: date
+) -> EstadoPlazo | None:
+    """El plazo de la oficina que lo tiene ahora: los días de su paso (o de sus pasos seguidos),
+    contados desde que le llegó. Solo si está en la oficina (no en pase ni archivado)."""
+    if exp.estado != EstadoExpediente.EN_OFICINA or exp.paso_actual is None or not pasos:
+        return None
+    a = avance(pasos, exp.paso_actual, exp.oficina_iniciadora)
+    dias = plazo_de_la_parada(p.plazo_dias for p in a.a_cumplir)
+    if dias is None:
+        return None
+    llego = fecha_local(exp.llego_en, get_settings().municipio_timezone)
+    return estado_plazo(llego, dias, hoy)
+
+
+async def plazos_de(
+    session: AsyncSession, expedientes: Sequence[ExpedienteModel]
+) -> dict[uuid.UUID, EstadoPlazo]:
+    """Los plazos de varios expedientes (para las listas), leyendo cada flujo una sola vez."""
+    flujos = {e.flujo_id for e in expedientes if e.flujo_id is not None}
+    pasos: dict[uuid.UUID, list[PasoFlujo]] = {f: await pasos_del_flujo(session, f) for f in flujos}
+    hoy = _hoy()
+    resultado: dict[uuid.UUID, EstadoPlazo] = {}
+    for e in expedientes:
+        if e.flujo_id is None:
+            continue
+        p = plazo_del_expediente(e, pasos[e.flujo_id], hoy)
+        if p is not None:
+            resultado[e.id] = p
+    return resultado
+
+
+async def fijar_plazo(
+    session: AsyncSession, alcance: Alcance, id_flujo: uuid.UUID, orden: int, dias: int | None
+) -> FlujoPasoModel:
+    """Mesa de Entradas carga o cambia el plazo de un paso. Rige también para los expedientes
+    que ya están en ese paso, contando desde que llegaron a la oficina."""
+    _exigir_gestiona(alcance)
+    valor = validar_plazo(dias)
+    paso = await session.get(FlujoPasoModel, (id_flujo, orden), with_for_update=True)
+    if paso is None:
+        raise NoExiste("Ese paso del recorrido no existe.")
+    anterior = paso.plazo_dias
+    paso.plazo_dias = valor
+    _evento(
+        session,
+        alcance.actor,
+        "expedientes.fijar_plazo",
+        "flujo_paso",
+        f"{id_flujo}:{orden}",
+        {"anterior": anterior, "nuevo": valor},
+    )
+    await session.commit()
+    return paso

@@ -20,6 +20,7 @@ from municipal.modules.asistente.application.circuito import hitos as hitos_de_c
 from municipal.modules.expedientes.application import servicio
 from municipal.modules.expedientes.application.servicio import Alcance, NoExiste, Repetido
 from municipal.modules.expedientes.domain.flujos import texto_requisito
+from municipal.modules.expedientes.domain.plazos import EstadoPlazo
 from municipal.modules.expedientes.domain.reglas import (
     ETIQUETA_ACTUACION,
     ETIQUETA_ESTADO,
@@ -156,6 +157,15 @@ async def acceso(alcance: AlcanceDep, session: SessionDep) -> AccesoOut:
     )
 
 
+class PlazoOut(BaseModel):
+    """Plazo de la oficina que tiene el expediente, en días hábiles (lunes a viernes)."""
+
+    dias: int
+    vence: date
+    restantes: int  # días hábiles que quedan (0 = vence hoy); si venció, los de atraso
+    vencido: bool
+
+
 class ExpedienteResumen(BaseModel):
     id: uuid.UUID
     identificacion: str
@@ -172,10 +182,20 @@ class ExpedienteResumen(BaseModel):
     ultimo_folio: int
     actualizado_en: datetime
     tipo_codigo: str | None
+    plazo: PlazoOut | None = None
 
 
-def _resumen(e: ExpedienteModel) -> ExpedienteResumen:
+def _plazo(p: EstadoPlazo | None) -> PlazoOut | None:
+    if p is None:
+        return None
+    return PlazoOut(dias=p.dias, vence=p.vence, restantes=p.restantes, vencido=p.vencido)
+
+
+def _resumen(
+    e: ExpedienteModel, plazos: dict[uuid.UUID, EstadoPlazo] | None = None
+) -> ExpedienteResumen:
     return ExpedienteResumen(
+        plazo=_plazo((plazos or {}).get(e.id)),
         id=e.id,
         identificacion=identificacion(e.numero, e.letra, e.anio),
         numero=e.numero,
@@ -243,8 +263,9 @@ async def bandeja(alcance: AlcanceDep, session: SessionDep) -> BandejaOut:
         b = await servicio.bandeja(session, alcance)
     except ERRORES as exc:
         raise _error(exc) from exc
+    plazos = await servicio.plazos_de(session, b.en_mi_oficina)
     return BandejaOut(
-        en_mi_oficina=[_resumen(e) for e in b.en_mi_oficina],
+        en_mi_oficina=[_resumen(e, plazos) for e in b.en_mi_oficina],
         para_recibir=[ConPase(expediente=_resumen(e), pase=_pase(p)) for e, p in b.para_recibir],
         enviados=[ConPase(expediente=_resumen(e), pase=_pase(p)) for e, p in b.enviados],
     )
@@ -254,6 +275,7 @@ class ResumenBandejaOut(BaseModel):
     participa: bool
     en_mi_oficina: int
     para_recibir: int
+    vencidos: int  # en mis oficinas, con el plazo del paso vencido
 
 
 @router.get("/bandeja/resumen", response_model=ResumenBandejaOut)
@@ -275,7 +297,8 @@ async def buscar(
         filas = await servicio.buscar(session, alcance, consulta=q, estado=estado, oficina=oficina)
     except ERRORES as exc:
         raise _error(exc) from exc
-    return [_resumen(e) for e in filas]
+    plazos = await servicio.plazos_de(session, filas)
+    return [_resumen(e, plazos) for e in filas]
 
 
 class CaratulaIn(BaseModel):
@@ -399,6 +422,7 @@ class FlujoOut(BaseModel):
     listo_para_pasar: bool
     devolver_a: list[str]
     falta_aprobacion_aqui: bool
+    plazo: PlazoOut | None
 
 
 def _flujo(f: servicio.EstadoFlujo) -> FlujoOut:
@@ -419,6 +443,7 @@ def _flujo(f: servicio.EstadoFlujo) -> FlujoOut:
         listo_para_pasar=f.listo_para_pasar,
         devolver_a=f.devolver_a,
         falta_aprobacion_aqui=f.falta_aprobacion_aqui,
+        plazo=_plazo(f.plazo),
     )
 
 
@@ -783,9 +808,11 @@ class PasoConfigOut(BaseModel):
     oficina: str | None  # None = la oficina que inicia
     tarea: str
     requisitos: list[str]  # cómo se leen («Tiene la aprobación de Intendencia»)
+    plazo_dias: int | None = None  # días hábiles; None = sin plazo
 
 
 class FlujoConfigOut(BaseModel):
+    id: uuid.UUID
     tipo: TipoTramiteOut
     version: int
     pasos: list[PasoConfigOut]
@@ -801,6 +828,7 @@ async def flujos(alcance: AlcanceDep, session: SessionDep) -> list[FlujoConfigOu
     for t, f, pasos in await servicio.flujos_vigentes(session):
         resultado.append(
             FlujoConfigOut(
+                id=f.id,
                 tipo=_tipo(t),
                 version=f.version,
                 pasos=[
@@ -812,12 +840,34 @@ async def flujos(alcance: AlcanceDep, session: SessionDep) -> list[FlujoConfigOu
                             texto_requisito(c, nombres, p.oficina or "", True)
                             for c in p.condiciones
                         ],
+                        plazo_dias=p.plazo_dias,
                     )
                     for p in pasos
                 ],
             )
         )
     return resultado
+
+
+class PlazoIn(BaseModel):
+    dias: int | None = None  # vacío = sin plazo
+
+
+class PlazoPasoOut(BaseModel):
+    orden: int
+    plazo_dias: int | None
+
+
+@config_router.put("/flujos/{id_flujo}/pasos/{orden}/plazo", response_model=PlazoPasoOut)
+async def fijar_plazo(
+    id_flujo: uuid.UUID, orden: int, cuerpo: PlazoIn, alcance: AlcanceDep, session: SessionDep
+) -> PlazoPasoOut:
+    """Mesa de Entradas carga el plazo (días hábiles) de un paso del recorrido."""
+    try:
+        paso = await servicio.fijar_plazo(session, alcance, id_flujo, orden, cuerpo.dias)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return PlazoPasoOut(orden=paso.orden, plazo_dias=paso.plazo_dias)
 
 
 class OficinaIn(BaseModel):

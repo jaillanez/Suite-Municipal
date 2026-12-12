@@ -191,6 +191,16 @@ async function main() {
     }
     ok(`registra ${IDENT} con tipo «${TRAMITE}» y ${SIN_TIPO} sin tipo`);
 
+    // --- Mesa de Entradas le pone plazo al primer paso ---
+    await mesa.goto(`${WEB}/expedientes/flujos`);
+    const prueba = mesa.getByRole('region', { name: new RegExp(`^${TRAMITE}`) });
+    await prueba.getByRole('button', { name: `Poner plazo del paso 1 (Oficina que inicia)` }).click();
+    const dPlazo = mesa.getByRole('dialog', { name: 'Plazo del paso 1: Oficina que inicia' });
+    await dPlazo.getByLabel(/Días hábiles/).fill('2');
+    await confirmar(mesa, dPlazo, 'Guardar', 'El plazo del paso quedó en 2 días hábiles.');
+    await prueba.getByText('Plazo: 2 días hábiles.').waitFor();
+    ok('Mesa de Entradas pone 2 días hábiles de plazo al primer paso');
+
     // --- Compras: sin la nota no hay pase; con la nota, el pase va solo a Contaduría ---
     const compras = await nueva();
     await ingresar(compras, 'compras.prueba', 'Prueba-Compras-2026');
@@ -203,9 +213,24 @@ async function main() {
     const requisitos = compras.getByRole('list', { name: 'Requisitos del pase' });
     await compras.getByText(`Para pasar a ${CONTADURIA}:`).waitFor();
     await requisitos.getByText(`Falta que ${COMPRAS} agregue una actuación`).waitFor();
+    await recorrido.getByText('Plazo del paso: 2 días hábiles desde que llegó a la oficina.').waitFor();
+    await recorrido.getByText(/^(Vence el|El plazo vence hoy)/).waitFor();
     assert.equal(await compras.getByRole('button', { name: /^Dar pase/ }).count(), 0, 'sin la nota no se ofrece el pase');
     await compras.screenshot({ path: path.join(CAPTURAS, 'flujos-falta-requisito.png'), fullPage: true });
     ok('Compras ve el recorrido y lo que falta; el pase no aparece');
+
+    // Llegó hace un mes: aparece vencido en la bandeja y en el inicio.
+    sql(`UPDATE expedientes.expediente SET llego_en = now() - interval '30 days' WHERE numero = 99902 AND letra = 'ZZZ'`);
+    await compras.goto(`${WEB}/expedientes`);
+    await compras
+      .getByRole('link', { name: new RegExp(`Expediente ${IDENT}`) })
+      .getByText(/^Plazo vencido el \d{2}\/\d{2}\/\d{4}/)
+      .waitFor();
+    await compras.goto(`${WEB}/inicio`);
+    const tablero = compras.getByRole('region', { name: 'Expedientes' });
+    assert.equal(await tablero.getByRole('definition').nth(2).textContent(), '1', 'uno con plazo vencido');
+    ok('con el plazo pasado se marca «Plazo vencido» en la bandeja y cuenta en el inicio');
+    await compras.goto(url);
 
     await actuar(compras, 'Agregar la nota inicial', 'Nota de pedido de prueba (PRUEBA-E2E).');
     await compras.getByRole('list', { name: 'Requisitos del pase' }).getByLabel('Cumplido').waitFor();

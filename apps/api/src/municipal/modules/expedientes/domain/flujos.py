@@ -127,6 +127,7 @@ class PasoFlujo:
     oficina: str | None
     tarea: str
     condiciones: tuple[Condicion, ...] = ()
+    plazo_dias: int | None = None  # días hábiles; None = sin plazo
 
 
 def leer_condiciones(datos: Sequence[Mapping[str, Any]]) -> tuple[Condicion, ...]:

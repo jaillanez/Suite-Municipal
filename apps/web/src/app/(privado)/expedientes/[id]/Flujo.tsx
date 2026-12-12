@@ -2,6 +2,8 @@ import { Check, CircleAlert, CircleCheck } from 'lucide-react';
 
 import type { FlujoExpedienteApi } from '@/lib/expedientes';
 
+import { PlazoEtiqueta } from '../Lista';
+
 /** Recorrido de oficinas según el flujo del tipo de trámite: hechos con tilde, el actual
  * resaltado. Debajo, lo que pide el paso actual para dar el pase. */
 export function BarraFlujo({ flujo, nombre }: { flujo: FlujoExpedienteApi; nombre: (codigo: string) => string }) {
@@ -16,6 +18,15 @@ export function BarraFlujo({ flujo, nombre }: { flujo: FlujoExpedienteApi; nombr
           {hechos} de {flujo.pasos.length} pasos
         </p>
       </div>
+      {flujo.plazo && (
+        <p className="mt-2">
+          <PlazoEtiqueta plazo={flujo.plazo} />
+          <span className="ml-2 text-xs text-suave">
+            Plazo del paso: {flujo.plazo.dias} {flujo.plazo.dias === 1 ? 'día hábil' : 'días hábiles'} desde que llegó
+            a la oficina.
+          </span>
+        </p>
+      )}
       <ol className="mt-3 flex gap-1 overflow-x-auto pb-1">
         {flujo.pasos.map((p, i) => (
           <li key={p.orden} className="flex min-w-[6.5rem] flex-1 flex-col items-center text-center">
