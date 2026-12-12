@@ -435,6 +435,20 @@ class AccionesOut(BaseModel):
     desarchivar: bool
     asignar_tipo: bool  # sin tipo de trámite: Mesa de Entradas o la oficina que lo tiene
     devolver: bool  # con flujo: a una oficina anterior
+    vincular: bool = False  # la oficina que lo tiene o Mesa de Entradas
+    agregar: bool = False  # la oficina que lo tiene
+    desagregar: bool = False  # Mesa de Entradas, si está agregado a otro
+
+
+class VinculoOut(BaseModel):
+    id: uuid.UUID
+    expediente_id: uuid.UUID
+    identificacion: str
+    asunto: str
+    sentido: str  # vinculo | agregado_aqui | agregado_a
+    motivo: str
+    creado_en: datetime
+    creado_por: str
 
 
 class RequisitoOut(BaseModel):
@@ -496,6 +510,7 @@ class ReservaOut(BaseModel):
 class DetalleOut(BaseModel):
     expediente: ExpedienteResumen
     reserva: ReservaOut | None = None
+    vinculos: list[VinculoOut] = Field(default_factory=list)
     fojas_iniciales: int
     creado_por: str
     creado_en: datetime
@@ -511,6 +526,7 @@ def _detalle(
     alcance: Alcance,
     flujo: servicio.EstadoFlujo | None,
     conservaciones: dict[uuid.UUID, servicio.Conservacion],
+    vinculos: list[servicio.Vinculo],
 ) -> DetalleOut:
     e = d.expediente
     pendiente = d.pase_pendiente
@@ -522,6 +538,19 @@ def _detalle(
         )
         if e.reservado and e.reservado_en is not None
         else None,
+        vinculos=[
+            VinculoOut(
+                id=v.fila.id,
+                expediente_id=v.otro.id,
+                identificacion=identificacion(v.otro.numero, v.otro.letra, v.otro.anio),
+                asunto=v.otro.asunto,
+                sentido=v.sentido,
+                motivo=v.fila.motivo,
+                creado_en=v.fila.creado_en,
+                creado_por=v.fila.creado_por,
+            )
+            for v in vinculos
+        ],
         fojas_iniciales=e.fojas_iniciales,
         creado_por=e.creado_por,
         creado_en=e.creado_en,
@@ -539,6 +568,9 @@ def _detalle(
             anular_pase=pendiente is not None
             and (alcance.gestiona or pendiente.desde_oficina in alcance.oficinas),
             desarchivar=e.estado == EstadoExpediente.ARCHIVADO and alcance.gestiona,
+            vincular=alcance.gestiona or actua,
+            agregar=actua,
+            desagregar=e.estado == EstadoExpediente.AGREGADO and alcance.gestiona,
         ),
     )
 
@@ -549,7 +581,8 @@ async def _respuesta_detalle(
     d = await servicio.detalle(session, alcance, id_expediente)
     flujo = await servicio.estado_flujo(session, alcance, d.expediente, hitos_de_compra)
     conservaciones = await servicio.conservacion_de(session, [d.expediente])
-    return _detalle(d, alcance, flujo, conservaciones)
+    vinculos = await servicio.vinculos(session, alcance, d.expediente)
+    return _detalle(d, alcance, flujo, conservaciones, vinculos)
 
 
 @router.get("/{id_expediente}", response_model=DetalleOut)
@@ -769,6 +802,67 @@ async def descargar_pdf(
             "Cache-Control": "no-store",
         },
     )
+
+
+class VincularIn(BaseModel):
+    expediente: str = Field(max_length=40)  # número completo del otro: 12-INT-2026
+    motivo: str = Field(max_length=2000)
+    clave_firma: str | None = Field(default=None, max_length=128)
+
+
+@router.post("/{id_expediente}/vinculos", response_model=DetalleOut, status_code=201)
+async def vincular(
+    id_expediente: uuid.UUID, cuerpo: VincularIn, alcance: AlcanceDep, session: SessionDep
+) -> DetalleOut:
+    """Anota que otro expediente está relacionado con este. Cada uno sigue su camino."""
+    try:
+        await servicio.vincular(session, alcance, id_expediente, cuerpo.expediente, cuerpo.motivo)
+        return await _respuesta_detalle(session, alcance, id_expediente)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+
+
+@router.post("/{id_expediente}/vinculos/{id_vinculo}/quitar", response_model=DetalleOut)
+async def desvincular(
+    id_expediente: uuid.UUID,
+    id_vinculo: uuid.UUID,
+    cuerpo: MotivoIn,
+    alcance: AlcanceDep,
+    session: SessionDep,
+) -> DetalleOut:
+    try:
+        await servicio.desvincular(session, alcance, id_expediente, id_vinculo, cuerpo.motivo)
+        return await _respuesta_detalle(session, alcance, id_expediente)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+
+
+@router.post("/{id_expediente}/agregados", response_model=DetalleOut, status_code=201)
+async def agregar_expediente(
+    id_expediente: uuid.UUID, cuerpo: VincularIn, alcance: AlcanceDep, session: SessionDep
+) -> DetalleOut:
+    """Une otro expediente (que está en la misma oficina) a este."""
+    try:
+        await servicio.agregar_expediente(
+            session, alcance, id_expediente, cuerpo.expediente, cuerpo.motivo, cuerpo.clave_firma
+        )
+        return await _respuesta_detalle(session, alcance, id_expediente)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+
+
+@router.post("/{id_expediente}/desagregar", response_model=DetalleOut)
+async def desagregar(
+    id_expediente: uuid.UUID, cuerpo: MotivoIn, alcance: AlcanceDep, session: SessionDep
+) -> DetalleOut:
+    """Mesa de Entradas separa un expediente agregado; vuelve a circular solo."""
+    try:
+        await servicio.desagregar(
+            session, alcance, id_expediente, cuerpo.motivo, cuerpo.clave_firma
+        )
+        return await _respuesta_detalle(session, alcance, id_expediente)
+    except ERRORES as exc:
+        raise _error(exc) from exc
 
 
 class ReservaIn(BaseModel):

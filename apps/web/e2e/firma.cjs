@@ -58,6 +58,8 @@ function limpiar() {
   sql("DELETE FROM expedientes.clave_firma WHERE email IN ('compras.prueba@rivadavia.test', 'contador.prueba@rivadavia.test')");
   sql('UPDATE expedientes.configuracion SET firma_obligatoria = false');
   const sub = "SELECT id FROM expedientes.expediente WHERE letra = 'ZZZ'";
+  sql(`DELETE FROM expedientes.expediente_vinculo WHERE expediente_id IN (${sub}) OR vinculado_id IN (${sub})`);
+  sql("UPDATE expedientes.expediente SET agregado_a = NULL WHERE letra = 'ZZZ'");
   for (const tabla of ['pase', 'adjunto', 'actuacion']) {
     sql(`DELETE FROM expedientes.${tabla} WHERE expediente_id IN (${sub})`);
   }
@@ -240,6 +242,52 @@ async function main() {
     await dQuitar.getByLabel('Motivo').fill('Terminó el sumario de prueba.');
     await confirmar(mesa, dQuitar, 'Quitar la reserva', 'Se quitó la reserva del expediente.');
     ok('Mesa de Entradas lo marca como reservado con motivo (la oficina lo sigue viendo) y le quita la reserva');
+
+    // --- Vincular y agregar otro expediente ---
+    await mesa.goto(`${WEB}/expedientes`);
+    await mesa.getByRole('button', { name: 'Registrar carátula' }).click();
+    d = mesa.getByRole('dialog', { name: 'Registrar carátula de expediente' });
+    await d.getByLabel('Es un expediente anterior que ya tiene número').check();
+    await d.getByLabel('Número', { exact: true }).fill('99903');
+    await d.getByLabel('Letra').fill('zzz');
+    await d.getByLabel('Año').fill('2026');
+    await d.getByLabel('Fecha de la carátula').fill('2026-12-01');
+    await d.getByLabel('Oficina iniciadora').selectOption({ label: COMPRAS });
+    await d.getByLabel('Asunto').fill('Expediente para agregar PRUEBA-E2E');
+    await d.getByRole('button', { name: 'Registrar', exact: true }).click();
+    await mesa.getByRole('heading', { name: `Expediente ${SIN_TIPO}` }).waitFor();
+    const urlOtro = mesa.url().split('?')[0];
+
+    await compras.goto(url);
+    await compras.getByRole('button', { name: 'Vincular expediente' }).click();
+    d = compras.getByRole('dialog', { name: 'Vincular con otro expediente' });
+    await d.getByLabel('Número del otro expediente').fill(SIN_TIPO);
+    await d.getByLabel('Motivo').fill('Tratan el mismo pedido.');
+    await confirmar(compras, d, 'Vincular', 'Se vinculó el expediente.');
+    const vinculos = compras.getByRole('region', { name: 'Expedientes vinculados' });
+    await vinculos.getByText('Vinculado con:').waitFor();
+    await vinculos.getByRole('button', { name: `Quitar vínculo con ${SIN_TIPO}` }).click();
+    d = compras.getByRole('dialog', { name: `Quitar el vínculo con ${SIN_TIPO}` });
+    await d.getByLabel('Motivo').fill('Se vinculó por error.');
+    await confirmar(compras, d, 'Quitar vínculo', 'Se quitó el vínculo.');
+
+    await compras.getByRole('button', { name: 'Agregar un expediente' }).click();
+    d = compras.getByRole('dialog', { name: 'Agregar otro expediente a este' });
+    await d.getByLabel('Número del otro expediente').fill(SIN_TIPO);
+    await d.getByLabel('Motivo').fill('Se tramitan juntos.');
+    await confirmar(compras, d, 'Agregar', 'Se agregó el expediente.');
+    await vinculos.getByText('Agregado a este:').waitFor();
+    await compras.goto(urlOtro);
+    await compras.getByText(`al expediente ${IDENT}`, { exact: false }).first().waitFor();
+    assert.equal(await compras.getByRole('button', { name: 'Agregar actuación' }).count(), 0, 'en el agregado no se actúa');
+    ok('Compras vincula otro expediente, quita el vínculo y lo agrega; en el agregado no se actúa');
+
+    await mesa.goto(urlOtro);
+    await mesa.getByRole('button', { name: 'Desagregar' }).click();
+    d = mesa.getByRole('dialog', { name: `Desagregar el expediente ${SIN_TIPO}` });
+    await d.getByLabel('Motivo').fill('Se tramita por separado.');
+    await confirmar(mesa, d, 'Desagregar', 'El expediente se desagregó');
+    ok('Mesa de Entradas lo desagrega y vuelve a circular solo');
     await compras.screenshot({ path: path.join(CAPTURAS, 'firma-actuacion.png'), fullPage: true });
 
     // --- Mesa de Entradas hace la firma obligatoria y ve las claves ---

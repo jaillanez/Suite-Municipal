@@ -14,6 +14,7 @@ const COLOR_ESTADO: Record<string, string> = {
   en_oficina: 'border-marca-600/30 bg-marca-50 text-marca-700',
   en_pase: 'border-amber-300 bg-amber-50 text-amber-800',
   archivado: 'border-borde bg-fondo text-suave',
+  agregado: 'border-borde bg-fondo text-suave',
 };
 
 export function EstadoEtiqueta({ estado, etiqueta }: { estado: string; etiqueta: string }) {

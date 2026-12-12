@@ -1,6 +1,6 @@
 /** Tipos de la API de expedientes y funciones puras (se prueban sin servidor). */
 
-export type EstadoExpediente = 'en_oficina' | 'en_pase' | 'archivado';
+export type EstadoExpediente = 'en_oficina' | 'en_pase' | 'archivado' | 'agregado';
 
 export interface OficinaApi {
   codigo: string;
@@ -204,6 +204,18 @@ export interface ActuacionApi {
   huella: string | null;
 }
 
+export interface VinculoApi {
+  id: string;
+  expediente_id: string;
+  identificacion: string;
+  asunto: string;
+  /** vinculo: relacionado; agregado_aqui: se agregó a este; agregado_a: este se agregó a aquel. */
+  sentido: 'vinculo' | 'agregado_aqui' | 'agregado_a';
+  motivo: string;
+  creado_en: string;
+  creado_por: string;
+}
+
 export interface DetalleExpedienteApi {
   expediente: ExpedienteResumenApi;
   /** Si es reservado: motivo, quién y desde cuándo. */
@@ -223,7 +235,15 @@ export interface DetalleExpedienteApi {
     asignar_tipo: boolean;
     /** Con flujo: se puede devolver a una oficina anterior. */
     devolver: boolean;
+    /** Vincular con otro expediente: la oficina que lo tiene o Mesa de Entradas. */
+    vincular: boolean;
+    /** Agregar (unir) otro expediente que está en la misma oficina. */
+    agregar: boolean;
+    /** Mesa de Entradas separa este expediente agregado. */
+    desagregar: boolean;
   };
+  /** Expedientes relacionados que la persona puede ver. */
+  vinculos: VinculoApi[];
   flujo: FlujoExpedienteApi | null;
 }
 

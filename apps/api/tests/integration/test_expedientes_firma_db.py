@@ -54,6 +54,9 @@ def _sql(sentencia: str, p: dict[str, Any] | None = None) -> Any:
 def _limpiar() -> None:
     sub = "SELECT id FROM expedientes.expediente WHERE letra = 'ZZZ'"
     for s in (
+        f"DELETE FROM expedientes.expediente_vinculo WHERE expediente_id IN ({sub}) "
+        f"OR vinculado_id IN ({sub})",
+        "UPDATE expedientes.expediente SET agregado_a = NULL WHERE letra = 'ZZZ'",
         f"DELETE FROM expedientes.pase WHERE expediente_id IN ({sub})",
         f"DELETE FROM expedientes.adjunto WHERE expediente_id IN ({sub})",
         f"DELETE FROM expedientes.actuacion WHERE expediente_id IN ({sub})",
@@ -363,3 +366,79 @@ def test_expediente_reservado(cliente: TestClient) -> None:
         {"id": id_},
     )
     assert [e[0] for e in eventos] == ["expedientes.reservar", "expedientes.quitar_reserva"]
+
+
+def _otro(c: TestClient, numero: int, asunto: str) -> str:
+    r = c.post(
+        API,
+        json={
+            "numero": numero,
+            "letra": "zzz",
+            "anio": 2026,
+            "asunto": asunto,
+            "fecha_caratula": "2026-10-20",
+            "oficina_iniciadora": "PRBA",
+            "fojas_iniciales": 3,
+        },
+        headers=_mesa(),
+    )
+    assert r.status_code == 201, r.text
+    return f"{API}/{r.json()['id']}"
+
+
+def test_vincular_y_agregar_expedientes(cliente: TestClient) -> None:
+    c = cliente
+    a = _otro(c, 99982, "PRUEBA-Principal")
+    b = _otro(c, 99983, "PRUEBA-Para agregar")
+    motivo = "Tratan el mismo pedido."
+
+    # Vincular: número completo, no consigo mismo, una sola vez, y solo quien lo tiene.
+    r = c.post(f"{a}/vinculos", json={"expediente": "99983", "motivo": motivo}, headers=_ana())
+    assert r.status_code == 422 and "número completo" in r.json()["mensaje"]
+    cuerpo = {"expediente": "99982-ZZZ-2026", "motivo": motivo}
+    assert c.post(f"{a}/vinculos", json=cuerpo, headers=_ana()).status_code == 422
+    cuerpo = {"expediente": "99983-zzz-2026", "motivo": motivo}
+    assert c.post(f"{a}/vinculos", json=cuerpo, headers=_beto()).status_code in (403, 404)
+    r = c.post(f"{a}/vinculos", json=cuerpo, headers=_ana())
+    assert r.status_code == 201, r.text
+    v = r.json()["vinculos"]
+    assert [(x["identificacion"], x["sentido"]) for x in v] == [("99983-ZZZ-2026", "vinculo")]
+    assert c.get(b, headers=_ana()).json()["vinculos"][0]["identificacion"] == "99982-ZZZ-2026"
+    assert c.post(f"{a}/vinculos", json=cuerpo, headers=_ana()).status_code == 422
+
+    # Vinculados no se agregan: primero se quita el vínculo.
+    assert c.post(f"{a}/agregados", json=cuerpo, headers=_ana()).status_code == 422
+    r = c.post(f"{a}/vinculos/{v[0]['id']}/quitar", json={"motivo": "Era otro."}, headers=_ana())
+    assert r.status_code == 200 and r.json()["vinculos"] == []
+
+    # Agregar: las 3 fojas de B se cuentan en A; B queda agregado y no se actúa en él.
+    r = c.post(f"{a}/agregados", json=cuerpo, headers=_ana())
+    assert r.status_code == 201, r.text
+    d = r.json()
+    ultima = d["actuaciones"][-1]
+    assert ultima["tipo"] == "agregacion" and ultima["folio_desde"] == 4
+    assert ultima["folio_hasta"] == 6 and d["expediente"]["ultimo_folio"] == 6
+    assert d["vinculos"][0]["sentido"] == "agregado_aqui"
+    db = c.get(b, headers=_ana()).json()
+    assert db["expediente"]["estado"] == "agregado"
+    assert db["vinculos"][0]["sentido"] == "agregado_a"
+    assert "a fojas 4 a 6" in db["actuaciones"][-1]["texto"]
+    r = c.post(f"{b}/actuaciones", json={"texto": "Nota en el agregado"}, headers=_ana())
+    assert r.status_code == 422 and "expediente principal" in r.json()["mensaje"]
+
+    # A va a B-oficina: allí también se ve el agregado.
+    c.post(f"{a}/pases", json={"hacia_oficina": "PRBB", "texto": "Pasen."}, headers=_ana())
+    pendiente = c.get(a, headers=_beto()).json()["pase_pendiente"]["id"]
+    assert c.post(f"{a}/pases/{pendiente}/recibir", headers=_beto()).status_code == 200
+    assert c.get(b, headers=_beto()).status_code == 200
+
+    # Desagregar: solo Mesa de Entradas; B vuelve a circular en la oficina del principal.
+    sep = {"motivo": "Se tramita por separado."}
+    assert c.post(f"{b}/desagregar", json=sep, headers=_ana()).status_code == 403
+    r = c.post(f"{b}/desagregar", json=sep, headers=_mesa())
+    assert r.status_code == 200, r.text
+    e = r.json()["expediente"]
+    assert e["estado"] == "en_oficina" and e["oficina_actual"] == "PRBB"
+    assert r.json()["vinculos"] == []
+    for url in (a, b):
+        assert c.get(f"{url}/integridad", headers=_mesa()).json()["integro"] is True

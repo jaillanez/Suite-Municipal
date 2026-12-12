@@ -21,6 +21,7 @@ from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from municipal.config import get_settings
 from municipal.modules.auditoria.application.registrar import registrar_evento
@@ -107,6 +108,7 @@ from municipal.modules.expedientes.infrastructure.models import (
     OficinaModel,
     PaseModel,
     TipoTramiteModel,
+    VinculoModel,
 )
 from municipal.modules.identidad.domain.actor import Actor, Permiso
 from municipal.shared.domain.tiempo import ahora_utc, fecha_local, hoy_local
@@ -172,10 +174,33 @@ def _visibles(alcance: Alcance) -> ColumnElement[bool] | None:
         )
         .exists()
     )
+    # Un expediente agregado se ve también por donde pasó el principal al que se unió.
+    principal = aliased(ExpedienteModel)
+    pase_principal = (
+        select(PaseModel.id)
+        .where(
+            PaseModel.expediente_id == principal.id,
+            or_(PaseModel.desde_oficina.in_(oficinas), PaseModel.hacia_oficina.in_(oficinas)),
+        )
+        .exists()
+    )
+    por_principal = (
+        select(principal.id)
+        .where(
+            principal.id == ExpedienteModel.agregado_a,
+            or_(
+                principal.oficina_iniciadora.in_(oficinas),
+                principal.oficina_actual.in_(oficinas),
+                pase_principal,
+            ),
+        )
+        .exists()
+    )
     por_oficina = or_(
         ExpedienteModel.oficina_iniciadora.in_(oficinas),
         ExpedienteModel.oficina_actual.in_(oficinas),
         por_pase,
+        por_principal,
     )
     if alcance.consulta_todo:
         return or_(ExpedienteModel.reservado.is_(False), por_oficina)
@@ -2005,3 +2030,320 @@ async def marcar_reservado(
     )
     await session.commit()
     return exp
+
+
+# --- Vincular y agregar expedientes -------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Vinculo:
+    fila: VinculoModel
+    otro: ExpedienteModel
+    # vinculo: relacionado | agregado_aqui: el otro se agregó a este | agregado_a: este se
+    # agregó al otro
+    sentido: str
+
+
+async def _por_identificacion(
+    session: AsyncSession, alcance: Alcance, numero: str
+) -> ExpedienteModel:
+    datos = interpretar_identificacion(numero)
+    if datos is None or datos[1] is None or datos[2] is None:
+        raise ExpedienteInvalido(
+            "Escribí el número completo del otro expediente, por ejemplo 12-INT-2026."
+        )
+    n, letra, anio = datos
+    fila = (
+        await session.execute(
+            select(ExpedienteModel).where(
+                ExpedienteModel.numero == n,
+                ExpedienteModel.letra == letra,
+                ExpedienteModel.anio == anio,
+            )
+        )
+    ).scalar_one_or_none()
+    if fila is None:
+        raise NoExiste(f"No encontramos el expediente {n}-{letra}-{anio}.")
+    await _exigir_visible(session, alcance, fila.id)
+    return fila
+
+
+async def _vinculo_vigente(
+    session: AsyncSession, a: uuid.UUID, b: uuid.UUID
+) -> VinculoModel | None:
+    return (
+        await session.execute(
+            select(VinculoModel).where(
+                VinculoModel.quitado_en.is_(None),
+                or_(
+                    and_(VinculoModel.expediente_id == a, VinculoModel.vinculado_id == b),
+                    and_(VinculoModel.expediente_id == b, VinculoModel.vinculado_id == a),
+                ),
+            )
+        )
+    ).scalar_one_or_none()
+
+
+async def vinculos(session: AsyncSession, alcance: Alcance, exp: ExpedienteModel) -> list[Vinculo]:
+    """Vínculos vigentes del expediente con otros que la persona puede ver."""
+    filas = (
+        await session.execute(
+            select(VinculoModel)
+            .where(
+                VinculoModel.quitado_en.is_(None),
+                or_(VinculoModel.expediente_id == exp.id, VinculoModel.vinculado_id == exp.id),
+            )
+            .order_by(VinculoModel.creado_en)
+        )
+    ).scalars()
+    condicion = _visibles(alcance)
+    resultado: list[Vinculo] = []
+    for v in filas:
+        otro_id = v.vinculado_id if v.expediente_id == exp.id else v.expediente_id
+        consulta = select(ExpedienteModel).where(ExpedienteModel.id == otro_id)
+        if condicion is not None:
+            consulta = consulta.where(condicion)
+        otro = (await session.execute(consulta)).scalar_one_or_none()
+        if otro is None:
+            continue  # no lo puede ver: no se muestra ni el número
+        if v.clase == "agregado":
+            sentido = "agregado_aqui" if v.expediente_id == exp.id else "agregado_a"
+        else:
+            sentido = "vinculo"
+        resultado.append(Vinculo(v, otro, sentido))
+    return resultado
+
+
+def _puede_relacionar(alcance: Alcance, exp: ExpedienteModel) -> bool:
+    return alcance.gestiona or (
+        exp.estado == EstadoExpediente.EN_OFICINA and exp.oficina_actual in alcance.oficinas
+    )
+
+
+async def vincular(
+    session: AsyncSession, alcance: Alcance, id_expediente: uuid.UUID, otro: str, motivo: str
+) -> ExpedienteModel:
+    """Deja anotado que dos expedientes están relacionados. Cada uno sigue su camino."""
+    _exigir_participa(alcance)
+    await _exigir_visible(session, alcance, id_expediente)
+    exp = await _expediente(session, id_expediente, para_actualizar=True)
+    if not _puede_relacionar(alcance, exp):
+        raise SinPermisoExpediente(
+            "Vincula la oficina que tiene el expediente (o Mesa de Entradas)."
+        )
+    vinculado = await _por_identificacion(session, alcance, otro)
+    if vinculado.id == exp.id:
+        raise ExpedienteInvalido("Elegí otro expediente: no se puede vincular consigo mismo.")
+    if await _vinculo_vigente(session, exp.id, vinculado.id) is not None:
+        raise ExpedienteInvalido("Esos expedientes ya están vinculados.")
+    razon = texto_largo(motivo, "el motivo", 5, LARGO_MOTIVO)
+    momento = ahora_utc()
+    session.add(
+        VinculoModel(
+            id=uuid.uuid7(),
+            expediente_id=exp.id,
+            vinculado_id=vinculado.id,
+            clase="vinculo",
+            motivo=razon,
+            creado_en=momento,
+            creado_por=_firma(alcance.actor),
+        )
+    )
+    exp.actualizado_en = momento
+    datos = {
+        "expediente": identificacion(exp.numero, exp.letra, exp.anio),
+        "vinculado": identificacion(vinculado.numero, vinculado.letra, vinculado.anio),
+        "motivo": razon,
+    }
+    _evento(session, alcance.actor, "expedientes.vincular", "expediente", str(exp.id), datos)
+    await session.commit()
+    return exp
+
+
+async def desvincular(
+    session: AsyncSession,
+    alcance: Alcance,
+    id_expediente: uuid.UUID,
+    id_vinculo: uuid.UUID,
+    motivo: str,
+) -> ExpedienteModel:
+    _exigir_participa(alcance)
+    await _exigir_visible(session, alcance, id_expediente)
+    exp = await _expediente(session, id_expediente, para_actualizar=True)
+    v = await session.get(VinculoModel, id_vinculo, with_for_update=True)
+    if v is None or v.quitado_en is not None or exp.id not in (v.expediente_id, v.vinculado_id):
+        raise NoExiste("Ese vínculo ya no está. Actualizá la pantalla.")
+    if v.clase != "vinculo":
+        raise ExpedienteInvalido("Un expediente agregado se separa con «Desagregar».")
+    if not _puede_relacionar(alcance, exp):
+        raise SinPermisoExpediente(
+            "Quita el vínculo la oficina que tiene el expediente (o Mesa de Entradas)."
+        )
+    razon = texto_largo(motivo, "el motivo", 5, LARGO_MOTIVO)
+    momento = ahora_utc()
+    v.quitado_en, v.quitado_por, v.motivo_quitado = momento, _firma(alcance.actor), razon
+    exp.actualizado_en = momento
+    _evento(
+        session,
+        alcance.actor,
+        "expedientes.desvincular",
+        "expediente",
+        str(exp.id),
+        {"vinculo": str(v.id), "motivo": razon},
+    )
+    await session.commit()
+    return exp
+
+
+async def agregar_expediente(
+    session: AsyncSession,
+    alcance: Alcance,
+    id_expediente: uuid.UUID,
+    otro: str,
+    motivo: str,
+    clave_firma: str | None = None,
+) -> ExpedienteModel:
+    """Une otro expediente a este (el principal). Los dos tienen que estar en la oficina de la
+    persona. El agregado deja de circular solo; sus fojas pasan a contarse en el principal."""
+    _exigir_participa(alcance)
+    firmada = await _firmar(session, alcance.actor, clave_firma)
+    await _exigir_visible(session, alcance, id_expediente)
+    exp = await _expediente(session, id_expediente, para_actualizar=True)
+    exigir_en_oficina(_situacion(exp, await _pase_pendiente(session, exp.id)), alcance.oficinas)
+    agregado = await _por_identificacion(session, alcance, otro)
+    if agregado.id == exp.id:
+        raise ExpedienteInvalido("Elegí otro expediente: no se puede agregar a sí mismo.")
+    agregado = await _expediente(session, agregado.id, para_actualizar=True)
+    situacion = _situacion(agregado, await _pase_pendiente(session, agregado.id))
+    exigir_en_oficina(situacion, alcance.oficinas)
+    if agregado.oficina_actual != exp.oficina_actual:
+        raise ExpedienteInvalido(
+            "Los dos expedientes tienen que estar en la misma oficina para agregarlos."
+        )
+    tiene_agregados = await session.scalar(
+        select(func.count()).where(ExpedienteModel.agregado_a == agregado.id)
+    )
+    if tiene_agregados:
+        raise ExpedienteInvalido(
+            "Ese expediente tiene otros agregados: agregá este a aquel, o desagregalos primero."
+        )
+    if await _vinculo_vigente(session, exp.id, agregado.id) is not None:
+        raise ExpedienteInvalido(
+            "Esos expedientes están vinculados: quitá el vínculo antes de agregarlo."
+        )
+    razon = texto_largo(motivo, "el motivo", 5, LARGO_MOTIVO)
+    ident_principal = identificacion(exp.numero, exp.letra, exp.anio)
+    ident_agregado = identificacion(agregado.numero, agregado.letra, agregado.anio)
+    fojas = agregado.ultimo_folio
+    principal_act = _nueva_actuacion(
+        session,
+        exp,
+        alcance.actor,
+        TipoActuacion.AGREGACION,
+        exp.oficina_actual,
+        f"Se agrega el expediente {ident_agregado} ({agregado.asunto}), "
+        f"con {fojas} {'foja' if fojas == 1 else 'fojas'}. Motivo: {razon}",
+        fojas,
+        firmada=firmada,
+    )
+    folios = (
+        f" a fojas {principal_act.folio_desde} a {principal_act.folio_hasta}"
+        if principal_act.folio_desde is not None
+        else ""
+    )
+    _nueva_actuacion(
+        session,
+        agregado,
+        alcance.actor,
+        TipoActuacion.AGREGACION,
+        agregado.oficina_actual,
+        f"Se agrega al expediente {ident_principal}{folios}. Motivo: {razon}",
+        0,
+        firmada=firmada,
+    )
+    momento = ahora_utc()
+    agregado.estado = EstadoExpediente.AGREGADO
+    agregado.agregado_a = exp.id
+    session.add(
+        VinculoModel(
+            id=uuid.uuid7(),
+            expediente_id=exp.id,
+            vinculado_id=agregado.id,
+            clase="agregado",
+            motivo=razon,
+            creado_en=momento,
+            creado_por=_firma(alcance.actor),
+        )
+    )
+    _evento(
+        session,
+        alcance.actor,
+        "expedientes.agregar",
+        "expediente",
+        str(exp.id),
+        {"principal": ident_principal, "agregado": ident_agregado, "motivo": razon},
+    )
+    await session.commit()
+    return exp
+
+
+async def desagregar(
+    session: AsyncSession,
+    alcance: Alcance,
+    id_expediente: uuid.UUID,
+    motivo: str,
+    clave_firma: str | None = None,
+) -> ExpedienteModel:
+    """Mesa de Entradas separa un expediente agregado: vuelve a circular solo, en la oficina que
+    tiene el principal. Las fojas ya contadas en el principal quedan como están."""
+    _exigir_gestiona(alcance)
+    firmada = await _firmar(session, alcance.actor, clave_firma)
+    agregado = await _expediente(session, id_expediente, para_actualizar=True)
+    if agregado.estado != EstadoExpediente.AGREGADO or agregado.agregado_a is None:
+        raise ExpedienteInvalido("El expediente no está agregado a otro.")
+    exp = await _expediente(session, agregado.agregado_a, para_actualizar=True)
+    if exp.estado != EstadoExpediente.EN_OFICINA:
+        raise ExpedienteInvalido(
+            "El expediente principal tiene que estar en una oficina (no en pase ni archivado)."
+        )
+    razon = texto_largo(motivo, "el motivo", 5, LARGO_MOTIVO)
+    ident_principal = identificacion(exp.numero, exp.letra, exp.anio)
+    ident_agregado = identificacion(agregado.numero, agregado.letra, agregado.anio)
+    _nueva_actuacion(
+        session,
+        exp,
+        alcance.actor,
+        TipoActuacion.DESAGREGACION,
+        exp.oficina_actual,
+        f"Se desagrega el expediente {ident_agregado}. Motivo: {razon}",
+        0,
+        firmada=firmada,
+    )
+    _nueva_actuacion(
+        session,
+        agregado,
+        alcance.actor,
+        TipoActuacion.DESAGREGACION,
+        exp.oficina_actual,
+        f"Se desagrega del expediente {ident_principal}. Motivo: {razon}",
+        0,
+        firmada=firmada,
+    )
+    momento = ahora_utc()
+    agregado.estado = EstadoExpediente.EN_OFICINA
+    agregado.oficina_actual = exp.oficina_actual
+    agregado.agregado_a = None
+    agregado.llego_en = momento
+    v = await _vinculo_vigente(session, exp.id, agregado.id)
+    if v is not None:
+        v.quitado_en, v.quitado_por, v.motivo_quitado = momento, _firma(alcance.actor), razon
+    _evento(
+        session,
+        alcance.actor,
+        "expedientes.desagregar",
+        "expediente",
+        str(agregado.id),
+        {"principal": ident_principal, "agregado": ident_agregado, "motivo": razon},
+    )
+    await session.commit()
+    return agregado

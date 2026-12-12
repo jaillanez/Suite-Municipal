@@ -82,6 +82,8 @@ class ExpedienteModel(Base):
     reservado_motivo: Mapped[str | None] = mapped_column(Text, nullable=True)
     reservado_por: Mapped[str | None] = mapped_column(String(120), nullable=True)
     reservado_en: Mapped[datetime | None] = mapped_column(TS, nullable=True)
+    # Expediente principal al que se agregó (estado «agregado»: no circula solo).
+    agregado_a: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     creado_en: Mapped[datetime] = mapped_column(TS)
     creado_por: Mapped[str] = mapped_column(String(120))
     actualizado_en: Mapped[datetime] = mapped_column(TS)
@@ -148,6 +150,29 @@ class PaseModel(Base):
     # Expedientes con flujo: paso al que lleva el pase y si es una devolución a un paso anterior.
     paso_hacia: Mapped[int | None] = mapped_column(Integer, nullable=True)
     devolucion: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class VinculoModel(Base):
+    """Dos expedientes relacionados: «vinculo» (solo informa) o «agregado» (el vinculado se une
+    al principal). Quitarlo no borra la fila."""
+
+    __tablename__ = "expediente_vinculo"
+    __table_args__ = {"schema": ESQUEMA}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    expediente_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.expediente.id")
+    )
+    vinculado_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.expediente.id")
+    )
+    clase: Mapped[str] = mapped_column(String(10))
+    motivo: Mapped[str] = mapped_column(Text)
+    creado_en: Mapped[datetime] = mapped_column(TS)
+    creado_por: Mapped[str] = mapped_column(String(120))
+    quitado_en: Mapped[datetime | None] = mapped_column(TS, nullable=True)
+    quitado_por: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    motivo_quitado: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class TipoTramiteModel(Base):

@@ -292,6 +292,9 @@ def test_circuito_completo(cliente: TestClient) -> None:
         "desarchivar": False,
         "asignar_tipo": False,
         "devolver": False,
+        "vincular": False,
+        "agregar": False,
+        "desagregar": False,
     }
     # En pase nadie agrega actuaciones; el destino lo ve para recibir.
     assert cliente.post(f"{url}/actuaciones", json=nota, headers=_ana()).status_code == 422

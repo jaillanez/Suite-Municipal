@@ -36,7 +36,15 @@ import {
 import { accesoExpedientes, parametro, type Parametros } from '../datos';
 import { EstadoEtiqueta, textoConservacion } from '../Lista';
 import { Accion } from '../../presupuesto/Accion';
-import { marcarReservado, verificarIntegridad } from '../acciones';
+import {
+  agregarExpediente,
+  desagregarExpediente,
+  marcarReservado,
+  quitarVinculo,
+  verificarIntegridad,
+  vincularExpediente,
+} from '../acciones';
+import { CampoFirma } from './CampoFirma';
 import { AccionesExpediente } from './Acciones';
 import { PanelAsistente } from './Asistente';
 import { BarraCircuito } from './Circuito';
@@ -210,7 +218,9 @@ export default async function Expediente({
     detalle.acciones.desarchivar ||
     (detalle.acciones.asignar_tipo && acceso.tipos_tramite.length > 0);
   // Sin botones: se explica por qué y qué hacer, en vez de dejar la pantalla sin salida.
-  const sinAcciones = e.estado !== 'archivado' && !detalle.acciones.actuar && !detalle.acciones.recibir;
+  const sinAcciones =
+    e.estado !== 'archivado' && e.estado !== 'agregado' && !detalle.acciones.actuar && !detalle.acciones.recibir;
+  const principal = detalle.vinculos.find((v) => v.sentido === 'agregado_a') ?? null;
   const oficinaQueActua = pendiente ? pendiente.hacia_oficina : e.oficina_actual;
 
   return (
@@ -315,6 +325,22 @@ export default async function Expediente({
             </div>
             {e.estado === 'archivado' ? (
               <p className="mt-2 text-sm">El expediente está archivado.</p>
+            ) : e.estado === 'agregado' ? (
+              <p className="mt-2 text-sm">
+                Está agregado
+                {principal ? (
+                  <>
+                    {' '}
+                    al expediente{' '}
+                    <Link href={`/expedientes/${principal.expediente_id}`} className="font-medium underline">
+                      {principal.identificacion}
+                    </Link>
+                  </>
+                ) : (
+                  ' a otro expediente'
+                )}
+                : se actúa en el principal.
+              </p>
             ) : proximo ? (
               <p className="mt-2">
                 {proximo.texto}
@@ -474,6 +500,86 @@ export default async function Expediente({
             )
           )}
 
+          {(detalle.vinculos.length > 0 || detalle.acciones.vincular || detalle.acciones.agregar) && (
+            <section aria-labelledby="t-vinculos" className="rounded-lg border border-borde bg-white p-4">
+              <h2 id="t-vinculos" className="text-sm font-semibold">
+                Expedientes vinculados
+              </h2>
+              {detalle.vinculos.length === 0 ? (
+                <p className="mt-2 text-sm text-suave">Ninguno.</p>
+              ) : (
+                <ul className="mt-2 space-y-2 text-sm">
+                  {detalle.vinculos.map((v) => (
+                    <li key={v.id} className="rounded-md border border-borde p-2">
+                      <p>
+                        <span className="text-suave">
+                          {v.sentido === 'agregado_aqui'
+                            ? 'Agregado a este: '
+                            : v.sentido === 'agregado_a'
+                              ? 'Este está agregado a: '
+                              : 'Vinculado con: '}
+                        </span>
+                        <Link href={`/expedientes/${v.expediente_id}`} className="font-medium underline">
+                          {v.identificacion}
+                        </Link>
+                      </p>
+                      <p className="text-suave">{v.asunto}</p>
+                      <p className="text-xs text-suave">
+                        {v.motivo} · {v.creado_por}, {fechaHora(v.creado_en)}
+                      </p>
+                      {v.sentido === 'vinculo' && detalle.acciones.vincular && (
+                        <div className="mt-1">
+                          <Accion
+                            accion={quitarVinculo}
+                            ocultos={{ id: e.id, vinculo: v.id }}
+                            texto="Quitar vínculo"
+                            accesible={`con ${v.identificacion}`}
+                            titulo={`Quitar el vínculo con ${v.identificacion}`}
+                            descripcion="Los dos expedientes siguen igual; solo deja de mostrarse la relación. Queda registrado."
+                            observacion="obligatoria"
+                            etiquetaObservacion="Motivo"
+                            textoConfirmar="Quitar vínculo"
+                          />
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="mt-3 flex flex-wrap gap-2">
+                {detalle.acciones.vincular && (
+                  <Accion
+                    accion={vincularExpediente}
+                    ocultos={{ id: e.id }}
+                    texto="Vincular expediente"
+                    titulo="Vincular con otro expediente"
+                    descripcion="Deja anotado que los dos expedientes están relacionados. Cada uno sigue su camino."
+                    observacion="obligatoria"
+                    etiquetaObservacion="Motivo"
+                    textoConfirmar="Vincular"
+                  >
+                    <CampoOtroExpediente id="v-otro" />
+                  </Accion>
+                )}
+                {detalle.acciones.agregar && (
+                  <Accion
+                    accion={agregarExpediente}
+                    ocultos={{ id: e.id }}
+                    texto="Agregar un expediente"
+                    titulo="Agregar otro expediente a este"
+                    descripcion="El otro expediente tiene que estar en tu oficina. Se une a este: deja de circular solo y sus fojas se cuentan a continuación de las de este. Solo Mesa de Entradas puede separarlo después."
+                    observacion="obligatoria"
+                    etiquetaObservacion="Motivo"
+                    textoConfirmar="Agregar"
+                  >
+                    <CampoOtroExpediente id="ag-otro" />
+                    <CampoFirma firma={acceso.firma} id="ag-firma" />
+                  </Accion>
+                )}
+              </div>
+            </section>
+          )}
+
           <section aria-labelledby="t-mas" className="rounded-lg border border-borde bg-white p-4">
             <h2 id="t-mas" className="text-sm font-semibold">
               Otras acciones
@@ -496,6 +602,20 @@ export default async function Expediente({
                 <Download aria-hidden className="h-4 w-4" />
                 Descargar expediente completo (PDF)
               </a>
+              {detalle.acciones.desagregar && (
+                <Accion
+                  accion={desagregarExpediente}
+                  ocultos={{ id: e.id }}
+                  texto="Desagregar"
+                  titulo={`Desagregar el expediente ${e.identificacion}`}
+                  descripcion="Vuelve a circular solo, en la oficina que tiene el expediente principal. Las fojas ya contadas en el principal quedan como están."
+                  observacion="obligatoria"
+                  etiquetaObservacion="Motivo"
+                  textoConfirmar="Desagregar"
+                >
+                  <CampoFirma firma={acceso.firma} id="des-firma" />
+                </Accion>
+              )}
               {acceso.gestiona && (
                 <Accion
                   accion={marcarReservado}
@@ -529,5 +649,23 @@ export default async function Expediente({
         Volver a la bandeja
       </Link>
     </div>
+  );
+}
+
+function CampoOtroExpediente({ id }: { id: string }) {
+  return (
+    <>
+      <label htmlFor={id} className="mt-4 block text-sm font-medium">
+        Número del otro expediente
+      </label>
+      <input
+        id={id}
+        name="otro"
+        required
+        maxLength={40}
+        placeholder="Por ejemplo 12-INT-2026"
+        className="mt-1 w-full rounded-md border border-borde px-3 py-2"
+      />
+    </>
   );
 }

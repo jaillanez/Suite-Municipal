@@ -341,3 +341,41 @@ export async function marcarReservado(_a: EstadoAccion | null, datos: FormData):
     'No pudimos cambiar la reserva del expediente.',
   );
 }
+
+// --- Vincular y agregar expedientes ------------------------------------------------------------
+
+export async function vincularExpediente(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${API}/${id(datos)}/vinculos`,
+    post({ expediente: texto(datos, 'otro'), motivo: texto(datos, 'observacion') }),
+    'Se vinculó el expediente.',
+    'No pudimos vincular el expediente.',
+  );
+}
+
+export async function quitarVinculo(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${API}/${id(datos)}/vinculos/${encodeURIComponent(texto(datos, 'vinculo'))}/quitar`,
+    post({ motivo: texto(datos, 'observacion') }),
+    'Se quitó el vínculo.',
+    'No pudimos quitar el vínculo.',
+  );
+}
+
+export async function agregarExpediente(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${API}/${id(datos)}/agregados`,
+    post({ expediente: texto(datos, 'otro'), motivo: texto(datos, 'observacion'), clave_firma: clave(datos) }),
+    'Se agregó el expediente.',
+    'No pudimos agregar el expediente.',
+  );
+}
+
+export async function desagregarExpediente(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${API}/${id(datos)}/desagregar`,
+    post({ motivo: texto(datos, 'observacion'), clave_firma: clave(datos) }),
+    'El expediente se desagregó: vuelve a circular solo.',
+    'No pudimos desagregar el expediente.',
+  );
+}

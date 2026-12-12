@@ -325,6 +325,21 @@ oficina».
 - **Quitar la reserva** (también con motivo) lo vuelve a la visibilidad normal. Las dos acciones
   quedan en la auditoría.
 
+### Vincular y agregar expedientes
+
+- **Vincular expediente** (sección **Expedientes vinculados**): la oficina que tiene el
+  expediente, o Mesa de Entradas, escribe el número completo del otro (por ejemplo 12-INT-2026) y
+  el motivo. Solo deja anotada la relación: cada uno sigue su camino. **Quitar vínculo** la saca
+  (con motivo).
+- **Agregar un expediente**: une otro expediente que está en la misma oficina a este (el
+  principal). Queda una actuación de **Agregación** en los dos: en el principal se cuentan las
+  fojas del agregado a continuación (por ejemplo, un agregado de 3 fojas ocupa las fojas 4 a 6), y
+  el agregado pasa al estado **Agregado a otro expediente**: no se actúa en él, viaja con el
+  principal y lo ven las oficinas por donde pasa el principal.
+- **Desagregar** (solo Mesa de Entradas, en el agregado): vuelve a circular solo, en la oficina
+  que tiene el principal. Las fojas ya contadas en el principal quedan como están.
+- Solo se muestran los vínculos con expedientes que la persona puede ver.
+
 ### Firma electrónica e integridad
 
 - **Mi clave de firma** (pestaña de Expedientes): cada persona crea su clave de firma, distinta de la
