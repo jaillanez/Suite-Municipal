@@ -28,6 +28,17 @@ export function FormularioAsistente({
         </span>
       </label>
 
+      <label className="flex items-start gap-2">
+        <input type="checkbox" name="leer_adjuntos" defaultChecked={cfg.leer_adjuntos} className="mt-1" />
+        <span>
+          <span className="font-medium">Leer el texto de los PDF adjuntos</span>
+          <span className="block text-sm text-suave">
+            Encendido, el asistente también manda el texto de los PDF del expediente (con DNI, CUIL, correos, teléfonos y
+            CBU ocultos) para resumir y responder preguntas. Los PDF escaneados no tienen texto y las fotos no se leen.
+          </span>
+        </span>
+      </label>
+
       <fieldset>
         <legend className="text-sm font-medium">Oficinas que lo usan</legend>
         <p className="text-xs text-suave">Sin ninguna marcada, lo usan todas.</p>

@@ -30,6 +30,8 @@ class ConfiguracionModel(Base):
     precio_entrada_usd: Mapped[Decimal] = mapped_column(Numeric(10, 4))  # por millón
     precio_salida_usd: Mapped[Decimal] = mapped_column(Numeric(10, 4))  # por millón
     dias_parado: Mapped[int | None] = mapped_column(Integer)
+    # Mandar el texto de los PDF adjuntos (con datos personales ocultos). Arranca apagado.
+    leer_adjuntos: Mapped[bool] = mapped_column(Boolean, default=False)
     actualizado_en: Mapped[datetime] = mapped_column(TS)
     actualizado_por: Mapped[str] = mapped_column(String(120))
 

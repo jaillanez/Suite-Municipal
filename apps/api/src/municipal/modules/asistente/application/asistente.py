@@ -1,10 +1,14 @@
-"""Asistente de IA del expediente: resumen y borradores de actuaciones y pases.
+"""Asistente de IA del expediente: resumen, preguntas libres y borradores de actuaciones y pases.
 
 Reglas que se cumplen siempre:
 - La IA solo PROPONE texto. Nada entra al expediente sin que una persona lo confirme con el
   botón de siempre (agregar actuación o dar pase), y queda como autora.
 - Se manda lo mínimo: número, asunto, oficinas, etapa y los textos de las actuaciones, con los
-  datos personales ocultos; nunca los nombres de quienes firmaron ni los adjuntos.
+  datos personales ocultos; nunca los nombres de quienes firmaron. El texto de los PDF adjuntos
+  solo si un administrador lo encendió (y también con los datos ocultos). Las fotos, nunca.
+- Para los borradores se suman, como modelo de estilo, textos anteriores de la misma oficina en
+  otros expedientes (no reservados), también con los datos ocultos.
+- Los expedientes reservados no se procesan.
 - Cada pedido queda registrado (qué se pidió, cuánto se mandó, qué devolvió, cuánto costó y qué
   hizo la persona), y se controla el tope de gasto mensual.
 """
@@ -23,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from municipal.config import get_settings
 from municipal.modules.asistente.application import circuito
+from municipal.modules.asistente.domain.lectura import leer_pdf
 from municipal.modules.asistente.domain.privacidad import ocultar_datos
 from municipal.modules.asistente.domain.reglas import (
     PRECIO_MAXIMO_USD,
@@ -60,12 +65,16 @@ from municipal.modules.expedientes.domain.reglas import (
     TipoActuacion,
     identificacion,
 )
+from municipal.modules.expedientes.infrastructure.models import ActuacionModel, ExpedienteModel
 from municipal.modules.identidad.domain.actor import Permiso
 from municipal.shared.domain.tiempo import ahora_utc, fecha_local, formatear_fecha, hoy_local
 
 MAX_ACTUACIONES = 40
 MAX_CARACTERES_ACTUACION = 1500
 MAX_CARACTERES = 30_000
+MAX_CARACTERES_ARCHIVOS = 20_000
+MAX_PRECEDENTES = 3
+MAX_CARACTERES_PRECEDENTE = 800
 
 SISTEMA = """Sos el asistente de expedientes del sistema 1908 de la Municipalidad de Rivadavia \
 (San Juan, Argentina). Tu salida es solo una PROPUESTA: una persona la revisa, la corrige y decide \
@@ -85,6 +94,12 @@ _TAREA = {
     Tipo.ACTUACION: (
         "Redactá el texto de una nueva actuación de la oficina {oficina} para este expediente, "
         "siguiendo la INDICACIÓN de la persona. Sin encabezado ni firma: el sistema los agrega."
+    ),
+    Tipo.PREGUNTA: (
+        "Respondé la PREGUNTA de la persona (está en INDICACIÓN) usando solo lo que dice el "
+        "EXPEDIENTE: sus datos, sus actuaciones y, si vienen, los textos de sus archivos. Si la "
+        "respuesta no surge del expediente, decilo así. Decí en qué actuación (por su número) o "
+        "archivo (por su nombre) lo encontraste. No más de 8 renglones."
     ),
     Tipo.PASE: (
         "Redactá la providencia de pase de la oficina {oficina} a {destino}, siguiendo la "
@@ -182,6 +197,7 @@ async def actualizar_configuracion(
     precio_entrada_usd: str,
     precio_salida_usd: str,
     dias_parado: int | None,
+    leer_adjuntos: bool | None = None,
 ) -> ConfiguracionModel:
     if not alcance.actor.puede(Permiso.CONFIGURAR):
         raise SinPermisoExpediente("Solo un administrador cambia la configuración del asistente.")
@@ -200,6 +216,8 @@ async def actualizar_configuracion(
         precio_salida_usd, "el precio de salida", PRECIO_MAXIMO_USD
     )
     cfg.dias_parado = leer_dias(dias_parado)
+    if leer_adjuntos is not None:
+        cfg.leer_adjuntos = leer_adjuntos
     cfg.actualizado_en = ahora_utc()
     cfg.actualizado_por = (alcance.actor.nombre or alcance.actor.id)[:120]
     _evento(
@@ -213,6 +231,7 @@ async def actualizar_configuracion(
             "oficinas": codigos,
             "tope_mensual_usd": str(cfg.tope_mensual_usd),
             "dias_parado": cfg.dias_parado,
+            "leer_adjuntos": cfg.leer_adjuntos,
         },
     )
     await session.commit()
@@ -328,6 +347,52 @@ async def _contexto(
     return f"{cabecera}\n\nACTUACIONES:\n{cuerpo}"
 
 
+async def _textos_archivos(session: AsyncSession, det: expedientes.Detalle) -> str:
+    """Texto de los PDF adjuntos (etapa D), en el orden de las actuaciones. Las fotos no."""
+    partes: list[str] = []
+    total = 0
+    for act in det.actuaciones:
+        for x in det.adjuntos.get(act.id, []):
+            if x.tipo != "application/pdf":
+                continue
+            await session.refresh(x, ["contenido"])
+            leido = leer_pdf(x.nombre_archivo, x.contenido)
+            cuerpo = leido.texto or f"(sin texto: {leido.aviso})"
+            linea = f"ARCHIVO «{leido.nombre}» de la actuación {act.orden}: {cuerpo}"
+            if total + len(linea) > MAX_CARACTERES_ARCHIVOS:
+                partes.append("(Hay más archivos que no entraron.)")
+                return "\n".join(partes)
+            partes.append(linea)
+            total += len(linea)
+    return "\n".join(partes)
+
+
+async def _precedentes(
+    session: AsyncSession, exp: ExpedienteModel, oficina: str, tipo: Tipo
+) -> str:
+    """Textos anteriores de la misma oficina en otros expedientes del mismo tipo de trámite
+    (etapa C), como modelo de estilo. Nunca de expedientes reservados."""
+    tipo_act = TipoActuacion.PASE if tipo == Tipo.PASE else TipoActuacion.NOTA
+    consulta = (
+        select(ActuacionModel.texto)
+        .join(ExpedienteModel, ExpedienteModel.id == ActuacionModel.expediente_id)
+        .where(
+            ActuacionModel.oficina_codigo == oficina,
+            ActuacionModel.tipo == tipo_act,
+            ActuacionModel.expediente_id != exp.id,
+            ExpedienteModel.reservado.is_(False),
+        )
+        .order_by(ActuacionModel.creada_en.desc())
+        .limit(MAX_PRECEDENTES)
+    )
+    if exp.tipo_codigo:
+        consulta = consulta.where(ExpedienteModel.tipo_codigo == exp.tipo_codigo)
+    textos = [
+        t.strip()[:MAX_CARACTERES_PRECEDENTE] for t in (await session.execute(consulta)).scalars()
+    ]
+    return "\n".join(f"- {t}" for t in textos if t)
+
+
 async def sugerir(
     session: AsyncSession,
     alcance: Alcance,
@@ -338,6 +403,8 @@ async def sugerir(
     destino: str | None = None,
 ) -> SugerenciaModel:
     indicacion = leer_instruccion(instruccion)
+    if tipo == Tipo.PREGUNTA and not indicacion:
+        raise AsistenteInvalido("Escribí la pregunta.")
     det = await expedientes.detalle(session, alcance, id_expediente)  # controla que lo vea
     exp = det.expediente
     if exp.reservado:
@@ -369,6 +436,18 @@ async def sugerir(
     )
     pedido = f"TAREA:\n{tarea}\n\nINDICACIÓN DE LA PERSONA:\n{indicacion or 'Sin indicación.'}"
     pedido += f"\n\nEXPEDIENTE:\n{contexto}"
+    if cfg.leer_adjuntos:
+        archivos = await _textos_archivos(session, det)
+        if archivos:
+            pedido += f"\n\nTEXTO DE LOS ARCHIVOS PDF:\n{archivos}"
+    if oficina is not None:
+        modelos_previos = await _precedentes(session, exp, oficina, tipo)
+        if modelos_previos:
+            pedido += (
+                "\n\nTEXTOS ANTERIORES DE LA MISMA OFICINA EN OTROS EXPEDIENTES (solo como "
+                "modelo de estilo: NO copies números, importes, fechas ni nombres):\n"
+                + modelos_previos
+            )
     pedido, ocultos = ocultar_datos(pedido)
 
     try:

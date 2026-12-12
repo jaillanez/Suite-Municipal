@@ -41,7 +41,9 @@ Solo administradores. **Asistente encendido** (apagado de entrada: no se manda n
 IA), **Oficinas que lo usan** (ninguna marcada = todas), **Tope de gasto por mes** en dólares (al
 llegar, deja de responder hasta el mes siguiente), precios del servicio por millón de tokens (para
 calcular el gasto) y **Avisar si un expediente lleva más de… días** en una oficina (vacío = no
-avisa). Arriba se ve el gasto del mes y cuántos borradores se usaron tal cual, con cambios o se
+avisa). **Leer el texto de los PDF adjuntos** (apagado de entrada): encendido, el asistente también
+manda el texto de los PDF del expediente, con los datos personales ocultos; los PDF escaneados no
+tienen texto y las fotos no se leen. Arriba se ve el gasto del mes y cuántos borradores se usaron tal cual, con cambios o se
 descartaron. Cada pedido queda en la auditoría.
 
 ## Configuración: papeles y rubros de proveedores
@@ -384,14 +386,19 @@ oficina».
 - Si un administrador lo configuró, aparece el aviso «Lleva N días en … sin moverse».
 - **Asistente de IA** (solo si un administrador lo encendió): en el panel **Asistente**,
   **Resumir el expediente** da en pocas líneas qué se pide, en qué está, qué falta y lo que
-  conviene revisar. En **Agregar actuación** y **Dar pase**, **Redactar con IA**: se escribe qué
+  conviene revisar. **Hacer una pregunta** permite preguntar algo del expediente (por ejemplo
+  «¿qué proveedor ganó y por cuánto?»): responde solo con lo que está en el expediente y dice en
+  qué actuación o archivo lo encontró. En **Agregar actuación** y **Dar pase**, **Redactar con IA**: se escribe qué
   tiene que decir (por ejemplo «para la factibilidad financiera») y se toca **Redactar**; el
   borrador queda en el campo de texto. **Deshacer** vuelve a lo que estaba escrito. **El
   borrador no se guarda solo**: hay que revisarlo, corregirlo y tocar **Agregar** o **Dar
   pase**, y queda a nombre de quien lo confirma. La IA puede equivocarse: verificar números,
   importes y fechas con las actuaciones.
-- Qué se manda al servicio de IA: número, asunto, oficinas, etapa y el texto de las actuaciones.
-  No se mandan los adjuntos ni los nombres de quienes firmaron, y antes de enviar se ocultan DNI,
+- Para los borradores, el asistente toma como modelo de estilo hasta 3 textos anteriores de la
+  misma oficina en otros expedientes del mismo tipo (nunca de expedientes reservados).
+- Qué se manda al servicio de IA: número, asunto, oficinas, etapa y el texto de las actuaciones
+  (y el de los PDF adjuntos, solo si está encendido en Configuración). Los expedientes reservados
+  no se procesan. No se mandan las fotos ni los nombres de quienes firmaron, y antes de enviar se ocultan DNI,
   CUIL de personas, correos, teléfonos y CBU. Aun así, no escribir datos sensibles en la
   indicación.
 

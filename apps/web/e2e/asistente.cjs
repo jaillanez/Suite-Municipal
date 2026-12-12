@@ -147,6 +147,14 @@ async function main() {
     await panel.getByText('PRUEBA-Revisar el importe').waitFor();
     ok('Compras pide el resumen y ve las advertencias');
 
+    await panel.getByRole('button', { name: 'Hacer una pregunta' }).click();
+    await panel.getByRole('button', { name: 'Preguntar' }).click();
+    await panel.getByRole('alert').filter({ hasText: 'Escribí la pregunta.' }).waitFor();
+    await panel.getByLabel('Preguntale al asistente').fill('¿Qué se compra?');
+    await panel.getByRole('button', { name: 'Preguntar' }).click();
+    await panel.getByRole('status', { name: 'Respuesta del asistente' }).getByText('PRUEBA-Respuesta').waitFor();
+    ok('Compras le hace una pregunta libre y ve la respuesta');
+
     await compras.getByRole('button', { name: 'Dar pase' }).click();
     d = compras.getByRole('dialog', { name: 'Dar pase a otra oficina' });
     await d.getByRole('button', { name: 'Redactar' }).click();
@@ -171,7 +179,7 @@ async function main() {
       "SELECT tipo || ':' || resultado FROM asistente.sugerencia WHERE expediente_id IN " +
         "(SELECT id FROM expedientes.expediente WHERE letra = 'ZZZ') ORDER BY creada_en",
     ).split('\n');
-    assert.deepEqual(filas, ['resumen:sugerida', 'pase:descartada', 'pase:editada']);
+    assert.deepEqual(filas, ['resumen:sugerida', 'pregunta:sugerida', 'pase:descartada', 'pase:editada']);
     const texto = sql(
       "SELECT a.texto FROM expedientes.actuacion a JOIN expedientes.expediente e ON e.id = a.expediente_id " +
         "WHERE e.letra = 'ZZZ' AND a.tipo = 'pase'",

@@ -44,7 +44,7 @@ export interface DisponibilidadApi {
   motivo: string;
 }
 
-export type TipoSugerencia = 'resumen' | 'actuacion' | 'pase';
+export type TipoSugerencia = 'resumen' | 'actuacion' | 'pase' | 'pregunta';
 
 export interface SugerenciaApi {
   id: string;
@@ -63,6 +63,8 @@ export interface ConfiguracionAsistenteApi {
   precio_entrada_usd: string;
   precio_salida_usd: string;
   dias_parado: number | null;
+  /** Manda el texto de los PDF adjuntos (con datos personales ocultos). */
+  leer_adjuntos: boolean;
   actualizado_por: string;
   servicio_configurado: boolean;
   modelo: string;

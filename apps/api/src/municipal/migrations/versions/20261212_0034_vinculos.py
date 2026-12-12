@@ -110,9 +110,7 @@ def downgrade() -> None:
           FROM {E}.expediente a WHERE b.agregado_a = a.id AND b.estado = 'agregado'
         """
     )
-    op.execute(
-        f"UPDATE {E}.actuacion SET tipo = 'nota' WHERE tipo IN ('agregacion', 'separacion')"
-    )
+    op.execute(f"UPDATE {E}.actuacion SET tipo = 'nota' WHERE tipo IN ('agregacion', 'separacion')")
     _cambiar_checks(ESTADOS_VIEJOS, TIPOS_VIEJOS)
     op.drop_column("expediente", "agregado_a", schema=E)
     op.drop_table("expediente_vinculo", schema=E)

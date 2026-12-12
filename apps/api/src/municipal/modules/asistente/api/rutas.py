@@ -175,6 +175,7 @@ class ConfiguracionOut(BaseModel):
     precio_entrada_usd: Decimal
     precio_salida_usd: Decimal
     dias_parado: int | None
+    leer_adjuntos: bool
     actualizado_por: str
     servicio_configurado: bool
     modelo: str
@@ -188,6 +189,7 @@ class ConfiguracionIn(BaseModel):
     precio_entrada_usd: str = Field(max_length=20)
     precio_salida_usd: str = Field(max_length=20)
     dias_parado: int | None = None
+    leer_adjuntos: bool | None = None  # None: no se cambia
 
 
 async def _configuracion_out(session: AsyncSession, proveedor: ProveedorIA) -> ConfiguracionOut:
@@ -200,6 +202,7 @@ async def _configuracion_out(session: AsyncSession, proveedor: ProveedorIA) -> C
         precio_entrada_usd=cfg.precio_entrada_usd,
         precio_salida_usd=cfg.precio_salida_usd,
         dias_parado=cfg.dias_parado,
+        leer_adjuntos=cfg.leer_adjuntos,
         actualizado_por=cfg.actualizado_por,
         servicio_configurado=proveedor.configurado,
         modelo=get_settings().ia_modelo,
@@ -237,6 +240,7 @@ async def guardar_configuracion(
             precio_entrada_usd=datos.precio_entrada_usd,
             precio_salida_usd=datos.precio_salida_usd,
             dias_parado=datos.dias_parado,
+            leer_adjuntos=datos.leer_adjuntos,
         )
     except _ERRORES as exc:
         raise _error(exc) from exc
