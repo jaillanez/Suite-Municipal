@@ -87,7 +87,14 @@ export function ListaExpedientes({
               </span>
             </span>
             <span className="flex shrink-0 flex-col items-start gap-1 sm:items-end">
-              <EstadoEtiqueta estado={e.estado} etiqueta={e.estado_etiqueta} />
+              <span className="flex flex-wrap gap-1">
+                {e.reservado && (
+                  <span className="inline-block rounded-full border border-error/40 bg-white px-2 py-0.5 text-xs font-medium text-error">
+                    Reservado
+                  </span>
+                )}
+                <EstadoEtiqueta estado={e.estado} etiqueta={e.estado_etiqueta} />
+              </span>
               {e.plazo && <PlazoEtiqueta plazo={e.plazo} />}
               {e.conservacion && (
                 <span className={`text-xs ${e.conservacion.cumplido ? 'font-medium text-error' : 'text-suave'}`}>

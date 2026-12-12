@@ -93,6 +93,7 @@ class ExpedientePdf:
     zona: str
     actuaciones: tuple[ActuacionPdf, ...]
     pases: tuple[PasePdf, ...]
+    reservado: bool = False
     organismo: str = "Municipalidad de Rivadavia"
 
 
@@ -131,7 +132,8 @@ class _Documento(FPDF):
             0,
             5,
             _texto(
-                f"Expediente {d.caratula} - copia generada el "
+                ("RESERVADO - " if d.reservado else "")
+                + f"Expediente {d.caratula} - copia generada el "
                 f"{_hora(d.generado_en, d.zona)} por {d.generado_por}"
             ),
             align="C",
@@ -168,6 +170,11 @@ def _caratula(pdf: _Documento) -> None:
     pdf.set_font("Helvetica", size=11)
     pdf.cell(0, 6, _texto(d.organismo), new_x=XPos.LMARGIN, new_y=YPos.NEXT, align="C")
     pdf.ln(10)
+    if d.reservado:
+        pdf.set_font("Helvetica", "B", 12)
+        pdf.set_text_color(170, 20, 20)
+        pdf.cell(0, 7, "RESERVADO", new_x=XPos.LMARGIN, new_y=YPos.NEXT, align="R")
+        pdf.set_text_color(0, 0, 0)
     pdf.set_font("Helvetica", "B", 22)
     pdf.cell(0, 12, _texto(f"Expediente {d.caratula}"), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     pdf.ln(2)

@@ -238,6 +238,17 @@ def test_asistente_ia_borradores_tope_y_registro(cliente: TestClient) -> None:  
         d = _circuito(c, exp_id, _de("conta"))
         assert d["dias_parado"] == 1 and d["parado"] is False
 
+        # Reservado: el asistente no lo procesa (no se manda nada al servicio de IA).
+        url_reserva = f"/api/v1/expedientes/{exp_id}/reserva"
+        motivo = {"reservado": True, "motivo": "PRUEBA reserva del expediente."}
+        assert c.put(url_reserva, json=motivo, headers=_mesa()).status_code == 200
+        antes = len(ia.pedidos)
+        r = c.post(pedir, json={"tipo": "resumen"}, headers=_de("conta"))
+        assert r.status_code == 409 and "reservado" in r.json()["mensaje"]
+        assert len(ia.pedidos) == antes
+        quitar = {"reservado": False, "motivo": "PRUEBA fin de la reserva."}
+        assert c.put(url_reserva, json=quitar, headers=_mesa()).status_code == 200
+
         # Tope alcanzado: no se manda más.
         _config(c, activo=True, tope_mensual_usd="0")
         antes = len(ia.pedidos)

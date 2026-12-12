@@ -196,6 +196,7 @@ class ExpedienteResumen(BaseModel):
     plazo: PlazoOut | None = None
     archivado_en: datetime | None = None
     conservacion: ConservacionOut | None = None
+    reservado: bool = False
 
 
 def _conservacion(c: servicio.Conservacion | None) -> ConservacionOut | None:
@@ -218,6 +219,7 @@ def _resumen(
     return ExpedienteResumen(
         plazo=_plazo((plazos or {}).get(e.id)),
         archivado_en=e.archivado_en,
+        reservado=e.reservado,
         conservacion=_conservacion((conservaciones or {}).get(e.id)),
         id=e.id,
         identificacion=identificacion(e.numero, e.letra, e.anio),
@@ -485,8 +487,15 @@ def _flujo(f: servicio.EstadoFlujo) -> FlujoOut:
     )
 
 
+class ReservaOut(BaseModel):
+    motivo: str
+    por: str
+    desde: datetime
+
+
 class DetalleOut(BaseModel):
     expediente: ExpedienteResumen
+    reserva: ReservaOut | None = None
     fojas_iniciales: int
     creado_por: str
     creado_en: datetime
@@ -508,6 +517,11 @@ def _detalle(
     actua = e.estado == EstadoExpediente.EN_OFICINA and e.oficina_actual in alcance.oficinas
     return DetalleOut(
         expediente=_resumen(e, conservaciones=conservaciones),
+        reserva=ReservaOut(
+            motivo=e.reservado_motivo or "", por=e.reservado_por or "", desde=e.reservado_en
+        )
+        if e.reservado and e.reservado_en is not None
+        else None,
         fojas_iniciales=e.fojas_iniciales,
         creado_por=e.creado_por,
         creado_en=e.creado_en,
@@ -755,6 +769,25 @@ async def descargar_pdf(
             "Cache-Control": "no-store",
         },
     )
+
+
+class ReservaIn(BaseModel):
+    reservado: bool
+    motivo: str = Field(max_length=2000)
+
+
+@router.put("/{id_expediente}/reserva", response_model=DetalleOut)
+async def reservar(
+    id_expediente: uuid.UUID, cuerpo: ReservaIn, alcance: AlcanceDep, session: SessionDep
+) -> DetalleOut:
+    """Mesa de Entradas marca o desmarca el expediente como reservado (con motivo)."""
+    try:
+        await servicio.marcar_reservado(
+            session, alcance, id_expediente, cuerpo.reservado, cuerpo.motivo
+        )
+        return await _respuesta_detalle(session, alcance, id_expediente)
+    except ERRORES as exc:
+        raise _error(exc) from exc
 
 
 class IntegridadOut(BaseModel):

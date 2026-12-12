@@ -144,6 +144,8 @@ export interface ExpedienteResumenApi {
   archivado_en?: string | null;
   /** Solo de los archivados. */
   conservacion?: ConservacionApi | null;
+  /** Reservado: lo ven Mesa de Entradas y las oficinas por las que pasó; la IA no lo procesa. */
+  reservado?: boolean;
 }
 
 export interface PaseApi {
@@ -204,6 +206,8 @@ export interface ActuacionApi {
 
 export interface DetalleExpedienteApi {
   expediente: ExpedienteResumenApi;
+  /** Si es reservado: motivo, quién y desde cuándo. */
+  reserva: { motivo: string; por: string; desde: string } | null;
   fojas_iniciales: number;
   creado_por: string;
   creado_en: string;

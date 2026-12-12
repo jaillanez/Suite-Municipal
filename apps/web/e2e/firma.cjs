@@ -225,6 +225,21 @@ async function main() {
     const bytes = fs.readFileSync(await descarga.path());
     assert.equal(bytes.subarray(0, 5).toString(), '%PDF-', 'la descarga es un PDF');
     ok('descarga el expediente completo en un PDF');
+
+    // --- Mesa de Entradas lo marca como reservado ---
+    await mesa.goto(url);
+    await mesa.getByRole('button', { name: 'Marcar como reservado' }).click();
+    const dRes = mesa.getByRole('dialog', { name: 'Marcar el expediente como reservado' });
+    await dRes.getByLabel('Motivo').fill('Sumario de prueba (PRUEBA-E2E).');
+    await confirmar(mesa, dRes, 'Marcar como reservado', 'El expediente quedó reservado.');
+    await mesa.getByRole('note').filter({ hasText: 'Expediente reservado.' }).waitFor();
+    await compras.goto(url);
+    await compras.getByText('Motivo: Sumario de prueba (PRUEBA-E2E).', { exact: false }).waitFor();
+    await mesa.getByRole('button', { name: 'Quitar la reserva' }).click();
+    const dQuitar = mesa.getByRole('dialog', { name: 'Quitar la reserva del expediente' });
+    await dQuitar.getByLabel('Motivo').fill('Terminó el sumario de prueba.');
+    await confirmar(mesa, dQuitar, 'Quitar la reserva', 'Se quitó la reserva del expediente.');
+    ok('Mesa de Entradas lo marca como reservado con motivo (la oficina lo sigue viendo) y le quita la reserva');
     await compras.screenshot({ path: path.join(CAPTURAS, 'firma-actuacion.png'), fullPage: true });
 
     // --- Mesa de Entradas hace la firma obligatoria y ve las claves ---

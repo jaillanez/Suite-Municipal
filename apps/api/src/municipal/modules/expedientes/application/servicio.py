@@ -158,9 +158,10 @@ async def alcance_de(session: AsyncSession, actor: Actor) -> Alcance:
 
 
 def _visibles(alcance: Alcance) -> ColumnElement[bool] | None:
-    """Expedientes que ve el usuario: todos (Mesa de Entradas, administradores) o los que pasaron
-    por alguna de sus oficinas (iniciadora, actual, o un pase desde o hacia ella). None = todos."""
-    if alcance.consulta_todo:
+    """Expedientes que ve el usuario: todos (Mesa de Entradas), todos menos los reservados que no
+    pasaron por sus oficinas (administradores que consultan todo) o los que pasaron por alguna de
+    sus oficinas (iniciadora, actual, o un pase desde o hacia ella). None = todos."""
+    if alcance.gestiona:
         return None
     oficinas = list(alcance.oficinas)
     por_pase = (
@@ -171,11 +172,14 @@ def _visibles(alcance: Alcance) -> ColumnElement[bool] | None:
         )
         .exists()
     )
-    return or_(
+    por_oficina = or_(
         ExpedienteModel.oficina_iniciadora.in_(oficinas),
         ExpedienteModel.oficina_actual.in_(oficinas),
         por_pase,
     )
+    if alcance.consulta_todo:
+        return or_(ExpedienteModel.reservado.is_(False), por_oficina)
+    return por_oficina
 
 
 condicion_visibles = _visibles
@@ -1796,6 +1800,7 @@ async def expediente_pdf(
         zona=zona,
         actuaciones=actuaciones,
         pases=pases,
+        reservado=exp.reservado,
     )
     contenido = armar_pdf(datos)
     _evento(
@@ -1914,15 +1919,16 @@ async def listar_archivo(
     Entradas y quien consulta todo."""
     if not (alcance.gestiona or alcance.consulta_todo):
         raise SinPermisoExpediente("Solo Mesa de Entradas puede ver el archivo completo.")
+    consulta = select(ExpedienteModel).where(ExpedienteModel.estado == EstadoExpediente.ARCHIVADO)
+    condicion = _visibles(alcance)
+    if condicion is not None:
+        consulta = consulta.where(condicion)
     filas = list(
         (
             await session.execute(
-                select(ExpedienteModel)
-                .where(ExpedienteModel.estado == EstadoExpediente.ARCHIVADO)
-                .order_by(
+                consulta.order_by(
                     ExpedienteModel.archivado_en, ExpedienteModel.anio, ExpedienteModel.numero
-                )
-                .limit(1000)
+                ).limit(1000)
             )
         ).scalars()
     )
@@ -1963,3 +1969,39 @@ async def fijar_conservacion(
         {"anterior": anterior, "nuevo": valor},
     )
     await session.commit()
+
+
+# --- Reservados ---------------------------------------------------------------------------------
+
+
+async def marcar_reservado(
+    session: AsyncSession,
+    alcance: Alcance,
+    id_expediente: uuid.UUID,
+    reservado: bool,
+    motivo: str,
+) -> ExpedienteModel:
+    """Mesa de Entradas marca o desmarca un expediente como reservado, siempre con motivo."""
+    _exigir_gestiona(alcance)
+    exp = await _expediente(session, id_expediente, para_actualizar=True)
+    if exp.reservado == reservado:
+        raise ExpedienteInvalido(
+            "El expediente ya es reservado." if reservado else "El expediente no es reservado."
+        )
+    razon = texto_largo(motivo, "el motivo", 5, LARGO_MOTIVO)
+    momento = ahora_utc()
+    exp.reservado = reservado
+    exp.reservado_motivo = razon if reservado else None
+    exp.reservado_por = _firma(alcance.actor) if reservado else None
+    exp.reservado_en = momento if reservado else None
+    exp.actualizado_en = momento
+    _evento(
+        session,
+        alcance.actor,
+        "expedientes.reservar" if reservado else "expedientes.quitar_reserva",
+        "expediente",
+        str(exp.id),
+        {"expediente": identificacion(exp.numero, exp.letra, exp.anio), "motivo": razon},
+    )
+    await session.commit()
+    return exp

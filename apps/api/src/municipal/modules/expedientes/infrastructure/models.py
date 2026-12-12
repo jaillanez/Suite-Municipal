@@ -77,6 +77,11 @@ class ExpedienteModel(Base):
     # Cuándo llegó a la oficina que lo tiene (carátula o recepción del pase): ahí empieza el plazo.
     llego_en: Mapped[datetime] = mapped_column(TS)
     archivado_en: Mapped[datetime | None] = mapped_column(TS, nullable=True)
+    # Reservado: solo Mesa de Entradas y las oficinas por las que pasó; la IA no lo procesa.
+    reservado: Mapped[bool] = mapped_column(Boolean, default=False)
+    reservado_motivo: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reservado_por: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    reservado_en: Mapped[datetime | None] = mapped_column(TS, nullable=True)
     creado_en: Mapped[datetime] = mapped_column(TS)
     creado_por: Mapped[str] = mapped_column(String(120))
     actualizado_en: Mapped[datetime] = mapped_column(TS)

@@ -329,3 +329,15 @@ export async function fijarConservacion(_a: EstadoAccion | null, datos: FormData
     'No pudimos guardar el plazo de conservación.',
   );
 }
+
+// --- Reservados (Mesa de Entradas) ---------------------------------------------------------------
+
+export async function marcarReservado(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const reservado = texto(datos, 'reservado') === 'si';
+  return ejecutar(
+    `${API}/${id(datos)}/reserva`,
+    put({ reservado, motivo: texto(datos, 'observacion') }),
+    reservado ? 'El expediente quedó reservado.' : 'Se quitó la reserva del expediente.',
+    'No pudimos cambiar la reserva del expediente.',
+  );
+}

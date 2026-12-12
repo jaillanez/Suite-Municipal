@@ -340,6 +340,10 @@ async def sugerir(
     indicacion = leer_instruccion(instruccion)
     det = await expedientes.detalle(session, alcance, id_expediente)  # controla que lo vea
     exp = det.expediente
+    if exp.reservado:
+        raise AsistenteNoDisponible(
+            "Es un expediente reservado: el asistente de IA no lo procesa. Escribí el texto vos."
+        )
     oficina: str | None = None
     if tipo in (Tipo.ACTUACION, Tipo.PASE):
         # Redactar para el expediente: solo la oficina que lo tiene.

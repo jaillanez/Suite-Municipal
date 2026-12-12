@@ -36,7 +36,7 @@ import {
 import { accesoExpedientes, parametro, type Parametros } from '../datos';
 import { EstadoEtiqueta, textoConservacion } from '../Lista';
 import { Accion } from '../../presupuesto/Accion';
-import { verificarIntegridad } from '../acciones';
+import { marcarReservado, verificarIntegridad } from '../acciones';
 import { AccionesExpediente } from './Acciones';
 import { PanelAsistente } from './Asistente';
 import { BarraCircuito } from './Circuito';
@@ -93,7 +93,7 @@ export default async function Expediente({
       : Promise.resolve([] as ModeloTextoApi[]),
   ]);
   // Asistente de IA: solo si está encendido, configurado y habilitado para la oficina de la persona.
-  const ia = disponibilidad?.disponible === true && e.estado !== 'archivado';
+  const ia = disponibilidad?.disponible === true && e.estado !== 'archivado' && !e.reservado;
   const compra = circuito?.compra ?? null;
   const proximo = circuito?.proximo ?? null;
   const flujo = detalle.flujo;
@@ -218,6 +218,14 @@ export default async function Expediente({
       {parametro(p, 'aviso', 20) === 'caratulado' && (
         <p role="status" className="rounded-md border border-exito/30 bg-green-50 px-3 py-2 text-sm text-exito">
           Se registró la carátula {e.identificacion}. El expediente está en {of(e.oficina_actual)}.
+        </p>
+      )}
+
+      {detalle.reserva && (
+        <p role="note" className="rounded-md border border-error/40 bg-white px-3 py-2 text-sm">
+          <strong className="text-error">Expediente reservado.</strong> Lo ven solo Mesa de Entradas y las oficinas por las
+          que pasó; el asistente de IA no lo procesa. Motivo: {detalle.reserva.motivo} ({detalle.reserva.por},{' '}
+          {fechaHora(detalle.reserva.desde)}).
         </p>
       )}
 
@@ -488,6 +496,22 @@ export default async function Expediente({
                 <Download aria-hidden className="h-4 w-4" />
                 Descargar expediente completo (PDF)
               </a>
+              {acceso.gestiona && (
+                <Accion
+                  accion={marcarReservado}
+                  ocultos={{ id: e.id, reservado: e.reservado ? 'no' : 'si' }}
+                  texto={e.reservado ? 'Quitar la reserva' : 'Marcar como reservado'}
+                  titulo={e.reservado ? 'Quitar la reserva del expediente' : 'Marcar el expediente como reservado'}
+                  descripcion={
+                    e.reservado
+                      ? 'Lo volverán a ver los administradores que consultan todos los expedientes, y el asistente de IA podrá procesarlo.'
+                      : 'Solo lo verán Mesa de Entradas y las oficinas por las que pasó (los administradores que consultan todo, no). El asistente de IA no lo procesa. El motivo queda registrado.'
+                  }
+                  observacion="obligatoria"
+                  etiquetaObservacion="Motivo"
+                  textoConfirmar={e.reservado ? 'Quitar la reserva' : 'Marcar como reservado'}
+                />
+              )}
               <Accion
                 accion={verificarIntegridad}
                 ocultos={{ id: e.id }}

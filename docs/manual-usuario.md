@@ -314,6 +314,17 @@ oficina».
   filtro **Cumplieron el plazo de conservación**. El sistema no borra nada: la lista sirve para
   decidir qué hacer con ellos.
 
+### Expedientes reservados
+
+- Mesa de Entradas, en **Otras acciones**, toca **Marcar como reservado** y escribe el motivo
+  (por ejemplo, un sumario). Desde ahí el expediente lo ven solo Mesa de Entradas y las oficinas
+  por las que pasó: los administradores que consultan todos los expedientes ya no lo ven (ni en la
+  búsqueda ni en compras, gasto o tesorería). El asistente de IA no lo procesa.
+- El expediente muestra el aviso **Expediente reservado** con el motivo, quién lo marcó y cuándo;
+  en las listas aparece **Reservado** y el PDF dice RESERVADO.
+- **Quitar la reserva** (también con motivo) lo vuelve a la visibilidad normal. Las dos acciones
+  quedan en la auditoría.
+
 ### Firma electrónica e integridad
 
 - **Mi clave de firma** (pestaña de Expedientes): cada persona crea su clave de firma, distinta de la

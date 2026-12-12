@@ -316,3 +316,50 @@ def test_expediente_completo_en_pdf(cliente: TestClient) -> None:
     # Quien no participa no lo descarga.
     otro = _token(["usuario"], "nadie-prueba", "nadie@prueba.test")
     assert c.get(f"{url}/pdf", headers=otro).status_code in (403, 404)
+
+
+def test_expediente_reservado(cliente: TestClient) -> None:
+    c = cliente
+    admin = _token(["administrador"], "admin-prueba", "admin@prueba.test")
+    url = f"{API}/{_caratular(c)}"
+    id_ = url.rsplit("/", 1)[1]
+    # Antes de reservarlo, el administrador lo ve (consulta todo).
+    assert c.get(url, headers=admin).status_code == 200
+
+    # Solo Mesa de Entradas lo reserva, y con motivo.
+    cuerpo = {"reservado": True, "motivo": "Sumario administrativo en trámite."}
+    assert c.put(f"{url}/reserva", json=cuerpo, headers=_ana()).status_code == 403
+    r = c.put(f"{url}/reserva", json={"reservado": True, "motivo": ""}, headers=_mesa())
+    assert r.status_code == 422
+    r = c.put(f"{url}/reserva", json=cuerpo, headers=_mesa())
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["expediente"]["reservado"] is True
+    assert d["reserva"]["motivo"] == "Sumario administrativo en trámite."
+
+    # La oficina que lo tiene lo sigue viendo; el administrador ya no (ni en la búsqueda).
+    assert c.get(url, headers=_ana()).status_code == 200
+    assert c.get(url, headers=admin).status_code == 404
+    encontrados = c.get(API, params={"q": "99981"}, headers=admin).json()
+    assert id_ not in [e["id"] for e in encontrados]
+    assert id_ in [e["id"] for e in c.get(API, params={"q": "99981"}, headers=_mesa()).json()]
+    # El PDF marca la reserva.
+    r = c.get(f"{url}/pdf", headers=_ana())
+    assert r.status_code == 200
+    # Al pasar a B, B lo ve.
+    c.post(f"{url}/pases", json={"hacia_oficina": "PRBB", "texto": "Pasen a B."}, headers=_ana())
+    assert c.get(url, headers=_beto()).status_code == 200
+    # Quitarle la reserva: vuelve a verlo el administrador.
+    r = c.put(
+        f"{url}/reserva",
+        json={"reservado": False, "motivo": "Terminó el sumario."},
+        headers=_mesa(),
+    )
+    assert r.status_code == 200 and r.json()["reserva"] is None
+    assert c.get(url, headers=admin).status_code == 200
+    eventos = _sql(
+        "SELECT accion FROM auditoria.evento WHERE entidad_id = :id AND accion LIKE '%reserv%' "
+        "ORDER BY ocurrido_en",
+        {"id": id_},
+    )
+    assert [e[0] for e in eventos] == ["expedientes.reservar", "expedientes.quitar_reserva"]
