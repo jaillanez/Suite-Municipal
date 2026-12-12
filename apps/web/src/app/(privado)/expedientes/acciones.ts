@@ -312,3 +312,20 @@ export async function fijarPlazo(_a: EstadoAccion | null, datos: FormData): Prom
     'No pudimos guardar el plazo.',
   );
 }
+
+// --- Conservación de archivados (Mesa de Entradas) -----------------------------------------------
+
+export async function fijarConservacion(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const valor = texto(datos, 'anios');
+  const anios = valor === '' ? null : Number(valor);
+  if (anios !== null && (!Number.isInteger(anios) || anios < 1 || anios > 100)) {
+    return { ok: false, mensaje: 'El plazo de conservación tiene que ser de 1 a 100 años, o quedar vacío.' };
+  }
+  const tipo = texto(datos, 'tipo') || null;
+  return ejecutar(
+    `${CONFIG}/conservacion`,
+    put({ tipo, anios }),
+    anios === null ? 'El plazo de conservación quedó sin definir.' : `Se conservan ${anios} años después de archivados.`,
+    'No pudimos guardar el plazo de conservación.',
+  );
+}

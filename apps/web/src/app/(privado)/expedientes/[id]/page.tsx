@@ -34,7 +34,7 @@ import {
 } from '@/lib/expedientes';
 
 import { accesoExpedientes, parametro, type Parametros } from '../datos';
-import { EstadoEtiqueta } from '../Lista';
+import { EstadoEtiqueta, textoConservacion } from '../Lista';
 import { Accion } from '../../presupuesto/Accion';
 import { verificarIntegridad } from '../acciones';
 import { AccionesExpediente } from './Acciones';
@@ -251,6 +251,12 @@ export default async function Expediente({
             <dt className="text-suave">Iniciador</dt>
             <dd>{of(e.oficina_iniciadora)}</dd>
           </div>
+          {e.conservacion && (
+            <div>
+              <dt className="text-suave">Conservación</dt>
+              <dd className={e.conservacion.cumplido ? 'text-error' : ''}>{textoConservacion(e.conservacion)}</dd>
+            </div>
+          )}
           <div>
             <dt className="text-suave">Fecha de carátula</dt>
             <dd>{fechaCalendario(e.fecha_caratula)}</dd>

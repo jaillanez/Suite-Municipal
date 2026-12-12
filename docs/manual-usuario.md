@@ -301,6 +301,19 @@ oficina».
 - El plazo no frena nada: es un aviso. Al dar pase, la oficina siguiente empieza con su propio
   plazo cuando lo recibe.
 
+### Conservación de archivados
+
+- En **Recorridos de trámites**, Mesa de Entradas toca **Definir conservación** en cada tipo de
+  trámite (y en **Expedientes sin tipo**) y escribe cuántos **años** se guarda el expediente
+  después de archivado (de 1 a 100; vacío = sin definir). No vienen cargados: los decide el
+  municipio.
+- Un expediente archivado muestra **Conservar hasta el …** (o **Cumplió el plazo de
+  conservación**). Si se desarchiva, deja de contar; al volver a archivarlo cuenta desde la nueva
+  fecha.
+- Pestaña **Archivo** (Mesa de Entradas): todos los archivados, del más viejo al más nuevo, y el
+  filtro **Cumplieron el plazo de conservación**. El sistema no borra nada: la lista sirve para
+  decidir qué hacer con ellos.
+
 ### Firma electrónica e integridad
 
 - **Mi clave de firma** (pestaña de Expedientes): cada persona crea su clave de firma, distinta de la

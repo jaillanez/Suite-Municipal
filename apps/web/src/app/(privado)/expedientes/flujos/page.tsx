@@ -4,7 +4,7 @@ import { ErrorApi, llamarApi } from '@/lib/api';
 import { nombreOficina, type FlujoConfigApi } from '@/lib/expedientes';
 
 import { accesoExpedientes } from '../datos';
-import { EditarPlazo } from './Plazo';
+import { EditarConservacion, EditarPlazo } from './Plazo';
 
 export const metadata: Metadata = { title: 'Recorridos de trámites' };
 
@@ -15,9 +15,13 @@ export default async function Flujos() {
   if (!resultado.ok || !resultado.acceso.participa) return null;
   const { acceso } = resultado;
   let flujos: FlujoConfigApi[] = [];
+  let sinTipo: number | null = null;
   let error: string | null = null;
   try {
-    flujos = await llamarApi<FlujoConfigApi[]>('/api/v1/expedientes-config/flujos');
+    [flujos, { sin_tipo_anios: sinTipo }] = await Promise.all([
+      llamarApi<FlujoConfigApi[]>('/api/v1/expedientes-config/flujos'),
+      llamarApi<{ sin_tipo_anios: number | null }>('/api/v1/expedientes-config/conservacion'),
+    ]);
   } catch (e) {
     error = e instanceof ErrorApi ? e.message : 'No pudimos cargar los recorridos.';
   }
@@ -53,6 +57,12 @@ export default async function Flujos() {
             {!f.tipo.activo && <span className="ml-2 text-sm font-normal text-suave">(inactivo)</span>}
             <span className="ml-2 text-sm font-normal text-suave">versión {f.version}</span>
           </h2>
+          <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-suave">
+            <span>{textoAnios(f.tipo.conservacion_anios ?? null)}</span>
+            {acceso.gestiona && (
+              <EditarConservacion tipo={f.tipo.codigo} nombre={f.tipo.nombre} anios={f.tipo.conservacion_anios ?? null} />
+            )}
+          </div>
           <ol className="mt-3 space-y-2">
             {f.pasos.map((p) => (
               <li key={p.orden} className="flex gap-3 rounded-md border border-borde p-3">
@@ -84,6 +94,22 @@ export default async function Flujos() {
           </ol>
         </section>
       ))}
+      <section aria-labelledby="t-sin-tipo" className="rounded-lg border border-borde bg-white p-4">
+        <h2 id="t-sin-tipo" className="font-semibold">
+          Expedientes sin tipo
+        </h2>
+        <p className="mt-1 text-sm text-suave">Pase libre, sin recorrido.</p>
+        <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-suave">
+          <span>{textoAnios(sinTipo)}</span>
+          {acceso.gestiona && <EditarConservacion tipo="" nombre="expedientes sin tipo" anios={sinTipo} />}
+        </div>
+      </section>
     </div>
   );
+}
+
+function textoAnios(anios: number | null) {
+  return anios === null
+    ? 'Plazo de conservación: sin definir.'
+    : `Se conserva ${anios} ${anios === 1 ? 'año' : 'años'} después de archivado.`;
 }

@@ -76,6 +76,7 @@ class ExpedienteModel(Base):
     ultima_huella: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # Cuándo llegó a la oficina que lo tiene (carátula o recepción del pase): ahí empieza el plazo.
     llego_en: Mapped[datetime] = mapped_column(TS)
+    archivado_en: Mapped[datetime | None] = mapped_column(TS, nullable=True)
     creado_en: Mapped[datetime] = mapped_column(TS)
     creado_por: Mapped[str] = mapped_column(String(120))
     actualizado_en: Mapped[datetime] = mapped_column(TS)
@@ -151,6 +152,8 @@ class TipoTramiteModel(Base):
     codigo: Mapped[str] = mapped_column(String(12), primary_key=True)
     nombre: Mapped[str] = mapped_column(String(80))
     activo: Mapped[bool] = mapped_column(Boolean)
+    # Años que se conserva después de archivado. None = sin definir.
+    conservacion_anios: Mapped[int | None] = mapped_column(Integer, nullable=True)
     actualizado_en: Mapped[datetime] = mapped_column(TS)
     actualizado_por: Mapped[str] = mapped_column(String(120))
 
@@ -209,5 +212,7 @@ class ConfiguracionModel(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
     firma_obligatoria: Mapped[bool] = mapped_column(Boolean)
+    # Años que se conservan los expedientes sin tipo después de archivados. None = sin definir.
+    conservacion_sin_tipo_anios: Mapped[int | None] = mapped_column(Integer, nullable=True)
     actualizado_en: Mapped[datetime] = mapped_column(TS)
     actualizado_por: Mapped[str] = mapped_column(String(120))

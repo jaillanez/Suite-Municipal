@@ -97,10 +97,13 @@ class TipoTramiteOut(BaseModel):
     codigo: str
     nombre: str
     activo: bool
+    conservacion_anios: int | None = None  # años que se guarda después de archivado
 
 
 def _tipo(t: TipoTramiteModel) -> TipoTramiteOut:
-    return TipoTramiteOut(codigo=t.codigo, nombre=t.nombre, activo=t.activo)
+    return TipoTramiteOut(
+        codigo=t.codigo, nombre=t.nombre, activo=t.activo, conservacion_anios=t.conservacion_anios
+    )
 
 
 class FirmaOut(BaseModel):
@@ -157,6 +160,14 @@ async def acceso(alcance: AlcanceDep, session: SessionDep) -> AccesoOut:
     )
 
 
+class ConservacionOut(BaseModel):
+    """Hasta cuándo se conserva un expediente archivado. Nada se borra solo."""
+
+    anios: int | None  # None: el plazo de su tipo no está definido
+    hasta: date | None
+    cumplido: bool
+
+
 class PlazoOut(BaseModel):
     """Plazo de la oficina que tiene el expediente, en días hábiles (lunes a viernes)."""
 
@@ -183,6 +194,14 @@ class ExpedienteResumen(BaseModel):
     actualizado_en: datetime
     tipo_codigo: str | None
     plazo: PlazoOut | None = None
+    archivado_en: datetime | None = None
+    conservacion: ConservacionOut | None = None
+
+
+def _conservacion(c: servicio.Conservacion | None) -> ConservacionOut | None:
+    if c is None:
+        return None
+    return ConservacionOut(anios=c.anios, hasta=c.hasta, cumplido=c.cumplido)
 
 
 def _plazo(p: EstadoPlazo | None) -> PlazoOut | None:
@@ -192,10 +211,14 @@ def _plazo(p: EstadoPlazo | None) -> PlazoOut | None:
 
 
 def _resumen(
-    e: ExpedienteModel, plazos: dict[uuid.UUID, EstadoPlazo] | None = None
+    e: ExpedienteModel,
+    plazos: dict[uuid.UUID, EstadoPlazo] | None = None,
+    conservaciones: dict[uuid.UUID, servicio.Conservacion] | None = None,
 ) -> ExpedienteResumen:
     return ExpedienteResumen(
         plazo=_plazo((plazos or {}).get(e.id)),
+        archivado_en=e.archivado_en,
+        conservacion=_conservacion((conservaciones or {}).get(e.id)),
         id=e.id,
         identificacion=identificacion(e.numero, e.letra, e.anio),
         numero=e.numero,
@@ -285,6 +308,20 @@ async def resumen_bandeja(alcance: AlcanceDep, session: SessionDep) -> ResumenBa
     return ResumenBandejaOut(participa=alcance.participa, **cuentas)
 
 
+@router.get("/archivo", response_model=list[ExpedienteResumen])
+async def archivo(
+    alcance: AlcanceDep, session: SessionDep, cumplidos: bool = False
+) -> list[ExpedienteResumen]:
+    """Archivados con su plazo de conservación (Mesa de Entradas y quien consulta todo).
+    `cumplidos`: solo los que ya pasaron el plazo. Nada se borra."""
+    try:
+        filas = await servicio.listar_archivo(session, alcance, cumplidos)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    cons = {e.id: c for e, c in filas}
+    return [_resumen(e, conservaciones=cons) for e, _ in filas]
+
+
 @router.get("", response_model=list[ExpedienteResumen])
 async def buscar(
     alcance: AlcanceDep,
@@ -298,7 +335,8 @@ async def buscar(
     except ERRORES as exc:
         raise _error(exc) from exc
     plazos = await servicio.plazos_de(session, filas)
-    return [_resumen(e, plazos) for e in filas]
+    conservaciones = await servicio.conservacion_de(session, filas)
+    return [_resumen(e, plazos, conservaciones) for e in filas]
 
 
 class CaratulaIn(BaseModel):
@@ -460,13 +498,16 @@ class DetalleOut(BaseModel):
 
 
 def _detalle(
-    d: servicio.Detalle, alcance: Alcance, flujo: servicio.EstadoFlujo | None
+    d: servicio.Detalle,
+    alcance: Alcance,
+    flujo: servicio.EstadoFlujo | None,
+    conservaciones: dict[uuid.UUID, servicio.Conservacion],
 ) -> DetalleOut:
     e = d.expediente
     pendiente = d.pase_pendiente
     actua = e.estado == EstadoExpediente.EN_OFICINA and e.oficina_actual in alcance.oficinas
     return DetalleOut(
-        expediente=_resumen(e),
+        expediente=_resumen(e, conservaciones=conservaciones),
         fojas_iniciales=e.fojas_iniciales,
         creado_por=e.creado_por,
         creado_en=e.creado_en,
@@ -493,7 +534,8 @@ async def _respuesta_detalle(
 ) -> DetalleOut:
     d = await servicio.detalle(session, alcance, id_expediente)
     flujo = await servicio.estado_flujo(session, alcance, d.expediente, hitos_de_compra)
-    return _detalle(d, alcance, flujo)
+    conservaciones = await servicio.conservacion_de(session, [d.expediente])
+    return _detalle(d, alcance, flujo, conservaciones)
 
 
 @router.get("/{id_expediente}", response_model=DetalleOut)
@@ -847,6 +889,35 @@ async def flujos(alcance: AlcanceDep, session: SessionDep) -> list[FlujoConfigOu
             )
         )
     return resultado
+
+
+class ConservacionIn(BaseModel):
+    tipo: str | None = Field(default=None, max_length=12)  # None = expedientes sin tipo
+    anios: int | None = None  # vacío = sin definir
+
+
+class ConservacionSinTipoOut(BaseModel):
+    sin_tipo_anios: int | None
+
+
+@config_router.get("/conservacion", response_model=ConservacionSinTipoOut)
+async def conservacion(alcance: AlcanceDep, session: SessionDep) -> ConservacionSinTipoOut:
+    """Años de conservación de los expedientes sin tipo (los de cada tipo vienen en /flujos)."""
+    if not alcance.participa:
+        raise HTTPException(403, servicio.SIN_ACCESO)
+    return ConservacionSinTipoOut(sin_tipo_anios=await servicio.conservacion_sin_tipo(session))
+
+
+@config_router.put("/conservacion", response_model=ConservacionSinTipoOut)
+async def fijar_conservacion(
+    cuerpo: ConservacionIn, alcance: AlcanceDep, session: SessionDep
+) -> ConservacionSinTipoOut:
+    """Mesa de Entradas carga los años que se conserva un tipo de trámite (o los sin tipo)."""
+    try:
+        await servicio.fijar_conservacion(session, alcance, cuerpo.tipo, cuerpo.anios)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return ConservacionSinTipoOut(sin_tipo_anios=await servicio.conservacion_sin_tipo(session))
 
 
 class PlazoIn(BaseModel):

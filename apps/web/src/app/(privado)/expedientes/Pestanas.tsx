@@ -8,6 +8,7 @@ const PESTANAS = [
   { ruta: '/expedientes/buscar', etiqueta: 'Buscar', gestiona: false },
   { ruta: '/expedientes/flujos', etiqueta: 'Recorridos de trámites', gestiona: false },
   { ruta: '/expedientes/firma', etiqueta: 'Mi clave de firma', gestiona: false },
+  { ruta: '/expedientes/archivo', etiqueta: 'Archivo', gestiona: true },
   { ruta: '/expedientes/oficinas', etiqueta: 'Oficinas e integrantes', gestiona: true },
 ];
 

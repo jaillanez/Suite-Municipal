@@ -276,6 +276,32 @@ async function main() {
     await compras.screenshot({ path: path.join(CAPTURAS, 'flujos-completo.png'), fullPage: true });
     ok('en el último paso no hay pase: el recorrido queda completo para archivar');
 
+    // --- Conservación: Mesa de Entradas define 10 años; Compras archiva y se ve hasta cuándo ---
+    await mesa.goto(`${WEB}/expedientes/flujos`);
+    await mesa
+      .getByRole('region', { name: new RegExp(`^${TRAMITE}`) })
+      .getByRole('button', { name: `Definir conservación de ${TRAMITE}` })
+      .click();
+    const dCons = mesa.getByRole('dialog', { name: `Plazo de conservación: ${TRAMITE}` });
+    await dCons.getByLabel(/Años/).fill('10');
+    await confirmar(mesa, dCons, 'Guardar', 'Se conservan 10 años después de archivados.');
+    await compras.goto(url);
+    await compras.getByRole('button', { name: 'Archivar' }).click();
+    const dArch = compras.getByRole('dialog', { name: `Archivar el expediente ${IDENT}` });
+    await dArch.getByLabel('Motivo').fill('Trámite de prueba terminado (PRUEBA-E2E).');
+    await confirmar(compras, dArch, 'Archivar', 'El expediente quedó archivado.');
+    await compras.getByText(/^Conservar hasta el \d{2}\/\d{2}\/20\d{2} \(10 años\)$/).waitFor();
+    // Archivado hace 11 años: aparece entre los que cumplieron el plazo (no se borra).
+    sql(`UPDATE expedientes.expediente SET archivado_en = now() - interval '11 years' WHERE numero = 99902 AND letra = 'ZZZ'`);
+    await mesa.goto(`${WEB}/expedientes/archivo`);
+    await mesa.getByRole('link', { name: 'Cumplieron el plazo de conservación' }).click();
+    await mesa.waitForURL(/cumplidos=si/);
+    await mesa
+      .getByRole('link', { name: new RegExp(`Expediente ${IDENT}`) })
+      .getByText(/^Cumplió el plazo de conservación \(10 años\)/)
+      .waitFor();
+    ok('Mesa de Entradas define 10 años de conservación; el archivado muestra hasta cuándo y aparece al cumplirse');
+
     // --- Expediente sin tipo: se le da tipo ---
     await mesa.goto(`${WEB}/expedientes/buscar`);
     await mesa.getByLabel('Número o asunto').fill(SIN_TIPO);

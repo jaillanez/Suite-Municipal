@@ -49,3 +49,14 @@ def test_validar_plazo() -> None:
     for malo in (0, -1, 366):
         with pytest.raises(ExpedienteInvalido):
             validar_plazo(malo)
+
+
+def test_conservar_hasta() -> None:
+    from municipal.modules.expedientes.domain.conservacion import conservar_hasta, validar_anios
+
+    assert conservar_hasta(date(2026, 12, 11), 10) == date(2036, 12, 11)
+    assert conservar_hasta(date(2028, 2, 29), 1) == date(2029, 2, 28)
+    assert validar_anios(None) is None and validar_anios(5) == 5
+    for malo in (0, 101):
+        with pytest.raises(ExpedienteInvalido):
+            validar_anios(malo)

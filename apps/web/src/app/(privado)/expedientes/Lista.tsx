@@ -7,6 +7,7 @@ import {
   type OficinaApi,
   type PaseApi,
   type PlazoApi,
+  type ConservacionApi,
 } from '@/lib/expedientes';
 
 const COLOR_ESTADO: Record<string, string> = {
@@ -29,6 +30,15 @@ export function textoPlazo(p: PlazoApi): string {
   if (p.vencido) return `Plazo vencido el ${fechaCalendario(p.vence)} (${dias(p.restantes)} de atraso)`;
   if (p.restantes === 0) return `El plazo vence hoy (${fechaCalendario(p.vence)})`;
   return `Vence el ${fechaCalendario(p.vence)} (${p.restantes === 1 ? 'falta' : 'faltan'} ${dias(p.restantes)})`;
+}
+
+/** Hasta cuándo conservar un archivado (o que falta definir el plazo de su tipo). */
+export function textoConservacion(c: ConservacionApi): string {
+  if (c.anios === null || c.hasta === null) return 'Plazo de conservación sin definir para su tipo';
+  const anios = `${c.anios} ${c.anios === 1 ? 'año' : 'años'}`;
+  return c.cumplido
+    ? `Cumplió el plazo de conservación (${anios}) el ${fechaCalendario(c.hasta)}`
+    : `Conservar hasta el ${fechaCalendario(c.hasta)} (${anios})`;
 }
 
 export function PlazoEtiqueta({ plazo }: { plazo: PlazoApi }) {
@@ -79,6 +89,11 @@ export function ListaExpedientes({
             <span className="flex shrink-0 flex-col items-start gap-1 sm:items-end">
               <EstadoEtiqueta estado={e.estado} etiqueta={e.estado_etiqueta} />
               {e.plazo && <PlazoEtiqueta plazo={e.plazo} />}
+              {e.conservacion && (
+                <span className={`text-xs ${e.conservacion.cumplido ? 'font-medium text-error' : 'text-suave'}`}>
+                  {textoConservacion(e.conservacion)}
+                </span>
+              )}
               {pase && sentido === 'desde' && (
                 <span className="text-xs text-suave">
                   De {nombreOficina(oficinas, pase.desde_oficina)} · {fechaHora(pase.enviado_en)}

@@ -58,6 +58,16 @@ export interface TipoTramiteApi {
   codigo: string;
   nombre: string;
   activo: boolean;
+  /** Años que se conserva después de archivado. null: sin definir. */
+  conservacion_anios?: number | null;
+}
+
+/** Hasta cuándo se conserva un expediente archivado. Nada se borra solo. */
+export interface ConservacionApi {
+  /** null: el plazo de su tipo no está definido. */
+  anios: number | null;
+  hasta: string | null;
+  cumplido: boolean;
 }
 
 /** Plazo de la oficina que tiene el expediente, en días hábiles (lunes a viernes). */
@@ -131,6 +141,9 @@ export interface ExpedienteResumenApi {
   tipo_codigo: string | null;
   /** Plazo del paso en la oficina que lo tiene (solo en la bandeja y en la búsqueda). */
   plazo?: PlazoApi | null;
+  archivado_en?: string | null;
+  /** Solo de los archivados. */
+  conservacion?: ConservacionApi | null;
 }
 
 export interface PaseApi {

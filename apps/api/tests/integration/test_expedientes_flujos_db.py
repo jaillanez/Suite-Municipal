@@ -74,6 +74,7 @@ def _limpiar() -> None:
             ("DELETE FROM expedientes.tipo_tramite WHERE codigo = 'PRBFLU'", {}),
             ("DELETE FROM expedientes.integrante WHERE email LIKE '%@prueba.test'", {}),
             ("DELETE FROM expedientes.oficina WHERE codigo LIKE 'PRB%'", {}),
+            ("UPDATE expedientes.configuracion SET conservacion_sin_tipo_anios = NULL", {}),
         ]
     )
 
@@ -363,3 +364,53 @@ def test_plazo_por_paso_y_vencido(cliente: TestClient) -> None:
     # Vaciarlo lo saca.
     r = c.put(url_plazo, json={"dias": None}, headers=_mesa())
     assert r.status_code == 200 and r.json()["plazo_dias"] is None
+
+
+def test_conservacion_de_archivados(cliente: TestClient) -> None:
+    c = cliente
+    CONS = f"{CONFIG}/conservacion"
+    assert c.get(CONS, headers=_ana()).json() == {"sin_tipo_anios": None}
+    assert c.put(CONS, json={"tipo": None, "anios": 5}, headers=_ana()).status_code == 403
+    r = c.put(CONS, json={"tipo": None, "anios": 0}, headers=_mesa())
+    assert r.status_code == 422 and "de 1 a 100 años" in r.json()["mensaje"]
+    assert c.put(CONS, json={"tipo": "NOEXISTE", "anios": 5}, headers=_mesa()).status_code == 404
+    r = c.put(CONS, json={"tipo": "PRBFLU", "anios": 10}, headers=_mesa())
+    assert r.status_code == 200
+    flujo = next(
+        f
+        for f in c.get(f"{CONFIG}/flujos", headers=_ana()).json()
+        if f["tipo"]["codigo"] == "PRBFLU"
+    )
+    assert flujo["tipo"]["conservacion_anios"] == 10
+
+    # Sin tipo y sin plazo definido: se archiva igual, sin fecha de conservación.
+    id_ = _caratular(c, 99975, None)["id"]
+    r = c.post(f"{API}/{id_}/archivar", json={"motivo": "Trámite terminado."}, headers=_ana())
+    assert r.status_code == 200, r.text
+    e = r.json()["expediente"]
+    assert e["archivado_en"] is not None
+    assert e["conservacion"] == {"anios": None, "hasta": None, "cumplido": False}
+
+    # Con 5 años para los sin tipo, y archivado hace 6: cumplió el plazo (no se borra nada).
+    assert c.put(CONS, json={"tipo": None, "anios": 5}, headers=_mesa()).json() == {
+        "sin_tipo_anios": 5
+    }
+    e = c.get(f"{API}/{id_}", headers=_ana()).json()["expediente"]
+    assert e["conservacion"]["anios"] == 5 and e["conservacion"]["cumplido"] is False
+    _sql(
+        [
+            (
+                "UPDATE expedientes.expediente SET archivado_en = now() - interval '6 years' "
+                "WHERE id = :id",
+                {"id": id_},
+            )
+        ]
+    )
+    assert c.get(f"{API}/archivo", headers=_ana()).status_code == 403
+    cumplidos = c.get(f"{API}/archivo", params={"cumplidos": True}, headers=_mesa()).json()
+    assert [x["id"] for x in cumplidos if x["letra"] == "ZZZ"] == [id_]
+    assert all(x["conservacion"]["cumplido"] for x in cumplidos)
+
+    # Al desarchivar deja de contar.
+    r = c.post(f"{API}/{id_}/desarchivar", json={"motivo": "Se reabre."}, headers=_mesa())
+    assert r.status_code == 200 and r.json()["expediente"]["conservacion"] is None

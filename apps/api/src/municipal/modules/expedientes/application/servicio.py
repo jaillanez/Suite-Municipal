@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from municipal.config import get_settings
 from municipal.modules.auditoria.application.registrar import registrar_evento
 from municipal.modules.auditoria.domain.evento import EventoAuditoria
+from municipal.modules.expedientes.domain.conservacion import conservar_hasta, validar_anios
 from municipal.modules.expedientes.domain.flujos import (
     HITOS,
     Condicion,
@@ -1456,6 +1457,7 @@ async def archivar(
         firmada=firmada,
     )
     exp.estado = EstadoExpediente.ARCHIVADO
+    exp.archivado_en = ahora_utc()
     _evento(
         session,
         alcance.actor,
@@ -1491,6 +1493,7 @@ async def desarchivar(
         0,
         firmada=firmada,
     )
+    exp.archivado_en = None
     exp.estado = EstadoExpediente.EN_OFICINA
     _evento(
         session,
@@ -1868,3 +1871,95 @@ async def fijar_plazo(
     )
     await session.commit()
     return paso
+
+
+# --- Conservación de archivados -----------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Conservacion:
+    anios: int | None  # None: el plazo no está definido para su tipo
+    hasta: date | None
+    cumplido: bool
+
+
+async def conservacion_de(
+    session: AsyncSession, expedientes: Sequence[ExpedienteModel]
+) -> dict[uuid.UUID, Conservacion]:
+    """Hasta cuándo conservar cada expediente archivado, según el plazo de su tipo."""
+    archivados = [e for e in expedientes if e.archivado_en is not None]
+    if not archivados:
+        return {}
+    anios_tipo = {t.codigo: t.conservacion_anios for t in await listar_tipos(session)}
+    sin_tipo = (await _configuracion(session)).conservacion_sin_tipo_anios
+    zona = get_settings().municipio_timezone
+    hoy = _hoy()
+    resultado: dict[uuid.UUID, Conservacion] = {}
+    for e in archivados:
+        if e.archivado_en is None:
+            continue
+        anios = anios_tipo.get(e.tipo_codigo) if e.tipo_codigo else sin_tipo
+        if anios is None:
+            resultado[e.id] = Conservacion(None, None, False)
+            continue
+        hasta = conservar_hasta(fecha_local(e.archivado_en, zona), anios)
+        resultado[e.id] = Conservacion(anios, hasta, hoy > hasta)
+    return resultado
+
+
+async def listar_archivo(
+    session: AsyncSession, alcance: Alcance, solo_cumplidos: bool = False
+) -> list[tuple[ExpedienteModel, Conservacion]]:
+    """Archivados, del más viejo al más nuevo, con su plazo de conservación. Para Mesa de
+    Entradas y quien consulta todo."""
+    if not (alcance.gestiona or alcance.consulta_todo):
+        raise SinPermisoExpediente("Solo Mesa de Entradas puede ver el archivo completo.")
+    filas = list(
+        (
+            await session.execute(
+                select(ExpedienteModel)
+                .where(ExpedienteModel.estado == EstadoExpediente.ARCHIVADO)
+                .order_by(
+                    ExpedienteModel.archivado_en, ExpedienteModel.anio, ExpedienteModel.numero
+                )
+                .limit(1000)
+            )
+        ).scalars()
+    )
+    cons = await conservacion_de(session, filas)
+    lista = [(e, cons[e.id]) for e in filas if e.id in cons]
+    return [x for x in lista if x[1].cumplido] if solo_cumplidos else lista
+
+
+async def conservacion_sin_tipo(session: AsyncSession) -> int | None:
+    return (await _configuracion(session)).conservacion_sin_tipo_anios
+
+
+async def fijar_conservacion(
+    session: AsyncSession, alcance: Alcance, tipo: str | None, anios: int | None
+) -> None:
+    """Mesa de Entradas carga los años de conservación de un tipo (o de los sin tipo)."""
+    _exigir_gestiona(alcance)
+    valor = validar_anios(anios)
+    momento = ahora_utc()
+    if tipo is None:
+        conf = await _configuracion(session)
+        anterior = conf.conservacion_sin_tipo_anios
+        conf.conservacion_sin_tipo_anios = valor
+        conf.actualizado_en, conf.actualizado_por = momento, _firma(alcance.actor)
+    else:
+        fila = await session.get(TipoTramiteModel, tipo, with_for_update=True)
+        if fila is None:
+            raise NoExiste("Ese tipo de trámite no existe.")
+        anterior = fila.conservacion_anios
+        fila.conservacion_anios = valor
+        fila.actualizado_en, fila.actualizado_por = momento, _firma(alcance.actor)
+    _evento(
+        session,
+        alcance.actor,
+        "expedientes.fijar_conservacion",
+        "tipo_tramite",
+        tipo or "SIN_TIPO",
+        {"anterior": anterior, "nuevo": valor},
+    )
+    await session.commit()
