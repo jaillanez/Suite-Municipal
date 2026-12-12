@@ -304,6 +304,12 @@ oficina».
   encadenada con la anterior, y cada archivo la suya. En **Otras acciones**, **Verificar
   integridad** recalcula todo y avisa si algo se cambió, se borró o se reordenó por fuera del
   sistema. Las actuaciones anteriores al 12/12/2026 tienen huella desde ese día.
+- **Descargar expediente completo (PDF)**, en **Otras acciones**: un solo PDF con la carátula, el
+  índice de actuaciones (fecha, oficina, autor, fojas, firma), los pases, el texto de cada actuación
+  con su huella y, al final, cada archivo (los PDF con todas sus hojas, las fotos una por hoja),
+  precedido por una hoja que dice de qué actuación es. Al armarlo se verifica la integridad y el
+  resultado queda escrito en la carátula. Queda registrado quién lo descargó. Lo puede descargar
+  quien puede ver el expediente.
 
 ### Pantalla del expediente y asistente
 

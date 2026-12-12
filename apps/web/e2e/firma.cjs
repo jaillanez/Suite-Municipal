@@ -154,7 +154,7 @@ async function main() {
   const navegador = await chromium.launch();
   const erroresConsola = [];
   const nueva = async () => {
-    const ctx = await navegador.newContext({ locale: 'es-AR' });
+    const ctx = await navegador.newContext({ locale: 'es-AR', acceptDownloads: true });
     const p = await ctx.newPage();
     p.on('console', (m) => {
       if (m.type() === 'error') erroresConsola.push(m.text().slice(0, 500));
@@ -216,6 +216,15 @@ async function main() {
     d = compras.getByRole('dialog', { name: 'Verificar la integridad del expediente' });
     await confirmar(compras, d, 'Verificar', 'Integridad verificada: la actuación y sus archivos');
     ok('«Verificar integridad» confirma que no se tocó nada');
+
+    const [descarga] = await Promise.all([
+      compras.waitForEvent('download'),
+      compras.getByRole('link', { name: 'Descargar expediente completo (PDF)' }).click(),
+    ]);
+    assert.match(descarga.suggestedFilename(), /^expediente-\d+-[A-Z]+-\d{4}\.pdf$/);
+    const bytes = fs.readFileSync(await descarga.path());
+    assert.equal(bytes.subarray(0, 5).toString(), '%PDF-', 'la descarga es un PDF');
+    ok('descarga el expediente completo en un PDF');
     await compras.screenshot({ path: path.join(CAPTURAS, 'firma-actuacion.png'), fullPage: true });
 
     // --- Mesa de Entradas hace la firma obligatoria y ve las claves ---

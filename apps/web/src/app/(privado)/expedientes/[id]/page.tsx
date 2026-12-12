@@ -1,4 +1,14 @@
-import { Archive, ArchiveRestore, ArrowRight, BadgeCheck, FileText, Paperclip, Send, Undo2 } from 'lucide-react';
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowRight,
+  BadgeCheck,
+  Download,
+  FileText,
+  Paperclip,
+  Send,
+  Undo2,
+} from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
@@ -465,6 +475,13 @@ export default async function Expediente({
                   firma={acceso.firma}
                 />
               )}
+              <a
+                href={`/expedientes/${e.id}/pdf`}
+                className="inline-flex items-center gap-1.5 rounded-md border border-borde bg-white px-3 py-1.5 text-sm hover:bg-fondo"
+              >
+                <Download aria-hidden className="h-4 w-4" />
+                Descargar expediente completo (PDF)
+              </a>
               <Accion
                 accion={verificarIntegridad}
                 ocultos={{ id: e.id }}

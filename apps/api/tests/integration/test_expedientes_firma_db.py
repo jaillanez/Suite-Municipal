@@ -240,3 +240,79 @@ def test_integridad_detecta_cambios_por_fuera(cliente: TestClient) -> None:
     )
     r = c.get(f"{url}/integridad", headers=_ana()).json()
     assert r["problemas"] == ["El archivo «nota.pdf» no coincide con su huella."]
+
+
+def _pdf_de_prueba() -> bytes:
+    from fpdf import FPDF
+
+    p = FPDF()
+    for texto in ("PRUEBA hoja uno", "PRUEBA hoja dos"):
+        p.add_page()
+        p.set_font("Helvetica")
+        p.cell(0, 10, texto)
+    return bytes(p.output())
+
+
+def _png_de_prueba() -> bytes:
+    import io
+
+    from PIL import Image
+
+    b = io.BytesIO()
+    Image.new("RGB", (40, 30), (200, 10, 10)).save(b, "PNG")
+    return b.getvalue()
+
+
+def test_expediente_completo_en_pdf(cliente: TestClient) -> None:
+    import base64
+    import io
+
+    from pypdf import PdfReader
+
+    c = cliente
+    url = f"{API}/{_caratular(c)}"
+    archivos = [
+        {
+            "nombre_archivo": "presupuesto.pdf",
+            "contenido_base64": base64.b64encode(_pdf_de_prueba()).decode(),
+        },
+        {
+            "nombre_archivo": "foto.png",
+            "contenido_base64": base64.b64encode(_png_de_prueba()).decode(),
+        },
+    ]
+    r = c.post(
+        f"{url}/actuaciones",
+        json={"texto": "Se agrega el presupuesto — y una foto…", "archivos": archivos},
+        headers=_ana(),
+    )
+    assert r.status_code == 201, r.text
+    c.post(f"{url}/pases", json={"hacia_oficina": "PRBB", "texto": "Pasen a B."}, headers=_ana())
+
+    # Beto todavía no lo recibió pero el expediente ya pasó a su oficina: lo ve.
+    r = c.get(f"{url}/pdf", headers=_ana())
+    assert r.status_code == 200, r.text
+    assert r.headers["content-type"] == "application/pdf"
+    assert 'filename="expediente-99981-ZZZ-2026.pdf"' in r.headers["content-disposition"]
+    lector = PdfReader(io.BytesIO(r.content))
+    textos = [" ".join(p.extract_text().split()) for p in lector.pages]
+    todo = "\n".join(textos)
+    assert "Expediente 99981-ZZZ-2026" in textos[0]
+    assert "coinciden con lo registrado" in textos[0]
+    assert "Índice de actuaciones" in todo and "Pases" in todo
+    assert "Se agrega el presupuesto - y una foto..." in todo
+    # El PDF adjunto entra con sus dos hojas, después de su hoja de presentación.
+    i = next(n for n, t in enumerate(textos) if ": presupuesto.pdf" in t)
+    assert "PRUEBA hoja uno" in textos[i + 1] and "PRUEBA hoja dos" in textos[i + 2]
+    assert any(": foto.png De la actuación 1" in t for t in textos)
+    # Queda en la auditoría quién lo descargó.
+    filas = _sql(
+        "SELECT actor_id FROM auditoria.evento WHERE accion = 'expediente.pdf_descargado' "
+        "AND entidad_id = :id",
+        {"id": url.rsplit("/", 1)[1]},
+    )
+    assert [f[0] for f in filas] == ["ana-prueba"]
+
+    # Quien no participa no lo descarga.
+    otro = _token(["usuario"], "nadie-prueba", "nadie@prueba.test")
+    assert c.get(f"{url}/pdf", headers=otro).status_code in (403, 404)

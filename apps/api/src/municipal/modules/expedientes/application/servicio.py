@@ -50,7 +50,16 @@ from municipal.modules.expedientes.domain.integridad import (
     tras_fallo,
     validar_clave_nueva,
 )
+from municipal.modules.expedientes.domain.pdf_expediente import (
+    ActuacionPdf,
+    AdjuntoPdf,
+    ExpedientePdf,
+    PasePdf,
+    armar_pdf,
+)
 from municipal.modules.expedientes.domain.reglas import (
+    ETIQUETA_ACTUACION,
+    ETIQUETA_ESTADO,
     LARGO_MOTIVO,
     LARGO_TEXTO,
     MAX_ADJUNTOS,
@@ -1683,3 +1692,88 @@ async def verificar_integridad(
     if det.expediente.ultima_huella != anterior:
         problemas.append("Falta la última actuación o se agregó una por fuera del sistema.")
     return problemas
+
+
+# --- Expediente completo en PDF -----------------------------------------------------------------
+
+
+async def expediente_pdf(
+    session: AsyncSession, alcance: Alcance, id_expediente: uuid.UUID, zona: str
+) -> tuple[str, bytes]:
+    """Arma la copia completa en PDF (carátula, índice, pases, actuaciones y archivos) y deja
+    constancia en la auditoría de quién la descargó. Devuelve la carátula y el archivo."""
+    problemas = await verificar_integridad(session, alcance, id_expediente)
+    det = await detalle(session, alcance, id_expediente)
+    exp = det.expediente
+    nombres = await _nombres_oficinas(session)
+    tipos = {t.codigo: t.nombre for t in await listar_tipos(session)}
+    for lista in det.adjuntos.values():
+        for x in lista:
+            await session.refresh(x, ["contenido"])
+
+    def oficina(codigo: str) -> str:
+        return nombres.get(codigo, codigo)
+
+    actuaciones = tuple(
+        ActuacionPdf(
+            orden=a.orden,
+            creada_en=a.creada_en,
+            tipo=ETIQUETA_ACTUACION.get(TipoActuacion(a.tipo), a.tipo),
+            oficina=oficina(a.oficina_codigo),
+            autor=a.autor_nombre,
+            texto=a.texto,
+            fojas=a.fojas,
+            folio_desde=a.folio_desde,
+            folio_hasta=a.folio_hasta,
+            firmada=a.firmada,
+            huella=a.huella,
+            adjuntos=tuple(
+                AdjuntoPdf(x.nombre_archivo, x.tipo, x.sha256, x.contenido)
+                for x in det.adjuntos.get(a.id, [])
+            ),
+        )
+        for a in det.actuaciones
+    )
+    pases = tuple(
+        PasePdf(
+            enviado_en=p.enviado_en,
+            desde=oficina(p.desde_oficina),
+            hacia=oficina(p.hacia_oficina),
+            enviado_por=p.enviado_por,
+            recibido_en=p.recibido_en,
+            recibido_por=p.recibido_por,
+            anulado=p.anulado_en is not None,
+            devolucion=p.devolucion,
+        )
+        for p in det.pases
+    )
+    caratula = identificacion(exp.numero, exp.letra, exp.anio)
+    datos = ExpedientePdf(
+        caratula=caratula,
+        asunto=exp.asunto,
+        fecha_caratula=exp.fecha_caratula,
+        tipo_tramite=tipos.get(exp.tipo_codigo) if exp.tipo_codigo else None,
+        oficina_iniciadora=oficina(exp.oficina_iniciadora),
+        oficina_actual=oficina(exp.oficina_actual),
+        estado=ETIQUETA_ESTADO.get(EstadoExpediente(exp.estado), exp.estado),
+        fojas_iniciales=exp.fojas_iniciales,
+        ultimo_folio=exp.ultimo_folio,
+        ultima_huella=exp.ultima_huella,
+        problemas_integridad=tuple(problemas),
+        generado_en=ahora_utc(),
+        generado_por=_firma(alcance.actor),
+        zona=zona,
+        actuaciones=actuaciones,
+        pases=pases,
+    )
+    contenido = armar_pdf(datos)
+    _evento(
+        session,
+        alcance.actor,
+        "expediente.pdf_descargado",
+        "expediente",
+        str(exp.id),
+        {"caratula": caratula, "integro": not problemas, "bytes": len(contenido)},
+    )
+    await session.commit()
+    return caratula, contenido

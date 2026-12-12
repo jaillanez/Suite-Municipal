@@ -668,6 +668,28 @@ async def descargar(
     )
 
 
+@router.get("/{id_expediente}/pdf")
+async def descargar_pdf(
+    id_expediente: uuid.UUID, alcance: AlcanceDep, session: SessionDep
+) -> Response:
+    """El expediente completo en un solo PDF: carátula, índice, pases, actuaciones y archivos."""
+    try:
+        caratula, contenido = await servicio.expediente_pdf(
+            session, alcance, id_expediente, get_settings().municipio_timezone
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return Response(
+        content=contenido,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="expediente-{caratula}.pdf"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        },
+    )
+
+
 class IntegridadOut(BaseModel):
     integro: bool
     problemas: list[str]
