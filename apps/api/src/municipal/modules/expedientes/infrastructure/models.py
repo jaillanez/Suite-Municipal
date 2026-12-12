@@ -72,6 +72,8 @@ class ExpedienteModel(Base):
     tipo_codigo: Mapped[str | None] = mapped_column(String(12), nullable=True)
     flujo_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     paso_actual: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Huella de la última actuación, para encadenar la siguiente (ver domain/integridad.py).
+    ultima_huella: Mapped[str | None] = mapped_column(String(64), nullable=True)
     creado_en: Mapped[datetime] = mapped_column(TS)
     creado_por: Mapped[str] = mapped_column(String(120))
     actualizado_en: Mapped[datetime] = mapped_column(TS)
@@ -95,6 +97,8 @@ class ActuacionModel(Base):
     autor_id: Mapped[str] = mapped_column(String(80))
     autor_nombre: Mapped[str] = mapped_column(String(120))
     creada_en: Mapped[datetime] = mapped_column(TS)
+    huella: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    firmada: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class AdjuntoModel(Base):
@@ -109,6 +113,7 @@ class AdjuntoModel(Base):
     nombre_archivo: Mapped[str] = mapped_column(String(150))
     tipo: Mapped[str] = mapped_column(String(40))
     tamano: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # El contenido no se trae al listar: solo al descargar.
     contenido: Mapped[bytes] = deferred(mapped_column(LargeBinary))
     subido_en: Mapped[datetime] = mapped_column(TS)
@@ -176,3 +181,29 @@ class FlujoPasoModel(Base):
     oficina_codigo: Mapped[str | None] = mapped_column(String(12), nullable=True)
     tarea: Mapped[str] = mapped_column(String(200))
     requisitos: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+
+
+class ClaveFirmaModel(Base):
+    """Clave de firma de cada persona (cifrada con scrypt)."""
+
+    __tablename__ = "clave_firma"
+    __table_args__ = {"schema": ESQUEMA}
+
+    actor_id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    nombre: Mapped[str] = mapped_column(String(120))
+    email: Mapped[str] = mapped_column(String(254))
+    clave: Mapped[str] = mapped_column(String(300))
+    intentos_fallidos: Mapped[int] = mapped_column(Integer)
+    bloqueada_hasta: Mapped[datetime | None] = mapped_column(TS, nullable=True)
+    actualizado_en: Mapped[datetime] = mapped_column(TS)
+    actualizado_por: Mapped[str] = mapped_column(String(120))
+
+
+class ConfiguracionModel(Base):
+    __tablename__ = "configuracion"
+    __table_args__ = {"schema": ESQUEMA}
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    firma_obligatoria: Mapped[bool] = mapped_column(Boolean)
+    actualizado_en: Mapped[datetime] = mapped_column(TS)
+    actualizado_por: Mapped[str] = mapped_column(String(120))

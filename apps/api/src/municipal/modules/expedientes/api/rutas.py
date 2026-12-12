@@ -102,6 +102,19 @@ def _tipo(t: TipoTramiteModel) -> TipoTramiteOut:
     return TipoTramiteOut(codigo=t.codigo, nombre=t.nombre, activo=t.activo)
 
 
+class FirmaOut(BaseModel):
+    tiene_clave: bool
+    obligatoria: bool
+    bloqueada_hasta: datetime | None
+
+
+async def _firma_out(session: AsyncSession, alcance: Alcance) -> FirmaOut:
+    e = await servicio.estado_firma(session, alcance.actor)
+    return FirmaOut(
+        tiene_clave=e.tiene_clave, obligatoria=e.obligatoria, bloqueada_hasta=e.bloqueada_hasta
+    )
+
+
 class AccesoOut(BaseModel):
     gestiona: bool
     consulta_todo: bool
@@ -115,6 +128,7 @@ class AccesoOut(BaseModel):
     hoy: date  # fecha de hoy en Argentina (el año de la numeración automática)
     proximo_numero: int | None  # el que recibiría la próxima carátula; solo Mesa de Entradas
     tipos_tramite: list[TipoTramiteOut]  # activos, para la carátula
+    firma: FirmaOut
 
 
 @router.get("/acceso", response_model=AccesoOut)
@@ -138,6 +152,7 @@ async def acceso(alcance: AlcanceDep, session: SessionDep) -> AccesoOut:
         tipos_tramite=[_tipo(t) for t in await servicio.listar_tipos(session, solo_activos=True)]
         if alcance.participa
         else [],
+        firma=await _firma_out(session, alcance),
     )
 
 
@@ -322,6 +337,8 @@ class ActuacionOut(BaseModel):
     autor_nombre: str
     creada_en: datetime
     adjuntos: list[AdjuntoOut]
+    firmada: bool  # firmada electrónicamente con la clave de firma de su autor
+    huella: str | None  # SHA-256 encadenado (integridad)
 
 
 def _actuacion(a: ActuacionModel, adjuntos: list[AdjuntoModel]) -> ActuacionOut:
@@ -341,6 +358,8 @@ def _actuacion(a: ActuacionModel, adjuntos: list[AdjuntoModel]) -> ActuacionOut:
             AdjuntoOut(id=x.id, nombre_archivo=x.nombre_archivo, tipo=x.tipo, tamano=x.tamano)
             for x in adjuntos
         ],
+        firmada=a.firmada,
+        huella=a.huella,
     )
 
 
@@ -470,6 +489,8 @@ class ActuacionIn(BaseModel):
     fojas: int = 1
     archivos: list[ArchivoIn] = Field(default_factory=list, max_length=MAX_ADJUNTOS)
     aprobacion: bool = False  # el OK de la oficina (un flujo puede exigirlo para el pase)
+    # Clave de firma: la actuación queda firmada electrónicamente. No se guarda ni se loguea.
+    clave_firma: str | None = Field(default=None, max_length=128)
 
 
 @router.post("/{id_expediente}/actuaciones", response_model=DetalleOut, status_code=201)
@@ -493,6 +514,7 @@ async def agregar_actuacion(
             archivos=archivos,
             tamano_maximo=get_settings().expedientes_archivo_max_mb * 1024 * 1024,
             aprobacion=cuerpo.aprobacion,
+            clave_firma=cuerpo.clave_firma,
         )
         return await _respuesta_detalle(session, alcance, id_expediente)
     except ERRORES as exc:
@@ -503,6 +525,8 @@ class PaseIn(BaseModel):
     hacia_oficina: str = Field(max_length=12)
     texto: str = Field(max_length=8000)
     fojas: int = 1
+    # Clave de firma: la actuación queda firmada electrónicamente. No se guarda ni se loguea.
+    clave_firma: str | None = Field(default=None, max_length=128)
 
 
 @router.post("/{id_expediente}/pases", response_model=DetalleOut, status_code=201)
@@ -518,6 +542,7 @@ async def dar_pase(
             contenido=cuerpo.texto,
             fojas=cuerpo.fojas,
             hitos=hitos_de_compra,
+            clave_firma=cuerpo.clave_firma,
         )
         return await _respuesta_detalle(session, alcance, id_expediente)
     except ERRORES as exc:
@@ -528,6 +553,8 @@ class DevolucionIn(BaseModel):
     hacia_oficina: str = Field(max_length=12)
     motivo: str = Field(max_length=8000)
     fojas: int = 1
+    # Clave de firma: la actuación queda firmada electrónicamente. No se guarda ni se loguea.
+    clave_firma: str | None = Field(default=None, max_length=128)
 
 
 @router.post("/{id_expediente}/devoluciones", response_model=DetalleOut, status_code=201)
@@ -542,6 +569,7 @@ async def devolver(
             destino=cuerpo.hacia_oficina,
             motivo=cuerpo.motivo,
             fojas=cuerpo.fojas,
+            clave_firma=cuerpo.clave_firma,
         )
         return await _respuesta_detalle(session, alcance, id_expediente)
     except ERRORES as exc:
@@ -576,6 +604,8 @@ async def recibir(
 
 class MotivoIn(BaseModel):
     motivo: str = Field(max_length=2000)
+    # Clave de firma: la actuación queda firmada electrónicamente. No se guarda ni se loguea.
+    clave_firma: str | None = Field(default=None, max_length=128)
 
 
 @router.post("/{id_expediente}/pases/{id_pase}/anular", response_model=DetalleOut)
@@ -598,7 +628,7 @@ async def archivar(
     id_expediente: uuid.UUID, cuerpo: MotivoIn, alcance: AlcanceDep, session: SessionDep
 ) -> DetalleOut:
     try:
-        await servicio.archivar(session, alcance, id_expediente, cuerpo.motivo)
+        await servicio.archivar(session, alcance, id_expediente, cuerpo.motivo, cuerpo.clave_firma)
         return await _respuesta_detalle(session, alcance, id_expediente)
     except ERRORES as exc:
         raise _error(exc) from exc
@@ -609,7 +639,9 @@ async def desarchivar(
     id_expediente: uuid.UUID, cuerpo: MotivoIn, alcance: AlcanceDep, session: SessionDep
 ) -> DetalleOut:
     try:
-        await servicio.desarchivar(session, alcance, id_expediente, cuerpo.motivo)
+        await servicio.desarchivar(
+            session, alcance, id_expediente, cuerpo.motivo, cuerpo.clave_firma
+        )
         return await _respuesta_detalle(session, alcance, id_expediente)
     except ERRORES as exc:
         raise _error(exc) from exc
@@ -634,6 +666,50 @@ async def descargar(
             "Cache-Control": "no-store",
         },
     )
+
+
+class IntegridadOut(BaseModel):
+    integro: bool
+    problemas: list[str]
+    actuaciones: int
+
+
+@router.get("/{id_expediente}/integridad", response_model=IntegridadOut)
+async def integridad(
+    id_expediente: uuid.UUID, alcance: AlcanceDep, session: SessionDep
+) -> IntegridadOut:
+    """Recalcula las huellas de las actuaciones y de los archivos."""
+    try:
+        problemas = await servicio.verificar_integridad(session, alcance, id_expediente)
+        d = await servicio.detalle(session, alcance, id_expediente)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return IntegridadOut(integro=not problemas, problemas=problemas, actuaciones=len(d.actuaciones))
+
+
+class ClaveFirmaIn(BaseModel):
+    actual: str | None = Field(default=None, max_length=128)
+    nueva: str = Field(max_length=256)
+    repetida: str = Field(max_length=256)
+
+
+firma_router = APIRouter(prefix="/api/v1/expedientes-firma", tags=["expedientes"])
+
+
+@firma_router.get("", response_model=FirmaOut)
+async def mi_firma(alcance: AlcanceDep, session: SessionDep) -> FirmaOut:
+    return await _firma_out(session, alcance)
+
+
+@firma_router.put("", response_model=FirmaOut)
+async def guardar_clave(cuerpo: ClaveFirmaIn, alcance: AlcanceDep, session: SessionDep) -> FirmaOut:
+    try:
+        await servicio.guardar_clave_firma(
+            session, alcance, actual=cuerpo.actual, nueva=cuerpo.nueva, repetida=cuerpo.repetida
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return await _firma_out(session, alcance)
 
 
 # --- Configuración: oficinas e integrantes (Mesa de Entradas) ----------------------------------
@@ -834,3 +910,53 @@ async def actualizar_integrante(
         )
     except ERRORES as exc:
         raise _error(exc) from exc
+
+
+class ClaveFirmaOut(BaseModel):
+    actor_id: str
+    nombre: str
+    email: str
+    bloqueada_hasta: datetime | None
+    actualizado_en: datetime
+
+
+@config_router.get("/claves-firma", response_model=list[ClaveFirmaOut])
+async def claves_firma(alcance: AlcanceDep, session: SessionDep) -> list[ClaveFirmaOut]:
+    try:
+        filas = await servicio.listar_claves_firma(session, alcance)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return [
+        ClaveFirmaOut(
+            actor_id=f.actor_id,
+            nombre=f.nombre,
+            email=f.email,
+            bloqueada_hasta=f.bloqueada_hasta,
+            actualizado_en=f.actualizado_en,
+        )
+        for f in filas
+    ]
+
+
+@config_router.delete("/claves-firma/{actor_id}", status_code=204)
+async def blanquear_clave(actor_id: str, alcance: AlcanceDep, session: SessionDep) -> Response:
+    try:
+        await servicio.blanquear_clave_firma(session, alcance, actor_id[:80])
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return Response(status_code=204)
+
+
+class FirmaObligatoriaIn(BaseModel):
+    obligatoria: bool
+
+
+@config_router.put("/firma-obligatoria", response_model=FirmaOut)
+async def firma_obligatoria(
+    cuerpo: FirmaObligatoriaIn, alcance: AlcanceDep, session: SessionDep
+) -> FirmaOut:
+    try:
+        await servicio.fijar_firma_obligatoria(session, alcance, cuerpo.obligatoria)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return await _firma_out(session, alcance)

@@ -288,6 +288,23 @@ oficina».
 - Cada expediente sigue la versión del recorrido con la que empezó: si el recorrido cambia, los que
   están en trámite no se desordenan.
 
+### Firma electrónica e integridad
+
+- **Mi clave de firma** (pestaña de Expedientes): cada persona crea su clave de firma, distinta de la
+  de ingreso (al menos 6 caracteres; el ojo muestra lo escrito). Para cambiarla pide la actual. Si la
+  olvida, Mesa de Entradas la borra en esa misma pestaña y la persona crea una nueva.
+- Al agregar una actuación, una aprobación, un pase, una devolución, o al archivar, aparece **Clave
+  de firma**: con ella la actuación queda **Firmada electrónicamente** a nombre de quien la escribe.
+  Es firma electrónica (Ley 25.506, art. 5), no firma digital con certificado. Tras 5 claves
+  equivocadas seguidas se bloquea 15 minutos.
+- **Firma obligatoria**: Mesa de Entradas la activa en **Mi clave de firma** (arranca opcional).
+  Con la firma obligatoria nadie puede actuar sin su clave. Conviene activarla cuando todos ya
+  crearon la suya.
+- **Huella**: cada actuación guarda una huella (un código que cambia si se toca una sola letra),
+  encadenada con la anterior, y cada archivo la suya. En **Otras acciones**, **Verificar
+  integridad** recalcula todo y avisa si algo se cambió, se borró o se reordenó por fuera del
+  sistema. Las actuaciones anteriores al 12/12/2026 tienen huella desde ese día.
+
 ### Pantalla del expediente y asistente
 
 - Arriba, la carátula, dónde está y hace cuántos días. Si es una compra, una **barra con las

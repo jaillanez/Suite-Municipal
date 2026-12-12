@@ -40,6 +40,16 @@ from municipal.modules.expedientes.domain.flujos import (
     paso_inicial,
     texto_requisito,
 )
+from municipal.modules.expedientes.domain.integridad import (
+    DatosActuacion,
+    bloqueada,
+    cifrar_clave,
+    clave_correcta,
+    huella_actuacion,
+    huella_archivo,
+    tras_fallo,
+    validar_clave_nueva,
+)
 from municipal.modules.expedientes.domain.reglas import (
     LARGO_MOTIVO,
     LARGO_TEXTO,
@@ -70,6 +80,8 @@ from municipal.modules.expedientes.domain.reglas import (
 from municipal.modules.expedientes.infrastructure.models import (
     ActuacionModel,
     AdjuntoModel,
+    ClaveFirmaModel,
+    ConfiguracionModel,
     ExpedienteModel,
     FlujoModel,
     FlujoPasoModel,
@@ -1018,6 +1030,24 @@ def _situacion(exp: ExpedienteModel, pendiente: PaseModel | None) -> Situacion:
     )
 
 
+def _datos_huella(a: ActuacionModel, adjuntos: tuple[str, ...]) -> DatosActuacion:
+    return DatosActuacion(
+        str(a.expediente_id),
+        a.orden,
+        str(a.tipo),
+        a.oficina_codigo,
+        a.texto,
+        a.fojas,
+        a.folio_desde,
+        a.folio_hasta,
+        a.autor_id,
+        a.autor_nombre,
+        a.creada_en,
+        adjuntos,
+        bool(a.firmada),
+    )
+
+
 def _nueva_actuacion(
     session: AsyncSession,
     exp: ExpedienteModel,
@@ -1026,7 +1056,11 @@ def _nueva_actuacion(
     oficina: str,
     contenido: str,
     fojas: int,
+    adjuntos: tuple[str, ...] = (),
+    firmada: bool = False,
 ) -> ActuacionModel:
+    """Agrega la actuación foliada y la sella con su huella, encadenada con la anterior.
+    `adjuntos` son las huellas SHA-256 de sus archivos, en el orden en que se guardan."""
     desde, hasta, ultimo = foliar(exp.ultimo_folio, fojas)
     momento = ahora_utc()
     fila = ActuacionModel(
@@ -1042,7 +1076,10 @@ def _nueva_actuacion(
         autor_id=actor.id[:80],
         autor_nombre=_firma(actor),
         creada_en=momento,
+        firmada=firmada,
     )
+    fila.huella = huella_actuacion(exp.ultima_huella, _datos_huella(fila, adjuntos))
+    exp.ultima_huella = fila.huella
     session.add(fila)
     exp.ultimo_folio = ultimo
     exp.cantidad_actuaciones += 1
@@ -1125,10 +1162,12 @@ async def agregar_actuacion(
     archivos: Sequence[ArchivoRecibido],
     tamano_maximo: int,
     aprobacion: bool = False,
+    clave_firma: str | None = None,
 ) -> ActuacionModel:
     """Con `aprobacion`, la actuación queda como el OK de la oficina (por ejemplo, Intendencia);
-    un flujo puede exigirla para dar el pase."""
+    un flujo puede exigirla para dar el pase. Con `clave_firma`, queda firmada."""
     _exigir_participa(alcance)
+    firmada = await _firmar(session, alcance.actor, clave_firma)
     exp = await _expediente(session, id_expediente, para_actualizar=True)
     exigir_en_oficina(_situacion(exp, await _pase_pendiente(session, exp.id)), alcance.oficinas)
     cuerpo = texto_largo(contenido, "el texto de la actuación", 3, LARGO_TEXTO)
@@ -1140,12 +1179,16 @@ async def agregar_actuacion(
         raise ExpedienteInvalido(f"Entre todos los archivos no pueden superar {mb} MB.")
     validados = [validar_adjunto(a.nombre_archivo, a.contenido, tamano_maximo) for a in archivos]
     tipo = TipoActuacion.APROBACION if aprobacion else TipoActuacion.NOTA
-    act = _nueva_actuacion(session, exp, alcance.actor, tipo, exp.oficina_actual, cuerpo, fojas)
+    huellas = tuple(huella_archivo(a.contenido) for a in validados)
+    act = _nueva_actuacion(
+        session, exp, alcance.actor, tipo, exp.oficina_actual, cuerpo, fojas, huellas, firmada
+    )
     await session.flush()
-    for a in validados:
+    for a, h in zip(validados, huellas, strict=True):
         session.add(
             AdjuntoModel(
                 id=uuid.uuid7(),
+                sha256=h,
                 actuacion_id=act.id,
                 expediente_id=exp.id,
                 nombre_archivo=a.nombre_archivo,
@@ -1167,6 +1210,8 @@ async def agregar_actuacion(
             "folios": [act.folio_desde, act.folio_hasta],
             "adjuntos": [a.nombre_archivo for a in validados],
             "aprobacion": aprobacion,
+            "firmada": firmada,
+            "huella": act.huella,
         },
     )
     await session.commit()
@@ -1182,10 +1227,12 @@ async def dar_pase(
     contenido: str,
     fojas: int,
     hitos: CalculadorHitos | None = None,
+    clave_firma: str | None = None,
 ) -> PaseModel:
     """Sin tipo de trámite: a cualquier oficina activa. Con flujo: solo a la oficina que sigue y
     con los requisitos hechos (`hitos` calcula lo cumplido en Compras, Gasto y Tesorería)."""
     _exigir_participa(alcance)
+    firmada = await _firmar(session, alcance.actor, clave_firma)
     exp = await _expediente(session, id_expediente, para_actualizar=True)
     exigir_en_oficina(_situacion(exp, await _pase_pendiente(session, exp.id)), alcance.oficinas)
     of = await session.get(OficinaModel, destino)
@@ -1207,7 +1254,7 @@ async def dar_pase(
             exp.oficina_actual,
         ).orden
     return await _pasar(
-        session, alcance, exp, TipoActuacion.PASE, destino, cuerpo, fojas, paso_hacia
+        session, alcance, exp, TipoActuacion.PASE, destino, cuerpo, fojas, paso_hacia, firmada
     )
 
 
@@ -1220,9 +1267,12 @@ async def _pasar(
     cuerpo: str,
     fojas: int,
     paso_hacia: int | None,
+    firmada: bool = False,
 ) -> PaseModel:
     origen = exp.oficina_actual
-    act = _nueva_actuacion(session, exp, alcance.actor, tipo, origen, cuerpo, fojas)
+    act = _nueva_actuacion(
+        session, exp, alcance.actor, tipo, origen, cuerpo, fojas, firmada=firmada
+    )
     exp.estado = EstadoExpediente.EN_PASE
     await session.flush()
     devolucion = tipo == TipoActuacion.DEVOLUCION
@@ -1245,7 +1295,14 @@ async def _pasar(
         "expedientes.devolver" if devolucion else "expedientes.pase",
         "expediente",
         str(exp.id),
-        {"desde": origen, "hacia": destino, "orden": act.orden, "paso": paso_hacia},
+        {
+            "desde": origen,
+            "hacia": destino,
+            "orden": act.orden,
+            "paso": paso_hacia,
+            "firmada": firmada,
+            "huella": act.huella,
+        },
     )
     await session.commit()
     return pase
@@ -1259,11 +1316,13 @@ async def devolver(
     destino: str,
     motivo: str,
     fojas: int,
+    clave_firma: str | None = None,
 ) -> PaseModel:
     """Devuelve un expediente con flujo a una oficina anterior del recorrido, con motivo (por
     ejemplo, «falta un dato, corríjanlo»). No exige requisitos. Al recibirlo, la oficina vuelve a
     estar en su paso y tiene que cumplir de nuevo lo que pida."""
     _exigir_participa(alcance)
+    firmada = await _firmar(session, alcance.actor, clave_firma)
     exp = await _expediente(session, id_expediente, para_actualizar=True)
     exigir_en_oficina(_situacion(exp, await _pase_pendiente(session, exp.id)), alcance.oficinas)
     if exp.flujo_id is None or exp.paso_actual is None:
@@ -1283,7 +1342,7 @@ async def devolver(
     razon = texto_largo(motivo, "el motivo de la devolución", 5, LARGO_TEXTO)
     validar_fojas(fojas)
     return await _pasar(
-        session, alcance, exp, TipoActuacion.DEVOLUCION, destino, razon, fojas, paso.orden
+        session, alcance, exp, TipoActuacion.DEVOLUCION, destino, razon, fojas, paso.orden, firmada
     )
 
 
@@ -1354,14 +1413,26 @@ async def anular_pase(
 
 
 async def archivar(
-    session: AsyncSession, alcance: Alcance, id_expediente: uuid.UUID, motivo: str
+    session: AsyncSession,
+    alcance: Alcance,
+    id_expediente: uuid.UUID,
+    motivo: str,
+    clave_firma: str | None = None,
 ) -> ExpedienteModel:
     _exigir_participa(alcance)
+    firmada = await _firmar(session, alcance.actor, clave_firma)
     exp = await _expediente(session, id_expediente, para_actualizar=True)
     exigir_en_oficina(_situacion(exp, await _pase_pendiente(session, exp.id)), alcance.oficinas)
     razon = texto_largo(motivo, "el motivo del archivo", 5, LARGO_MOTIVO)
     _nueva_actuacion(
-        session, exp, alcance.actor, TipoActuacion.ARCHIVO, exp.oficina_actual, razon, 0
+        session,
+        exp,
+        alcance.actor,
+        TipoActuacion.ARCHIVO,
+        exp.oficina_actual,
+        razon,
+        0,
+        firmada=firmada,
     )
     exp.estado = EstadoExpediente.ARCHIVADO
     _evento(
@@ -1377,15 +1448,27 @@ async def archivar(
 
 
 async def desarchivar(
-    session: AsyncSession, alcance: Alcance, id_expediente: uuid.UUID, motivo: str
+    session: AsyncSession,
+    alcance: Alcance,
+    id_expediente: uuid.UUID,
+    motivo: str,
+    clave_firma: str | None = None,
 ) -> ExpedienteModel:
     _exigir_gestiona(alcance)
+    firmada = await _firmar(session, alcance.actor, clave_firma)
     exp = await _expediente(session, id_expediente, para_actualizar=True)
     if exp.estado != EstadoExpediente.ARCHIVADO:
         raise ExpedienteInvalido("El expediente no está archivado.")
     razon = texto_largo(motivo, "el motivo para desarchivar", 5, LARGO_MOTIVO)
     _nueva_actuacion(
-        session, exp, alcance.actor, TipoActuacion.DESARCHIVO, exp.oficina_actual, razon, 0
+        session,
+        exp,
+        alcance.actor,
+        TipoActuacion.DESARCHIVO,
+        exp.oficina_actual,
+        razon,
+        0,
+        firmada=firmada,
     )
     exp.estado = EstadoExpediente.EN_OFICINA
     _evento(
@@ -1419,3 +1502,184 @@ async def contar_bandeja(session: AsyncSession, alcance: Alcance) -> dict[str, i
         )
     )
     return {"en_mi_oficina": int(en_oficina or 0), "para_recibir": int(recibir or 0)}
+
+
+# --- Firma electrónica con clave de firma -------------------------------------------------------
+
+
+async def _configuracion(session: AsyncSession) -> ConfiguracionModel:
+    cfg = await session.get(ConfiguracionModel, 1)
+    if cfg is None:  # la migración la crea; si faltara, firma no obligatoria
+        return ConfiguracionModel(id=1, firma_obligatoria=False, actualizado_por="")
+    return cfg
+
+
+async def _firmar(session: AsyncSession, actor: Actor, clave: str | None) -> bool:
+    """Comprueba la clave de firma de quien actúa. Sin clave: no firma (o error si la firma es
+    obligatoria). Un intento fallido queda contado aunque la acción no se haga; al quinto, la
+    clave se bloquea 15 minutos. Se llama ANTES de tomar el expediente (confirma su propia
+    transacción)."""
+    if not clave:
+        if (await _configuracion(session)).firma_obligatoria:
+            raise ExpedienteInvalido(
+                "Escribí tu clave de firma: en este municipio las actuaciones se firman."
+            )
+        return False
+    fila = await session.get(ClaveFirmaModel, actor.id[:80], with_for_update=True)
+    if fila is None:
+        raise ExpedienteInvalido(
+            "Todavía no creaste tu clave de firma. Creala en Expedientes → Mi clave de firma."
+        )
+    ahora = ahora_utc()
+    if bloqueada(fila.bloqueada_hasta, ahora):
+        raise ExpedienteInvalido(
+            "Tu clave de firma está bloqueada por intentos fallidos. Probá de nuevo en 15 minutos."
+        )
+    if not clave_correcta(clave, fila.clave):
+        fila.intentos_fallidos, fila.bloqueada_hasta = tras_fallo(fila.intentos_fallidos, ahora)
+        _evento(session, actor, "expedientes.firma_fallida", "clave_firma", fila.actor_id, {})
+        await session.commit()
+        raise ExpedienteInvalido("La clave de firma no es correcta.")
+    if fila.intentos_fallidos or fila.bloqueada_hasta:
+        fila.intentos_fallidos, fila.bloqueada_hasta = 0, None
+    await session.commit()
+    return True
+
+
+@dataclass(frozen=True, slots=True)
+class EstadoFirma:
+    tiene_clave: bool
+    obligatoria: bool
+    bloqueada_hasta: Any  # datetime | None
+
+
+async def estado_firma(session: AsyncSession, actor: Actor) -> EstadoFirma:
+    fila = await session.get(ClaveFirmaModel, actor.id[:80])
+    cfg = await _configuracion(session)
+    hasta = fila.bloqueada_hasta if fila and bloqueada(fila.bloqueada_hasta, ahora_utc()) else None
+    return EstadoFirma(fila is not None, cfg.firma_obligatoria, hasta)
+
+
+async def guardar_clave_firma(
+    session: AsyncSession, alcance: Alcance, *, actual: str | None, nueva: str, repetida: str
+) -> None:
+    """Crea la clave de firma de la persona o la cambia (para cambiarla pide la actual)."""
+    _exigir_participa(alcance)
+    validar_clave_nueva(nueva, repetida)
+    actor = alcance.actor
+    fila = await session.get(ClaveFirmaModel, actor.id[:80], with_for_update=True)
+    ahora = ahora_utc()
+    if fila is not None:
+        if bloqueada(fila.bloqueada_hasta, ahora):
+            raise ExpedienteInvalido(
+                "Tu clave de firma está bloqueada por intentos fallidos. Probá en 15 minutos."
+            )
+        if not actual or not clave_correcta(actual, fila.clave):
+            fila.intentos_fallidos, fila.bloqueada_hasta = tras_fallo(fila.intentos_fallidos, ahora)
+            await session.commit()
+            raise ExpedienteInvalido("La clave de firma actual no es correcta.")
+        fila.clave = cifrar_clave(nueva)
+        fila.intentos_fallidos, fila.bloqueada_hasta = 0, None
+        fila.nombre, fila.email = _firma(actor), actor.email[:254]
+        fila.actualizado_en, fila.actualizado_por = ahora, _firma(actor)
+        accion = "expedientes.clave_firma_cambiada"
+    else:
+        session.add(
+            ClaveFirmaModel(
+                actor_id=actor.id[:80],
+                nombre=_firma(actor),
+                email=actor.email[:254],
+                clave=cifrar_clave(nueva),
+                intentos_fallidos=0,
+                bloqueada_hasta=None,
+                actualizado_en=ahora,
+                actualizado_por=_firma(actor),
+            )
+        )
+        accion = "expedientes.clave_firma_creada"
+    _evento(session, actor, accion, "clave_firma", actor.id, {})
+    await session.commit()
+
+
+async def listar_claves_firma(session: AsyncSession, alcance: Alcance) -> list[ClaveFirmaModel]:
+    _exigir_gestiona(alcance)
+    return list(
+        (await session.execute(select(ClaveFirmaModel).order_by(ClaveFirmaModel.nombre))).scalars()
+    )
+
+
+async def blanquear_clave_firma(session: AsyncSession, alcance: Alcance, actor_id: str) -> None:
+    """Mesa de Entradas borra la clave de quien la olvidó; la persona crea una nueva."""
+    _exigir_gestiona(alcance)
+    fila = await session.get(ClaveFirmaModel, actor_id, with_for_update=True)
+    if fila is None:
+        raise NoExiste("Esa persona no tiene clave de firma.")
+    await session.delete(fila)
+    _evento(
+        session,
+        alcance.actor,
+        "expedientes.clave_firma_blanqueada",
+        "clave_firma",
+        actor_id,
+        {"de": fila.nombre},
+    )
+    await session.commit()
+
+
+async def fijar_firma_obligatoria(session: AsyncSession, alcance: Alcance, valor: bool) -> None:
+    _exigir_gestiona(alcance)
+    cfg = await session.get(ConfiguracionModel, 1, with_for_update=True)
+    if cfg is None:
+        raise ExpedienteInvalido("Falta la configuración de expedientes (migración).")
+    anterior = cfg.firma_obligatoria
+    cfg.firma_obligatoria = valor
+    cfg.actualizado_en, cfg.actualizado_por = ahora_utc(), _firma(alcance.actor)
+    _evento(
+        session,
+        alcance.actor,
+        "expedientes.firma_obligatoria",
+        "configuracion",
+        "1",
+        {"antes": anterior, "despues": valor},
+    )
+    await session.commit()
+
+
+# --- Verificación de integridad -----------------------------------------------------------------
+
+
+async def verificar_integridad(
+    session: AsyncSession, alcance: Alcance, id_expediente: uuid.UUID
+) -> list[str]:
+    """Recalcula las huellas de los archivos y de cada actuación, en cadena. Devuelve los
+    problemas encontrados (vacía = íntegro)."""
+    det = await detalle(session, alcance, id_expediente)
+    problemas: list[str] = []
+    huellas_adj: dict[uuid.UUID, list[str]] = {}
+    filas = (
+        await session.execute(
+            select(AdjuntoModel)
+            .where(AdjuntoModel.expediente_id == id_expediente)
+            .order_by(AdjuntoModel.id)
+        )
+    ).scalars()
+    for a in filas:
+        await session.refresh(a, ["contenido"])
+        real = huella_archivo(a.contenido)
+        if a.sha256 != real:
+            problemas.append(f"El archivo «{a.nombre_archivo}» no coincide con su huella.")
+        huellas_adj.setdefault(a.actuacion_id, []).append(a.sha256 or real)
+    anterior: str | None = None
+    for act in det.actuaciones:
+        esperada = huella_actuacion(
+            anterior, _datos_huella(act, tuple(huellas_adj.get(act.id, [])))
+        )
+        if act.huella != esperada:
+            problemas.append(
+                f"La actuación {act.orden} fue modificada o falta una anterior "
+                "(no coincide con su huella)."
+            )
+        anterior = act.huella
+    if det.expediente.ultima_huella != anterior:
+        problemas.append("Falta la última actuación o se agregó una por fuera del sistema.")
+    return problemas

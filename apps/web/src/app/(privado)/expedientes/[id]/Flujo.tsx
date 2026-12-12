@@ -20,7 +20,9 @@ export function BarraFlujo({ flujo, nombre }: { flujo: FlujoExpedienteApi; nombr
         {flujo.pasos.map((p, i) => (
           <li key={p.orden} className="flex min-w-[6.5rem] flex-1 flex-col items-center text-center">
             <div className="flex w-full items-center">
-              <span className={`h-0.5 flex-1 ${i === 0 ? 'invisible' : p.estado === 'pendiente' ? 'bg-borde' : 'bg-marca-600'}`} />
+              <span
+                className={`h-0.5 flex-1 ${i === 0 ? 'invisible' : p.estado === 'pendiente' ? 'bg-borde' : 'bg-marca-600'}`}
+              />
               <span
                 aria-hidden
                 className={`flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
@@ -54,7 +56,13 @@ export function BarraFlujo({ flujo, nombre }: { flujo: FlujoExpedienteApi; nombr
 }
 
 /** Lo que pide el flujo para dar el pase, con tilde o con alerta. */
-export function RequisitosDelPase({ flujo, nombre }: { flujo: FlujoExpedienteApi; nombre: (codigo: string) => string }) {
+export function RequisitosDelPase({
+  flujo,
+  nombre,
+}: {
+  flujo: FlujoExpedienteApi;
+  nombre: (codigo: string) => string;
+}) {
   if (flujo.requisitos.length === 0) return null;
   return (
     <div className="mt-3">

@@ -1,0 +1,242 @@
+"""Firma electrónica con clave de firma y huella de integridad, contra PostgreSQL real.
+
+Datos de prueba: oficinas «PRBA/PRBB» («PRUEBA-…»), expedientes letra «ZZZ», correos
+«@prueba.test». Se borran al terminar (las claves de firma de prueba también).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
+
+from municipal.config import Settings, get_settings
+from municipal.main import crear_app
+from municipal.modules.identidad.api.deps import get_verificador
+from tests.tokens import emitir, verificador_de_prueba
+
+pytestmark = pytest.mark.integration
+CFG: Settings = get_settings()
+API = "/api/v1/expedientes"
+CONFIG = "/api/v1/expedientes-config"
+FIRMA = "/api/v1/expedientes-firma"
+
+
+def _token(roles: list[str], sub: str, email: str) -> dict[str, str]:
+    t = emitir(CFG, roles, sub=sub, email=email, email_verified=True, name=f"PRUEBA {sub}")
+    return {"Authorization": f"Bearer {t}"}
+
+
+def _mesa() -> dict[str, str]:
+    return _token(["expedientes"], "mesa-prueba", "mesa@prueba.test")
+
+
+def _ana() -> dict[str, str]:
+    return _token(["usuario"], "ana-prueba", "ana@prueba.test")
+
+
+def _beto() -> dict[str, str]:
+    return _token(["usuario"], "beto-prueba", "beto@prueba.test")
+
+
+def _sql(sentencia: str, p: dict[str, Any] | None = None) -> Any:
+    engine = create_engine(str(CFG.database_migrator_url))
+    with engine.begin() as c:
+        r = c.execute(text(sentencia), p or {})
+        filas = r.fetchall() if r.returns_rows else None
+    engine.dispose()
+    return filas
+
+
+def _limpiar() -> None:
+    sub = "SELECT id FROM expedientes.expediente WHERE letra = 'ZZZ'"
+    for s in (
+        f"DELETE FROM expedientes.pase WHERE expediente_id IN ({sub})",
+        f"DELETE FROM expedientes.adjunto WHERE expediente_id IN ({sub})",
+        f"DELETE FROM expedientes.actuacion WHERE expediente_id IN ({sub})",
+        "DELETE FROM expedientes.expediente WHERE letra = 'ZZZ'",
+        "DELETE FROM expedientes.integrante WHERE email LIKE '%@prueba.test'",
+        "DELETE FROM expedientes.oficina WHERE codigo LIKE 'PRB%'",
+        "DELETE FROM expedientes.clave_firma WHERE email LIKE '%@prueba.test'",
+        "UPDATE expedientes.configuracion SET firma_obligatoria = false",
+    ):
+        _sql(s)
+
+
+@pytest.fixture
+def cliente() -> Iterator[TestClient]:
+    _limpiar()
+    app = crear_app(CFG)
+    app.dependency_overrides[get_verificador] = lambda: verificador_de_prueba(CFG)
+    with TestClient(app) as c:
+        for codigo in ("PRBA", "PRBB"):
+            r = c.post(
+                f"{CONFIG}/oficinas",
+                json={"codigo": codigo, "nombre": f"PRUEBA-Oficina {codigo}"},
+                headers=_mesa(),
+            )
+            assert r.status_code == 201, r.text
+        for oficina, email in (("PRBA", "ana@prueba.test"), ("PRBB", "beto@prueba.test")):
+            r = c.post(
+                f"{CONFIG}/integrantes",
+                json={"oficina_codigo": oficina, "email": email, "nombre": f"PRUEBA {email}"},
+                headers=_mesa(),
+            )
+            assert r.status_code == 201, r.text
+        yield c
+    _limpiar()
+
+
+def _caratular(c: TestClient) -> str:
+    r = c.post(
+        API,
+        json={
+            "numero": 99981,
+            "letra": "zzz",
+            "anio": 2026,
+            "asunto": "PRUEBA-Firma e integridad",
+            "fecha_caratula": "2026-10-20",
+            "oficina_iniciadora": "PRBA",
+        },
+        headers=_mesa(),
+    )
+    assert r.status_code == 201, r.text
+    return str(r.json()["id"])
+
+
+ARCHIVO = {"nombre_archivo": "nota.pdf", "contenido_base64": "JVBERi0xLjcKJSBub3RhCg=="}
+
+
+def test_clave_de_firma_y_actuacion_firmada(cliente: TestClient) -> None:
+    c = cliente
+    assert c.get(FIRMA, headers=_ana()).json()["tiene_clave"] is False
+    r = c.put(FIRMA, json={"nueva": "corta", "repetida": "corta"}, headers=_ana())
+    assert r.status_code == 422 and "al menos 6" in r.json()["mensaje"]
+    r = c.put(FIRMA, json={"nueva": "firma-ana-1", "repetida": "otra"}, headers=_ana())
+    assert r.status_code == 422
+    r = c.put(FIRMA, json={"nueva": "firma-ana-1", "repetida": "firma-ana-1"}, headers=_ana())
+    assert r.status_code == 200 and r.json()["tiene_clave"] is True
+    # La clave no se guarda en texto plano.
+    guardada = _sql("SELECT clave FROM expedientes.clave_firma WHERE actor_id = 'ana-prueba'")
+    assert guardada[0][0].startswith("scrypt$") and "firma-ana-1" not in guardada[0][0]
+    # Cambiarla pide la actual.
+    r = c.put(FIRMA, json={"nueva": "firma-ana-2", "repetida": "firma-ana-2"}, headers=_ana())
+    assert r.status_code == 422
+    r = c.put(
+        FIRMA,
+        json={"actual": "firma-ana-1", "nueva": "firma-ana-2", "repetida": "firma-ana-2"},
+        headers=_ana(),
+    )
+    assert r.status_code == 200
+
+    id_ = _caratular(c)
+    url = f"{API}/{id_}"
+    r = c.post(f"{url}/actuaciones", json={"texto": "Nota sin firmar"}, headers=_ana())
+    assert r.status_code == 201 and r.json()["actuaciones"][-1]["firmada"] is False
+    r = c.post(
+        f"{url}/actuaciones",
+        json={"texto": "Nota firmada", "clave_firma": "equivocada"},
+        headers=_ana(),
+    )
+    assert r.status_code == 422 and "no es correcta" in r.json()["mensaje"]
+    r = c.post(
+        f"{url}/actuaciones",
+        json={"texto": "Nota firmada", "clave_firma": "firma-ana-2", "archivos": [ARCHIVO]},
+        headers=_ana(),
+    )
+    assert r.status_code == 201, r.text
+    ultima = r.json()["actuaciones"][-1]
+    assert ultima["firmada"] is True and len(ultima["huella"]) == 64
+    # Pase firmado.
+    r = c.post(
+        f"{url}/pases",
+        json={"hacia_oficina": "PRBB", "texto": "Pasen a B.", "clave_firma": "firma-ana-2"},
+        headers=_ana(),
+    )
+    assert r.status_code == 201 and r.json()["actuaciones"][-1]["firmada"] is True
+
+    # Beto no tiene clave: no puede firmar.
+    d = c.get(url, headers=_beto()).json()
+    c.post(f"{url}/pases/{d['pase_pendiente']['id']}/recibir", headers=_beto())
+    r = c.post(f"{url}/actuaciones", json={"texto": "x" * 5, "clave_firma": "a"}, headers=_beto())
+    assert r.status_code == 422 and "Todavía no creaste" in r.json()["mensaje"]
+
+    # Firma obligatoria: solo Mesa de Entradas la activa; después sin clave no se actúa.
+    assert (
+        c.put(f"{CONFIG}/firma-obligatoria", json={"obligatoria": True}, headers=_ana()).status_code
+        == 403
+    )
+    r = c.put(f"{CONFIG}/firma-obligatoria", json={"obligatoria": True}, headers=_mesa())
+    assert r.status_code == 200 and r.json()["obligatoria"] is True
+    r = c.post(f"{url}/actuaciones", json={"texto": "Sin firma"}, headers=_beto())
+    assert r.status_code == 422 and "Escribí tu clave de firma" in r.json()["mensaje"]
+
+    # La integridad da bien.
+    r = c.get(f"{url}/integridad", headers=_ana())
+    assert r.json() == {"integro": True, "problemas": [], "actuaciones": 3}
+
+
+def test_bloqueo_y_blanqueo(cliente: TestClient) -> None:
+    c = cliente
+    c.put(FIRMA, json={"nueva": "firma-ana-1", "repetida": "firma-ana-1"}, headers=_ana())
+    url = f"{API}/{_caratular(c)}"
+    for _ in range(5):
+        r = c.post(
+            f"{url}/actuaciones", json={"texto": "Nota", "clave_firma": "mal"}, headers=_ana()
+        )
+        assert r.status_code == 422
+    # Bloqueada: ni con la correcta.
+    r = c.post(
+        f"{url}/actuaciones", json={"texto": "Nota", "clave_firma": "firma-ana-1"}, headers=_ana()
+    )
+    assert r.status_code == 422 and "bloqueada" in r.json()["mensaje"]
+    assert c.get(FIRMA, headers=_ana()).json()["bloqueada_hasta"] is not None
+    # Mesa de Entradas la blanquea; Ana crea otra.
+    claves = c.get(f"{CONFIG}/claves-firma", headers=_mesa()).json()
+    assert [k["actor_id"] for k in claves if k["email"] == "ana@prueba.test"] == ["ana-prueba"]
+    assert c.get(f"{CONFIG}/claves-firma", headers=_ana()).status_code == 403
+    assert c.delete(f"{CONFIG}/claves-firma/ana-prueba", headers=_mesa()).status_code == 204
+    r = c.put(FIRMA, json={"nueva": "firma-ana-9", "repetida": "firma-ana-9"}, headers=_ana())
+    assert r.status_code == 200
+    r = c.post(
+        f"{url}/actuaciones", json={"texto": "Nota", "clave_firma": "firma-ana-9"}, headers=_ana()
+    )
+    assert r.status_code == 201
+
+
+def test_integridad_detecta_cambios_por_fuera(cliente: TestClient) -> None:
+    c = cliente
+    id_ = _caratular(c)
+    url = f"{API}/{id_}"
+    for texto in ("Primera nota", "Segunda nota", "Tercera nota"):
+        cuerpo: dict[str, Any] = {"texto": texto}
+        if texto == "Segunda nota":
+            cuerpo["archivos"] = [ARCHIVO]
+        assert c.post(f"{url}/actuaciones", json=cuerpo, headers=_ana()).status_code == 201
+    assert c.get(f"{url}/integridad", headers=_ana()).json()["integro"] is True
+    # Alguien cambia el texto directo en la base.
+    _sql(
+        "UPDATE expedientes.actuacion SET texto = 'Primera nota cambiada' "
+        "WHERE expediente_id = :id AND orden = 1",
+        {"id": id_},
+    )
+    r = c.get(f"{url}/integridad", headers=_ana()).json()
+    assert r["integro"] is False
+    assert r["problemas"] == [
+        "La actuación 1 fue modificada o falta una anterior (no coincide con su huella)."
+    ]
+    _sql(
+        "UPDATE expedientes.actuacion SET texto = 'Primera nota' "
+        "WHERE expediente_id = :id AND orden = 1",
+        {"id": id_},
+    )
+    # Y si cambia un archivo.
+    _sql(
+        "UPDATE expedientes.adjunto SET contenido = :c WHERE expediente_id = :id",
+        {"c": b"%PDF-1.7 otro", "id": id_},
+    )
+    r = c.get(f"{url}/integridad", headers=_ana()).json()
+    assert r["problemas"] == ["El archivo «nota.pdf» no coincide con su huella."]

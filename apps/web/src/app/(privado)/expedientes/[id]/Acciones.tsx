@@ -7,7 +7,7 @@ import { CampoConSugerencia } from '@/components/CampoConSugerencia';
 import { SelectorArchivos } from '@/components/SelectorArchivos';
 import { rellenarModelo, type ValoresModelo } from '@/lib/asistente';
 import { CLASE_CAMPO } from '@/components/Modal';
-import type { DetalleExpedienteApi, OficinaApi, TipoTramiteApi } from '@/lib/expedientes';
+import type { DetalleExpedienteApi, FirmaApi, OficinaApi, TipoTramiteApi } from '@/lib/expedientes';
 
 import { Accion } from '../../presupuesto/Accion';
 import {
@@ -21,6 +21,7 @@ import {
   recibir,
 } from '../acciones';
 import { RedactarConIA } from './Asistente';
+import { CampoFirma } from './CampoFirma';
 
 interface Props {
   detalle: DetalleExpedienteApi;
@@ -35,6 +36,8 @@ interface Props {
   destacar?: 'actuacion' | 'pase' | 'aprobacion' | null;
   /** Tipos de trámite activos, para darle tipo a un expediente que no tiene. */
   tipos?: TipoTramiteApi[];
+  /** Clave de firma de la persona: si tiene, cada acción ofrece firmar. */
+  firma?: FirmaApi;
   /** Si el asistente de IA está disponible para esta persona (ofrece redactar el texto). */
   ia?: boolean;
   /** Nombre concreto de la actuación que sigue según el circuito (por ejemplo, «Agregar la nota
@@ -58,6 +61,7 @@ export function AccionesExpediente({
   textoActuacion,
   modelos,
   tipos = [],
+  firma,
 }: Props) {
   const { expediente: e, acciones, pase_pendiente: pase, flujo } = detalle;
   const ocultos = { id: e.id };
@@ -139,6 +143,7 @@ export function AccionesExpediente({
               aceptar=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
               ayuda={`${limites.tipos.join(', ')}. Hasta ${limites.maxArchivos} archivos de ${limites.maxMb} MB cada uno y ${limites.totalMb} MB entre todos. Una vez agregada, la actuación no se puede modificar.`}
             />
+            <CampoFirma firma={firma} id="a-firma" />
           </Accion>
           {flujo?.falta_aprobacion_aqui && (
             <Accion
@@ -176,6 +181,7 @@ export function AccionesExpediente({
                 defaultValue="1"
                 className={`${CLASE_CAMPO} max-w-32`}
               />
+              <CampoFirma firma={firma} id="ap-firma" />
             </Accion>
           )}
           {destinos.length > 0 && (
@@ -210,6 +216,7 @@ export function AccionesExpediente({
               defaultValue="1"
               className={`${CLASE_CAMPO} max-w-32`}
             />
+            <CampoFirma firma={firma} id="p-firma" />
           </Accion>
           )}
           {acciones.devolver && flujo && (
@@ -257,6 +264,7 @@ export function AccionesExpediente({
                 defaultValue="1"
                 className={`${CLASE_CAMPO} max-w-32`}
               />
+              <CampoFirma firma={firma} id="d-firma" />
             </Accion>
           )}
         </>
@@ -297,7 +305,9 @@ export function AccionesExpediente({
             etiquetaObservacion="Motivo"
             textoConfirmar="Archivar"
             variante="peligro"
-          />
+          >
+            <CampoFirma firma={firma} id="ar-firma" />
+          </Accion>
         </>
       )}
       {!principal && acciones.anular_pase && pase && (
@@ -323,7 +333,9 @@ export function AccionesExpediente({
           observacion="obligatoria"
           etiquetaObservacion="Motivo"
           textoConfirmar="Desarchivar"
-        />
+        >
+          <CampoFirma firma={firma} id="de-firma" />
+        </Accion>
       )}
     </div>
   );

@@ -186,6 +186,9 @@ niega a correr si ya hay algún ejercicio cargado y al terminar borra el ejercic
 usuarios `hacienda.prueba` y `sector.prueba` y el rol `presupuesto`: si el realm se importó antes,
 volver a importarlo.
 
+Firma electrónica e integridad: `node apps/web/e2e/firma.cjs` (mismos usuarios; crea y borra
+oficinas PRBA/PRBB, el expediente 99902-ZZZ y las claves de firma de prueba, y deja la firma opcional).
+
 Recorridos por tipo de trámite (necesita `E2E_DB_URL` o la base en Docker):
 
 ```bash

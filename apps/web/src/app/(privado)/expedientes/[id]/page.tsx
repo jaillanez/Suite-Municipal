@@ -25,6 +25,8 @@ import {
 
 import { accesoExpedientes, parametro, type Parametros } from '../datos';
 import { EstadoEtiqueta } from '../Lista';
+import { Accion } from '../../presupuesto/Accion';
+import { verificarIntegridad } from '../acciones';
 import { AccionesExpediente } from './Acciones';
 import { PanelAsistente } from './Asistente';
 import { BarraCircuito } from './Circuito';
@@ -172,12 +174,21 @@ export default async function Expediente({
                             ))}
                           </ul>
                         )}
+                        {a.firmada && (
+                          <p className="mt-2 inline-flex items-center gap-1 rounded-full bg-green-50 px-2 py-0.5 text-xs font-medium text-exito">
+                            <BadgeCheck aria-hidden className="size-3.5" />
+                            Firmada electrónicamente por {a.autor_nombre}
+                          </p>
+                        )}
                         <p className="mt-2 text-xs text-suave">
                           {a.autor_nombre}
                           {pase?.recibido_en && ` · Recibido por ${pase.recibido_por} el ${fechaHora(pase.recibido_en)}`}
                           {pase?.anulado_en &&
                             ` · Pase anulado por ${pase.anulado_por} el ${fechaHora(pase.anulado_en)}: ${pase.motivo_anulacion}`}
                           {pase && !pase.recibido_en && !pase.anulado_en && ' · Pendiente de recepción'}
+                          {a.huella && (
+                            <span title={`Huella de integridad: ${a.huella}`}> · Huella {a.huella.slice(0, 8)}</span>
+                          )}
                         </p>
                       </div>
                     </li>
@@ -336,6 +347,7 @@ export default async function Expediente({
                 textoActuacion={textoActuacion}
                 modelos={modelos}
                 tipos={acceso.tipos_tramite}
+                firma={acceso.firma}
                 destacar={
                   paseSugerido || (flujo?.listo_para_pasar && flujo.siguiente)
                     ? 'pase'
@@ -438,22 +450,31 @@ export default async function Expediente({
             )
           )}
 
-          {hayMasAcciones && (
-            <section aria-labelledby="t-mas" className="rounded-lg border border-borde bg-white p-4">
-              <h2 id="t-mas" className="text-sm font-semibold">
-                Otras acciones
-              </h2>
-              <div className="mt-3">
+          <section aria-labelledby="t-mas" className="rounded-lg border border-borde bg-white p-4">
+            <h2 id="t-mas" className="text-sm font-semibold">
+              Otras acciones
+            </h2>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {hayMasAcciones && (
                 <AccionesExpediente
                   detalle={detalle}
                   oficinas={acceso.oficinas}
                   limites={limites}
                   parte="secundaria"
                   tipos={acceso.tipos_tramite}
+                  firma={acceso.firma}
                 />
-              </div>
-            </section>
-          )}
+              )}
+              <Accion
+                accion={verificarIntegridad}
+                ocultos={{ id: e.id }}
+                texto="Verificar integridad"
+                titulo="Verificar la integridad del expediente"
+                descripcion="El sistema vuelve a calcular la huella de cada actuación y de cada archivo y la compara con la que guardó al agregarlos. Si alguien cambió, borró o reordenó algo por fuera del sistema, lo avisa."
+                textoConfirmar="Verificar"
+              />
+            </div>
+          </section>
         </aside>
       </div>
 

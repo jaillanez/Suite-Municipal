@@ -29,6 +29,29 @@ export interface AccesoExpedientesApi {
   proximo_numero: number | null;
   /** Tipos de trámite activos (Compra…), para la carátula. */
   tipos_tramite: TipoTramiteApi[];
+  /** Clave de firma de la persona y si la firma es obligatoria. */
+  firma: FirmaApi;
+}
+
+export interface FirmaApi {
+  tiene_clave: boolean;
+  obligatoria: boolean;
+  /** Bloqueada por intentos fallidos hasta esta hora (null: no está bloqueada). */
+  bloqueada_hasta: string | null;
+}
+
+export interface ClaveFirmaApi {
+  actor_id: string;
+  nombre: string;
+  email: string;
+  bloqueada_hasta: string | null;
+  actualizado_en: string;
+}
+
+export interface IntegridadApi {
+  integro: boolean;
+  problemas: string[];
+  actuaciones: number;
 }
 
 export interface TipoTramiteApi {
@@ -136,6 +159,10 @@ export interface ActuacionApi {
   autor_nombre: string;
   creada_en: string;
   adjuntos: AdjuntoApi[];
+  /** Firmada electrónicamente con la clave de firma de su autor. */
+  firmada: boolean;
+  /** Huella SHA-256 encadenada (integridad). */
+  huella: string | null;
 }
 
 export interface DetalleExpedienteApi {
