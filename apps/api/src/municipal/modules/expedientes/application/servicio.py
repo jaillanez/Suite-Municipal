@@ -29,19 +29,27 @@ from municipal.modules.auditoria.domain.evento import EventoAuditoria
 from municipal.modules.expedientes.domain.conservacion import conservar_hasta, validar_anios
 from municipal.modules.expedientes.domain.flujos import (
     HITOS,
+    Clase,
     Condicion,
+    Flecha,
     Hechos,
+    Opcion,
     PasoFlujo,
+    Recorrido,
     Requisito,
+    anteriores,
     avance,
+    condiciones_de,
     cumple,
     devoluciones,
-    exigir_pase_del_flujo,
+    exigir_opcion,
     faltantes,
     leer_condiciones,
     oficina_del_paso,
     paso_inicial,
     texto_requisito,
+    validar_recorrido,
+    validar_tipo,
 )
 from municipal.modules.expedientes.domain.integridad import (
     DatosActuacion,
@@ -101,6 +109,7 @@ from municipal.modules.expedientes.infrastructure.models import (
     ClaveFirmaModel,
     ConfiguracionModel,
     ExpedienteModel,
+    FlujoFlechaModel,
     FlujoModel,
     FlujoPasoModel,
     IntegranteModel,
@@ -557,8 +566,8 @@ async def caratular(
     flujo: tuple[FlujoModel, int] | None = None
     if tipo:
         flujo_vigente = await _flujo_vigente(session, tipo)
-        pasos = await pasos_del_flujo(session, flujo_vigente.id)
-        flujo = (flujo_vigente, paso_inicial(pasos, of.codigo, of.codigo))
+        rec = await recorrido_del_flujo(session, flujo_vigente.id)
+        flujo = (flujo_vigente, paso_inicial(rec, of.codigo, of.codigo))
     # Con el contador del año tomado, ningún otro registro del mismo año avanza hasta el commit:
     # así el número automático no choca con otro automático ni con uno cargado a mano.
     contador = await _bloquear_numerador(session, c.anio)
@@ -829,7 +838,7 @@ async def _flujo_vigente(session: AsyncSession, tipo: str) -> FlujoModel:
 
 async def flujos_vigentes(
     session: AsyncSession,
-) -> list[tuple[TipoTramiteModel, FlujoModel, list[PasoFlujo]]]:
+) -> list[tuple[TipoTramiteModel, FlujoModel, Recorrido]]:
     """Cada tipo con su última versión del flujo (para Configuración)."""
     resultado = []
     for t in await listar_tipos(session):
@@ -847,11 +856,11 @@ async def flujos_vigentes(
                 )
             ).scalar_one_or_none()
         if f is not None:
-            resultado.append((t, f, await pasos_del_flujo(session, f.id)))
+            resultado.append((t, f, await recorrido_del_flujo(session, f.id)))
     return resultado
 
 
-async def pasos_del_flujo(session: AsyncSession, id_flujo: uuid.UUID) -> list[PasoFlujo]:
+async def recorrido_del_flujo(session: AsyncSession, id_flujo: uuid.UUID) -> Recorrido:
     filas = (
         await session.execute(
             select(FlujoPasoModel)
@@ -859,10 +868,29 @@ async def pasos_del_flujo(session: AsyncSession, id_flujo: uuid.UUID) -> list[Pa
             .order_by(FlujoPasoModel.orden)
         )
     ).scalars()
-    return [
-        PasoFlujo(f.orden, f.oficina_codigo, f.tarea, leer_condiciones(f.requisitos), f.plazo_dias)
-        for f in filas
-    ]
+    flechas = (
+        await session.execute(
+            select(FlujoFlechaModel)
+            .where(FlujoFlechaModel.flujo_id == id_flujo)
+            .order_by(FlujoFlechaModel.desde, FlujoFlechaModel.hacia)
+        )
+    ).scalars()
+    return Recorrido(
+        tuple(
+            PasoFlujo(
+                f.orden,
+                f.oficina_codigo,
+                f.tarea,
+                leer_condiciones(f.requisitos),
+                f.plazo_dias,
+                Clase(f.clase or Clase.PASO),
+                f.pos_x,
+                f.pos_y,
+            )
+            for f in filas
+        ),
+        tuple(Flecha(f.desde, f.hacia, f.etiqueta) for f in flechas),
+    )
 
 
 async def _nombres_oficinas(session: AsyncSession) -> dict[str, str]:
@@ -950,6 +978,15 @@ class PasoEstado:
 
 
 @dataclass(frozen=True, slots=True)
+class CaminoEstado:
+    paso: int | None  # None = termina el recorrido
+    oficina: str | None
+    tarea: str | None
+    respuestas: str  # «¿Supera el monto? Sí»
+    listo: bool  # los requisitos de este camino están hechos
+
+
+@dataclass(frozen=True, slots=True)
 class EstadoFlujo:
     """Para la pantalla: el recorrido, qué falta para pasar, a quién sigue y a quién devolver."""
 
@@ -965,6 +1002,21 @@ class EstadoFlujo:
     devolver_a: list[str]
     falta_aprobacion_aqui: bool  # el paso pide la aprobación de la oficina que lo tiene
     plazo: EstadoPlazo | None = None  # del paso actual, si tiene plazo y está en la oficina
+    # Si hay una decisión: cada camino posible (la oficina que da el pase elige la respuesta).
+    caminos: list[CaminoEstado] = field(default_factory=list)
+    recorrido: Recorrido | None = None  # para dibujarlo
+
+
+async def _visitadas(session: AsyncSession, exp: ExpedienteModel) -> frozenset[str]:
+    """Oficinas por donde pasó el expediente: la iniciadora y las que recibieron un pase."""
+    recibieron = (
+        await session.execute(
+            select(PaseModel.hacia_oficina).where(
+                PaseModel.expediente_id == exp.id, PaseModel.recibido_en.is_not(None)
+            )
+        )
+    ).scalars()
+    return frozenset({exp.oficina_iniciadora, *recibieron})
 
 
 async def estado_flujo(
@@ -977,10 +1029,12 @@ async def estado_flujo(
         return None
     flujo = await session.get(FlujoModel, exp.flujo_id)
     tipo = await session.get(TipoTramiteModel, exp.tipo_codigo)
-    pasos = await pasos_del_flujo(session, exp.flujo_id)
+    rec = await recorrido_del_flujo(session, exp.flujo_id)
     nombre = await _nombres_oficinas(session)
-    a = avance(pasos, exp.paso_actual, exp.oficina_iniciadora)
+    a = avance(rec, exp.paso_actual, exp.oficina_iniciadora)
     condiciones = [c for p in a.a_cumplir for c in p.condiciones]
+    for o in a.opciones:
+        condiciones.extend(c for p in o.extra for c in p.condiciones)
     h = await _hechos(session, alcance, exp, condiciones, hitos)
     vistas: set[Condicion] = set()
     requisitos: list[RequisitoEstado] = []
@@ -994,21 +1048,36 @@ async def estado_flujo(
                 c.requisito.value, texto_requisito(c, nombre, exp.oficina_actual, ok), ok
             )
         )
-    ultimo_aqui = a.a_cumplir[-1].orden
+    actuales = {p.orden for p in a.a_cumplir}
+    # Hechos: los pasos anteriores de oficinas por donde pasó (en una decisión pudo ir por otra
+    # rama, que queda pendiente).
+    visitadas = await _visitadas(session, exp)
+    hechos = {
+        p.orden
+        for p in anteriores(rec, exp.paso_actual)
+        if oficina_del_paso(p, exp.oficina_iniciadora) in visitadas
+    } - actuales
     lista = [
         PasoEstado(
             p.orden,
             oficina_del_paso(p, exp.oficina_iniciadora),
             p.tarea,
-            "hecho"
-            if p.orden < exp.paso_actual
-            else "actual"
-            if p.orden <= ultimo_aqui
-            else "pendiente",
+            "actual" if p.orden in actuales else "hecho" if p.orden in hechos else "pendiente",
         )
-        for p in pasos
+        for p in rec.en_orden()
+        if p.clase == Clase.PASO
     ]
     sigue = oficina_del_paso(a.destino, exp.oficina_iniciadora) if a.destino else None
+    caminos = [
+        CaminoEstado(
+            paso=o.destino.orden if o.destino else None,
+            oficina=oficina_del_paso(o.destino, exp.oficina_iniciadora) if o.destino else None,
+            tarea=o.destino.tarea if o.destino else None,
+            respuestas=o.texto_respuestas(),
+            listo=not faltantes(a, h, o),
+        )
+        for o in a.opciones
+    ]
     return EstadoFlujo(
         tipo_codigo=exp.tipo_codigo,
         tipo_nombre=tipo.nombre if tipo else exp.tipo_codigo,
@@ -1018,10 +1087,10 @@ async def estado_flujo(
         requisitos=requisitos,
         siguiente=sigue,
         siguiente_tarea=a.destino.tarea if a.destino else None,
-        listo_para_pasar=not faltantes(a, h),
+        listo_para_pasar=any(c.listo for c in caminos),
         devolver_a=[
             oficina_del_paso(p, exp.oficina_iniciadora)
-            for p in devoluciones(pasos, exp.paso_actual, exp.oficina_iniciadora)
+            for p in devoluciones(rec, exp.paso_actual, exp.oficina_iniciadora, visitadas)
         ],
         falta_aprobacion_aqui=any(
             c.requisito == Requisito.APROBACION
@@ -1029,7 +1098,9 @@ async def estado_flujo(
             and not cumple(c, h)
             for c in condiciones
         ),
-        plazo=plazo_del_expediente(exp, pasos, _hoy()),
+        plazo=plazo_del_expediente(exp, rec, _hoy()),
+        caminos=caminos if a.hay_decision else [],
+        recorrido=rec,
     )
 
 
@@ -1052,10 +1123,10 @@ async def asignar_tipo(
             "(no en pase ni archivado)."
         )
     flujo = await _flujo_vigente(session, tipo)
-    pasos = await pasos_del_flujo(session, flujo.id)
+    rec = await recorrido_del_flujo(session, flujo.id)
     exp.tipo_codigo = flujo.tipo_codigo
     exp.flujo_id = flujo.id
-    exp.paso_actual = paso_inicial(pasos, exp.oficina_actual, exp.oficina_iniciadora)
+    exp.paso_actual = paso_inicial(rec, exp.oficina_actual, exp.oficina_iniciadora)
     exp.actualizado_en = ahora_utc()
     _evento(
         session,
@@ -1278,9 +1349,11 @@ async def dar_pase(
     fojas: int,
     hitos: CalculadorHitos | None = None,
     clave_firma: str | None = None,
+    paso_destino: int | None = None,
 ) -> PaseModel:
     """Sin tipo de trámite: a cualquier oficina activa. Con flujo: solo a la oficina que sigue y
-    con los requisitos hechos (`hitos` calcula lo cumplido en Compras, Gasto y Tesorería)."""
+    con los requisitos hechos (`hitos` calcula lo cumplido en Compras, Gasto y Tesorería). Si el
+    recorrido tiene una decisión, `paso_destino` dice qué respuesta eligió la oficina."""
     _exigir_participa(alcance)
     firmada = await _firmar(session, alcance.actor, clave_firma)
     exp = await _expediente(session, id_expediente, para_actualizar=True)
@@ -1290,21 +1363,35 @@ async def dar_pase(
     cuerpo = texto_largo(contenido, "la providencia del pase", 5, LARGO_TEXTO)
     validar_fojas(fojas)
     paso_hacia: int | None = None
+    opcion: Opcion | None = None
     if exp.flujo_id is not None and exp.paso_actual is not None:
-        pasos = await pasos_del_flujo(session, exp.flujo_id)
-        a = avance(pasos, exp.paso_actual, exp.oficina_iniciadora)
-        condiciones = [c for p in a.a_cumplir for c in p.condiciones]
+        rec = await recorrido_del_flujo(session, exp.flujo_id)
+        a = avance(rec, exp.paso_actual, exp.oficina_iniciadora)
+        condiciones = condiciones_de(a) + [
+            c for o in a.opciones for p in o.extra for c in p.condiciones
+        ]
         h = await _hechos(session, alcance, exp, condiciones, hitos)
-        paso_hacia = exigir_pase_del_flujo(
+        opcion = exigir_opcion(
             a,
             destino,
             exp.oficina_iniciadora,
             h,
             await _nombres_oficinas(session),
             exp.oficina_actual,
-        ).orden
+            paso_destino,
+        )
+        paso_hacia = opcion.destino.orden if opcion.destino else None
     return await _pasar(
-        session, alcance, exp, TipoActuacion.PASE, destino, cuerpo, fojas, paso_hacia, firmada
+        session,
+        alcance,
+        exp,
+        TipoActuacion.PASE,
+        destino,
+        cuerpo,
+        fojas,
+        paso_hacia,
+        firmada,
+        respuestas=opcion.texto_respuestas() if opcion else "",
     )
 
 
@@ -1318,6 +1405,7 @@ async def _pasar(
     fojas: int,
     paso_hacia: int | None,
     firmada: bool = False,
+    respuestas: str = "",
 ) -> PaseModel:
     origen = exp.oficina_actual
     act = _nueva_actuacion(
@@ -1352,6 +1440,7 @@ async def _pasar(
             "paso": paso_hacia,
             "firmada": firmada,
             "huella": act.huella,
+            **({"respuestas": respuestas} if respuestas else {}),
         },
     )
     await session.commit()
@@ -1379,10 +1468,12 @@ async def devolver(
         raise ExpedienteInvalido(
             "Solo los expedientes con tipo de trámite se devuelven. Usá «Dar pase»."
         )
-    pasos = await pasos_del_flujo(session, exp.flujo_id)
-    anteriores = devoluciones(pasos, exp.paso_actual, exp.oficina_iniciadora)
+    rec = await recorrido_del_flujo(session, exp.flujo_id)
+    previos = devoluciones(
+        rec, exp.paso_actual, exp.oficina_iniciadora, await _visitadas(session, exp)
+    )
     paso = next(
-        (p for p in anteriores if oficina_del_paso(p, exp.oficina_iniciadora) == destino), None
+        (p for p in previos if oficina_del_paso(p, exp.oficina_iniciadora) == destino), None
     )
     if paso is None:
         raise ExpedienteInvalido("Elegí una oficina anterior del flujo para devolverlo.")
@@ -1848,11 +1939,11 @@ def _hoy() -> date:
 
 
 def plazo_del_expediente(
-    exp: ExpedienteModel, pasos: Sequence[PasoFlujo], hoy: date
+    exp: ExpedienteModel, pasos: Recorrido | Sequence[PasoFlujo], hoy: date
 ) -> EstadoPlazo | None:
     """El plazo de la oficina que lo tiene ahora: los días de su paso (o de sus pasos seguidos),
     contados desde que le llegó. Solo si está en la oficina (no en pase ni archivado)."""
-    if exp.estado != EstadoExpediente.EN_OFICINA or exp.paso_actual is None or not pasos:
+    if exp.estado != EstadoExpediente.EN_OFICINA or exp.paso_actual is None:
         return None
     a = avance(pasos, exp.paso_actual, exp.oficina_iniciadora)
     dias = plazo_de_la_parada(p.plazo_dias for p in a.a_cumplir)
@@ -1867,7 +1958,7 @@ async def plazos_de(
 ) -> dict[uuid.UUID, EstadoPlazo]:
     """Los plazos de varios expedientes (para las listas), leyendo cada flujo una sola vez."""
     flujos = {e.flujo_id for e in expedientes if e.flujo_id is not None}
-    pasos: dict[uuid.UUID, list[PasoFlujo]] = {f: await pasos_del_flujo(session, f) for f in flujos}
+    pasos: dict[uuid.UUID, Recorrido] = {f: await recorrido_del_flujo(session, f) for f in flujos}
     hoy = _hoy()
     resultado: dict[uuid.UUID, EstadoPlazo] = {}
     for e in expedientes:
@@ -1901,6 +1992,208 @@ async def fijar_plazo(
     )
     await session.commit()
     return paso
+
+
+# --- Editor de recorridos (Mesa de Entradas) ---------------------------------------------------
+
+
+def _estructura(r: Recorrido) -> tuple[Any, ...]:
+    """Lo que cambia el funcionamiento del recorrido (no las posiciones ni los plazos)."""
+    cajas = tuple(
+        sorted(
+            (n.orden, n.clase.value, n.oficina, " ".join(n.tarea.split()), n.condiciones)
+            for n in r.nodos
+        )
+    )
+    flechas = tuple(sorted((f.desde, f.hacia, f.etiqueta) for f in r.flechas))
+    return cajas, flechas
+
+
+def _normalizar(r: Recorrido) -> Recorrido:
+    """Textos sin espacios de más; solo las flechas que salen de una decisión llevan respuesta."""
+    nodos = tuple(replace(n, tarea=" ".join(n.tarea.split())) for n in r.nodos)
+    decisiones = {n.orden for n in nodos if n.clase == Clase.DECISION}
+    flechas = tuple(
+        Flecha(f.desde, f.hacia, " ".join(f.etiqueta.split()) if f.desde in decisiones else "")
+        for f in r.flechas
+    )
+    return Recorrido(nodos, flechas)
+
+
+async def _guardar_version(
+    session: AsyncSession, tipo: str, version: int, r: Recorrido, quien: str
+) -> FlujoModel:
+    f = FlujoModel(
+        id=uuid.uuid7(), tipo_codigo=tipo, version=version, creado_en=ahora_utc(), creado_por=quien
+    )
+    session.add(f)
+    await session.flush()
+    for n in r.nodos:
+        session.add(
+            FlujoPasoModel(
+                flujo_id=f.id,
+                orden=n.orden,
+                oficina_codigo=n.oficina if n.clase == Clase.PASO else None,
+                tarea=n.tarea,
+                requisitos=[c.a_json() for c in n.condiciones],
+                plazo_dias=n.plazo_dias,
+                clase=n.clase.value,
+                pos_x=n.x,
+                pos_y=n.y,
+            )
+        )
+    await session.flush()
+    for fl in r.flechas:
+        session.add(
+            FlujoFlechaModel(flujo_id=f.id, desde=fl.desde, hacia=fl.hacia, etiqueta=fl.etiqueta)
+        )
+    await session.flush()
+    return f
+
+
+async def crear_tipo(
+    session: AsyncSession, alcance: Alcance, codigo: str, nombre: str
+) -> TipoTramiteModel:
+    """Mesa de Entradas crea un tipo de trámite nuevo. Arranca con un recorrido mínimo para
+    dibujar: Inicio → la oficina que inicia agrega la nota → Fin."""
+    _exigir_gestiona(alcance)
+    cod, nom = validar_tipo(codigo, nombre)
+    if await session.get(TipoTramiteModel, cod) is not None:
+        raise Repetido(f"Ya existe un tipo de trámite con el código {cod}.")
+    repetido = await session.scalar(
+        select(TipoTramiteModel.codigo).where(func.lower(TipoTramiteModel.nombre) == nom.lower())
+    )
+    if repetido is not None:
+        raise Repetido("Ya existe un tipo de trámite con ese nombre.")
+    quien = _firma(alcance.actor)
+    t = TipoTramiteModel(
+        codigo=cod,
+        nombre=nom,
+        activo=True,
+        conservacion_anios=None,
+        actualizado_en=ahora_utc(),
+        actualizado_por=quien,
+    )
+    session.add(t)
+    await session.flush()
+    inicial = Recorrido(
+        (
+            PasoFlujo(1, None, "Inicio", clase=Clase.INICIO, x=0, y=0),
+            PasoFlujo(2, None, "Nota inicial", (Condicion(Requisito.ACTUACION),), x=240, y=0),
+            PasoFlujo(3, None, "Fin", clase=Clase.FIN, x=480, y=0),
+        ),
+        (Flecha(1, 2), Flecha(2, 3)),
+    )
+    await _guardar_version(session, cod, 1, inicial, quien)
+    _evento(session, alcance.actor, "expedientes.crear_tipo", "tipo_tramite", cod, {"nombre": nom})
+    await session.commit()
+    return t
+
+
+async def cambiar_tipo(
+    session: AsyncSession, alcance: Alcance, codigo: str, nombre: str, activo: bool
+) -> TipoTramiteModel:
+    """Cambia el nombre de un tipo o lo da de baja (los expedientes que ya lo tienen siguen)."""
+    _exigir_gestiona(alcance)
+    t = await session.get(TipoTramiteModel, codigo, with_for_update=True)
+    if t is None:
+        raise NoExiste("Ese tipo de trámite no existe.")
+    _, nom = validar_tipo(codigo, nombre)
+    repetido = await session.scalar(
+        select(TipoTramiteModel.codigo).where(
+            func.lower(TipoTramiteModel.nombre) == nom.lower(), TipoTramiteModel.codigo != codigo
+        )
+    )
+    if repetido is not None:
+        raise Repetido("Ya existe un tipo de trámite con ese nombre.")
+    antes = {"nombre": t.nombre, "activo": t.activo}
+    t.nombre, t.activo = nom, activo
+    t.actualizado_en, t.actualizado_por = ahora_utc(), _firma(alcance.actor)
+    _evento(
+        session,
+        alcance.actor,
+        "expedientes.cambiar_tipo",
+        "tipo_tramite",
+        codigo,
+        {"antes": antes, "despues": {"nombre": nom, "activo": activo}},
+    )
+    await session.commit()
+    return t
+
+
+@dataclass(frozen=True, slots=True)
+class Guardado:
+    flujo: FlujoModel
+    version_nueva: bool  # False: solo se movieron cajas o cambiaron plazos
+
+
+async def guardar_recorrido(
+    session: AsyncSession, alcance: Alcance, tipo: str, version_base: int, recorrido: Recorrido
+) -> Guardado:
+    """Guarda el recorrido dibujado. Si cambia cómo funciona (cajas, oficinas, requisitos,
+    flechas), se crea una versión nueva y los expedientes en trámite siguen con la suya. Si solo
+    se movieron cajas o cambiaron plazos, se actualiza la versión vigente."""
+    _exigir_gestiona(alcance)
+    t = await session.get(TipoTramiteModel, tipo, with_for_update=True)
+    if t is None:
+        raise NoExiste("Ese tipo de trámite no existe.")
+    actual = (
+        await session.execute(
+            select(FlujoModel)
+            .where(FlujoModel.tipo_codigo == tipo)
+            .order_by(FlujoModel.version.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if actual is not None and actual.version != version_base:
+        raise ExpedienteInvalido(
+            "Otra persona guardó este recorrido mientras lo editabas. Actualizá la pantalla."
+        )
+    r = _normalizar(recorrido)
+    for n in r.nodos:
+        validar_plazo(n.plazo_dias)
+    activas = frozenset(o.codigo for o in await listar_oficinas(session) if o.activa)
+    validar_recorrido(r, activas)
+    quien = _firma(alcance.actor)
+    previo = await recorrido_del_flujo(session, actual.id) if actual is not None else None
+    if actual is not None and previo is not None and _estructura(previo) == _estructura(r):
+        filas = {
+            f.orden: f
+            for f in (
+                await session.execute(
+                    select(FlujoPasoModel).where(FlujoPasoModel.flujo_id == actual.id)
+                )
+            ).scalars()
+        }
+        for n in r.nodos:
+            fila = filas[n.orden]
+            fila.pos_x, fila.pos_y, fila.plazo_dias = n.x, n.y, n.plazo_dias
+        _evento(
+            session,
+            alcance.actor,
+            "expedientes.acomodar_recorrido",
+            "flujo",
+            str(actual.id),
+            {"tipo": tipo, "version": actual.version},
+        )
+        await session.commit()
+        return Guardado(actual, False)
+    nueva = await _guardar_version(session, tipo, (actual.version if actual else 0) + 1, r, quien)
+    _evento(
+        session,
+        alcance.actor,
+        "expedientes.guardar_recorrido",
+        "flujo",
+        str(nueva.id),
+        {
+            "tipo": tipo,
+            "version": nueva.version,
+            "cajas": len(r.nodos),
+            "flechas": len(r.flechas),
+        },
+    )
+    await session.commit()
+    return Guardado(nueva, True)
 
 
 # --- Conservación de archivados -----------------------------------------------------------------

@@ -65,6 +65,9 @@ function limpiar() {
   }
   sql("DELETE FROM expedientes.expediente WHERE letra = 'ZZZ'");
   sql(
+    "DELETE FROM expedientes.flujo_flecha WHERE flujo_id IN (SELECT id FROM expedientes.flujo WHERE tipo_codigo = 'PRBFLU')",
+  );
+  sql(
     "DELETE FROM expedientes.flujo_paso WHERE flujo_id IN (SELECT id FROM expedientes.flujo WHERE tipo_codigo = 'PRBFLU')",
   );
   sql("DELETE FROM expedientes.flujo WHERE tipo_codigo = 'PRBFLU'");

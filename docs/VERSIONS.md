@@ -28,6 +28,7 @@ Se alinean con suite-tarjeta (rama `produccion`, 29/11/2026). El lock exacto est
 | openid-client | 6.9.0 | login OIDC con PKCE desde el servidor de Next |
 | jose | 6.2.17 | cifrado de la cookie de sesión |
 | lucide-react | 1.40.0 | íconos |
+| @xyflow/react (React Flow) | 13.1.0 | lienzo del editor de recorridos (arrastrar cajas, unir con flechas, zoom); licencia MIT, publicado el 10/12/2026; trae zustand y classcat; sin avisos de seguridad en `pnpm audit` al 13/12/2026 |
 | ESLint / Vitest | 9.39.5 / 3.2.4 | desarrollo |
 
 El lock exacto del frontend está en `pnpm-lock.yaml`.

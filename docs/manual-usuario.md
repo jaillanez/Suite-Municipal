@@ -269,15 +269,36 @@ oficina».
 
 ### Recorridos de trámites (expedientes con tipo)
 
-- La pestaña **Recorridos de trámites** muestra cada tipo con sus pasos: qué oficina, qué hace y qué
-  tiene que estar hecho para pasar a la siguiente. Viene cargado el de **Compra** (14 pasos, del
-  circuito del expediente 8192-D-2026): oficina que inicia (nota y pedido confirmado) →
-  Intendencia (aprobación) → Hacienda → Compras (cuadro comparativo) → Contaduría (preventiva) →
-  Hacienda (factibilidad) → Auditoría → Asesoría Letrada (dictamen) → Intendencia (decreto) →
-  Suministro (remito) → Compras (facturas) → Contaduría (compromiso y orden de pago) → Auditoría
-  (concomitante) → Tesorería (pago y recibo). Por ahora solo se consultan: el editor de fichas para
-  armarlos y cambiarlos llega en la próxima etapa.
-- En el expediente, **Recorrido del trámite** muestra los pasos hechos, el actual y los que siguen.
+- La pestaña **Recorridos de trámites** dibuja el recorrido de cada tipo como un diagrama de flujo:
+  **Inicio** (óvalo azul) → **pasos** (cajas celestes: qué oficina y qué hace) → **decisiones**
+  (rombos con una pregunta y salidas «Sí» / «No») → **Fin** (óvalo verde). Arriba se elige el tipo.
+  Viene cargado el de **Compra** (14 pasos, del circuito del expediente 8192-D-2026): oficina que
+  inicia (nota y pedido confirmado) → Intendencia (aprobación) → Hacienda → Compras (cuadro
+  comparativo) → Contaduría (preventiva) → Hacienda (factibilidad) → Auditoría → Asesoría Letrada
+  (dictamen) → Intendencia (decreto) → Suministro (remito) → Compras (facturas) → Contaduría
+  (compromiso y orden de pago) → Auditoría (concomitante) → Tesorería (pago y recibo).
+- Tocando una caja se ve qué pide para dar el pase y su plazo. Las oficinas solo consultan.
+- **Mesa de Entradas arma los recorridos:**
+  - **+ Nuevo tipo de trámite**: nombre (por ejemplo «Pago a proveedores») y código corto (por
+    ejemplo PAGO). Arranca con Inicio → nota de la oficina que inicia → Fin.
+  - **+ Paso**, **+ Decisión**, **+ Fin** agregan cajas; se acomodan arrastrándolas.
+  - Para unir dos cajas, se arrastra desde un punto del borde de una hasta la otra. Las flechas que
+    salen de una decisión se llaman «Sí» y «No» solas; la respuesta se puede cambiar tocando el rombo
+    o la flecha.
+  - Tocando un paso se elige la **oficina** (o «la oficina que inicia el expediente»), **qué hace**,
+    **qué tiene que estar hecho** para dar el pase (solo lo que el sistema comprueba solo) y el
+    **plazo**. Tocando una caja o flecha aparece el botón para borrarla.
+  - **Guardar recorrido**. Si algo está mal, el sistema dice qué corregir (por ejemplo «Del paso
+    «Dictamen» tiene que salir una sola flecha»). Si se cambió cómo funciona (cajas, oficinas,
+    requisitos o flechas) se guarda una **versión nueva**; si solo se movieron cajas o cambiaron
+    plazos, se actualiza la vigente.
+  - **Nombre o baja**: cambia el nombre del tipo o lo da de baja (deja de ofrecerse en la carátula;
+    los expedientes que ya lo tienen siguen).
+- **Decisiones**: la contesta la oficina que da el pase. En **Dar pase**, el campo **Respuesta de la
+  decisión y oficina** ofrece cada rama (por ejemplo «¿Necesita dictamen? No → Contaduría») y el
+  pase va por la elegida. La respuesta queda registrada en la auditoría.
+- En el expediente, **Recorrido del trámite** muestra los pasos hechos, el actual y los que siguen;
+  **Ver el recorrido dibujado** abre el diagrama con el paso actual resaltado en naranja.
   En **Próximo paso**, la lista **Para pasar a …** dice qué está hecho y qué falta.
 - **Dar pase a …** aparece recién cuando está todo lo del paso, y va solo a la oficina que sigue.
   Si falta algo, el sistema no deja pasar y dice qué falta (por ejemplo «Falta la aprobación de
@@ -292,9 +313,9 @@ oficina».
 
 ### Plazos por paso
 
-- En **Recorridos de trámites**, Mesa de Entradas toca **Poner plazo** (o **Cambiar plazo**) en un
-  paso y escribe los **días hábiles** que tiene esa oficina (de 1 a 365; vacío = sin plazo). Se
-  cuentan de lunes a viernes desde el día siguiente a que el expediente llegó a la oficina. Los
+- En **Recorridos de trámites**, Mesa de Entradas toca un paso del dibujo, escribe los **días
+  hábiles** en **Plazo en días hábiles** y toca **Guardar recorrido**. Son los días que tiene esa
+  oficina (de 1 a 365; vacío = sin plazo). Se cuentan de lunes a viernes desde el día siguiente a que el expediente llegó a la oficina. Los
   feriados todavía no se descuentan. Si dos pasos seguidos son de la misma oficina, los plazos se
   suman. El cambio rige también para los expedientes que ya están en ese paso.
 - En el expediente, debajo del título del recorrido: **Vence el …** (faltan N días hábiles), **El

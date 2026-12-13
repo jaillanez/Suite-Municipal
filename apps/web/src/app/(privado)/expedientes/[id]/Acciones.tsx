@@ -65,10 +65,24 @@ export function AccionesExpediente({
 }: Props) {
   const { expediente: e, acciones, pase_pendiente: pase, flujo } = detalle;
   const ocultos = { id: e.id };
-  // Con flujo, el pase va solo a la oficina que sigue y cuando está todo lo que pide el paso.
-  const destinos = flujo
-    ? oficinas.filter((o) => flujo.listo_para_pasar && o.codigo === flujo.siguiente)
-    : oficinas.filter((o) => o.activa && o.codigo !== e.oficina_actual);
+  // Con flujo, el pase va solo a la oficina que sigue y cuando está todo lo que pide el paso. Si
+  // hay una decisión, cada camino listo es una opción («Sí → Compras»); el valor lleva el paso.
+  const caminos = flujo?.caminos ?? [];
+  const destinos: OficinaApi[] =
+    flujo && caminos.length > 0
+      ? caminos
+          .filter((c) => c.listo && c.oficina && c.paso !== null)
+          .map((c) => {
+            const of = oficinas.find((o) => o.codigo === c.oficina);
+            return {
+              ...(of ?? { codigo: c.oficina!, nombre: c.oficina!, activa: true }),
+              codigo: `${c.oficina}|${c.paso}`,
+              nombre: `${c.respuestas} → ${of?.nombre ?? c.oficina}`,
+            } as OficinaApi;
+          })
+      : flujo
+        ? oficinas.filter((o) => flujo.listo_para_pasar && o.codigo === flujo.siguiente)
+        : oficinas.filter((o) => o.activa && o.codigo !== e.oficina_actual);
   const proximo = e.ultimo_folio + 1;
   const principal = parte === 'principal';
   const hay = principal
@@ -77,7 +91,7 @@ export function AccionesExpediente({
   if (!hay) return null;
   const nombreDe = (codigo: string) => oficinas.find((o) => o.codigo === codigo)?.nombre ?? codigo;
   const sugerida = flujo
-    ? destinos[0]
+    ? destinos.length === 1 && destinos[0]
       ? { oficina: destinos[0].codigo, texto: '' }
       : null
     : paseSugerido && destinos.some((o) => o.codigo === paseSugerido.oficina)
@@ -194,7 +208,19 @@ export function AccionesExpediente({
             textoConfirmar="Dar pase"
             variante={destacar === 'pase' ? 'principal' : 'secundario'}
           >
-            <DestinoYProvidencia destinos={destinos} sugerida={sugerida?.oficina ?? null} modelos={modelos} />
+            <DestinoYProvidencia
+              destinos={destinos}
+              sugerida={sugerida?.oficina ?? null}
+              modelos={modelos}
+              etiqueta={caminos.length > 0 ? 'Respuesta de la decisión y oficina' : 'Pasar a'}
+            />
+            {caminos.length > 0 && (
+              <p className="mt-1 text-xs text-suave">
+                El recorrido de {flujo?.tipo_nombre} tiene una decisión: elegí la respuesta y el pase va a la oficina
+                de esa rama.
+                {caminos.some((c) => !c.listo) && ' Las ramas que todavía no cumplen lo que piden no aparecen.'}
+              </p>
+            )}
             {sugerida && (
               <p className="mt-1 text-xs text-suave">
                 {flujo
@@ -347,13 +373,16 @@ function DestinoYProvidencia({
   destinos,
   sugerida,
   modelos,
+  etiqueta = 'Pasar a',
 }: {
   destinos: OficinaApi[];
   sugerida: string | null;
   modelos?: Props['modelos'];
+  etiqueta?: string;
 }) {
   const [destino, setDestino] = useState(sugerida ?? '');
-  const nombre = destinos.find((o) => o.codigo === destino)?.nombre ?? '';
+  // Con una decisión, la opción dice «respuesta → oficina»: para el texto, solo la oficina.
+  const nombre = destinos.find((o) => o.codigo === destino)?.nombre.split(' → ').at(-1) ?? '';
   const texto =
     modelos && destino
       ? rellenarModelo(modelos.pase, {
@@ -365,7 +394,7 @@ function DestinoYProvidencia({
   return (
     <>
       <label htmlFor="p-destino" className="mt-4 block text-sm font-medium">
-        Pasar a
+        {etiqueta}
       </label>
       <select
         id="p-destino"

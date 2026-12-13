@@ -307,7 +307,7 @@ export default async function Expediente({
         )}
       </section>
 
-      {flujo ? <BarraFlujo flujo={flujo} nombre={of} /> : circuito && <BarraCircuito etapas={circuito.etapas} />}
+      {flujo ? <BarraFlujo flujo={flujo} nombre={of} oficinas={acceso.oficinas} /> : circuito && <BarraCircuito etapas={circuito.etapas} />}
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-6">
@@ -399,7 +399,7 @@ export default async function Expediente({
                 tipos={acceso.tipos_tramite}
                 firma={acceso.firma}
                 destacar={
-                  paseSugerido || (flujo?.listo_para_pasar && flujo.siguiente)
+                  paseSugerido || (flujo?.listo_para_pasar && (flujo.siguiente || flujo.caminos?.length))
                     ? 'pase'
                     : proximo?.accion === 'Registrar la aprobación'
                       ? 'aprobacion'

@@ -1,12 +1,21 @@
 import { Check, CircleAlert, CircleCheck } from 'lucide-react';
 
-import type { FlujoExpedienteApi } from '@/lib/expedientes';
+import type { FlujoExpedienteApi, OficinaApi } from '@/lib/expedientes';
 
 import { PlazoEtiqueta } from '../Lista';
+import { VerDibujo } from './VerDibujo';
 
 /** Recorrido de oficinas según el flujo del tipo de trámite: hechos con tilde, el actual
  * resaltado. Debajo, lo que pide el paso actual para dar el pase. */
-export function BarraFlujo({ flujo, nombre }: { flujo: FlujoExpedienteApi; nombre: (codigo: string) => string }) {
+export function BarraFlujo({
+  flujo,
+  nombre,
+  oficinas = [],
+}: {
+  flujo: FlujoExpedienteApi;
+  nombre: (codigo: string) => string;
+  oficinas?: OficinaApi[];
+}) {
   const hechos = flujo.pasos.filter((p) => p.estado === 'hecho').length;
   return (
     <section aria-labelledby="t-flujo" className="rounded-lg border border-borde bg-white p-4">
@@ -62,6 +71,7 @@ export function BarraFlujo({ flujo, nombre }: { flujo: FlujoExpedienteApi; nombr
           </li>
         ))}
       </ol>
+      <VerDibujo flujo={flujo} oficinas={oficinas} />
     </section>
   );
 }
@@ -78,7 +88,11 @@ export function RequisitosDelPase({
   return (
     <div className="mt-3">
       <p className="text-sm font-medium">
-        {flujo.siguiente ? `Para pasar a ${nombre(flujo.siguiente)}:` : 'Para terminar el trámite:'}
+        {flujo.caminos && flujo.caminos.length > 0
+          ? 'Para dar el pase (depende de la respuesta de la decisión):'
+          : flujo.siguiente
+            ? `Para pasar a ${nombre(flujo.siguiente)}:`
+            : 'Para terminar el trámite:'}
       </p>
       <ul className="mt-1 space-y-1 text-sm" aria-label="Requisitos del pase">
         {flujo.requisitos.map((r) => (

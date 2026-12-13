@@ -121,3 +121,131 @@ def test_hitos_segun_el_estado_de_la_compra() -> None:
         EstadoCompra("adjudicado", "EDU", None, "comprometido", tesoreria="pagada")
     )
     assert pagado == frozenset(HITOS)
+
+
+# --- Recorridos dibujados (13/12/2026): inicio, decisiones y fin ---------------------------------
+
+from municipal.modules.expedientes.domain.flujos import (  # noqa: E402
+    Clase,
+    Flecha,
+    Recorrido,
+    elegir_opcion,
+    exigir_opcion,
+    validar_recorrido,
+)
+
+# Inicio → Educación (nota) → Hacienda → ¿Supera el monto? Sí → Compras (licitación) /
+# No → Compras (directa) … ambos a Contaduría → Fin. Y un «No hace falta» que termina.
+DIBUJO = Recorrido(
+    (
+        PasoFlujo(1, None, "Inicio", clase=Clase.INICIO),
+        PasoFlujo(2, None, "Nota de pedido", (ACT,)),
+        PasoFlujo(3, "SHAC", "Analiza", (ACT,)),
+        PasoFlujo(4, None, "¿Supera el monto de compra directa?", clase=Clase.DECISION),
+        PasoFlujo(5, "COMP", "Licitación", (Condicion(Requisito.COMPRA_ADJUDICADA),)),
+        PasoFlujo(6, "LEG", "Dictamen"),
+        PasoFlujo(7, "CONT", "Preventiva"),
+        PasoFlujo(8, None, "Fin", clase=Clase.FIN),
+        PasoFlujo(
+            9,
+            "SHAC",
+            "Autoriza compra directa",
+            (OK_SHAC := Condicion(Requisito.APROBACION, "SHAC"),),
+        ),
+    ),
+    (
+        Flecha(1, 2),
+        Flecha(2, 3),
+        Flecha(3, 4),
+        Flecha(4, 5, "Sí"),
+        Flecha(4, 9, "No"),
+        Flecha(5, 6),
+        Flecha(6, 7),
+        Flecha(9, 7),
+        Flecha(7, 8),
+    ),
+)
+NOMBRES2 = {**NOMBRES, "LEG": "Asesoría Letrada", "CONT": "Contaduría"}
+ACTIVAS = frozenset({"EDU", "INT", "SHAC", "COMP", "LEG", "CONT"})
+
+
+def test_recorrido_dibujado_es_valido() -> None:
+    validar_recorrido(DIBUJO, ACTIVAS)
+
+
+def test_sin_decision_sigue_la_flecha() -> None:
+    a = avance(DIBUJO, 2, "EDU")
+    assert a.destino is not None and a.destino.orden == 3
+    assert not a.hay_decision
+
+
+def test_la_decision_da_dos_caminos_y_la_rama_de_la_misma_oficina_suma_requisitos() -> None:
+    a = avance(DIBUJO, 3, "EDU")
+    assert a.hay_decision
+    destinos = {(o.respuestas[0][1], o.destino.orden if o.destino else None) for o in a.opciones}
+    assert destinos == {("Sí", 5), ("No", 7)}
+    no = next(o for o in a.opciones if o.respuestas[0][1] == "No")
+    assert [p.orden for p in no.extra] == [9]  # Hacienda autoriza antes de pasar a Contaduría
+    # Por «No», falta la aprobación de Hacienda; por «Sí», alcanza con la actuación.
+    h = Hechos(actuaciones_aqui=1)
+    with pytest.raises(ExpedienteInvalido, match="aprobación de Hacienda"):
+        exigir_opcion(a, "CONT", "EDU", h, NOMBRES2, "SHAC")
+    assert exigir_opcion(a, "COMP", "EDU", h, NOMBRES2, "SHAC").destino.orden == 5  # type: ignore[union-attr]
+
+
+def test_pase_a_una_oficina_que_no_es_de_ninguna_rama() -> None:
+    a = avance(DIBUJO, 3, "EDU")
+    with pytest.raises(ExpedienteInvalido, match="Compras o Contaduría"):
+        elegir_opcion(a, "LEG", "EDU", NOMBRES2)
+
+
+def test_el_ultimo_paso_termina() -> None:
+    a = avance(DIBUJO, 7, "EDU")
+    assert a.termina
+    with pytest.raises(ExpedienteInvalido, match="último paso"):
+        elegir_opcion(a, "SHAC", "EDU", NOMBRES2)
+
+
+def test_devolver_sigue_las_flechas_hacia_atras() -> None:
+    assert [p.orden for p in devoluciones(DIBUJO, 7, "EDU")] == [6, 9, 5, 2]
+    # Desde Contaduría: Asesoría y Compras (rama Sí), Hacienda (rama No) y Educación.
+
+
+def test_paso_inicial_en_orden_de_lectura() -> None:
+    assert paso_inicial(DIBUJO, "EDU", "EDU") == 2
+    assert paso_inicial(DIBUJO, "SHAC", "EDU") == 3
+
+
+@pytest.mark.parametrize(
+    ("cambio", "mensaje"),
+    [
+        (lambda n, f: (n, f[:-1]), "Del paso «Preventiva» tiene que salir una sola flecha"),
+        (lambda n, f: (n, (*f, Flecha(2, 7))), "una sola flecha"),
+        (
+            lambda n, f: (n, tuple(Flecha(x.desde, x.hacia, "") for x in f)),
+            "lleva su respuesta",
+        ),
+        (lambda n, f: (n, (*f[:3], Flecha(4, 5, "Sí"), Flecha(4, 9, "sí"), *f[5:])), "iguales"),
+        (lambda n, f: (n[1:], f[1:]), "un solo «Inicio»"),
+        (
+            lambda n, f: ((*n, PasoFlujo(10, "INT", "Suelta")), (*f, Flecha(10, 8))),
+            "No se llega al paso «Suelta»",
+        ),
+    ],
+)
+def test_recorridos_invalidos(cambio, mensaje) -> None:  # type: ignore[no-untyped-def]
+    nodos, flechas = cambio(DIBUJO.nodos, DIBUJO.flechas)
+    with pytest.raises(ExpedienteInvalido, match=mensaje):
+        validar_recorrido(Recorrido(tuple(nodos), tuple(flechas)), ACTIVAS)
+
+
+def test_aprobacion_de_una_oficina_que_no_paso() -> None:
+    nodos = list(DIBUJO.nodos)
+    nodos[1] = PasoFlujo(2, None, "Nota de pedido", (Condicion(Requisito.APROBACION, "LEG"),))
+    with pytest.raises(ExpedienteInvalido, match="aprobación de LEG"):
+        validar_recorrido(Recorrido(tuple(nodos), DIBUJO.flechas), ACTIVAS)
+
+
+def test_recorrido_en_fila_sin_flechas_sigue_por_numero() -> None:
+    r = Recorrido(COMPRA)
+    assert [(f.desde, f.hacia) for f in r.flechas] == [(1, 2), (2, 3), (3, 4)]

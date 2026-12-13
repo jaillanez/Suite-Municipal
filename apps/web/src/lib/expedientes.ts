@@ -99,6 +99,70 @@ export interface FlujoExpedienteApi {
   falta_aprobacion_aqui: boolean;
   /** Plazo del paso actual. null: el paso no tiene plazo o el expediente no está en la oficina. */
   plazo: PlazoApi | null;
+  /** Si el próximo pase depende de una decisión: cada camino posible (la oficina elige). */
+  caminos?: CaminoApi[];
+  /** El recorrido dibujado, para mostrarlo con el paso actual resaltado. */
+  dibujo?: DibujoApi | null;
+}
+
+/** Un camino posible desde la oficina actual, según la respuesta de la decisión. */
+export interface CaminoApi {
+  /** Paso al que va. null: termina el recorrido. */
+  paso: number | null;
+  oficina: string | null;
+  tarea: string | null;
+  /** «¿Supera el monto? Sí» */
+  respuestas: string;
+  /** Lo que pide este camino está hecho. */
+  listo: boolean;
+}
+
+export type ClaseCaja = 'inicio' | 'paso' | 'decision' | 'fin';
+
+export interface CondicionApi {
+  requisito: string;
+  /** Solo en la aprobación: de qué oficina. */
+  oficina?: string | null;
+}
+
+/** Una caja del recorrido dibujado. */
+export interface NodoApi {
+  orden: number;
+  clase: ClaseCaja;
+  /** En un paso: null = la oficina que inicia. */
+  oficina: string | null;
+  /** En una decisión, la pregunta. */
+  tarea: string;
+  requisitos: string[];
+  condiciones: CondicionApi[];
+  plazo_dias: number | null;
+  x: number | null;
+  y: number | null;
+}
+
+export interface FlechaApi {
+  desde: number;
+  hacia: number;
+  /** La respuesta, en las flechas que salen de una decisión. */
+  etiqueta: string;
+}
+
+export interface DibujoApi {
+  nodos: NodoApi[];
+  flechas: FlechaApi[];
+}
+
+/** Lo que se puede pedir en un paso (solo lo que el sistema comprueba solo). */
+export interface OpcionRequisitoApi {
+  clave: string;
+  texto: string;
+  lleva_oficina: boolean;
+}
+
+export interface RecorridosApi {
+  /** Mesa de Entradas: crea tipos y edita los recorridos. */
+  puede_editar: boolean;
+  flujos: FlujoConfigApi[];
 }
 
 /** Tipo de trámite con su flujo vigente (para consultar en Expedientes → Flujos). */
@@ -114,6 +178,7 @@ export interface FlujoConfigApi {
     /** Días hábiles para hacer el paso. null: sin plazo. */
     plazo_dias: number | null;
   }[];
+  dibujo: DibujoApi;
 }
 
 export interface NumeracionApi {
