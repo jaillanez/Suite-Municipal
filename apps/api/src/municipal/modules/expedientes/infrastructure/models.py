@@ -109,6 +109,8 @@ class ActuacionModel(Base):
     creada_en: Mapped[datetime] = mapped_column(TS)
     huella: Mapped[str | None] = mapped_column(String(64), nullable=True)
     firmada: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Texto con formato (HTML armado por el sistema); None = sin formato.
+    formato: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class AdjuntoModel(Base):

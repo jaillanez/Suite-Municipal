@@ -9,7 +9,7 @@ import base64
 import binascii
 import uuid
 from datetime import date, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
@@ -19,6 +19,7 @@ from municipal.config import get_settings
 from municipal.modules.asistente.application.circuito import hitos as hitos_de_compra
 from municipal.modules.expedientes.application import servicio
 from municipal.modules.expedientes.application.servicio import Alcance, NoExiste, Repetido
+from municipal.modules.expedientes.domain.documento import leer_html
 from municipal.modules.expedientes.domain.flujos import (
     ETIQUETA_REQUISITO,
     Clase,
@@ -397,6 +398,23 @@ class AdjuntoOut(BaseModel):
     tamano: int
 
 
+class TramoOut(BaseModel):
+    texto: str
+    negrita: bool
+    cursiva: bool
+    subrayado: bool
+
+
+class BloqueOut(BaseModel):
+    """Un párrafo o ítem de lista de un texto con formato."""
+
+    alineacion: str  # izquierda, centro, derecha, justificado
+    sangria: bool
+    lista: str | None  # None, «viñetas» o «numerada»
+    numero: int
+    tramos: list[TramoOut]
+
+
 class ActuacionOut(BaseModel):
     id: uuid.UUID
     orden: int
@@ -412,6 +430,28 @@ class ActuacionOut(BaseModel):
     adjuntos: list[AdjuntoOut]
     firmada: bool  # firmada electrónicamente con la clave de firma de su autor
     huella: str | None  # SHA-256 encadenado (integridad)
+    # Texto con formato, para mostrarlo; None si es texto plano (se muestra `texto`).
+    bloques: list[BloqueOut] | None = None
+    # El mismo formato en HTML (armado por el sistema), para abrirlo en el editor como modelo.
+    formato: str | None = None
+
+
+def _bloques(formato: str | None) -> list[BloqueOut] | None:
+    if not formato:
+        return None
+    return [
+        BloqueOut(
+            alineacion=b.alineacion,
+            sangria=b.sangria,
+            lista=b.lista,
+            numero=b.numero,
+            tramos=[
+                TramoOut(texto=t.texto, negrita=t.negrita, cursiva=t.cursiva, subrayado=t.subrayado)
+                for t in b.tramos
+            ],
+        )
+        for b in leer_html(formato)
+    ]
 
 
 def _actuacion(a: ActuacionModel, adjuntos: list[AdjuntoModel]) -> ActuacionOut:
@@ -433,6 +473,8 @@ def _actuacion(a: ActuacionModel, adjuntos: list[AdjuntoModel]) -> ActuacionOut:
         ],
         firmada=a.firmada,
         huella=a.huella,
+        bloques=_bloques(a.formato),
+        formato=a.formato,
     )
 
 
@@ -686,7 +728,9 @@ class ArchivoIn(BaseModel):
 
 
 class ActuacionIn(BaseModel):
-    texto: str = Field(max_length=8000)
+    texto: str = Field(max_length=40_000)
+    # HTML del editor (negrita, alineación, sangría, listas). Si viene, el texto sale de acá.
+    formato: str | None = Field(default=None, max_length=200_000)
     fojas: int = 1
     archivos: list[ArchivoIn] = Field(default_factory=list, max_length=MAX_ADJUNTOS)
     aprobacion: bool = False  # el OK de la oficina (un flujo puede exigirlo para el pase)
@@ -716,6 +760,7 @@ async def agregar_actuacion(
             tamano_maximo=get_settings().expedientes_archivo_max_mb * 1024 * 1024,
             aprobacion=cuerpo.aprobacion,
             clave_firma=cuerpo.clave_firma,
+            formato=cuerpo.formato,
         )
         return await _respuesta_detalle(session, alcance, id_expediente)
     except ERRORES as exc:
@@ -888,6 +933,37 @@ async def descargar_pdf(
         media_type="application/pdf",
         headers={
             "Content-Disposition": f'attachment; filename="expediente-{caratula}.pdf"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.get("/{id_expediente}/actuaciones/{id_actuacion}/nota.{formato}")
+async def descargar_nota(
+    id_expediente: uuid.UUID,
+    id_actuacion: uuid.UUID,
+    formato: Literal["pdf", "docx"],
+    alcance: AlcanceDep,
+    session: SessionDep,
+) -> Response:
+    """Una actuación sola en PDF (para imprimir o mandar) o en Word (copia para editar aparte)."""
+    try:
+        archivo = await servicio.nota_descargable(
+            session,
+            alcance,
+            id_expediente,
+            id_actuacion,
+            formato,
+            get_settings().municipio_timezone,
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return Response(
+        content=archivo.contenido,
+        media_type=archivo.tipo_mime,
+        headers={
+            "Content-Disposition": f'attachment; filename="{archivo.nombre}"',
             "X-Content-Type-Options": "nosniff",
             "Cache-Control": "no-store",
         },

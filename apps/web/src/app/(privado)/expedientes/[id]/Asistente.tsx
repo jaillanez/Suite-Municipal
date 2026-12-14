@@ -5,6 +5,7 @@ import { useRef, useState, useTransition } from 'react';
 
 import { CLASE_CAMPO } from '@/components/Modal';
 import type { SugerenciaApi } from '@/lib/asistente';
+import { editorDe } from '@/lib/editores';
 
 import { pedirSugerencia, registrarResultado } from './asistente-acciones';
 
@@ -54,6 +55,8 @@ export function RedactarConIA({
   const [error, setError] = useState<string | null>(null);
   const [cargando, iniciar] = useTransition();
   const caja = useRef<HTMLDivElement>(null);
+  // Para volver al contenido de un editor con formato tal como estaba antes del borrador.
+  const volver = useRef<(() => void) | null>(null);
   const idIndicacion = `ia-${campo}`;
 
   const textarea = () => caja.current?.closest('form')?.querySelector<HTMLTextAreaElement>(`#${campo}`) ?? null;
@@ -76,8 +79,14 @@ export function RedactarConIA({
       }
       // Un borrador anterior que se reemplaza cuenta como descartado.
       if (sugerencia) void registrarResultado(sugerencia.id, null);
+      const editor = editorDe(campo);
       const t = textarea();
-      if (t) {
+      if (editor) {
+        // Editor con formato: se guarda lo que había (con su formato) para poder deshacer.
+        if (!volver.current) volver.current = editor.guardar();
+        setAnterior('');
+        editor.escribir(r.sugerencia.texto);
+      } else if (t) {
         setAnterior(t.value);
         t.value = r.sugerencia.texto;
         t.dispatchEvent(new Event('input', { bubbles: true }));
@@ -89,7 +98,10 @@ export function RedactarConIA({
 
   function deshacer() {
     const t = textarea();
-    if (t && anterior !== null) {
+    if (volver.current) {
+      volver.current();
+      volver.current = null;
+    } else if (t && anterior !== null) {
       t.value = anterior;
       t.dispatchEvent(new Event('input', { bubbles: true }));
     }

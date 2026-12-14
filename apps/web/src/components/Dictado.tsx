@@ -4,6 +4,7 @@ import { Mic, Square } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { unirDictado } from '@/lib/dictado';
+import { editorDe } from '@/lib/editores';
 
 /* Reconocimiento de voz del navegador (Web Speech API). Lo traen Chrome (computadora y Android),
  * Edge y Safari (iPhone y Mac); Firefox no. No es un servicio contratado por el municipio: cada
@@ -93,6 +94,14 @@ export function Dictado({ campo, etiqueta }: { campo: string; etiqueta: string }
 
   /** Muestra en el campo lo dictado de la frase en curso (provisorio o final). */
   function mostrar(texto: string, final: boolean) {
+    // Si el campo es un editor con formato, se escribe por él (conserva el formato de lo anterior).
+    const editor = editorDe(campo);
+    if (editor) {
+      if (base.current === null) base.current = editor.leer();
+      editor.escribir(unirDictado(base.current, texto, 20000));
+      if (final) base.current = null;
+      return;
+    }
     const el = campoTexto();
     if (!el) return;
     if (base.current === null) base.current = el.value;

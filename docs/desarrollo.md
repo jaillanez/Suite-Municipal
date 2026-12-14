@@ -189,6 +189,10 @@ volver a importarlo.
 Firma electrónica e integridad: `node apps/web/e2e/firma.cjs` (mismos usuarios; crea y borra
 oficinas PRBA/PRBB, el expediente 99902-ZZZ y las claves de firma de prueba, y deja la firma opcional).
 
+Notas con formato y descargas: `E2E_DB_URL=... node apps/web/e2e/notas.cjs` (mesa.prueba y
+compras.prueba; necesita la API con el servicio de IA FALSO local; crea y borra la oficina PRBA y el
+expediente 99904-ZZZ y deja el asistente como estaba).
+
 Recorridos por tipo de trámite (necesita `E2E_DB_URL` o la base en Docker):
 
 ```bash

@@ -7,6 +7,7 @@ Solo arma el archivo con los datos que recibe; quién puede pedirlo lo controla 
 
 from __future__ import annotations
 
+import html
 import io
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -16,6 +17,8 @@ from fpdf import FPDF
 from fpdf.enums import XPos, YPos
 from PIL import Image
 from pypdf import PdfReader, PdfWriter
+
+from municipal.modules.expedientes.domain.documento import Bloque, Tramo, leer_html
 
 # Las fuentes base del PDF solo tienen los caracteres de Europa occidental (latin-1): alcanzan
 # para el castellano. Los pocos signos fuera de ese juego se cambian por uno equivalente.
@@ -37,6 +40,54 @@ def _texto(valor: str) -> str:
     for k, v in _REEMPLAZOS.items():
         valor = valor.replace(k, v)
     return valor.encode("latin-1", "replace").decode("latin-1")
+
+
+# Texto con formato: HTML mínimo que entiende `FPDF.write_html` (sangría con espacios fijos,
+# porque write_html no la tiene).
+_SANGRIA_PDF = "\u00a0" * 10
+_ALINEACION_HTML = {"centro": "center", "derecha": "right", "justificado": "justify"}
+
+
+def _tramo_pdf(t: Tramo) -> str:
+    texto = html.escape(_texto(t.texto), quote=False).replace("\n", "<br>")
+    if t.subrayado:
+        texto = f"<u>{texto}</u>"
+    if t.cursiva:
+        texto = f"<i>{texto}</i>"
+    if t.negrita:
+        texto = f"<b>{texto}</b>"
+    return texto
+
+
+def html_para_pdf(bloques: tuple[Bloque, ...]) -> str:
+    partes: list[str] = []
+    abierta: str | None = None
+    for b in bloques:
+        if abierta and b.lista != abierta:
+            partes.append("</ol>" if abierta == "numerada" else "</ul>")
+            abierta = None
+        cuerpo = "".join(_tramo_pdf(t) for t in b.tramos)
+        if b.lista:
+            if abierta != b.lista:
+                partes.append("<ol>" if b.lista == "numerada" else "<ul>")
+                abierta = b.lista
+            partes.append(f"<li>{cuerpo}</li>")
+        else:
+            alinear = _ALINEACION_HTML.get(b.alineacion)
+            attr = f' align="{alinear}"' if alinear else ""
+            partes.append(f"<p{attr}>{_SANGRIA_PDF if b.sangria else ''}{cuerpo}</p>")
+    if abierta:
+        partes.append("</ol>" if abierta == "numerada" else "</ul>")
+    return "".join(partes)
+
+
+def escribir_con_formato(pdf: FPDF, bloques: tuple[Bloque, ...]) -> None:
+    pdf.write_html(
+        html_para_pdf(bloques),
+        font_family="helvetica",
+        li_prefix_color=(0, 0, 0),
+        warn_on_tags_not_matching=False,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,6 +112,7 @@ class ActuacionPdf:
     firmada: bool
     huella: str | None
     adjuntos: tuple[AdjuntoPdf, ...]
+    formato: str | None = None  # HTML del texto con formato (None: texto plano)
 
 
 @dataclass(frozen=True, slots=True)
@@ -281,7 +333,11 @@ def _actuaciones(pdf: _Documento) -> None:
         firma = "Firmada electrónicamente por" if a.firmada else "Cargada por"
         pdf.nota(f"{_hora(a.creada_en, d.zona)} - {firma} {a.autor} - Fojas: {_folios(a)}")
         pdf.ln(1)
-        pdf.parrafo(a.texto or "(sin texto)")
+        if a.formato:
+            pdf.set_font("Helvetica", "", 10)
+            escribir_con_formato(pdf, leer_html(a.formato))
+        else:
+            pdf.parrafo(a.texto or "(sin texto)")
         if a.adjuntos:
             pdf.ln(1)
             pdf.set_font("Helvetica", "B", 9)

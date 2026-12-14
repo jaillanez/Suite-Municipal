@@ -27,6 +27,7 @@ from municipal.config import get_settings
 from municipal.modules.auditoria.application.registrar import registrar_evento
 from municipal.modules.auditoria.domain.evento import EventoAuditoria
 from municipal.modules.expedientes.domain.conservacion import conservar_hasta, validar_anios
+from municipal.modules.expedientes.domain.documento import bloques_de, para_guardar
 from municipal.modules.expedientes.domain.flujos import (
     HITOS,
     Clase,
@@ -61,6 +62,7 @@ from municipal.modules.expedientes.domain.integridad import (
     tras_fallo,
     validar_clave_nueva,
 )
+from municipal.modules.expedientes.domain.nota import NotaDoc, nota_docx, nota_pdf
 from municipal.modules.expedientes.domain.pdf_expediente import (
     ActuacionPdf,
     AdjuntoPdf,
@@ -78,6 +80,7 @@ from municipal.modules.expedientes.domain.reglas import (
     ETIQUETA_ACTUACION,
     ETIQUETA_ESTADO,
     LARGO_MOTIVO,
+    LARGO_NOTA,
     LARGO_TEXTO,
     MAX_ADJUNTOS,
     MAX_TOTAL_ADJUNTOS,
@@ -1166,6 +1169,7 @@ def _datos_huella(a: ActuacionModel, adjuntos: tuple[str, ...]) -> DatosActuacio
         a.creada_en,
         adjuntos,
         bool(a.firmada),
+        a.formato,
     )
 
 
@@ -1179,6 +1183,7 @@ def _nueva_actuacion(
     fojas: int,
     adjuntos: tuple[str, ...] = (),
     firmada: bool = False,
+    formato: str | None = None,
 ) -> ActuacionModel:
     """Agrega la actuación foliada y la sella con su huella, encadenada con la anterior.
     `adjuntos` son las huellas SHA-256 de sus archivos, en el orden en que se guardan."""
@@ -1198,6 +1203,7 @@ def _nueva_actuacion(
         autor_nombre=_firma(actor),
         creada_en=momento,
         firmada=firmada,
+        formato=formato,
     )
     fila.huella = huella_actuacion(exp.ultima_huella, _datos_huella(fila, adjuntos))
     exp.ultima_huella = fila.huella
@@ -1284,14 +1290,19 @@ async def agregar_actuacion(
     tamano_maximo: int,
     aprobacion: bool = False,
     clave_firma: str | None = None,
+    formato: str | None = None,
 ) -> ActuacionModel:
     """Con `aprobacion`, la actuación queda como el OK de la oficina (por ejemplo, Intendencia);
-    un flujo puede exigirla para dar el pase. Con `clave_firma`, queda firmada."""
+    un flujo puede exigirla para dar el pase. Con `clave_firma`, queda firmada. Con `formato` (el
+    HTML del editor), el texto plano sale de ahí y se guarda también el formato."""
     _exigir_participa(alcance)
     firmada = await _firmar(session, alcance.actor, clave_firma)
     exp = await _expediente(session, id_expediente, para_actualizar=True)
     exigir_en_oficina(_situacion(exp, await _pase_pendiente(session, exp.id)), alcance.oficinas)
-    cuerpo = texto_largo(contenido, "el texto de la actuación", 3, LARGO_TEXTO)
+    con_formato: str | None = None
+    if formato is not None and formato.strip():
+        contenido, con_formato = para_guardar(formato)
+    cuerpo = texto_largo(contenido, "el texto de la actuación", 3, LARGO_NOTA)
     validar_fojas(fojas)
     if len(archivos) > MAX_ADJUNTOS:
         raise ExpedienteInvalido(f"Se pueden adjuntar hasta {MAX_ADJUNTOS} archivos por actuación.")
@@ -1302,7 +1313,16 @@ async def agregar_actuacion(
     tipo = TipoActuacion.APROBACION if aprobacion else TipoActuacion.NOTA
     huellas = tuple(huella_archivo(a.contenido) for a in validados)
     act = _nueva_actuacion(
-        session, exp, alcance.actor, tipo, exp.oficina_actual, cuerpo, fojas, huellas, firmada
+        session,
+        exp,
+        alcance.actor,
+        tipo,
+        exp.oficina_actual,
+        cuerpo,
+        fojas,
+        huellas,
+        firmada,
+        con_formato,
     )
     await session.flush()
     for a, h in zip(validados, huellas, strict=True):
@@ -1332,6 +1352,7 @@ async def agregar_actuacion(
             "adjuntos": [a.nombre_archivo for a in validados],
             "aprobacion": aprobacion,
             "firmada": firmada,
+            "con_formato": con_formato is not None,
             "huella": act.huella,
         },
     )
@@ -1845,6 +1866,72 @@ async def verificar_integridad(
     return problemas
 
 
+# --- Una nota sola en PDF o Word ---------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class ArchivoNota:
+    nombre: str
+    tipo_mime: str
+    contenido: bytes
+
+
+TIPO_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
+async def nota_descargable(
+    session: AsyncSession,
+    alcance: Alcance,
+    id_expediente: uuid.UUID,
+    id_actuacion: uuid.UUID,
+    formato: str,
+    zona: str,
+) -> ArchivoNota:
+    """Una actuación sola, con membrete, lugar y fecha, su formato y el bloque de firma, en PDF
+    («pdf») o Word («docx»). Lo puede bajar quien puede ver el expediente; queda en auditoría."""
+    if formato not in ("pdf", "docx"):
+        raise ExpedienteInvalido("Formato no válido.")
+    det = await detalle(session, alcance, id_expediente)  # controla que lo pueda ver
+    act = next((a for a in det.actuaciones if a.id == id_actuacion), None)
+    if act is None:
+        raise NoExiste("La actuación no existe.")
+    exp = det.expediente
+    nombres = await _nombres_oficinas(session)
+    caratula = identificacion(exp.numero, exp.letra, exp.anio)
+    nota = NotaDoc(
+        organismo="Municipalidad de Rivadavia",
+        provincia="San Juan",
+        lugar="Rivadavia",
+        caratula=caratula,
+        asunto=exp.asunto,
+        orden=act.orden,
+        tipo=ETIQUETA_ACTUACION.get(TipoActuacion(act.tipo), act.tipo),
+        oficina=nombres.get(act.oficina_codigo, act.oficina_codigo),
+        autor=act.autor_nombre,
+        creada_en=act.creada_en,
+        zona=zona,
+        folio_desde=act.folio_desde,
+        folio_hasta=act.folio_hasta,
+        firmada=bool(act.firmada),
+        huella=act.huella,
+        bloques=bloques_de(act.texto, act.formato),
+    )
+    if formato == "pdf":
+        archivo = ArchivoNota(nota.nombre_archivo("pdf"), "application/pdf", nota_pdf(nota))
+    else:
+        archivo = ArchivoNota(nota.nombre_archivo("docx"), TIPO_DOCX, nota_docx(nota))
+    _evento(
+        session,
+        alcance.actor,
+        "expediente.nota_descargada",
+        "expediente",
+        str(exp.id),
+        {"caratula": caratula, "orden": act.orden, "formato": formato},
+    )
+    await session.commit()
+    return archivo
+
+
 # --- Expediente completo en PDF -----------------------------------------------------------------
 
 
@@ -1878,6 +1965,7 @@ async def expediente_pdf(
             folio_hasta=a.folio_hasta,
             firmada=a.firmada,
             huella=a.huella,
+            formato=a.formato,
             adjuntos=tuple(
                 AdjuntoPdf(x.nombre_archivo, x.tipo, x.sha256, x.contenido)
                 for x in det.adjuntos.get(a.id, [])

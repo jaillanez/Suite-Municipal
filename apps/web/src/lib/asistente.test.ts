@@ -61,3 +61,14 @@ describe("modelos de texto", () => {
     expect(motivoDelPase(null)).toBe("");
   });
 });
+
+describe('editores', () => {
+  it('calcula el cambio al final', async () => {
+    const { cambioAlFinal, parrafosDe } = await import('./editores');
+    expect(cambioAlFinal('Hola', 'Hola mundo')).toEqual({ borrar: 0, agregar: ' mundo' });
+    expect(cambioAlFinal('Hola mun', 'Hola mundo.')).toEqual({ borrar: 0, agregar: 'do.' });
+    expect(cambioAlFinal('Hola provisorio', 'Hola final')).toEqual({ borrar: 10, agregar: 'final' });
+    expect(parrafosDe('Uno\nlínea\n\nDos')).toEqual([['Uno', 'línea'], ['Dos']]);
+    expect(parrafosDe('  ')).toEqual([]);
+  });
+});

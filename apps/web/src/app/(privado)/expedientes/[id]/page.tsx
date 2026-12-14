@@ -6,6 +6,7 @@ import {
   Download,
   FileText,
   Paperclip,
+  Printer,
   Send,
   Undo2,
 } from 'lucide-react';
@@ -44,6 +45,8 @@ import {
   verificarIntegridad,
   vincularExpediente,
 } from '../acciones';
+import { TextoConFormato } from '@/components/TextoConFormato';
+
 import { CampoFirma } from './CampoFirma';
 import { AccionesExpediente } from './Acciones';
 import { PanelAsistente } from './Asistente';
@@ -173,7 +176,38 @@ export default async function Expediente({
                             {folios(a.folio_desde, a.folio_hasta) || 'Sin foja'} · {fechaHora(a.creada_en)}
                           </p>
                         </div>
-                        <p className="mt-2 text-sm whitespace-pre-line">{a.texto}</p>
+                        {a.bloques && a.bloques.length > 0 ? (
+                          <div className="mt-2">
+                            <TextoConFormato bloques={a.bloques} />
+                          </div>
+                        ) : (
+                          <p className="mt-2 text-sm whitespace-pre-line">{a.texto}</p>
+                        )}
+                        <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+                          <a
+                            href={`/expedientes/${e.id}/actuaciones/${a.id}/nota/pdf?imprimir=1`}
+                            target="_blank"
+                            rel="noopener"
+                            className="inline-flex items-center gap-1 text-marca-700 underline"
+                          >
+                            <Printer aria-hidden className="size-3.5" />
+                            Imprimir<span className="sr-only"> la actuación {a.orden}</span>
+                          </a>
+                          <a
+                            href={`/expedientes/${e.id}/actuaciones/${a.id}/nota/pdf`}
+                            className="inline-flex items-center gap-1 text-marca-700 underline"
+                          >
+                            <Download aria-hidden className="size-3.5" />
+                            PDF<span className="sr-only"> de la actuación {a.orden}</span>
+                          </a>
+                          <a
+                            href={`/expedientes/${e.id}/actuaciones/${a.id}/nota/docx`}
+                            className="inline-flex items-center gap-1 text-marca-700 underline"
+                          >
+                            <Download aria-hidden className="size-3.5" />
+                            Word<span className="sr-only"> de la actuación {a.orden} (copia para editar)</span>
+                          </a>
+                        </p>
                         {a.adjuntos.length > 0 && (
                           <ul className="mt-3 flex flex-wrap gap-2">
                             {a.adjuntos.map((x) => (

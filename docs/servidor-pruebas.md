@@ -41,6 +41,16 @@ en cada PR, y las publica en `ghcr.io/jaillanez/suite-municipal-{api,web}` al me
 
 Para ver las claves de prueba (solo en el servidor): `grep -E 'CLAVE_USUARIOS|CORREO_UI' .env`.
 
+## Asistente de IA (clave del servicio)
+
+La API toma la clave de `MUNICIPAL_IA_API_KEY` del `.env` de `/opt/municipal-pruebas/` (nunca del
+repo). Para cargarla o cambiarla: agregar o editar en ese `.env` las líneas
+`MUNICIPAL_IA_API_KEY=...` (y si hace falta `MUNICIPAL_IA_BASE_URL` y `MUNICIPAL_IA_MODELO`;
+por defecto DeepSeek, `deepseek-chat`) y recrear solo la API:
+`docker compose --env-file .env -f compose.yml up -d m1908-api`. La API usa la red `salida`
+(propia de 1908) para llegar al servicio; la base sigue sin salida a Internet. Después, un
+administrador enciende el asistente en **Configuración** (viene apagado).
+
 ## Volver atrás
 
 - Sacar el link: `bash caddy-sitio.sh quitar` (deja el Caddyfile como antes; hay copias en `respaldos/`).
