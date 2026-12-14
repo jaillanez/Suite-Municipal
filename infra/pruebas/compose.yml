@@ -111,7 +111,13 @@ services:
       MUNICIPAL_SMTP_HOST: m1908-correo
       MUNICIPAL_SMTP_PORT: "1025"
       UVICORN_WORKERS: "1"
-    networks: [interna]
+      # Asistente de IA de expedientes. La clave va solo en el .env de este servidor; sin clave,
+      # el asistente no responde (y de todos modos arranca apagado en Configuración).
+      MUNICIPAL_IA_API_KEY: ${MUNICIPAL_IA_API_KEY:-}
+      MUNICIPAL_IA_BASE_URL: ${MUNICIPAL_IA_BASE_URL:-https://api.deepseek.com}
+      MUNICIPAL_IA_MODELO: ${MUNICIPAL_IA_MODELO:-deepseek-chat}
+    # «salida»: la API necesita llegar al servicio de IA en Internet. La base sigue sin salida.
+    networks: [interna, salida]
     depends_on:
       m1908-db: {condition: service_healthy}
     restart: unless-stopped
@@ -136,9 +142,11 @@ services:
     mem_limit: 512m
 
 networks:
-  # Sin salida a Internet: la base y la API no la necesitan.
+  # Sin salida a Internet: la base no la necesita.
   interna:
     internal: true
+  # Salida a Internet solo para la API (servicio de IA). Propia de 1908: no es la red de tarjeta.
+  salida: {}
   # Red de tarjeta donde está su Caddy. Solo se usa para que Caddy llegue al portal,
   # a Keycloak y a la bandeja de correo de pruebas.
   borde:
