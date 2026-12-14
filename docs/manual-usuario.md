@@ -253,7 +253,14 @@ oficina».
 - **Mi bandeja**: **Para recibir** (pases que llegaron), **En mi oficina** y **Enviados, sin recibir**.
 - Al abrir un expediente se ve la carátula, dónde está y todas sus actuaciones con sus fojas.
 - **Agregar actuación**: el texto, cuántas fojas ocupa y, si hace falta, archivos PDF, JPG o PNG.
-  Una vez agregada no se puede cambiar.
+  Una vez agregada no se puede cambiar. El texto se escribe como en un procesador de textos: la
+  barra de arriba tiene **Negrita**, **Cursiva**, **Subrayado**, alinear a la izquierda, centrar,
+  a la derecha o **Justificar**, **Sangría de primera línea**, listas con viñetas o numeradas y
+  **Deshacer**/**Rehacer**. El membrete, el lugar y la fecha y el bloque de firma no se escriben: los
+  agrega el sistema.
+- En cada actuación hay tres enlaces: **Imprimir** (abre la nota en PDF para imprimir), **PDF**
+  (la baja con membrete, foja, lugar y fecha, firma y huella) y **Word** (una copia .docx para
+  editar aparte; lo que vale es lo registrado en el expediente, la copia no lo cambia).
 - **Dar pase**: elegir la oficina y escribir la providencia. El expediente queda en pase hasta que
   la otra oficina toque **Recibir expediente**. Si el pase fue a la oficina equivocada y todavía
   no lo recibieron, **Anular pase** con el motivo.

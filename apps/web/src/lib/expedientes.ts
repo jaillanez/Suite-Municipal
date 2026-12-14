@@ -267,6 +267,25 @@ export interface ActuacionApi {
   firmada: boolean;
   /** Huella SHA-256 encadenada (integridad). */
   huella: string | null;
+  /** Texto con formato (null: texto plano, se muestra `texto`). */
+  bloques?: BloqueApi[] | null;
+  /** El mismo formato en HTML armado por el sistema. */
+  formato?: string | null;
+}
+
+export interface TramoApi {
+  texto: string;
+  negrita: boolean;
+  cursiva: boolean;
+  subrayado: boolean;
+}
+
+export interface BloqueApi {
+  alineacion: 'izquierda' | 'centro' | 'derecha' | 'justificado';
+  sangria: boolean;
+  lista: 'viñetas' | 'numerada' | null;
+  numero: number;
+  tramos: TramoApi[];
 }
 
 export interface VinculoApi {

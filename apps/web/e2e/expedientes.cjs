@@ -226,13 +226,13 @@ async function main() {
     await compras.getByRole('button', { name: 'Agregar la nota inicial' }).click();
     d = compras.getByRole('dialog', { name: 'Agregar la nota inicial' });
     await d.getByText('Empieza en la foja 3.').waitFor();
-    const texto = d.getByLabel('Texto');
-    await d.getByText('Texto sugerido en gris').waitFor();
-    assert.equal(await texto.inputValue(), '', 'la sugerencia no se escribe sola');
+    const texto = d.getByRole('textbox', { name: 'Texto', exact: true });
+    await d.getByText('Texto sugerido (modelo de Configuración)').waitFor();
+    assert.equal((await texto.innerText()).trim(), '', 'la sugerencia no se escribe sola');
     await texto.focus();
     await compras.keyboard.press('Tab');
-    assert.match(await texto.inputValue(), new RegExp(`^${COMPRAS} solicita: Compra de insumos de prueba`));
-    assert.equal(await d.getByText('Texto sugerido en gris').count(), 0, 'usada la sugerencia, ya no se muestra');
+    assert.match(await texto.innerText(), new RegExp(`^${COMPRAS} solicita: Compra de insumos de prueba`));
+    assert.equal(await d.getByText('Texto sugerido (modelo de Configuración)').count(), 0, 'usada la sugerencia, ya no se muestra');
     await texto.fill('Nota de pedido de insumos de prueba (PRUEBA-E2E).');
     await d.getByLabel('Fojas que ocupa').fill('3');
     // Archivos y fotos: botones visibles; la foto abre la cámara en el celular.

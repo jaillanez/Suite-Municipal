@@ -18,7 +18,7 @@ Se alinean con suite-tarjeta (rama `produccion`, 29/11/2026). El lock exacto est
 | pypdf | 7.2.0 | lectura del resumen en PDF del Banco San Juan; pura Python, sin dependencias, mantenida activamente; los avisos de seguridad revisados afectan versiones anteriores a 6.21 |
 | xlrd | 2.0.2 | lectura del Excel viejo (.xls, Excel 97-2003) que baja el home banking del Banco Nación; pura Python, sin dependencias, solo lee .xls; última versión de junio de 2025, sin avisos de seguridad publicados |
 | segno | 1.6.6 | códigos QR (SVG) para el parabrisas de las unidades de Flota; pura Python, sin dependencias; última versión de marzo de 2025, sin avisos de seguridad conocidos (no se pudo consultar OSV desde el entorno de desarrollo) |
-| fpdf2 | 2.9.0 | arma el PDF del expediente completo (carátula, índice, actuaciones); pura Python, última versión de octubre de 2026; trae Pillow 13.0.0 (fotos adjuntas) y fontTools 4.69.1; sin avisos de seguridad en PyPI al 12/12/2026 |
+| fpdf2 | 2.9.0 | arma el PDF del expediente completo (carátula, índice, actuaciones) y el de cada nota; el Word (.docx) de cada nota se arma sin dependencias nuevas; pura Python, última versión de octubre de 2026; trae Pillow 13.0.0 (fotos adjuntas) y fontTools 4.69.1; sin avisos de seguridad en PyPI al 12/12/2026 |
 | ruff / mypy / pytest | 0.16.5 / 2.3.1 / 9.1.1 | desarrollo |
 | Keycloak | 26.8.2 | Docker de desarrollo (imagen de Docker Hub) |
 | Mailpit | 1.29.1 | solo desarrollo |
@@ -29,6 +29,7 @@ Se alinean con suite-tarjeta (rama `produccion`, 29/11/2026). El lock exacto est
 | jose | 6.2.17 | cifrado de la cookie de sesión |
 | lucide-react | 1.40.0 | íconos |
 | @xyflow/react (React Flow) | 13.1.0 | lienzo del editor de recorridos (arrastrar cajas, unir con flechas, zoom); licencia MIT, publicado el 10/12/2026; trae zustand y classcat; sin avisos de seguridad en `pnpm audit` al 13/12/2026 |
+| TipTap (@tiptap/react, pm, core, starter-kit, extension-text-align) | 3.35.2 | editor de las notas con formato (negrita, cursiva, subrayado, alineación, sangría, listas); licencia MIT, mantenido activamente; sin avisos de seguridad en `pnpm audit` al 14/12/2026. El servidor no confía en el HTML: lo vuelve a leer con una lista cerrada de formatos |
 | ESLint / Vitest | 9.39.5 / 3.2.4 | desarrollo |
 
 El lock exacto del frontend está en `pnpm-lock.yaml`.

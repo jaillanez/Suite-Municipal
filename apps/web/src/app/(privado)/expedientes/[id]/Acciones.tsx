@@ -4,6 +4,7 @@ import { useState } from 'react';
 
 import { Dictado } from '@/components/Dictado';
 import { CampoConSugerencia } from '@/components/CampoConSugerencia';
+import { EditorNota } from '@/components/EditorNota';
 import { SelectorArchivos } from '@/components/SelectorArchivos';
 import { rellenarModelo, type ValoresModelo } from '@/lib/asistente';
 import { CLASE_CAMPO } from '@/components/Modal';
@@ -122,18 +123,11 @@ export function AccionesExpediente({
             textoConfirmar="Agregar"
             variante={destacar === 'actuacion' ? 'principal' : 'secundario'}
           >
-            <label htmlFor="a-texto" className="mt-4 block text-sm font-medium">
-              Texto
-            </label>
-            <CampoConSugerencia
-              id="a-texto"
-              name="texto"
-              required
-              minLength={3}
-              maxLength={4000}
-              rows={6}
-              sugerencia={modelos?.actuacion ?? ''}
-            />
+            <p className="mt-4 block text-sm font-medium">Texto</p>
+            <EditorNota id="a-texto" name="texto" etiqueta="Texto" sugerencia={modelos?.actuacion ?? ''} />
+            <p className="mt-1 text-xs text-suave">
+              El membrete, el lugar y la fecha y la firma los agrega el sistema al bajar la nota en PDF o Word.
+            </p>
             <Dictado campo="a-texto" etiqueta="el texto" />
             {ia && <RedactarConIA expediente={e.id} tipo="actuacion" campo="a-texto" />}
             <label htmlFor="a-fojas" className="mt-4 block text-sm font-medium">

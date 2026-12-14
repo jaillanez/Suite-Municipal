@@ -103,6 +103,8 @@ export async function agregarActuacion(_a: EstadoAccion | null, datos: FormData)
       `${API}/${id(datos)}/actuaciones`,
       post({
         texto: texto(datos, 'texto'),
+        // Formato del editor (negrita, alineación, sangría, listas); el servidor lo vuelve a leer.
+        formato: texto(datos, 'formato') || null,
         fojas,
         archivos: archivos.archivos,
         aprobacion: texto(datos, 'aprobacion') === 'si',
