@@ -23,7 +23,7 @@ Se alinean con suite-tarjeta (rama `produccion`, 29/11/2026). El lock exacto est
 | Keycloak | 26.8.2 | Docker de desarrollo (imagen de Docker Hub) |
 | Mailpit | 1.29.1 | solo desarrollo |
 | Node.js / pnpm | 22 o superior / 10.28.2 | `packageManager` en `package.json` |
-| Next.js / React / TypeScript | 16.3.4 / 19.2.8 / 5.9.3 | |
+| Next.js / React / TypeScript | 16.5.1 / 19.2.8 / 5.9.3 | 16.5.1 corrige los avisos de seguridad de 16.3.4 (`pnpm audit` sin avisos al 14/12/2026) |
 | Tailwind CSS | 4.3.3 | |
 | openid-client | 6.9.0 | login OIDC con PKCE desde el servidor de Next |
 | jose | 6.2.17 | cifrado de la cookie de sesión |

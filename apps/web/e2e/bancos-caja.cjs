@@ -322,6 +322,8 @@ async function main() {
     await d.locator('input[name="importe"]').fill('500');
     await confirmar(tes, d, 'Cobrar', 'Se registró el cobro con el recibo n.º');
     const filaTres = tes.getByRole('row').filter({ hasText: 'PRUEBA-E2E Contribuyente Tres' });
+    // El aviso del cobro anterior puede seguir en pantalla: se espera la fila del tercero.
+    await filaTres.waitFor();
     const recibos = sql(
       "SELECT string_agg(c.numero::text, ',' ORDER BY c.numero) FROM caja.cobro c JOIN caja.caja j ON j.id = c.caja_id " +
         `WHERE j.nombre = '${CAJA}'`,
