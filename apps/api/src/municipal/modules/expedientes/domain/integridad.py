@@ -50,6 +50,8 @@ class DatosActuacion:
     creada_en: datetime
     adjuntos: tuple[str, ...]  # SHA-256 de cada archivo, en el orden en que se guardaron
     firmada: bool
+    # Texto con formato (HTML). None en las actuaciones sin formato: su huella no cambia.
+    formato: str | None = None
 
 
 def huella_archivo(contenido: bytes) -> str:
@@ -73,6 +75,8 @@ def huella_actuacion(anterior: str | None, d: DatosActuacion) -> str:
         "adjuntos": list(d.adjuntos),
         "firmada": d.firmada,
     }
+    if d.formato is not None:
+        datos["formato"] = d.formato
     canonico = json.dumps(datos, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonico.encode("utf-8")).hexdigest()
 

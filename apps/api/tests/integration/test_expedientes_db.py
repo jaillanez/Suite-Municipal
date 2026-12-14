@@ -384,3 +384,88 @@ def test_las_fojas_no_se_modifican_desde_la_api(cliente: TestClient) -> None:
     with pytest.raises(ProgrammingError), engine.begin() as c:
         c.execute(text("DELETE FROM expedientes.expediente WHERE letra = 'ZZZ'"))
     engine.dispose()
+
+
+def test_nota_con_formato_y_descargas(cliente: TestClient) -> None:
+    c = cliente
+    _oficinas_e_integrantes(c)
+    exp = _caratular(c)
+    formato = (
+        '<p style="text-align: right">A la <strong>Secretaría</strong> de Hacienda</p>'
+        '<p data-sangria="1" style="text-align: justify">PRUEBA-Se solicita la <em>compra</em> '
+        "de <u>insumos</u>.<script>alert(1)</script></p>"
+        "<ul><li><p>Resmas</p></li><li><p>Tóner</p></li></ul>"
+        '<img src="x" onerror="alert(1)"><a href="javascript:alert(1)">Saludo atentamente.</a>'
+    )
+    r = c.post(
+        f"{API}/{exp['id']}/actuaciones",
+        json={"texto": "lo que diga el navegador", "formato": formato, "fojas": 1},
+        headers=_ana(),
+    )
+    assert r.status_code == 201, r.text
+    act = r.json()["actuaciones"][-1]
+    # El texto plano sale del formato (no de lo que mandó el navegador) y sin lo no permitido.
+    assert act["texto"] == (
+        "A la Secretaría de Hacienda\n\nPRUEBA-Se solicita la compra de insumos.\n\n"
+        "• Resmas\n• Tóner\n\nSaludo atentamente."
+    )
+    assert "script" not in act["formato"] and "onerror" not in act["formato"]
+    assert "href" not in act["formato"]
+    b = act["bloques"]
+    assert b[0]["alineacion"] == "derecha" and b[0]["tramos"][1] == {
+        "texto": "Secretaría",
+        "negrita": True,
+        "cursiva": False,
+        "subrayado": False,
+    }
+    assert b[1]["sangria"] is True and b[1]["alineacion"] == "justificado"
+    assert [x["lista"] for x in b[2:4]] == ["viñetas", "viñetas"]
+
+    # Sin formato: igual que antes (bloques y formato vacíos).
+    r = c.post(
+        f"{API}/{exp['id']}/actuaciones",
+        json={"texto": "PRUEBA-Texto simple", "formato": "<p>PRUEBA-Texto simple</p>", "fojas": 1},
+        headers=_ana(),
+    )
+    simple = r.json()["actuaciones"][-1]
+    assert simple["bloques"] is None and simple["formato"] is None
+    assert simple["texto"] == "PRUEBA-Texto simple"
+
+    # Integridad: la huella cubre el formato y sigue verificando.
+    r = c.get(f"{API}/{exp['id']}/integridad", headers=_ana())
+    assert r.status_code == 200 and r.json()["integro"] is True, r.text
+    # Si alguien cambia el formato directo en la base, se detecta.
+    _sql(
+        [
+            ("ALTER TABLE expedientes.actuacion DISABLE TRIGGER USER", {}),
+            (
+                "UPDATE expedientes.actuacion "
+                "SET formato = replace(formato, 'Hacienda', 'Gobierno') WHERE id = :i",
+                {"i": act["id"]},
+            ),
+            ("ALTER TABLE expedientes.actuacion ENABLE TRIGGER USER", {}),
+        ]
+    )
+    assert c.get(f"{API}/{exp['id']}/integridad", headers=_ana()).json()["integro"] is False
+
+    # Descargas de la nota: PDF y Word. Queda en auditoría.
+    antes = _eventos("expediente.nota_descargada")
+    url = f"{API}/{exp['id']}/actuaciones/{act['id']}/nota"
+    r = c.get(f"{url}.pdf", headers=_ana())
+    assert r.status_code == 200 and r.content.startswith(b"%PDF")
+    assert r.headers["content-type"] == "application/pdf"
+    assert "ZZZ-2026-actuacion-" in r.headers["content-disposition"]
+    r = c.get(f"{url}.docx", headers=_ana())
+    assert r.status_code == 200 and r.content.startswith(b"PK")
+    assert "wordprocessingml" in r.headers["content-type"]
+    assert _eventos("expediente.nota_descargada") == antes + 2
+    assert c.get(f"{url}.txt", headers=_ana()).status_code == 422
+    # Otra oficina que no lo tuvo: no existe para ella. Una actuación que no es de este expediente,
+    # tampoco.
+    assert c.get(f"{url}.pdf", headers=_beto()).status_code == 404
+    otro = _caratular(c, numero=99992)
+    r = c.get(f"{API}/{otro['id']}/actuaciones/{act['id']}/nota.pdf", headers=_ana())
+    assert r.status_code == 404
+    # El expediente completo en PDF sigue armándose con la nota con formato.
+    r = c.get(f"{API}/{exp['id']}/pdf", headers=_ana())
+    assert r.status_code == 200 and r.content.startswith(b"%PDF")

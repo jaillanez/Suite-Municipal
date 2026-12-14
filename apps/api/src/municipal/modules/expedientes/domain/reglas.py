@@ -60,6 +60,8 @@ ETIQUETA_ACTUACION: dict[TipoActuacion, str] = {
 
 LARGO_ASUNTO = 500
 LARGO_TEXTO = 4000
+# Texto de una nota (actuación): un dictamen o un informe con formato puede ser largo.
+LARGO_NOTA = 20_000
 LARGO_MOTIVO = 1000
 MAX_FOJAS_ACTUACION = 500
 MAX_FOJAS_INICIALES = 5000
