@@ -28,6 +28,7 @@ import type { ClaseCaja, CondicionApi, DibujoApi, OficinaApi, OpcionRequisitoApi
 
 import { useAviso } from '../../presupuesto/Avisos';
 import { guardarRecorrido } from '../acciones';
+import { acomodarEnFilas, CELDA, ladosFlecha, TAMANO } from './acomodar';
 import { COLORES } from './colores';
 
 type Estado = 'actual' | 'hecho' | 'pendiente';
@@ -46,13 +47,6 @@ type DatosCaja = {
 };
 type Caja = Node<DatosCaja>;
 type Flecha = Edge<{ etiqueta: string }>;
-
-const TAMANO: Record<ClaseCaja, { w: number; h: number }> = {
-  inicio: { w: 120, h: 56 },
-  fin: { w: 120, h: 56 },
-  paso: { w: 180, h: 76 },
-  decision: { w: 160, h: 112 },
-};
 
 const LADOS = [
   { id: 'l', pos: Position.Left },
@@ -94,7 +88,7 @@ function CajaOvalo({ data, selected }: NodeProps<Caja>) {
   const inicio = data.clase === 'inicio';
   return (
     <div
-      className="flex items-center justify-center rounded-full text-sm font-semibold"
+      className="flex items-center justify-center rounded-full text-base font-semibold"
       style={{
         width: TAMANO.inicio.w,
         height: TAMANO.inicio.h,
@@ -123,13 +117,13 @@ function CajaPaso({ data, selected }: NodeProps<Caja>) {
         opacity: pendiente ? 0.7 : 1,
       }}
     >
-      <span className="text-[13px] font-bold leading-tight text-tinta">{data.nombreOficina}</span>
-      <span className="mt-0.5 line-clamp-2 text-xs leading-tight text-tinta">{data.tarea}</span>
+      <span className="text-[15px] font-bold leading-tight text-tinta">{data.nombreOficina}</span>
+      <span className="mt-1 line-clamp-3 text-[13px] leading-snug text-tinta">{data.tarea}</span>
       {(data.plazo_dias !== null ||
         data.condiciones.length > 0 ||
         data.estado === 'hecho' ||
         data.estado === 'actual') && (
-        <span className="mt-1 text-[10px] text-suave">
+        <span className="mt-1 text-xs text-suave">
           {[
             data.estado === 'hecho' ? '✓ hecho' : '',
             data.estado === 'actual' ? 'está acá' : '',
@@ -159,7 +153,7 @@ function CajaDecision({ data, selected }: NodeProps<Caja>) {
           strokeWidth={selected ? 4 : 2}
         />
       </svg>
-      <span className="relative line-clamp-3 px-9 text-center text-xs font-semibold leading-tight text-white">
+      <span className="relative line-clamp-3 px-10 text-center text-sm font-semibold leading-tight text-white">
         {data.tarea || 'Pregunta'}
       </span>
       <Puntos visibles={data.editable} />
@@ -172,16 +166,6 @@ const TIPOS_CAJA = { inicio: CajaOvalo, fin: CajaOvalo, paso: CajaPaso, decision
 function centro(n: Caja) {
   const t = TAMANO[n.data.clase];
   return { x: n.position.x + (n.measured?.width ?? t.w) / 2, y: n.position.y + (n.measured?.height ?? t.h) / 2 };
-}
-
-/** De qué lado sale y a qué lado llega cada flecha, según dónde están las cajas. */
-function lados(a: Caja, b: Caja): [string, string] {
-  const ca = centro(a);
-  const cb = centro(b);
-  const dx = cb.x - ca.x;
-  const dy = cb.y - ca.y;
-  if (Math.abs(dx) >= Math.abs(dy)) return dx >= 0 ? ['r', 'l'] : ['l', 'r'];
-  return dy >= 0 ? ['b', 't'] : ['t', 'b'];
 }
 
 const NOMBRE_CLASE: Record<ClaseCaja, string> = {
@@ -308,7 +292,7 @@ function LienzoInterno({ codigo, version, dibujo, oficinas, requisitos, editable
     return flechas.map((f) => {
       const a = porId.get(f.source);
       const b = porId.get(f.target);
-      const [sh, th] = a && b ? lados(a, b) : ['r', 'l'];
+      const [sh, th] = a && b ? ladosFlecha(centro(a), centro(b)) : ['r', 'l'];
       const etiqueta = f.data?.etiqueta ?? '';
       return {
         ...f,
@@ -324,6 +308,14 @@ function LienzoInterno({ codigo, version, dibujo, oficinas, requisitos, editable
       };
     });
   }, [cajas, flechas]);
+
+  // Alto del lienzo según el dibujo guardado: los recorridos largos (varias filas) tienen más lugar,
+  // así las cajas se leen sin zoom. Se calcula una sola vez para que no salte al mover cajas.
+  const altoInicial = useMemo(() => {
+    const ys = dibujo.nodos.map((n) => n.y ?? 0);
+    const filas = ys.length > 0 ? (Math.max(...ys) - Math.min(...ys)) / CELDA.h + 1 : 1;
+    return `max(65vh, ${Math.min(1400, Math.round(filas * CELDA.h * 0.9 + 120))}px)`;
+  }, [dibujo]);
 
   const cajaSel = cajas.find((n) => n.selected) ?? null;
   const flechaSel = cajaSel ? null : (flechas.find((f) => f.selected) ?? null);
@@ -371,6 +363,16 @@ function LienzoInterno({ codigo, version, dibujo, oficinas, requisitos, editable
   const borrarFlecha = (id: string) => {
     setFlechas((fs) => fs.filter((f) => f.id !== id));
     setSucio(true);
+  };
+
+  const acomodar = () => {
+    const pos = acomodarEnFilas(
+      cajas.map((n) => ({ id: n.id, clase: n.data.clase })),
+      flechas,
+    );
+    setCajas((ns) => ns.map((n) => ({ ...n, position: pos[n.id] ?? n.position })));
+    setSucio(true);
+    window.requestAnimationFrame(() => void rf.fitView({ padding: 0.08, duration: 300 }));
   };
 
   const descartar = () => {
@@ -424,6 +426,9 @@ function LienzoInterno({ codigo, version, dibujo, oficinas, requisitos, editable
           <button type="button" className={CLASE_BOTON_SECUNDARIO} onClick={() => agregar('fin')}>
             + Fin
           </button>
+          <button type="button" className={CLASE_BOTON_SECUNDARIO} onClick={acomodar}>
+            Acomodar en filas
+          </button>
           <span className="flex-1" />
           {sucio && <span className="text-sm text-suave">Hay cambios sin guardar.</span>}
           {sucio && (
@@ -445,7 +450,7 @@ function LienzoInterno({ codigo, version, dibujo, oficinas, requisitos, editable
         <div
           ref={marco}
           className="min-w-0 flex-1 overflow-hidden rounded-lg border border-borde bg-white"
-          style={{ height: alto ?? '65vh' }}
+          style={{ height: alto ?? altoInicial }}
           aria-label="Lienzo del recorrido"
         >
           <ReactFlow<Caja, Flecha>
@@ -461,7 +466,7 @@ function LienzoInterno({ codigo, version, dibujo, oficinas, requisitos, editable
             elementsSelectable
             deleteKeyCode={editable ? ['Delete'] : null}
             fitView
-            fitViewOptions={{ padding: 0.15 }}
+            fitViewOptions={{ padding: 0.08, minZoom: 0.45 }}
             minZoom={0.2}
             proOptions={{ hideAttribution: true }}
           >
@@ -515,7 +520,10 @@ function Ayuda({ editable }: { editable: boolean }) {
           <p className="font-medium text-tinta">Cómo se arma</p>
           <ul className="list-disc space-y-1 pl-5">
             <li>Agregá cajas con «+ Paso», «+ Decisión» o «+ Fin».</li>
-            <li>Arrastrá las cajas para acomodarlas.</li>
+            <li>
+              Arrastrá las cajas para acomodarlas, o tocá «Acomodar en filas» para ordenarlas solas, de a cuatro por
+              fila.
+            </li>
             <li>Para unir dos cajas, arrastrá desde un punto del borde de una hasta la otra.</li>
             <li>Tocá una caja o una flecha para completarla o borrarla.</li>
             <li>Al terminar, «Guardar recorrido». Los expedientes en trámite siguen con el recorrido anterior.</li>
