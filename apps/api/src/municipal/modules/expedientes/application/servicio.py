@@ -2166,9 +2166,9 @@ async def crear_tipo(
     await session.flush()
     inicial = Recorrido(
         (
-            PasoFlujo(1, None, "Inicio", clase=Clase.INICIO, x=0, y=0),
-            PasoFlujo(2, None, "Nota inicial", (Condicion(Requisito.ACTUACION),), x=240, y=0),
-            PasoFlujo(3, None, "Fin", clase=Clase.FIN, x=480, y=0),
+            PasoFlujo(1, None, "Inicio", clase=Clase.INICIO, x=40, y=34),
+            PasoFlujo(2, None, "Nota inicial", (Condicion(Requisito.ACTUACION),), x=300, y=16),
+            PasoFlujo(3, None, "Fin", clase=Clase.FIN, x=640, y=34),
         ),
         (Flecha(1, 2), Flecha(2, 3)),
     )

@@ -279,6 +279,8 @@ oficina».
 - La pestaña **Recorridos de trámites** dibuja el recorrido de cada tipo como un diagrama de flujo:
   **Inicio** (óvalo azul) → **pasos** (cajas celestes: qué oficina y qué hace) → **decisiones**
   (rombos con una pregunta y salidas «Sí» / «No») → **Fin** (óvalo verde). Arriba se elige el tipo.
+  Los recorridos largos se ven en filas de cuatro cajas, como un texto: al final de cada fila la
+  flecha baja y sigue al principio de la siguiente.
   Viene cargado el de **Compra** (14 pasos, del circuito del expediente 8192-D-2026): oficina que
   inicia (nota y pedido confirmado) → Intendencia (aprobación) → Hacienda → Compras (cuadro
   comparativo) → Contaduría (preventiva) → Hacienda (factibilidad) → Auditoría → Asesoría Letrada
@@ -288,7 +290,9 @@ oficina».
 - **Mesa de Entradas arma los recorridos:**
   - **+ Nuevo tipo de trámite**: nombre (por ejemplo «Pago a proveedores») y código corto (por
     ejemplo PAGO). Arranca con Inicio → nota de la oficina que inicia → Fin.
-  - **+ Paso**, **+ Decisión**, **+ Fin** agregan cajas; se acomodan arrastrándolas.
+  - **+ Paso**, **+ Decisión**, **+ Fin** agregan cajas; se acomodan arrastrándolas, o con
+    **Acomodar en filas**, que las ordena solas de a cuatro por fila siguiendo las flechas (después
+    se pueden seguir moviendo a mano; queda guardado con **Guardar recorrido**, sin versión nueva).
   - Para unir dos cajas, se arrastra desde un punto del borde de una hasta la otra. Las flechas que
     salen de una decisión se llaman «Sí» y «No» solas; la respuesta se puede cambiar tocando el rombo
     o la flecha.

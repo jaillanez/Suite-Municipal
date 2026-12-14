@@ -175,7 +175,9 @@ async function main() {
     ok('Mesa de Entradas crea el tipo y arranca con Inicio → nota → Fin');
 
     // --- Dibuja: saca la flecha nota → fin, agrega la decisión y dos pasos de Contaduría ---
-    await mesa.locator('.react-flow__edge[data-id="2-3"] .react-flow__edge-interaction').click({ force: true });
+    // La flecha es una línea recta (alto 0): se toca en su punto medio.
+    const recta = await mesa.locator('.react-flow__edge[data-id="2-3"] .react-flow__edge-interaction').boundingBox();
+    await mesa.mouse.click(recta.x + recta.width / 2, recta.y + recta.height / 2);
     await mesa.getByRole('button', { name: 'Borrar la flecha' }).click();
     await mover(mesa, '3', 700, 0);
 
@@ -218,10 +220,27 @@ async function main() {
 
     await mesa.reload();
     await caja(mesa, '6').waitFor();
-    await mesa.locator('.react-flow__edge').first().waitFor();
+    await mesa.locator('.react-flow__edge').first().waitFor({ state: 'attached' }); // una flecha recta mide 0 de alto
     assert.equal(await mesa.locator('.react-flow__node').count(), 6, 'quedó guardado al recargar');
     assert.equal(await mesa.locator('.react-flow__edge').count(), 6);
     ok('al recargar, el recorrido dibujado sigue igual (6 cajas y 6 flechas)');
+
+    // «Acomodar en filas»: de a cuatro por fila siguiendo las flechas; la segunda fila empieza en el quinto.
+    await mesa.getByRole('button', { name: 'Acomodar en filas' }).click();
+    await mesa.waitForTimeout(500);
+    const cajaEn = async (id) => (await caja(mesa, id).boundingBox());
+    const [c2, c4, c6, c3] = [await cajaEn('2'), await cajaEn('4'), await cajaEn('6'), await cajaEn('3')];
+    assert.ok(c2.x < c4.x, 'la primera fila va de izquierda a derecha');
+    assert.ok(c6.y > c4.y + c4.height, 'el quinto pasa a la fila de abajo');
+    assert.ok(c3.x > c6.x && Math.abs(c3.y + c3.height / 2 - (c6.y + c6.height / 2)) < 5, 'el Fin sigue en esa fila');
+    await mesa.getByRole('button', { name: 'Guardar recorrido' }).click();
+    await mesa.getByRole('status').filter({ hasText: 'Se guardó la ubicación de las cajas y los plazos.' }).waitFor();
+    await mesa.reload();
+    await caja(mesa, '6').waitFor();
+    await mesa.getByRole('heading', { name: new RegExp(`^Recorrido: ${TRAMITE}.*versión 2`) }).waitFor();
+    const [d4, d6] = [await cajaEn('4'), await cajaEn('6')];
+    assert.ok(d6.y > d4.y + d4.height, 'el acomodo quedó guardado');
+    ok('«Acomodar en filas» ordena las cajas de a cuatro por fila y se guarda sin versión nueva');
 
     // --- Carátula con el tipo nuevo ---
     await mesa.goto(`${WEB}/expedientes`);
