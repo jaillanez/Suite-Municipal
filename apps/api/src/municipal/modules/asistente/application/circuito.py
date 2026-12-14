@@ -144,6 +144,14 @@ def _proximo_con_flujo(
         return proximo_paso(s, None, mias, es_compra=False)
     tiene = s.oficina_actual in mias
     if ef.listo_para_pasar:
+        if ef.caminos:
+            return ProximoPaso(
+                "Está todo lo que pide el recorrido: contestá la decisión y dale pase",
+                s.oficina_actual,
+                Destino.EXPEDIENTE,
+                tiene,
+                None,
+            )
         if ef.siguiente is None:
             return ProximoPaso(
                 "Se completó el recorrido: el expediente está listo para archivar",

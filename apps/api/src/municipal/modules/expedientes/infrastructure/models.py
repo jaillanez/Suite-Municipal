@@ -218,6 +218,20 @@ class FlujoPasoModel(Base):
     requisitos: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
     # Días hábiles para hacer el paso. None = sin plazo.
     plazo_dias: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # inicio | paso | decision | fin, y dónde está dibujada la caja.
+    clase: Mapped[str] = mapped_column(String(10), default="paso")
+    pos_x: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    pos_y: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class FlujoFlechaModel(Base):
+    __tablename__ = "flujo_flecha"
+    __table_args__ = {"schema": ESQUEMA}
+
+    flujo_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    desde: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    hacia: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    etiqueta: Mapped[str] = mapped_column(String(40), default="")
 
 
 class ClaveFirmaModel(Base):

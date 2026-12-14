@@ -69,6 +69,7 @@ def _limpiar() -> None:
             (f"DELETE FROM expedientes.adjunto WHERE expediente_id IN ({sub})", {}),
             (f"DELETE FROM expedientes.actuacion WHERE expediente_id IN ({sub})", {}),
             ("DELETE FROM expedientes.expediente WHERE letra = 'ZZZ'", {}),
+            (f"DELETE FROM expedientes.flujo_flecha WHERE flujo_id IN ({flujos})", {}),
             (f"DELETE FROM expedientes.flujo_paso WHERE flujo_id IN ({flujos})", {}),
             ("DELETE FROM expedientes.flujo WHERE tipo_codigo = 'PRBFLU'", {}),
             ("DELETE FROM expedientes.tipo_tramite WHERE codigo = 'PRBFLU'", {}),

@@ -67,6 +67,9 @@ function limpiar() {
   }
   sql("DELETE FROM expedientes.expediente WHERE letra = 'ZZZ'");
   sql(
+    "DELETE FROM expedientes.flujo_flecha WHERE flujo_id IN (SELECT id FROM expedientes.flujo WHERE tipo_codigo = 'PRBFLU')",
+  );
+  sql(
     "DELETE FROM expedientes.flujo_paso WHERE flujo_id IN (SELECT id FROM expedientes.flujo WHERE tipo_codigo = 'PRBFLU')",
   );
   sql("DELETE FROM expedientes.flujo WHERE tipo_codigo = 'PRBFLU'");
@@ -97,9 +100,18 @@ function preparar() {
   pasosFlujo.forEach(([oficina, tarea, req], i) => {
     sql(
       `INSERT INTO expedientes.flujo_paso VALUES ('${flujo}', ${i + 1}, ${oficina ? `'${oficina}'` : 'NULL'}, ` +
-        `'${tarea}', '${JSON.stringify(req)}'::jsonb)`,
+        `'${tarea}', '${JSON.stringify(req)}'::jsonb, NULL, 'paso', ${(i + 1) * 240}, 0)`,
     );
   });
+  // Inicio (4) y Fin (5) con flechas en fila, como quedan los recorridos al migrar.
+  sql(
+    `INSERT INTO expedientes.flujo_paso VALUES ('${flujo}', 4, NULL, 'Inicio', '[]'::jsonb, NULL, 'inicio', 0, 0), ` +
+      `('${flujo}', 5, NULL, 'Fin', '[]'::jsonb, NULL, 'fin', 960, 0)`,
+  );
+  sql(
+    `INSERT INTO expedientes.flujo_flecha (flujo_id, desde, hacia) VALUES ` +
+      [[4, 1], [1, 2], [2, 3], [3, 5]].map(([a, b]) => `('${flujo}', ${a}, ${b})`).join(', '),
+  );
 }
 
 async function ingresar(pagina, usuario, clave) {
@@ -192,14 +204,14 @@ async function main() {
     ok(`registra ${IDENT} con tipo «${TRAMITE}» y ${SIN_TIPO} sin tipo`);
 
     // --- Mesa de Entradas le pone plazo al primer paso ---
-    await mesa.goto(`${WEB}/expedientes/flujos`);
-    const prueba = mesa.getByRole('region', { name: new RegExp(`^${TRAMITE}`) });
-    await prueba.getByRole('button', { name: `Poner plazo del paso 1 (Oficina que inicia)` }).click();
-    const dPlazo = mesa.getByRole('dialog', { name: 'Plazo del paso 1: Oficina que inicia' });
-    await dPlazo.getByLabel(/Días hábiles/).fill('2');
-    await confirmar(mesa, dPlazo, 'Guardar', 'El plazo del paso quedó en 2 días hábiles.');
-    await prueba.getByText('Plazo: 2 días hábiles.').waitFor();
-    ok('Mesa de Entradas pone 2 días hábiles de plazo al primer paso');
+    // En el lienzo: toca la caja del paso 1, carga el plazo y guarda (no crea versión nueva).
+    await mesa.goto(`${WEB}/expedientes/flujos?tipo=PRBFLU`);
+    await mesa.locator('.react-flow__node[data-id="1"]').click();
+    await mesa.getByLabel(/Plazo en días hábiles/).fill('2');
+    await mesa.getByRole('button', { name: 'Guardar recorrido' }).click();
+    await mesa.getByRole('status').filter({ hasText: 'Se guardó la ubicación de las cajas y los plazos.' }).waitFor();
+    await mesa.locator('.react-flow__node[data-id="1"]').getByText('2 d. háb.').waitFor();
+    ok('Mesa de Entradas pone 2 días hábiles de plazo al primer paso desde el lienzo');
 
     // --- Compras: sin la nota no hay pase; con la nota, el pase va solo a Contaduría ---
     const compras = await nueva();
@@ -277,11 +289,8 @@ async function main() {
     ok('en el último paso no hay pase: el recorrido queda completo para archivar');
 
     // --- Conservación: Mesa de Entradas define 10 años; Compras archiva y se ve hasta cuándo ---
-    await mesa.goto(`${WEB}/expedientes/flujos`);
-    await mesa
-      .getByRole('region', { name: new RegExp(`^${TRAMITE}`) })
-      .getByRole('button', { name: `Definir conservación de ${TRAMITE}` })
-      .click();
+    await mesa.goto(`${WEB}/expedientes/flujos?tipo=PRBFLU`);
+    await mesa.getByRole('button', { name: `Definir conservación de ${TRAMITE}` }).click();
     const dCons = mesa.getByRole('dialog', { name: `Plazo de conservación: ${TRAMITE}` });
     await dCons.getByLabel(/Años/).fill('10');
     await confirmar(mesa, dCons, 'Guardar', 'Se conservan 10 años después de archivados.');
@@ -319,10 +328,14 @@ async function main() {
     await compras.goto(`${WEB}/expedientes`);
     await compras.getByRole('navigation', { name: 'Secciones de expedientes' }).getByRole('link', { name: 'Recorridos de trámites' }).click();
     await compras.waitForURL(`${WEB}/expedientes/flujos`);
-    const compra = compras.getByRole('region', { name: /^Compra/ });
-    await compra.getByText('Para pasar: Tiene la aprobación de Intendencia.').waitFor();
-    assert.equal(await compra.getByRole('listitem').count(), 14);
-    ok('la pestaña «Recorridos de trámites» muestra el de Compra (14 pasos)');
+    await compras.getByRole('link', { name: 'Compra', exact: true }).click();
+    await compras.getByRole('heading', { name: /^Recorrido: Compra/ }).waitFor();
+    await compras.locator('.react-flow__node-paso').first().waitFor();
+    assert.equal(await compras.locator('.react-flow__node-paso').count(), 14);
+    await compras.locator('.react-flow__node-paso').filter({ hasText: 'Intendencia' }).first().click();
+    await compras.getByText('Para pasar: Tiene la aprobación de Intendencia.').waitFor();
+    assert.equal(await compras.getByRole('button', { name: 'Guardar recorrido' }).count(), 0, 'Compras solo consulta');
+    ok('la pestaña «Recorridos de trámites» dibuja el de Compra (14 pasos) y Compras solo lo consulta');
 
     assert.deepEqual(erroresConsola, [], 'sin errores en la consola del navegador');
     ok('sin errores en la consola');

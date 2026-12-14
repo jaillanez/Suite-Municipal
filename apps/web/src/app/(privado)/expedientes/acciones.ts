@@ -117,13 +117,21 @@ export async function agregarActuacion(_a: EstadoAccion | null, datos: FormData)
 export async function darPase(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
   const fojas = leerFojas(texto(datos, 'fojas'));
   if (fojas === null) return { ok: false, mensaje: 'Las fojas de la providencia van de 1 a 500.' };
-  const destino = texto(datos, 'hacia_oficina');
+  // Con una decisión en el recorrido, el valor es «oficina|paso» (la rama elegida).
+  const [destino, paso] = texto(datos, 'hacia_oficina').split('|');
   if (!destino) return { ok: false, mensaje: 'Elegí la oficina de destino.' };
+  const pasoDestino = paso ? Number(paso) : null;
   return conBorrador(
     datos,
     await ejecutar(
       `${API}/${id(datos)}/pases`,
-      post({ hacia_oficina: destino, texto: texto(datos, 'texto'), fojas, clave_firma: clave(datos) }),
+      post({
+        hacia_oficina: destino,
+        paso_destino: pasoDestino,
+        texto: texto(datos, 'texto'),
+        fojas,
+        clave_firma: clave(datos),
+      }),
       'Se dio el pase. La oficina de destino tiene que recibirlo.',
       'No pudimos dar el pase.',
     ),
@@ -297,22 +305,6 @@ export async function fijarFirmaObligatoria(_a: EstadoAccion | null, datos: Form
   );
 }
 
-// --- Plazos por paso (Mesa de Entradas) ----------------------------------------------------------
-
-export async function fijarPlazo(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
-  const valor = texto(datos, 'dias');
-  const dias = valor === '' ? null : Number(valor);
-  if (dias !== null && (!Number.isInteger(dias) || dias < 1 || dias > 365)) {
-    return { ok: false, mensaje: 'El plazo tiene que ser un número de días hábiles de 1 a 365, o quedar vacío.' };
-  }
-  return ejecutar(
-    `${CONFIG}/flujos/${id(datos)}/pasos/${encodeURIComponent(texto(datos, 'orden'))}/plazo`,
-    put({ dias }),
-    dias === null ? 'El paso quedó sin plazo.' : `El plazo del paso quedó en ${dias} días hábiles.`,
-    'No pudimos guardar el plazo.',
-  );
-}
-
 // --- Conservación de archivados (Mesa de Entradas) -----------------------------------------------
 
 export async function fijarConservacion(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
@@ -378,4 +370,73 @@ export async function desagregarExpediente(_a: EstadoAccion | null, datos: FormD
     'El expediente se desagregó: vuelve a circular solo.',
     'No pudimos desagregar el expediente.',
   );
+}
+
+// --- Editor de recorridos (Mesa de Entradas) -----------------------------------------------------
+
+/** Crea un tipo de trámite y abre su recorrido para dibujarlo. */
+export async function crearTipoTramite(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const nombre = texto(datos, 'nombre');
+  const codigo = texto(datos, 'codigo').toUpperCase().replace(/\s+/g, '');
+  if (nombre.length < 3) return { ok: false, mensaje: 'Escribí el nombre del tipo de trámite (al menos 3 letras).' };
+  if (!/^[A-Z0-9]{2,12}$/.test(codigo)) {
+    return { ok: false, mensaje: 'El código son de 2 a 12 letras o números, sin espacios. Por ejemplo: PAGO.' };
+  }
+  try {
+    await llamarApi(`${CONFIG}/tipos`, post({ codigo, nombre }));
+  } catch (e) {
+    return fallo(e, 'No pudimos crear el tipo de trámite.');
+  }
+  revalidatePath('/expedientes', 'layout');
+  redirect(`/expedientes/flujos?tipo=${encodeURIComponent(codigo)}`);
+}
+
+/** Cambia el nombre de un tipo o lo da de baja / lo vuelve a activar. */
+export async function cambiarTipoTramite(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const activo = texto(datos, 'activo') === 'si';
+  return ejecutar(
+    `${CONFIG}/tipos/${encodeURIComponent(texto(datos, 'codigo'))}`,
+    put({ nombre: texto(datos, 'nombre'), activo }),
+    activo ? 'Se guardó el tipo de trámite.' : 'El tipo de trámite quedó dado de baja: ya no se ofrece en la carátula.',
+    'No pudimos guardar el tipo de trámite.',
+  );
+}
+
+export interface RecorridoGuardar {
+  version_base: number;
+  nodos: {
+    orden: number;
+    clase: string;
+    oficina: string | null;
+    tarea: string;
+    condiciones: { requisito: string; oficina?: string | null }[];
+    plazo_dias: number | null;
+    x: number;
+    y: number;
+  }[];
+  flechas: { desde: number; hacia: number; etiqueta: string }[];
+}
+
+export type ResultadoRecorrido =
+  | { ok: true; mensaje: string; version: number }
+  | { ok: false; mensaje: string };
+
+/** Guarda el recorrido dibujado. La API valida todo y dice qué caja corregir. */
+export async function guardarRecorrido(codigo: string, recorrido: RecorridoGuardar): Promise<ResultadoRecorrido> {
+  try {
+    const r = await llamarApi<{ version_nueva: boolean; flujo: { version: number } }>(
+      `${CONFIG}/recorridos/${encodeURIComponent(codigo)}`,
+      put(recorrido),
+    );
+    revalidatePath('/expedientes', 'layout');
+    return {
+      ok: true,
+      version: r.flujo.version,
+      mensaje: r.version_nueva
+        ? `Se guardó el recorrido (versión ${r.flujo.version}). Los expedientes nuevos lo siguen; los que ya están en trámite siguen con el anterior.`
+        : 'Se guardó la ubicación de las cajas y los plazos.',
+    };
+  } catch (e) {
+    return { ok: false, mensaje: e instanceof ErrorApi ? e.message : 'No pudimos guardar el recorrido.' };
+  }
 }

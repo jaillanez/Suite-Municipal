@@ -19,7 +19,16 @@ from municipal.config import get_settings
 from municipal.modules.asistente.application.circuito import hitos as hitos_de_compra
 from municipal.modules.expedientes.application import servicio
 from municipal.modules.expedientes.application.servicio import Alcance, NoExiste, Repetido
-from municipal.modules.expedientes.domain.flujos import texto_requisito
+from municipal.modules.expedientes.domain.flujos import (
+    ETIQUETA_REQUISITO,
+    Clase,
+    Flecha,
+    PasoFlujo,
+    Recorrido,
+    Requisito,
+    leer_condiciones,
+    texto_requisito,
+)
 from municipal.modules.expedientes.domain.plazos import EstadoPlazo
 from municipal.modules.expedientes.domain.reglas import (
     ETIQUETA_ACTUACION,
@@ -37,6 +46,7 @@ from municipal.modules.expedientes.infrastructure.models import (
     ActuacionModel,
     AdjuntoModel,
     ExpedienteModel,
+    FlujoModel,
     IntegranteModel,
     OficinaModel,
     PaseModel,
@@ -464,6 +474,66 @@ class PasoFlujoOut(BaseModel):
     estado: str  # hecho | actual | pendiente
 
 
+class CondicionOut(BaseModel):
+    requisito: str
+    oficina: str | None = None
+
+
+class NodoOut(BaseModel):
+    """Una caja del recorrido dibujado."""
+
+    orden: int
+    clase: str  # inicio | paso | decision | fin
+    oficina: str | None  # en un paso: None = la oficina que inicia
+    tarea: str  # en una decisión, la pregunta
+    requisitos: list[str]  # cómo se leen («Tiene la aprobación de Intendencia»)
+    condiciones: list[CondicionOut]  # los mismos, para editarlos
+    plazo_dias: int | None = None
+    x: int | None = None
+    y: int | None = None
+
+
+class FlechaOut(BaseModel):
+    desde: int
+    hacia: int
+    etiqueta: str = ""
+
+
+class DibujoOut(BaseModel):
+    nodos: list[NodoOut]
+    flechas: list[FlechaOut]
+
+
+def _dibujo(r: Recorrido, nombres: dict[str, str]) -> DibujoOut:
+    return DibujoOut(
+        nodos=[
+            NodoOut(
+                orden=n.orden,
+                clase=n.clase.value,
+                oficina=n.oficina,
+                tarea=n.tarea,
+                requisitos=[
+                    texto_requisito(c, nombres, n.oficina or "", True) for c in n.condiciones
+                ],
+                condiciones=[CondicionOut(**c.a_json()) for c in n.condiciones],
+                plazo_dias=n.plazo_dias,
+                x=n.x,
+                y=n.y,
+            )
+            for n in r.en_orden()
+        ],
+        flechas=[FlechaOut(desde=f.desde, hacia=f.hacia, etiqueta=f.etiqueta) for f in r.flechas],
+    )
+
+
+class CaminoOut(BaseModel):
+    paso: int | None  # None = termina el recorrido
+    oficina: str | None
+    tarea: str | None
+    respuestas: str
+    listo: bool
+
+
 class FlujoOut(BaseModel):
     tipo_codigo: str
     tipo_nombre: str
@@ -477,9 +547,11 @@ class FlujoOut(BaseModel):
     devolver_a: list[str]
     falta_aprobacion_aqui: bool
     plazo: PlazoOut | None
+    caminos: list[CaminoOut] = []  # solo si el próximo pase depende de una decisión
+    dibujo: DibujoOut | None = None
 
 
-def _flujo(f: servicio.EstadoFlujo) -> FlujoOut:
+def _flujo(f: servicio.EstadoFlujo, nombres: dict[str, str] | None = None) -> FlujoOut:
     return FlujoOut(
         tipo_codigo=f.tipo_codigo,
         tipo_nombre=f.tipo_nombre,
@@ -498,6 +570,17 @@ def _flujo(f: servicio.EstadoFlujo) -> FlujoOut:
         devolver_a=f.devolver_a,
         falta_aprobacion_aqui=f.falta_aprobacion_aqui,
         plazo=_plazo(f.plazo),
+        caminos=[
+            CaminoOut(
+                paso=c.paso,
+                oficina=c.oficina,
+                tarea=c.tarea,
+                respuestas=c.respuestas,
+                listo=c.listo,
+            )
+            for c in f.caminos
+        ],
+        dibujo=_dibujo(f.recorrido, nombres or {}) if f.recorrido is not None else None,
     )
 
 
@@ -527,6 +610,7 @@ def _detalle(
     flujo: servicio.EstadoFlujo | None,
     conservaciones: dict[uuid.UUID, servicio.Conservacion],
     vinculos: list[servicio.Vinculo],
+    nombres: dict[str, str] | None = None,
 ) -> DetalleOut:
     e = d.expediente
     pendiente = d.pase_pendiente
@@ -557,7 +641,7 @@ def _detalle(
         actuaciones=[_actuacion(a, d.adjuntos.get(a.id, [])) for a in d.actuaciones],
         pases=[_pase(p) for p in d.pases],
         pase_pendiente=_pase(pendiente) if pendiente else None,
-        flujo=_flujo(flujo) if flujo else None,
+        flujo=_flujo(flujo, nombres) if flujo else None,
         acciones=AccionesOut(
             actuar=actua,
             asignar_tipo=e.tipo_codigo is None
@@ -582,7 +666,10 @@ async def _respuesta_detalle(
     flujo = await servicio.estado_flujo(session, alcance, d.expediente, hitos_de_compra)
     conservaciones = await servicio.conservacion_de(session, [d.expediente])
     vinculos = await servicio.vinculos(session, alcance, d.expediente)
-    return _detalle(d, alcance, flujo, conservaciones, vinculos)
+    nombres = (
+        {o.codigo: o.nombre for o in await servicio.listar_oficinas(session)} if flujo else None
+    )
+    return _detalle(d, alcance, flujo, conservaciones, vinculos, nombres)
 
 
 @router.get("/{id_expediente}", response_model=DetalleOut)
@@ -641,6 +728,8 @@ class PaseIn(BaseModel):
     fojas: int = 1
     # Clave de firma: la actuación queda firmada electrónicamente. No se guarda ni se loguea.
     clave_firma: str | None = Field(default=None, max_length=128)
+    # Si el recorrido tiene una decisión: el paso de la rama elegida (CaminoOut.paso).
+    paso_destino: int | None = None
 
 
 @router.post("/{id_expediente}/pases", response_model=DetalleOut, status_code=201)
@@ -657,6 +746,7 @@ async def dar_pase(
             fojas=cuerpo.fojas,
             hitos=hitos_de_compra,
             clave_firma=cuerpo.clave_firma,
+            paso_destino=cuerpo.paso_destino,
         )
         return await _respuesta_detalle(session, alcance, id_expediente)
     except ERRORES as exc:
@@ -984,38 +1074,185 @@ class FlujoConfigOut(BaseModel):
     id: uuid.UUID
     tipo: TipoTramiteOut
     version: int
-    pasos: list[PasoConfigOut]
+    pasos: list[PasoConfigOut]  # los pasos en orden de lectura (sin inicio, decisiones ni fin)
+    dibujo: DibujoOut
+
+
+class RecorridosOut(BaseModel):
+    puede_editar: bool  # Mesa de Entradas
+    flujos: list[FlujoConfigOut]
+
+
+def _flujo_config(
+    t: TipoTramiteModel, f: FlujoModel, r: Recorrido, nombres: dict[str, str]
+) -> FlujoConfigOut:
+    return FlujoConfigOut(
+        id=f.id,
+        tipo=_tipo(t),
+        version=f.version,
+        pasos=[
+            PasoConfigOut(
+                orden=p.orden,
+                oficina=p.oficina,
+                tarea=p.tarea,
+                requisitos=[
+                    texto_requisito(c, nombres, p.oficina or "", True) for c in p.condiciones
+                ],
+                plazo_dias=p.plazo_dias,
+            )
+            for p in r.en_orden()
+            if p.clase == Clase.PASO
+        ],
+        dibujo=_dibujo(r, nombres),
+    )
 
 
 @config_router.get("/flujos", response_model=list[FlujoConfigOut])
 async def flujos(alcance: AlcanceDep, session: SessionDep) -> list[FlujoConfigOut]:
     """Tipos de trámite con su flujo vigente. Lo consulta quien participa en expedientes."""
+    return (await recorridos(alcance, session)).flujos
+
+
+@config_router.get("/recorridos", response_model=RecorridosOut)
+async def recorridos(alcance: AlcanceDep, session: SessionDep) -> RecorridosOut:
+    """Los recorridos de cada tipo, para verlos o (Mesa de Entradas) editarlos en el lienzo."""
     if not alcance.participa:
         raise HTTPException(403, servicio.SIN_ACCESO)
     nombres = {o.codigo: o.nombre for o in await servicio.listar_oficinas(session)}
-    resultado: list[FlujoConfigOut] = []
-    for t, f, pasos in await servicio.flujos_vigentes(session):
-        resultado.append(
-            FlujoConfigOut(
-                id=f.id,
-                tipo=_tipo(t),
-                version=f.version,
-                pasos=[
-                    PasoConfigOut(
-                        orden=p.orden,
-                        oficina=p.oficina,
-                        tarea=p.tarea,
-                        requisitos=[
-                            texto_requisito(c, nombres, p.oficina or "", True)
-                            for c in p.condiciones
-                        ],
-                        plazo_dias=p.plazo_dias,
-                    )
-                    for p in pasos
-                ],
-            )
+    return RecorridosOut(
+        puede_editar=alcance.gestiona,
+        flujos=[
+            _flujo_config(t, f, r, nombres) for t, f, r in await servicio.flujos_vigentes(session)
+        ],
+    )
+
+
+class OpcionRequisitoOut(BaseModel):
+    clave: str
+    texto: str
+    lleva_oficina: bool  # la aprobación dice de qué oficina
+
+
+@config_router.get("/recorridos/requisitos", response_model=list[OpcionRequisitoOut])
+async def requisitos_posibles(alcance: AlcanceDep) -> list[OpcionRequisitoOut]:
+    """Lo que se puede pedir en un paso: solo lo que el sistema comprueba solo."""
+    if not alcance.participa:
+        raise HTTPException(403, servicio.SIN_ACCESO)
+    return [
+        OpcionRequisitoOut(
+            clave=r.value,
+            texto=ETIQUETA_REQUISITO[r][0].replace("{oficina}", "una oficina"),
+            lleva_oficina=r == Requisito.APROBACION,
         )
-    return resultado
+        for r in Requisito
+    ]
+
+
+class TipoNuevoIn(BaseModel):
+    codigo: str = Field(max_length=20)
+    nombre: str = Field(max_length=120)
+
+
+class TipoCambioIn(BaseModel):
+    nombre: str = Field(max_length=120)
+    activo: bool
+
+
+@config_router.post("/tipos", response_model=FlujoConfigOut, status_code=201)
+async def crear_tipo(
+    cuerpo: TipoNuevoIn, alcance: AlcanceDep, session: SessionDep
+) -> FlujoConfigOut:
+    """Mesa de Entradas crea un tipo de trámite con un recorrido mínimo para dibujar."""
+    try:
+        t = await servicio.crear_tipo(session, alcance, cuerpo.codigo, cuerpo.nombre)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return await _vigente_config(session, t.codigo)
+
+
+@config_router.put("/tipos/{codigo}", response_model=TipoTramiteOut)
+async def cambiar_tipo(
+    codigo: str, cuerpo: TipoCambioIn, alcance: AlcanceDep, session: SessionDep
+) -> TipoTramiteOut:
+    try:
+        return _tipo(
+            await servicio.cambiar_tipo(session, alcance, codigo, cuerpo.nombre, cuerpo.activo)
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+
+
+class NodoIn(BaseModel):
+    orden: int = Field(ge=1, le=9999)
+    clase: str = Field(max_length=10)
+    oficina: str | None = Field(default=None, max_length=12)
+    tarea: str = Field(max_length=400)
+    condiciones: list[CondicionOut] = Field(default_factory=list, max_length=20)
+    plazo_dias: int | None = None
+    x: int | None = Field(default=None, ge=-100000, le=100000)
+    y: int | None = Field(default=None, ge=-100000, le=100000)
+
+
+class FlechaIn(BaseModel):
+    desde: int
+    hacia: int
+    etiqueta: str = Field(default="", max_length=80)
+
+
+class RecorridoIn(BaseModel):
+    version_base: int
+    nodos: list[NodoIn] = Field(max_length=200)
+    flechas: list[FlechaIn] = Field(max_length=400)
+
+
+class GuardadoOut(BaseModel):
+    version_nueva: bool
+    flujo: FlujoConfigOut
+
+
+async def _vigente_config(session: AsyncSession, codigo: str) -> FlujoConfigOut:
+    nombres = {o.codigo: o.nombre for o in await servicio.listar_oficinas(session)}
+    for t, f, r in await servicio.flujos_vigentes(session):
+        if t.codigo == codigo:
+            return _flujo_config(t, f, r, nombres)
+    raise HTTPException(404, "Ese tipo de trámite no existe.")
+
+
+@config_router.put("/recorridos/{codigo}", response_model=GuardadoOut)
+async def guardar_recorrido(
+    codigo: str, cuerpo: RecorridoIn, alcance: AlcanceDep, session: SessionDep
+) -> GuardadoOut:
+    """Mesa de Entradas guarda el recorrido dibujado de un tipo de trámite."""
+    try:
+        r = Recorrido(
+            tuple(
+                PasoFlujo(
+                    n.orden,
+                    n.oficina or None,
+                    n.tarea,
+                    leer_condiciones([c.model_dump(exclude_none=True) for c in n.condiciones]),
+                    n.plazo_dias,
+                    _clase(n.clase),
+                    n.x,
+                    n.y,
+                )
+                for n in cuerpo.nodos
+            ),
+            tuple(Flecha(f.desde, f.hacia, f.etiqueta) for f in cuerpo.flechas),
+        )
+        if not r.flechas or len(cuerpo.flechas) == 0:
+            raise ExpedienteInvalido("Uní las cajas con flechas.")
+        g = await servicio.guardar_recorrido(session, alcance, codigo, cuerpo.version_base, r)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return GuardadoOut(version_nueva=g.version_nueva, flujo=await _vigente_config(session, codigo))
+
+
+def _clase(valor: str) -> Clase:
+    try:
+        return Clase(valor)
+    except ValueError as exc:
+        raise ExpedienteInvalido("Hay una caja de un tipo desconocido.") from exc
 
 
 class ConservacionIn(BaseModel):
