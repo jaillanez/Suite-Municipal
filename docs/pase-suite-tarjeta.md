@@ -1,0 +1,91 @@
+# Pase de datos desde suite-tarjeta
+
+Cómo se copian a 1908 los datos reales que hoy están en suite-tarjeta. El plan completo, para
+leer sin tecnicismos, está en el documento «Plan para pasar Flota y Habilitaciones de suite-tarjeta
+a 1908». Esta página es la guía técnica para correrlo.
+
+| Módulo | Estado | Programa |
+|---|---|---|
+| Flota | No se copia: en suite-tarjeta eran datos de ejemplo (Jorge, 15/12/2026) | — |
+| Habilitaciones de comercio | Listo y ensayado con datos ficticios | `python -m municipal.pase habilitaciones` |
+| Contabilidad (presupuesto) | Falta decidir: 1908 todavía no guarda todo lo que usa suite-tarjeta | — |
+
+## Reglas
+
+- **suite-tarjeta solo se lee.** La conexión se abre en modo solo lectura y, además, el día del
+  pase se usa un usuario de base que solo puede leer. Los archivos se leen de la carpeta del
+  volumen `contenido` montada en solo lectura.
+- **Todo o nada.** Lo que se escribe en 1908 va en una sola transacción. Si hay un error, no queda
+  nada a medias.
+- **Ensayo por defecto.** Sin `--aplicar`, el programa copia, verifica, muestra el informe y
+  deshace todo. Con `--aplicar` guarda, y solo si la verificación dio bien.
+- **Se puede volver atrás.** Cada fila copiada queda anotada en `pase.registro` (migración 0039)
+  con su lote. `deshacer` borra solo lo de ese lote y restaura la configuración y los
+  correlativos que había antes.
+- **Sin datos personales en el informe ni en el log:** solo cantidades y avisos con ids.
+- No se copia dos veces lo mismo: si se corre de nuevo, lo ya copiado se saltea.
+
+## Qué se copia de Habilitaciones
+
+| suite-tarjeta | 1908 (`habilitaciones.`) | Cómo |
+|---|---|---|
+| `parametro` `hab_*` | `configuracion` | Solo los que cambió Comercio. `hab_provisoria_antes_de_inspeccion` no existe en 1908: si vale «no», avisa |
+| `config_texto` `decreto_plantilla` | `configuracion.plantilla_decreto` | Solo si Comercio la cambió (versión distinta de `v1`) y usa datos que 1908 conoce |
+| `tipo_documento` | `documento_requerido` | Si ya hay uno con el mismo nombre, se usa ese |
+| rubros de `requisito_rubro`, `solicitud` y `habilitacion` | `rubro` | Todos los usados, para que nada quede fuera de la lista |
+| `requisito_rubro` | `requisito` | |
+| `calle` (callejero) | `calle` | Nombre canónico, sin repetir |
+| `solicitud` | `solicitud` | Número nuevo de 1908 por año. Calle + cardinal («Calle (Oeste)»). El código SOL-… sigue abriendo el seguimiento |
+| `solicitud_documento` + archivo | `solicitud_archivo` | Bytes desde `contenido/solicitud/<solicitud>/<documento>`. Si hay dos del mismo tipo, queda vigente el último |
+| `solicitud_evento` | `solicitud_historial` | Con el nombre de quien actuó. Se agrega una línea «Copiada de suite-tarjeta» |
+| `habilitacion` | `habilitacion` | Mismo código HAB-… (el del QR). «vencida» y «caducada» se guardan con el estado anterior: 1908 las calcula por la fecha |
+| — | `solicitud` de reemplazo | 1908 pide una solicitud por habilitación; si en suite-tarjeta no había, se crea una aprobada que lo dice |
+| `habilitacion_evento` | `habilitacion_historial` | |
+| eventos «Inspección conforme / no conforme» + `parada_ruta`/`relevamiento` | `inspeccion` | Inspector = quien hizo el relevamiento. Sin acta (en suite-tarjeta no había archivo) |
+| `decreto` | `decreto` | Según Comercio no hay; si aparece alguno, se copia y avisa |
+
+**Código SOL-… viejo:** el enlace de seguimiento de 1908 se guarda como huella (sha256) del
+texto, así que `/habilitacion/seguimiento/SOL-XXXX-XXXX` abre el trámite, y la página
+`/habilitacion/seguimiento?codigo=…` acepta el código como lo tipee la persona. El enlace vence a
+los 180 días del pase (`--enlace-dias`), igual que uno nuevo.
+
+**Interpretaciones propias, a confirmar si Comercio objeta:** se cargan las calles del callejero
+de suite-tarjeta (con eso la lista de calles deja de ser texto libre); el requisito «checklist» se
+copia como texto igual que uno de «documento».
+
+## Cómo correrlo
+
+```bash
+cd apps/api
+# Destino: la base de 1908 con el rol migrador (MUNICIPAL_DATABASE_MIGRATOR_URL), ya en 0039.
+export PASE_ORIGEN_URL='postgresql://<usuario_solo_lectura>@<host>/<copia_de_tarjeta>'
+
+# 1. Ensayo (no guarda nada). Deja el informe en la carpeta indicada.
+uv run python -m municipal.pase habilitaciones --archivos /ruta/al/contenido --informe /tmp/pase
+
+# 2. Pase real (solo el día del pase, con autorización).
+uv run python -m municipal.pase habilitaciones --archivos /ruta/al/contenido --informe /tmp/pase --aplicar
+
+# 3. Si hay que volver atrás (el número de lote sale al final del informe).
+uv run python -m municipal.pase deshacer --lote <id> --aplicar
+```
+
+El informe compara, tabla por tabla, cuántas filas hay en suite-tarjeta y cuántas quedaron en
+1908. Además comprueba que cada código HAB y SOL abra lo mismo, y que cada archivo sea idéntico
+byte a byte (sha256). Si algo no coincide, no se guarda.
+
+## Ensayo con una copia armada desde las migraciones de suite-tarjeta
+
+Sin datos reales. Se hizo el 15/12/2026 con suite-tarjeta `produccion` 0aa9371:
+
+1. PostgreSQL 16 con PostGIS. Base `tarjeta_copia` con `infra/sql/00-extensions.sql` y
+   `01-roles.sql` de suite-tarjeta, y `alembic upgrade head` de suite-tarjeta (no se cambia nada
+   en ese repositorio).
+2. Datos ficticios: `uv run python tests/pase/copia_ficticia.py <url> /tmp/contenido-ficticio`.
+3. Ensayo, pase guardado, segunda corrida (no duplica) y `deshacer` (deja todo como estaba).
+
+La prueba automática `tests/integration/test_pase_habilitaciones.py` repite lo mismo en cada CI,
+con las tablas de suite-tarjeta copiadas tal cual en `tests/pase/tarjeta_minima.sql`.
+
+El ensayo con la **copia real** de producción se hace en una máquina de prueba, con autorización,
+antes del día del pase. Ahí se van a ver las cantidades reales y cuánto tarda.
