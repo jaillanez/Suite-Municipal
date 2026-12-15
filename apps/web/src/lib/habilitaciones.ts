@@ -31,7 +31,12 @@ export interface SeguimientoHabilitacionApi {
   archivos: string[];
   documentos: DocumentoPedidoApi[];
   archivo_max_mb: number;
-  habilitacion: { codigo: string; estado: string; estado_etiqueta: string; vence_el: string | null } | null;
+  habilitacion: {
+    codigo: string;
+    estado: string;
+    estado_etiqueta: string;
+    vence_el: string | null;
+  } | null;
 }
 
 export interface VerificacionApi {
@@ -236,62 +241,71 @@ export interface CertificadoApi {
 }
 
 export const ETIQUETA_SOLICITUD: Record<string, string> = {
-  RECIBIDA: 'Recibida',
-  EN_REVISION: 'En revisión',
-  FALTA_DOCUMENTACION: 'Falta documentación',
-  APROBADA: 'Aprobada',
-  RECHAZADA: 'Rechazada',
+  RECIBIDA: "Recibida",
+  EN_REVISION: "En revisión",
+  FALTA_DOCUMENTACION: "Falta documentación",
+  APROBADA: "Aprobada",
+  RECHAZADA: "Rechazada",
 };
 
 export const ETIQUETA_HABILITACION: Record<string, string> = {
-  PROVISORIA: 'Provisoria',
-  CON_OBSERVACIONES: 'Con observaciones',
-  DEFINITIVA: 'Definitiva',
-  VENCIDA: 'Vencida',
-  CADUCADA: 'Caducada',
-  SIN_EFECTO: 'Sin efecto',
+  PROVISORIA: "Provisoria",
+  CON_OBSERVACIONES: "Con observaciones",
+  DEFINITIVA: "Definitiva",
+  VENCIDA: "Vencida",
+  CADUCADA: "Caducada",
+  SIN_EFECTO: "Sin efecto",
 };
 
 /** Color del estado o de la alerta (bandeja y fichas). */
 export function claseEstado(estado: string): string {
-  if (['DEFINITIVA', 'APROBADA'].includes(estado)) return 'bg-green-50 text-exito border-exito/30';
-  if (['VENCIDA', 'CADUCADA', 'SIN_EFECTO', 'RECHAZADA'].includes(estado)) return 'bg-red-50 text-error border-error/30';
-  if (['CON_OBSERVACIONES', 'FALTA_DOCUMENTACION'].includes(estado)) return 'bg-amber-50 text-amber-900 border-amber-300';
-  return 'bg-marca-50 text-marca-700 border-marca-100';
+  if (["DEFINITIVA", "APROBADA"].includes(estado))
+    return "bg-green-50 text-exito border-exito/30";
+  if (["VENCIDA", "CADUCADA", "SIN_EFECTO", "RECHAZADA"].includes(estado))
+    return "bg-red-50 text-error border-error/30";
+  if (["CON_OBSERVACIONES", "FALTA_DOCUMENTACION"].includes(estado))
+    return "bg-amber-50 text-amber-900 border-amber-300";
+  return "bg-marca-50 text-marca-700 border-marca-100";
 }
 
 export function claseAlerta(alerta: string | null): string {
-  if (alerta === 'VENCIDA' || alerta === 'SUBSANAR_VENCIDO') return 'text-error font-medium';
-  if (alerta === 'POR_VENCER') return 'text-amber-900 font-medium';
-  if (alerta === 'LISTA_DEFINITIVA') return 'text-exito font-medium';
-  return 'text-suave';
+  if (alerta === "VENCIDA" || alerta === "SUBSANAR_VENCIDO")
+    return "text-error font-medium";
+  if (alerta === "POR_VENCER") return "text-amber-900 font-medium";
+  if (alerta === "LISTA_DEFINITIVA") return "text-exito font-medium";
+  return "text-suave";
 }
 
 /** Tamaño legible de un archivo. */
 export function tamano(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1).replace(".", ",")} MB`;
 }
 
 /** Ejemplo del decreto con datos de muestra, para ver la plantilla antes de guardarla. */
-export function vistaPreviaDecreto(plantilla: string, valores: Record<string, string>): string {
-  return plantilla.replace(/\{(\w+)\}/g, (todo, campo: string) => (campo in valores ? valores[campo]! : todo));
+export function vistaPreviaDecreto(
+  plantilla: string,
+  valores: Record<string, string>,
+): string {
+  return plantilla.replace(/\{(\w+)\}/g, (todo, campo: string) =>
+    campo in valores ? valores[campo]! : todo,
+  );
 }
 
 /** Campos de texto del formulario de solicitud (público y carga manual). */
 export const CAMPOS_SOLICITUD = [
-  'titular_nombre',
-  'titular_apellido',
-  'dni',
-  'razon_social',
-  'nombre_fantasia',
-  'calle',
-  'numero',
-  'nomenclatura_catastral',
-  'rubro',
-  'telefono',
-  'email',
+  "titular_nombre",
+  "titular_apellido",
+  "dni",
+  "razon_social",
+  "nombre_fantasia",
+  "calle",
+  "numero",
+  "nomenclatura_catastral",
+  "rubro",
+  "telefono",
+  "email",
 ] as const;
 
 export interface ArchivoCuerpo {
@@ -300,32 +314,60 @@ export interface ArchivoCuerpo {
   contenido_base64: string;
 }
 
-type Archivo = { name: string; size: number; arrayBuffer(): Promise<ArrayBuffer> };
+type Archivo = {
+  name: string;
+  size: number;
+  arrayBuffer(): Promise<ArrayBuffer>;
+};
 
 function esArchivo(valor: unknown): valor is Archivo {
-  return typeof valor === 'object' && valor !== null && 'arrayBuffer' in valor && 'size' in valor;
+  return (
+    typeof valor === "object" &&
+    valor !== null &&
+    "arrayBuffer" in valor &&
+    "size" in valor
+  );
 }
 
 /** Los archivos elegidos (campos `archivo:<id del papel>`), en base64. Los vacíos se ignoran. */
-export async function archivosDesdeFormulario(datos: FormData): Promise<ArchivoCuerpo[]> {
+export async function archivosDesdeFormulario(
+  datos: FormData,
+): Promise<ArchivoCuerpo[]> {
   const salida: ArchivoCuerpo[] = [];
   for (const [clave, valor] of datos.entries()) {
-    if (!clave.startsWith('archivo:') || !esArchivo(valor) || valor.size === 0) continue;
+    if (!clave.startsWith("archivo:") || !esArchivo(valor) || valor.size === 0)
+      continue;
     salida.push({
-      documento_id: clave.slice('archivo:'.length),
+      documento_id: clave.slice("archivo:".length),
       nombre_archivo: valor.name,
-      contenido_base64: Buffer.from(await valor.arrayBuffer()).toString('base64'),
+      contenido_base64: Buffer.from(await valor.arrayBuffer()).toString(
+        "base64",
+      ),
     });
   }
   return salida;
 }
 
 /** Cuerpo de la solicitud para la API, desde el formulario del navegador. */
-export async function cuerpoSolicitud(datos: FormData): Promise<Record<string, unknown>> {
+export async function cuerpoSolicitud(
+  datos: FormData,
+): Promise<Record<string, unknown>> {
   const cuerpo: Record<string, unknown> = Object.fromEntries(
-    CAMPOS_SOLICITUD.map((c) => [c, String(datos.get(c) ?? '').trim()]),
+    CAMPOS_SOLICITUD.map((c) => [c, String(datos.get(c) ?? "").trim()]),
   );
-  cuerpo.apodo = String(datos.get('apodo') ?? '');
+  cuerpo.apodo = String(datos.get("apodo") ?? "");
   cuerpo.archivos = await archivosDesdeFormulario(datos);
   return cuerpo;
+}
+
+/**
+ * Código de seguimiento del sistema anterior (suite-tarjeta): SOL-XXXX-XXXX. Acepta lo que tipea la
+ * persona (minúsculas, sin guiones, con o sin «SOL»). Devuelve null si no tiene ese formato.
+ */
+export function codigoSolicitudAnterior(texto: string): string | null {
+  let limpio = (texto ?? "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  if (limpio.startsWith("SOL") && limpio.length === 11)
+    limpio = limpio.slice(3);
+  if (!/^[A-HJ-NP-TV-Z2-9]{8}$/.test(limpio)) return null;
+  return `SOL-${limpio.slice(0, 4)}-${limpio.slice(4)}`;
 }
