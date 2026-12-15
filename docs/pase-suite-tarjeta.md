@@ -89,3 +89,20 @@ con las tablas de suite-tarjeta copiadas tal cual en `tests/pase/tarjeta_minima.
 
 El ensayo con la **copia real** de producción se hace en una máquina de prueba, con autorización,
 antes del día del pase. Ahí se van a ver las cantidades reales y cuánto tarda.
+
+## Necesidades del presupuesto desde una planilla
+
+Para pasar a 1908 un relevamiento de necesidades que un sector entregó en papel (no viene de
+suite-tarjeta). Cada renglón queda como necesidad en **borrador** del sector, con cantidad 1,
+frecuencia «Única», prioridad media y sin partida: el sector la revisa y la envía desde la pantalla.
+
+```bash
+# Ensayo (no guarda nada):
+uv run python -m municipal.pase.necesidades --anio 2027 --sector SER --csv planilla.csv
+# Carga real (con autorización):
+uv run python -m municipal.pase.necesidades --anio 2027 --sector SER --csv planilla.csv --aplicar
+```
+
+Columnas: `hoja` (opcional), `descripcion`, `tipo`, `rubro`, `unidad`, `importe` (punto decimal).
+Tipo, rubro y unidad tienen que existir en Configuración. Si una descripción ya está cargada en ese
+año y sector, el renglón se saltea. Para quitar una carga, anular las necesidades desde la pantalla.
