@@ -147,6 +147,26 @@ def test_resumen_que_no_cierra_o_no_corresponde() -> None:
         elegir(rs, numero_cuenta="999/1", desde=date(2026, 11, 1), hasta=date(2026, 11, 30))
 
 
+def test_importe_menor_a_un_peso_sin_cero() -> None:
+    # El banco escribe «,99» (sin el cero); antes ese renglón se perdía y el saldo no cerraba.
+    lineas = _hoja(
+        1,
+        "01/06/26",
+        "15/06/26",
+        [
+            f"{'':15}SALDO DEL PERIODO ANTERIOR{'':>60}100,00",
+            _mov("10/06/26", "CR POR DEBIN NRO.0000000010", "", ",99", "100,99"),
+            f"{'':15}VAR-PRUEBA MUNICIPALIDAD {CUIT_MUNICIPIO}",
+            _mov("10/06/26", "I.V.A. NRO.0000000011", ",21", "", "100,78"),
+            _mov("10/06/26", "CR TRANS INM HOME BANKING NRO.12", "", "9.000,00", "9.100,78"),
+            "   >>> SALDO AL CIERRE DE CUENTA CORRIENTE: 999/1-018" + f"{'':>50}9.100,78",
+        ],
+    )
+    (r,) = leer_resumenes("\n".join(lineas))
+    assert [x.importe for x in r.renglones] == [D("0.99"), D("-0.21"), D("9000.00")]
+    assert r.saldo_final == D("9100.78")
+
+
 def test_pdf_de_verdad() -> None:
     datos = _pdf(PRIMERA + SEGUNDA)
     assert es_pdf(datos)
