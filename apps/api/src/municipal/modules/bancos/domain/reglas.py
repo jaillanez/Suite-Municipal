@@ -58,6 +58,9 @@ class Tipo(StrEnum):
     # Importados del libro banco del sistema anterior (su tipo original queda en el concepto).
     INGRESO_ANTERIOR = "ingreso_anterior"
     EGRESO_ANTERIOR = "egreso_anterior"
+    # Cobros que entran por un canal de recaudación (Plus Pago, Red Link…) y sus comisiones.
+    RECAUDACION = "recaudacion"
+    COMISION_RECAUDACION = "comision_recaudacion"
 
 
 SENTIDO: dict[Tipo, Sentido] = {
@@ -71,6 +74,8 @@ SENTIDO: dict[Tipo, Sentido] = {
     Tipo.CHEQUE_ANTERIOR: Sentido.EGRESO,
     Tipo.INGRESO_ANTERIOR: Sentido.INGRESO,
     Tipo.EGRESO_ANTERIOR: Sentido.EGRESO,
+    Tipo.RECAUDACION: Sentido.INGRESO,
+    Tipo.COMISION_RECAUDACION: Sentido.EGRESO,
 }
 
 ETIQUETA_TIPO: dict[Tipo, str] = {
@@ -84,6 +89,8 @@ ETIQUETA_TIPO: dict[Tipo, str] = {
     Tipo.CHEQUE_ANTERIOR: "Cheque emitido antes del sistema, sin debitar",
     Tipo.INGRESO_ANTERIOR: "Ingreso del libro banco anterior",
     Tipo.EGRESO_ANTERIOR: "Egreso del libro banco anterior",
+    Tipo.RECAUDACION: "Recaudación por canal",
+    Tipo.COMISION_RECAUDACION: "Comisión de recaudación",
 }
 
 # Los que Tesorería carga a mano en el libro (los pagos y los depósitos de caja entran solos; la

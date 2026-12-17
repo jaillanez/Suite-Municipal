@@ -130,6 +130,7 @@ def _limpiar() -> None:
                 {},
             ),
             (f"DELETE FROM bancos.libro WHERE cuenta_id IN ({cuentas})", {}),
+            ("DELETE FROM bancos.canal WHERE nombre LIKE 'PRUEBA-%'", {}),
             (f"DELETE FROM caja.cobro_linea WHERE cobro_id IN ({cobros})", {}),
             (f"DELETE FROM caja.cobro WHERE sesion_id IN ({dias})", {}),
             (f"DELETE FROM caja.deposito WHERE sesion_id IN ({dias})", {}),

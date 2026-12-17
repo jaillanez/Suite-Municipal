@@ -18,6 +18,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from municipal.modules.bancos.application import registro
+from municipal.modules.bancos.application.canales import activos as canales_activos
+from municipal.modules.bancos.application.canales import canal_activo
 from municipal.modules.bancos.application.servicio import (
     CERO,
     NoExiste,
@@ -31,6 +33,14 @@ from municipal.modules.bancos.application.servicio import (
 )
 from municipal.modules.bancos.domain.pdf import texto_pdf
 from municipal.modules.bancos.domain.planilla import leer_planilla
+from municipal.modules.bancos.domain.recaudacion import (
+    Canal,
+    Clase,
+    Clasificado,
+    RenglonBanco,
+    clasificar,
+    leer_bruto,
+)
 from municipal.modules.bancos.domain.reglas import (
     LARGO_COMPROBANTE,
     LARGO_CONCEPTO,
@@ -50,6 +60,7 @@ from municipal.modules.bancos.domain.reglas import (
     proponer_grupos,
     proponer_pares,
     resumir,
+    transferencia_propia,
     validar_comprobante,
     validar_concepto,
     validar_grupo,
@@ -74,9 +85,15 @@ from municipal.shared.domain.tiempo import ahora_utc, formatear_fecha
 
 # Lo que se puede registrar en el libro desde un renglón del extracto, según su signo.
 TIPOS_DESDE_RENGLON: dict[Sentido, tuple[Tipo, ...]] = {
-    Sentido.INGRESO: (Tipo.TRANSFERENCIA_RECIBIDA, Tipo.CREDITO_BANCARIO, Tipo.DEPOSITO),
-    Sentido.EGRESO: (Tipo.DEBITO_BANCARIO,),
+    Sentido.INGRESO: (
+        Tipo.RECAUDACION,
+        Tipo.TRANSFERENCIA_RECIBIDA,
+        Tipo.CREDITO_BANCARIO,
+        Tipo.DEPOSITO,
+    ),
+    Sentido.EGRESO: (Tipo.DEBITO_BANCARIO, Tipo.COMISION_RECAUDACION),
 }
+TIPOS_CON_CANAL = (Tipo.RECAUDACION, Tipo.COMISION_RECAUDACION)
 
 
 def _signo(m: MovimientoModel) -> Decimal:
@@ -623,9 +640,13 @@ async def registrar_desde_renglon(
     *,
     tipo: str,
     concepto: str,
+    canal: str | None = None,
+    bruto: str | None = None,
 ) -> MovimientoModel:
     """Lo que el banco registró y el libro no (comisiones, impuestos, intereses, transferencias
-    recibidas): se agrega al libro con la fecha y el importe del renglón, ya conciliado."""
+    recibidas, recaudación por canal): se agrega al libro con la fecha y el importe del renglón,
+    ya conciliado. La recaudación y su comisión llevan canal; la recaudación, opcionalmente, el
+    bruto de la liquidación."""
     ext, lib = await _abierto(session, alcance, id_extracto)
     r = await _renglon(session, ext, id_renglon)
     if r.grupo_id is not None:
@@ -647,10 +668,21 @@ async def registrar_desde_renglon(
     )
     if r.fecha < lib.fecha_inicio or (cerrada is not None and r.fecha <= cerrada):
         raise BancoInvalido("La fecha del renglón cae en un período ya cerrado del libro.")
+    canal_id: uuid.UUID | None = None
+    importe_bruto: Decimal | None = None
+    if t in TIPOS_CON_CANAL:
+        c = await canal_activo(session, canal)
+        canal_id = c.id
+        if t == Tipo.RECAUDACION:
+            importe_bruto = leer_bruto(bruto, abs(r.importe))
+    elif (canal or "").strip() or (bruto or "").strip():
+        raise BancoInvalido("El canal y el bruto son solo para la recaudación por canal.")
     firma = _firma(alcance.actor)
     ahora = ahora_utc()
     texto = validar_concepto(concepto) if (concepto or "").strip() else r.concepto
     mov = registro.nuevo(
+        canal_id=canal_id,
+        bruto=importe_bruto,
         cuenta_id=ext.cuenta_id,
         fecha=r.fecha,
         tipo=t,
@@ -671,7 +703,13 @@ async def registrar_desde_renglon(
         "bancos.movimiento.desde_extracto",
         "movimiento",
         str(mov.id),
-        {"renglon": str(r.id), "tipo": t.value, "importe": str(mov.importe)},
+        {
+            "renglon": str(r.id),
+            "tipo": t.value,
+            "importe": str(mov.importe),
+            "canal": str(canal_id) if canal_id else None,
+            "bruto": str(importe_bruto) if importe_bruto is not None else None,
+        },
     )
     await session.commit()
     return mov
@@ -687,6 +725,7 @@ class FilaRenglon:
     movimientos: list[MovimientoModel]  # con los que concilia (vacío si está suelto)
     renglones_del_grupo: int  # cuántos renglones del extracto forman el grupo
     candidatos: list[MovimientoModel]  # mismo importe, para elegir (solo si está suelto)
+    canal: Clasificado | None = None  # canal de recaudación que se reconoce en el concepto
 
 
 @dataclass(frozen=True, slots=True)
@@ -779,6 +818,8 @@ async def detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUI
     else:
         libres = await _libres(session, ext, lib)
         pendientes = libres
+    cuit = await _cuit_municipio(session)
+    clases = _clasificar(renglones, await canales_activos(session), cuit)
     filas = []
     for r in renglones:
         g = grupos.get(r.grupo_id) if r.grupo_id else None
@@ -792,6 +833,7 @@ async def detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUI
                 movs_por_grupo.get(g.id, []) if g else [],
                 renglones_por_grupo.get(g.id, 0) if g else 0,
                 candidatos,
+                clases.get(r.id),
             )
         )
     return Detalle(
@@ -803,8 +845,80 @@ async def detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUI
         await _resumen(session, ext, lib, renglones, pendientes),
         (await configuracion(session)).tolerancia_dias,
         a.opera and not ext.cerrado,
-        await _cuit_municipio(session),
+        cuit,
     )
+
+
+def _clasificar(
+    renglones: list[RenglonModel], canales: list[Canal], cuit_municipio: str
+) -> dict[object, Clasificado]:
+    return clasificar(
+        [RenglonBanco(r.id, r.fecha, r.concepto, r.importe) for r in renglones],
+        canales,
+        lambda concepto: transferencia_propia(concepto, cuit_municipio),
+    )
+
+
+async def registrar_recaudacion(
+    session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUID
+) -> tuple[int, int]:
+    """Registra en el libro, ya conciliados, todos los renglones sueltos en los que se reconoce
+    un canal: los créditos como recaudación y los débitos como comisión de ese canal.
+
+    Devuelve (recaudaciones, comisiones). El bruto de los canales que acreditan el neto se carga
+    después en cada movimiento, con la liquidación a la vista.
+    """
+    ext, lib = await _abierto(session, alcance, id_extracto)
+    cerrada = await session.scalar(
+        select(func.max(ExtractoModel.hasta)).where(
+            ExtractoModel.cuenta_id == ext.cuenta_id, ExtractoModel.cerrado.is_(True)
+        )
+    )
+    renglones = await _renglones(session, ext)
+    clases = _clasificar(renglones, await canales_activos(session), await _cuit_municipio(session))
+    firma = _firma(alcance.actor)
+    ahora = ahora_utc()
+    cuentas = {Clase.RECAUDACION: 0, Clase.COMISION: 0}
+    for r in renglones:
+        hallado = clases.get(r.id)
+        if hallado is None or r.grupo_id is not None:
+            continue
+        if r.fecha < lib.fecha_inicio or (cerrada is not None and r.fecha <= cerrada):
+            continue
+        tipo = Tipo.RECAUDACION if hallado.clase == Clase.RECAUDACION else Tipo.COMISION_RECAUDACION
+        assert isinstance(hallado.canal.id, uuid.UUID)
+        mov = registro.nuevo(
+            cuenta_id=ext.cuenta_id,
+            fecha=r.fecha,
+            tipo=tipo,
+            importe=abs(r.importe),
+            concepto=r.concepto,
+            comprobante=r.comprobante,
+            origen=Origen.EXTRACTO,
+            firma=firma,
+            ahora=ahora,
+            canal_id=hallado.canal.id,
+        )
+        session.add(mov)
+        await session.flush()
+        _agrupar(session, ext, [r], [mov], automatico=True, firma=firma, ahora=ahora)
+        cuentas[hallado.clase] += 1
+    total = cuentas[Clase.RECAUDACION] + cuentas[Clase.COMISION]
+    if total == 0:
+        raise BancoInvalido(
+            "No quedan renglones sueltos con un canal de recaudación reconocido. Revisá las "
+            "frases de los canales en Tesorería → Configuración."
+        )
+    _evento(
+        session,
+        alcance.actor,
+        "bancos.recaudacion.desde_extracto",
+        "extracto",
+        str(ext.id),
+        {"recaudaciones": cuentas[Clase.RECAUDACION], "comisiones": cuentas[Clase.COMISION]},
+    )
+    await session.commit()
+    return cuentas[Clase.RECAUDACION], cuentas[Clase.COMISION]
 
 
 async def _cuit_municipio(session: AsyncSession) -> str:

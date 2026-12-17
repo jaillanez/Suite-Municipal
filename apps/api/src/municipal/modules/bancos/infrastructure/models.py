@@ -65,12 +65,35 @@ class MovimientoModel(Base):
     grupo_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.grupo.id")
     )  # conciliado con el extracto
+    # Recaudación: el canal y, si el banco acredita el neto, el bruto de la liquidación.
+    canal_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.canal.id")
+    )
+    bruto: Mapped[Decimal | None] = mapped_column(Importe)
     anulado: Mapped[bool] = mapped_column(Boolean)
     motivo_anulacion: Mapped[str] = mapped_column(Text)
     anulado_por: Mapped[str | None] = mapped_column(String(120))
     anulado_en: Mapped[datetime | None] = mapped_column(TS)
     creado_por: Mapped[str] = mapped_column(String(120))
     creado_en: Mapped[datetime] = mapped_column(TS)
+
+
+class CanalModel(Base):
+    """Canal de recaudación y cómo lo escribe el banco en el extracto (ver
+    `domain/recaudacion.py`). Las frases van separadas por punto y coma."""
+
+    __tablename__ = "canal"
+    __table_args__ = {"schema": ESQUEMA}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    nombre: Mapped[str] = mapped_column(String(80))
+    frases_credito: Mapped[str] = mapped_column(String(500))
+    frases_comision: Mapped[str] = mapped_column(String(500))
+    acredita: Mapped[str] = mapped_column(String(10))
+    orden: Mapped[int] = mapped_column(Integer)
+    activo: Mapped[bool] = mapped_column(Boolean)
+    actualizado_en: Mapped[datetime] = mapped_column(TS)
+    actualizado_por: Mapped[str] = mapped_column(String(120))
 
 
 class ExtractoModel(Base):
