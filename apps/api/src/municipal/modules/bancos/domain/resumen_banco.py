@@ -35,7 +35,8 @@ from municipal.modules.bancos.domain.reglas import (
 )
 from municipal.shared.domain.dinero import formatear_pesos
 
-_MONTO = r"-?[\d.]+,\d{2}-?"
+# El banco escribe los importes menores a un peso sin el cero: «,99».
+_MONTO = r"-?(?:\d[\d.]*)?,\d{2}-?"
 _FECHA = r"\d{2}/\d{2}/\d{2}"
 _PERIODO = re.compile(rf"Periodo del ({_FECHA}) al ({_FECHA})")
 _CUENTA = re.compile(r"MOVIMIENTOS DE CUENTA CORRIENTE:\s*(\S+)")
@@ -68,6 +69,8 @@ def _monto(valor: str) -> Decimal:
     limpio = valor.strip()
     if limpio.endswith("-"):
         limpio = "-" + limpio[:-1]
+    if limpio.lstrip("-").startswith(","):
+        limpio = limpio.replace(",", "0,", 1)
     return leer_saldo(limpio, "un importe del resumen")
 
 
