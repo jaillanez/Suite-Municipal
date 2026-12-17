@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { aCentavos, claseSentido, fechaValida, porGrupo, primeroDelMes, sumar } from './bancos';
+import { aCentavos, claseSentido, fechaValida, leerMes, porGrupo, primeroDelMes, sumar } from './bancos';
 
 describe('bancos y caja', () => {
   it('suma importes con signo sin coma flotante', () => {
@@ -36,5 +36,14 @@ describe('porGrupo', () => {
       ['Cuentas bancarias', ['banco:1', 'banco:2']],
       ['Movimientos del libro banco', ['tipo:pago']],
     ]);
+  });
+});
+
+describe("leerMes", () => {
+  it("lee el mes del selector y rechaza lo inválido", () => {
+    expect(leerMes("2026-11")).toEqual([2026, 11]);
+    expect(leerMes("2026-13")).toBeNull();
+    expect(leerMes("11/2026")).toBeNull();
+    expect(leerMes(undefined)).toBeNull();
   });
 });

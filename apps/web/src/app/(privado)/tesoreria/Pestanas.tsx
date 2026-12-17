@@ -24,6 +24,7 @@ export function Pestanas({
             etiqueta: 'Conciliaciones',
             activa: ruta.startsWith('/tesoreria/conciliaciones'),
           },
+          { ruta: '/tesoreria/comisiones', etiqueta: 'Comisiones', activa: ruta.startsWith('/tesoreria/comisiones') },
         ]
       : []),
     ...(retenciones

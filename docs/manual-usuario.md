@@ -656,6 +656,27 @@ una partida de recursos (por ejemplo, «Transferencia recibida» con «101010101
 VIGENTE») y los gastos, con una partida de gastos. Si falta un vínculo, el asiento lo dice en amarillo. Es
 una propuesta para pasar al sistema contable: todavía no hay libro diario.
 
+### Recaudación por canal y comisiones
+
+Los cobros llegan al banco por distintos **canales** (botón de pago, Red Link, Pago Fácil, Rapipago,
+tarjetas, transferencias). 1908 los reconoce por cómo los escribe el banco en el extracto y arma el
+asiento siempre **por el bruto**, con la comisión aparte.
+
+1. **Tesorería → Configuración → Canales de recaudación**: cada canal tiene las frases del cobro
+   (por ejemplo, «CR BOTON PAGO»), las de la comisión si el banco la debita en un renglón aparte
+   (por ejemplo, «COMICION BOTON DE PAGO») y si el banco acredita **el total** o **el neto**. Vienen
+   cargados los que aparecen en los extractos del Banco San Juan, cuenta 640, de 2026: revisalos y
+   corregilos. El «I.V.A.» que viene justo después de una comisión se toma como parte de ella.
+2. En **Cuentas contables → Vincular cuentas contables** aparecen, por cada canal, «Recaudación …»
+   (el recurso) y «Comisión …» (el gasto).
+3. En la conciliación, cada renglón reconocido muestra su canal. **Registrar recaudación** agrega al
+   libro, ya conciliados, todos los cobros y comisiones reconocidos de una vez.
+4. Si el canal acredita el neto (Red Link, Pago Fácil, tarjetas), el asiento queda pendiente hasta
+   cargar el **bruto** de la liquidación: botón **Cargar bruto** al lado del cobro. La diferencia
+   queda como comisión.
+5. **Tesorería → Comisiones**: el listado del mes por canal (lo debitado y lo descontado), para armar
+   el expediente de gasto. **Descargar para Excel** baja el mismo listado.
+
 ## Flota: vehículos y máquinas
 
 Menú **Flota**. Entra la oficina de Flota (carga y opera), las oficinas de consulta (solo miran) y

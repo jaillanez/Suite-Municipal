@@ -13,6 +13,8 @@ import {
   type OpcionTipoApi,
   type RenglonApi,
   type VinculosApi,
+  type CanalApi,
+  TIPOS_CON_CANAL,
   porGrupo,
 } from "@/lib/bancos";
 import { fechaCalendario } from "@/lib/fechas";
@@ -36,15 +38,18 @@ import {
   depositar,
   desvincular,
   editarSaldos,
+  fijarBruto,
   fijarRecibo,
   fijarTolerancia,
   guardarVinculos,
   importarLibro,
   guardarCaja,
   guardarConcepto,
+  guardarCanal,
   importarRenglones,
   quitarRenglon,
   registrarMovimiento,
+  registrarRecaudacion,
   registrarRenglon,
   transferir,
   vincular,
@@ -972,11 +977,25 @@ export function RegistrarRenglon({
   extracto,
   renglon,
   tipos,
+  canales,
 }: {
   extracto: string;
   renglon: RenglonApi;
   tipos: OpcionTipoApi[];
+  /** Canales activos, para la recaudación y sus comisiones. */
+  canales: CanalApi[];
 }) {
+  const inicial =
+    tipos.length === 1
+      ? (tipos[0]?.valor ?? "")
+      : tipos.some((t) => t.valor === renglon.tipo_sugerido)
+        ? (renglon.tipo_sugerido ?? "")
+        : "";
+  const [tipo, setTipo] = useState(inicial);
+  const [canal, setCanal] = useState(renglon.canal_id ?? "");
+  const [bruto, setBruto] = useState("");
+  const conCanal = TIPOS_CON_CANAL.includes(tipo);
+  const elegido = canales.find((c) => c.id === canal);
   return (
     <Accion
       accion={registrarRenglon}
@@ -984,7 +1003,7 @@ export function RegistrarRenglon({
       texto="Registrar en el libro"
       accesible={renglon.concepto}
       titulo="Registrar en el libro"
-      descripcion={`Lo que el banco registró y el libro no (comisiones, impuestos, intereses, transferencias recibidas). Se agrega al libro con la fecha y el importe del renglón: ${fechaCalendario(renglon.fecha)} · ${pesos(renglon.importe)}.`}
+      descripcion={`Lo que el banco registró y el libro no (recaudación, comisiones, impuestos, intereses, transferencias recibidas). Se agrega al libro con la fecha y el importe del renglón: ${fechaCalendario(renglon.fecha)} · ${pesos(renglon.importe)}.`}
       textoConfirmar="Registrar"
       ancho="40rem"
     >
@@ -1006,13 +1025,8 @@ export function RegistrarRenglon({
         id={`rr-tipo-${renglon.id}`}
         name="tipo"
         required
-        defaultValue={
-          tipos.length === 1
-            ? tipos[0]?.valor
-            : tipos.some((t) => t.valor === renglon.tipo_sugerido)
-              ? (renglon.tipo_sugerido ?? "")
-              : ""
-        }
+        value={tipo}
+        onChange={(e) => setTipo(e.target.value)}
         className={CLASE_CAMPO}
       >
         <option value="" disabled>
@@ -1024,6 +1038,53 @@ export function RegistrarRenglon({
           </option>
         ))}
       </select>
+      {conCanal && (
+        <>
+          <label htmlFor={`rr-canal-${renglon.id}`} className={ETIQUETA}>
+            Canal de recaudación
+          </label>
+          <select
+            id={`rr-canal-${renglon.id}`}
+            name="canal"
+            required
+            value={canal}
+            onChange={(e) => setCanal(e.target.value)}
+            className={CLASE_CAMPO}
+          >
+            <option value="" disabled>
+              Elegí
+            </option>
+            {canales.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.nombre}
+              </option>
+            ))}
+          </select>
+          {canales.length === 0 && (
+            <p className={AYUDA}>
+              No hay canales activos: cargalos en Tesorería → Configuración.
+            </p>
+          )}
+        </>
+      )}
+      {tipo === "recaudacion" && (
+        <Campo
+          id={`rr-bruto-${renglon.id}`}
+          nombre="bruto"
+          etiqueta="Bruto de la liquidación"
+          opcional
+          inputMode="decimal"
+          maxLength={40}
+          value={bruto}
+          onChange={(e) => setBruto(e.target.value)}
+          placeholder={aTexto(String(Math.abs(Number(renglon.importe))))}
+          ayuda={
+            elegido?.acredita === "neto"
+              ? "Este canal acredita el neto: el asiento va por el bruto. Si no tenés la liquidación a mano, dejalo vacío y cargalo después."
+              : "Si el banco acreditó el total cobrado, dejalo vacío."
+          }
+        />
+      )}
       <Campo
         id={`rr-concepto-${renglon.id}`}
         nombre="concepto"
@@ -1031,6 +1092,61 @@ export function RegistrarRenglon({
         opcional
         maxLength={200}
         defaultValue={renglon.concepto}
+      />
+    </Accion>
+  );
+}
+
+/** Registra de una vez todos los renglones sueltos con un canal reconocido. */
+export function RegistrarRecaudacion({
+  extracto,
+  cantidad,
+}: {
+  extracto: string;
+  cantidad: number;
+}) {
+  return (
+    <Accion
+      accion={registrarRecaudacion}
+      ocultos={{ extracto }}
+      texto={`Registrar recaudación (${cantidad})`}
+      titulo="Registrar la recaudación del extracto"
+      descripcion={`Agrega al libro, ya conciliados, los ${cantidad} renglón(es) sueltos en los que se reconoce un canal de recaudación: los créditos como cobros del canal y los débitos (comisión e IVA) como comisión del canal. El bruto de los canales que acreditan el neto se carga después, en cada cobro. Se puede deshacer renglón por renglón.`}
+      textoConfirmar="Registrar"
+      variante="exito"
+    />
+  );
+}
+
+/** Carga, corrige o borra el bruto de la liquidación de un cobro por canal. */
+export function CargarBruto({
+  movimiento,
+  canal,
+}: {
+  movimiento: MovimientoApi;
+  canal: CanalApi | undefined;
+}) {
+  const [bruto, setBruto] = useState(movimiento.bruto ? aTexto(movimiento.bruto) : "");
+  return (
+    <Accion
+      accion={fijarBruto}
+      ocultos={{ movimiento: movimiento.id }}
+      texto={movimiento.bruto ? "Corregir bruto" : "Cargar bruto"}
+      accesible={movimiento.concepto}
+      titulo="Bruto de la liquidación"
+      descripcion={`${canal?.nombre ?? "Canal"} acreditó ${pesos(movimiento.importe)} el ${fechaCalendario(movimiento.fecha)}. El asiento va por el bruto: lo cobrado antes de la comisión, según la liquidación. La diferencia queda como comisión del canal.`}
+      textoConfirmar="Guardar"
+    >
+      <Campo
+        id={`br-${movimiento.id}`}
+        nombre="bruto"
+        etiqueta="Bruto"
+        inputMode="decimal"
+        maxLength={40}
+        value={bruto}
+        onChange={(e) => setBruto(e.target.value)}
+        placeholder="550.000,00"
+        ayuda="Dejalo vacío para borrarlo."
       />
     </Accion>
   );
@@ -1633,5 +1749,104 @@ function CamposCierre({ esperado }: { esperado: string }) {
         </>
       )}
     </>
+  );
+}
+
+export function FormularioCanal({
+  canal,
+  acredita,
+}: {
+  canal?: CanalApi;
+  acredita: { valor: string; etiqueta: string }[];
+}) {
+  const k = canal?.id ?? "nuevo";
+  const [nombre, setNombre] = useState(canal?.nombre ?? "");
+  const [credito, setCredito] = useState(canal?.frases_credito ?? "");
+  const [comision, setComision] = useState(canal?.frases_comision ?? "");
+  const [modo, setModo] = useState<string>(canal?.acredita ?? "");
+  return (
+    <Accion
+      accion={guardarCanal}
+      ocultos={canal ? { id: canal.id } : {}}
+      texto={canal ? "Editar" : "Agregar canal"}
+      accesible={canal ? `el canal ${canal.nombre}` : undefined}
+      titulo={canal ? `Canal: ${canal.nombre}` : "Nuevo canal de recaudación"}
+      descripcion="Por dónde entran los cobros (botón de pago, Red Link, Pago Fácil, tarjetas…) y cómo los escribe el banco en el extracto, para reconocerlos solos al conciliar."
+      textoConfirmar="Guardar"
+      variante={canal ? "secundario" : "principal"}
+      ancho="40rem"
+    >
+      <Campo
+        id={`cn-nombre-${k}`}
+        nombre="nombre"
+        etiqueta="Nombre"
+        maxLength={80}
+        value={nombre}
+        onChange={(e) => setNombre(e.target.value)}
+        placeholder="Plus Pago"
+      />
+      <label htmlFor={`cn-credito-${k}`} className={ETIQUETA}>
+        Cómo figura el cobro en el extracto
+      </label>
+      <textarea
+        id={`cn-credito-${k}`}
+        name="frases_credito"
+        rows={2}
+        maxLength={500}
+        value={credito}
+        onChange={(e) => setCredito(e.target.value)}
+        placeholder="CR BOTON PAGO"
+        className={CLASE_CAMPO}
+        aria-describedby={`cn-credito-ayuda-${k}`}
+      />
+      <p id={`cn-credito-ayuda-${k}`} className={AYUDA}>
+        Una o varias frases, separadas por punto y coma, tal como las escribe el
+        banco. No importan mayúsculas ni tildes. Ejemplo: «CR POR DEBIN; CR TRANS
+        INM HOME BANKING».
+      </p>
+      <label htmlFor={`cn-comision-${k}`} className={ETIQUETA}>
+        Cómo figura la comisión {OPCIONAL}
+      </label>
+      <textarea
+        id={`cn-comision-${k}`}
+        name="frases_comision"
+        rows={2}
+        maxLength={500}
+        value={comision}
+        onChange={(e) => setComision(e.target.value)}
+        placeholder="COMICION BOTON DE PAGO"
+        className={CLASE_CAMPO}
+        aria-describedby={`cn-comision-ayuda-${k}`}
+      />
+      <p id={`cn-comision-ayuda-${k}`} className={AYUDA}>
+        Solo si el banco debita la comisión en un renglón aparte. El «I.V.A.» que
+        viene justo después se toma como parte de la comisión.
+      </p>
+      <label htmlFor={`cn-acredita-${k}`} className={ETIQUETA}>
+        Qué acredita el banco
+      </label>
+      <select
+        id={`cn-acredita-${k}`}
+        name="acredita"
+        required
+        value={modo}
+        onChange={(e) => setModo(e.target.value)}
+        className={CLASE_CAMPO}
+      >
+        <option value="" disabled>
+          Elegí
+        </option>
+        {acredita.map((a) => (
+          <option key={a.valor} value={a.valor}>
+            {a.etiqueta}
+          </option>
+        ))}
+      </select>
+      <p className={AYUDA}>
+        Si acredita el neto, el bruto se carga en cada cobro desde la
+        liquidación: el asiento siempre va por el bruto.
+      </p>
+      {canal && <Estado id={`cn-estado-${k}`} activo={canal.activo} femenino={false} />}
+    </Accion>
   );
 }
