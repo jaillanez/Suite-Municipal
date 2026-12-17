@@ -33,7 +33,11 @@ from municipal.modules.bancos.domain.recaudacion import (
     validar_nombre,
 )
 from municipal.modules.bancos.domain.reglas import BancoInvalido, Tipo
-from municipal.modules.bancos.infrastructure.models import CanalModel, MovimientoModel
+from municipal.modules.bancos.infrastructure.models import (
+    CanalModel,
+    LiquidacionTarjetaModel,
+    MovimientoModel,
+)
 from municipal.modules.contabilidad.infrastructure.models import AsientoModel
 from municipal.modules.expedientes.application.servicio import Alcance
 from municipal.modules.gasto.application.servicio import _evento, _firma
@@ -183,6 +187,14 @@ async def fijar_bruto(
         raise BancoInvalido(
             f"El asiento de este movimiento ya está en el libro diario (n.º {en_diario}): "
             "para cambiar el bruto, Contaduría tiene que anularlo primero."
+        )
+    con_liquidaciones = await session.scalar(
+        select(func.count()).where(LiquidacionTarjetaModel.movimiento_id == mov.id)
+    )
+    if con_liquidaciones:
+        raise BancoInvalido(
+            "Esta acreditación tiene liquidaciones de tarjeta vinculadas: el bruto sale de ellas "
+            "(Tesorería → Tarjetas)."
         )
     nuevo = leer_bruto(bruto, mov.importe)
     anterior = mov.bruto

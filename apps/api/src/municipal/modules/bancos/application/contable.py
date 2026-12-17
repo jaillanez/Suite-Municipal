@@ -35,9 +35,21 @@ from municipal.modules.bancos.domain.asientos import (
 )
 from municipal.modules.bancos.domain.recaudacion import Acredita
 from municipal.modules.bancos.domain.reglas import ETIQUETA_TIPO, BancoInvalido, Tipo
+from municipal.modules.bancos.domain.tarjetas import (
+    ClaseTarjeta,
+    LiquidacionDeMovimiento,
+    Ramo,
+    aviso_acreditacion,
+    clave_puente,
+    clave_ramo,
+    nombre_puente,
+    nombre_ramo,
+    puentes_de,
+)
 from municipal.modules.bancos.infrastructure.models import (
     CanalModel,
     ExtractoModel,
+    LiquidacionTarjetaModel,
     MovimientoModel,
     VinculoContableModel,
 )
@@ -59,6 +71,7 @@ GRUPO_BANCOS = "Cuentas bancarias"
 GRUPO_TIPOS = "Movimientos del libro banco"
 GRUPO_RETENCIONES = "Retenciones al pagar"
 GRUPO_CANALES = "Canales de recaudación"
+GRUPO_TARJETAS = "Tarjetas (cuenta puente)"
 
 
 def nombre_banco(c: CuentaModel) -> str:
@@ -156,6 +169,10 @@ async def _claves(session: AsyncSession) -> list[tuple[str, str, str]]:
         baja = "" if canal.activo else " (dado de baja)"
         salida.append((clave_canal(canal.id), GRUPO_CANALES, f"Recaudación {canal.nombre}{baja}"))
         salida.append((clave_comision(canal.id), GRUPO_CANALES, f"Comisión {canal.nombre}{baja}"))
+    for clase in ClaseTarjeta:
+        salida.append((clave_puente(clase), GRUPO_TARJETAS, nombre_puente(clase)))
+    for ramo in Ramo:
+        salida.append((clave_ramo(ramo), GRUPO_TARJETAS, nombre_ramo(ramo)))
     return salida
 
 
@@ -376,6 +393,9 @@ async def propuestas(
     if banco is None:
         raise NoExiste("La cuenta bancaria no existe.")
     canales = {c.id: c for c in (await session.execute(select(CanalModel))).scalars()}
+    liquidaciones = await _liquidaciones_de(
+        session, [m.id for m in movs if m.tipo == Tipo.RECAUDACION.value]
+    )
     salida: list[AsientoMovimiento] = []
     sin_asiento: list[MovimientoModel] = []
     faltan: list[str] = []
@@ -389,6 +409,7 @@ async def propuestas(
         pago = pagos.get(m.pago_id) if m.pago_id else None
         if tipo in (Tipo.RECAUDACION, Tipo.COMISION_RECAUDACION):
             canal = canales.get(m.canal_id) if m.canal_id else None
+            liqs = liquidaciones.get(m.id, [])
             asiento: Asiento | None = asiento_recaudacion(
                 vinc,
                 tipo=tipo,
@@ -397,6 +418,8 @@ async def propuestas(
                 canal=(canal.id, canal.nombre) if canal else None,
                 bruto=m.bruto,
                 acredita_neto=canal is not None and canal.acredita == Acredita.NETO.value,
+                puentes=puentes_de(liqs) if liqs else None,
+                aviso_puentes=aviso_acreditacion(m.importe, liqs) if liqs else "",
             )
         else:
             asiento = asiento_movimiento(
@@ -417,3 +440,24 @@ async def propuestas(
                 faltan.append(f)
         salida.append(AsientoMovimiento(m, asiento))
     return Propuestas(salida, sin_asiento, faltan)
+
+
+async def _liquidaciones_de(
+    session: AsyncSession, ids_movimiento: list[uuid.UUID]
+) -> dict[uuid.UUID, list[LiquidacionDeMovimiento]]:
+    """Liquidaciones de tarjeta vinculadas a cada acreditación (ver `tarjetas.py`)."""
+    if not ids_movimiento:
+        return {}
+    salida: dict[uuid.UUID, list[LiquidacionDeMovimiento]] = {}
+    for x in (
+        await session.execute(
+            select(LiquidacionTarjetaModel).where(
+                LiquidacionTarjetaModel.movimiento_id.in_(ids_movimiento)
+            )
+        )
+    ).scalars():
+        if x.movimiento_id is not None:
+            salida.setdefault(x.movimiento_id, []).append(
+                LiquidacionDeMovimiento(ClaseTarjeta(x.clase), x.bruto, x.neto)
+            )
+    return salida

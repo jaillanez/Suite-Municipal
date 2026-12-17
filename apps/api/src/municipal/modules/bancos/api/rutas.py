@@ -15,8 +15,15 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from municipal.modules.bancos.application import canales, conciliacion, contable, servicio
+from municipal.modules.bancos.application import (
+    canales,
+    conciliacion,
+    contable,
+    servicio,
+    tarjetas,
+)
 from municipal.modules.bancos.application.servicio import NoExiste, SinPermisoBancos
+from municipal.modules.bancos.domain.asientos import Asiento
 from municipal.modules.bancos.domain.recaudacion import ETIQUETA_ACREDITA, Acredita
 from municipal.modules.bancos.domain.reglas import (
     ETIQUETA_TIPO,
@@ -27,6 +34,12 @@ from municipal.modules.bancos.domain.reglas import (
     con_signo,
     sugerir_tipo,
     transferencia_propia,
+)
+from municipal.modules.bancos.domain.tarjetas import (
+    ETIQUETA_CLASE,
+    ETIQUETA_RAMO,
+    ClaseTarjeta,
+    Ramo,
 )
 from municipal.modules.bancos.infrastructure.models import CanalModel, MovimientoModel
 from municipal.modules.contabilidad.application import diario
@@ -1142,3 +1155,323 @@ async def comisiones_csv(
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="comisiones-{anio}-{mes:02d}.csv"'},
     )
+
+
+# --- Tarjetas: cobros del día, liquidaciones y cuenta puente ----------------------------------
+
+
+class OpcionTarjetaOut(BaseModel):
+    valor: str
+    etiqueta: str
+
+
+class CobroTarjetaOut(BaseModel):
+    id: uuid.UUID
+    fecha: date
+    clase: str
+    clase_etiqueta: str
+    ramo: str
+    ramo_etiqueta: str
+    tarjeta: str
+    importe: Decimal
+    detalle: str
+    anulado: bool
+    motivo_anulacion: str
+    lineas: list[LineaAsientoOut]
+    en_diario: str | None
+
+
+class LiquidacionTarjetaOut(BaseModel):
+    id: uuid.UUID
+    numero: str
+    tarjeta: str
+    clase: str
+    clase_etiqueta: str
+    fecha_operacion: date
+    fecha_pago: date
+    cuenta_id: uuid.UUID
+    banco: str
+    bruto: Decimal
+    arancel: Decimal
+    iva: Decimal
+    otros: Decimal
+    neto: Decimal
+    anulado: bool
+    motivo_anulacion: str
+    acreditacion: str | None  # «27/11/2026 CR TC MASTER… $ 1.234,56»
+    acreditacion_id: uuid.UUID | None
+    aviso: str
+
+
+class AcreditableOut(BaseModel):
+    id: uuid.UUID
+    cuenta_id: uuid.UUID
+    fecha: date
+    descripcion: str
+    importe: Decimal
+    vinculado: Decimal
+
+
+class FilaPuenteOut(BaseModel):
+    fecha: date
+    clase: str
+    clase_etiqueta: str
+    cobrado: Decimal
+    liquidado: Decimal
+    diferencia: Decimal
+
+
+class PendientePuenteOut(BaseModel):
+    clase: str
+    clase_etiqueta: str
+    anterior: Decimal
+    al_cierre: Decimal
+
+
+class CuentaTarjetaOut(BaseModel):
+    id: uuid.UUID
+    nombre: str
+
+
+class TarjetasOut(BaseModel):
+    desde: date
+    hasta: date
+    cobros: list[CobroTarjetaOut]
+    liquidaciones: list[LiquidacionTarjetaOut]
+    sin_acreditar: list[LiquidacionTarjetaOut]
+    acreditables: list[AcreditableOut]
+    puente: list[FilaPuenteOut]
+    pendiente: list[PendientePuenteOut]
+    cuentas: list[CuentaTarjetaOut]
+    clases: list[OpcionTarjetaOut]
+    ramos: list[OpcionTarjetaOut]
+    faltan: list[str]
+    puede_operar: bool
+
+
+def _lineas(asiento: Asiento) -> list[LineaAsientoOut]:
+    return [
+        LineaAsientoOut(
+            que=li.que,
+            cuenta=f"{li.cuenta.codigo} {li.cuenta.nombre}" if li.cuenta else None,
+            debe=li.debe,
+            haber=li.haber,
+        )
+        for li in asiento.lineas
+    ]
+
+
+def _cobro_tarjeta(x: tarjetas.CobroLeido) -> CobroTarjetaOut:
+    c = x.cobro
+    clase, ramo = ClaseTarjeta(c.clase), Ramo(c.ramo)
+    return CobroTarjetaOut(
+        id=c.id,
+        fecha=c.fecha,
+        clase=clase.value,
+        clase_etiqueta=ETIQUETA_CLASE[clase],
+        ramo=ramo.value,
+        ramo_etiqueta=ETIQUETA_RAMO[ramo],
+        tarjeta=c.tarjeta,
+        importe=c.importe,
+        detalle=c.detalle,
+        anulado=c.anulado,
+        motivo_anulacion=c.motivo_anulacion,
+        lineas=_lineas(x.asiento),
+        en_diario=f"{x.en_diario.numero}/{x.en_diario.ejercicio}" if x.en_diario else None,
+    )
+
+
+def _liquidacion_tarjeta(x: tarjetas.LiquidacionLeida) -> LiquidacionTarjetaOut:
+    q = x.liquidacion
+    clase = ClaseTarjeta(q.clase)
+    return LiquidacionTarjetaOut(
+        id=q.id,
+        numero=q.numero,
+        tarjeta=q.tarjeta,
+        clase=clase.value,
+        clase_etiqueta=ETIQUETA_CLASE[clase],
+        fecha_operacion=q.fecha_operacion,
+        fecha_pago=q.fecha_pago,
+        cuenta_id=q.cuenta_id,
+        banco=x.banco,
+        bruto=q.bruto,
+        arancel=q.arancel,
+        iva=q.iva,
+        otros=q.otros,
+        neto=q.neto,
+        anulado=q.anulado,
+        motivo_anulacion=q.motivo_anulacion,
+        acreditacion=servicio.describir(x.acreditacion) if x.acreditacion else None,
+        acreditacion_id=x.acreditacion.id if x.acreditacion else None,
+        aviso=x.aviso,
+    )
+
+
+@router.get("/tarjetas", response_model=TarjetasOut)
+async def ver_tarjetas(
+    alcance: AlcanceDep,
+    session: SessionDep,
+    desde: Annotated[date, Query()],
+    hasta: Annotated[date, Query()],
+) -> TarjetasOut:
+    try:
+        r = await tarjetas.tarjetas(session, alcance, desde, hasta)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return TarjetasOut(
+        desde=r.desde,
+        hasta=r.hasta,
+        cobros=[_cobro_tarjeta(x) for x in r.cobros],
+        liquidaciones=[_liquidacion_tarjeta(x) for x in r.liquidaciones],
+        sin_acreditar=[_liquidacion_tarjeta(x) for x in r.sin_acreditar],
+        acreditables=[
+            AcreditableOut(
+                id=a.movimiento.id,
+                cuenta_id=a.movimiento.cuenta_id,
+                fecha=a.movimiento.fecha,
+                descripcion=f"{a.banco} · {servicio.describir(a.movimiento)}",
+                importe=a.movimiento.importe,
+                vinculado=a.vinculado,
+            )
+            for a in r.acreditables
+        ],
+        puente=[
+            FilaPuenteOut(
+                fecha=f.fecha,
+                clase=f.clase.value,
+                clase_etiqueta=ETIQUETA_CLASE[f.clase],
+                cobrado=f.cobrado,
+                liquidado=f.liquidado,
+                diferencia=f.diferencia,
+            )
+            for f in r.puente
+        ],
+        pendiente=[
+            PendientePuenteOut(
+                clase=c.value,
+                clase_etiqueta=ETIQUETA_CLASE[c],
+                anterior=r.pendiente_anterior[c],
+                al_cierre=r.pendiente[c],
+            )
+            for c in ClaseTarjeta
+        ],
+        cuentas=[CuentaTarjetaOut(id=c.id, nombre=_nombre(c)) for c in r.cuentas],
+        clases=[OpcionTarjetaOut(valor=c.value, etiqueta=ETIQUETA_CLASE[c]) for c in ClaseTarjeta],
+        ramos=[OpcionTarjetaOut(valor=x.value, etiqueta=ETIQUETA_RAMO[x]) for x in Ramo],
+        faltan=r.faltan,
+        puede_operar=r.puede_operar,
+    )
+
+
+class CobroTarjetaIn(BaseModel):
+    fecha: date
+    clase: str = Field(max_length=20)
+    ramo: str = Field(max_length=20)
+    tarjeta: str = Field(max_length=80)
+    importe: str = Field(max_length=40)
+    detalle: str = Field(default="", max_length=400)
+
+
+class CreadoOut(BaseModel):
+    id: uuid.UUID
+
+
+@router.post("/tarjetas/cobros", response_model=CreadoOut, status_code=201)
+async def registrar_cobro_tarjeta(
+    cuerpo: CobroTarjetaIn, alcance: AlcanceDep, session: SessionDep
+) -> CreadoOut:
+    try:
+        c = await tarjetas.registrar_cobro(
+            session,
+            alcance,
+            fecha=cuerpo.fecha,
+            clase=cuerpo.clase,
+            ramo=cuerpo.ramo,
+            tarjeta=cuerpo.tarjeta,
+            importe=cuerpo.importe,
+            detalle=cuerpo.detalle,
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return CreadoOut(id=c.id)
+
+
+@router.post("/tarjetas/cobros/{id_cobro}/anular", response_model=CreadoOut)
+async def anular_cobro_tarjeta(
+    id_cobro: uuid.UUID, cuerpo: MotivoIn, alcance: AlcanceDep, session: SessionDep
+) -> CreadoOut:
+    try:
+        c = await tarjetas.anular_cobro(session, alcance, id_cobro, motivo=cuerpo.motivo)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return CreadoOut(id=c.id)
+
+
+class LiquidacionTarjetaIn(BaseModel):
+    numero: str = Field(max_length=60)
+    tarjeta: str = Field(max_length=80)
+    clase: str = Field(max_length=20)
+    fecha_operacion: date
+    fecha_pago: date
+    cuenta_id: str = Field(max_length=40)
+    bruto: str = Field(max_length=40)
+    arancel: str = Field(default="", max_length=40)
+    iva: str = Field(default="", max_length=40)
+    otros: str = Field(default="", max_length=40)
+    neto: str = Field(max_length=40)
+
+
+@router.post("/tarjetas/liquidaciones", response_model=CreadoOut, status_code=201)
+async def registrar_liquidacion_tarjeta(
+    cuerpo: LiquidacionTarjetaIn, alcance: AlcanceDep, session: SessionDep
+) -> CreadoOut:
+    try:
+        x = await tarjetas.registrar_liquidacion(
+            session,
+            alcance,
+            numero=cuerpo.numero,
+            tarjeta=cuerpo.tarjeta,
+            clase=cuerpo.clase,
+            fecha_operacion=cuerpo.fecha_operacion,
+            fecha_pago=cuerpo.fecha_pago,
+            cuenta=cuerpo.cuenta_id,
+            bruto=cuerpo.bruto,
+            arancel=cuerpo.arancel,
+            iva=cuerpo.iva,
+            otros=cuerpo.otros,
+            neto=cuerpo.neto,
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return CreadoOut(id=x.id)
+
+
+class VinculoAcreditacionIn(BaseModel):
+    movimiento_id: uuid.UUID | None = None  # None = desvincular
+
+
+@router.put("/tarjetas/liquidaciones/{id_liquidacion}/acreditacion", response_model=CreadoOut)
+async def vincular_liquidacion_tarjeta(
+    id_liquidacion: uuid.UUID,
+    cuerpo: VinculoAcreditacionIn,
+    alcance: AlcanceDep,
+    session: SessionDep,
+) -> CreadoOut:
+    try:
+        x = await tarjetas.vincular(session, alcance, id_liquidacion, cuerpo.movimiento_id)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return CreadoOut(id=x.id)
+
+
+@router.post("/tarjetas/liquidaciones/{id_liquidacion}/anular", response_model=CreadoOut)
+async def anular_liquidacion_tarjeta(
+    id_liquidacion: uuid.UUID, cuerpo: MotivoIn, alcance: AlcanceDep, session: SessionDep
+) -> CreadoOut:
+    try:
+        x = await tarjetas.anular_liquidacion(
+            session, alcance, id_liquidacion, motivo=cuerpo.motivo
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return CreadoOut(id=x.id)

@@ -300,6 +300,18 @@ Tesorería agrega un canal que acredita el neto, pega un extracto con botón de 
 y el canal nuevo, registra la recaudación de una vez, carga el bruto y revisa el listado de
 comisiones del mes y su descarga. Contaduría consulta. Al terminar borra todo.
 
+Tarjetas con cuenta puente (necesita `E2E_DB_URL` o la base en Docker, sin cobros ni liquidaciones
+de tarjeta cargados y sin vínculos de la cuenta puente):
+
+```bash
+E2E_DB_URL=postgresql://postgres@localhost:5433/municipal node apps/web/e2e/tarjetas.cjs
+```
+
+Con las oficinas `PRBI` y `PRBC`, una cuenta «PRUEBA-E2E» con una acreditación de Mastercard ya
+registrada y cuentas patrimoniales inventadas: Tesorería carga dos cobros del día y dos
+liquidaciones (una mal sumada primero), ve el saldo del puente y las vincula con la acreditación;
+Contaduría pasa los cobros al diario. Al terminar borra todo y deja la configuración como estaba.
+
 Y los archivos del Banco San Juan y del sistema anterior:
 
 ```bash

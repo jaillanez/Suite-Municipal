@@ -677,6 +677,28 @@ asiento siempre **por el bruto**, con la comisión aparte.
 5. **Tesorería → Comisiones**: el listado del mes por canal (lo debitado y lo descontado), para armar
    el expediente de gasto. **Descargar para Excel** baja el mismo listado.
 
+### Tarjetas: cobros, liquidaciones y cuenta puente
+
+Lo cobrado con tarjeta en la ventanilla entra al banco días después y con la comisión ya
+descontada. Por eso pasa por una **cuenta puente** (Tesorería → **Tarjetas**):
+
+1. **Cargar cobro del día**: lo cobrado con tarjeta según el parte de Tesorería, por tarjeta
+   (Visa, Mastercard…), crédito o débito y ramo (Inmuebles, Comercio o Varios). Asiento: Debe la
+   cuenta puente de la tarjeta, Haber el recurso del ramo.
+2. **Cargar liquidación**: cada liquidación de Fiserv con su número, la fecha de operación (la de
+   los cupones), la de pago, la cuenta donde acredita y los importes (bruto, arancel, IVA, otros
+   descuentos y neto). Si bruto menos descuentos no da el neto, no se guarda.
+3. Registrá el crédito del extracto como recaudación por canal (en la conciliación) y, en
+   **Liquidaciones sin acreditación**, tocá **Vincular acreditación** en cada liquidación que entró en
+   ese crédito. Cuando los netos suman lo acreditado, el asiento de la acreditación queda completo:
+   Debe el banco por el neto y la comisión por la diferencia, Haber la cuenta puente por el bruto.
+   La comisión entra en el listado del mes.
+4. **Cuenta puente**: lo cobrado contra lo liquidado por fecha de operación (una liquidación con
+   operaciones viejas cae en el día en que se cobraron) y lo pendiente de liquidar al cierre.
+5. Las cuentas contables se vinculan en **Tesorería → Configuración**, grupo «Tarjetas (cuenta
+   puente)». Contaduría pasa los asientos de los cobros al diario desde **Contabilidad → Asientos de
+   Tesorería**, sección «Cobros con tarjeta».
+
 ## Flota: vehículos y máquinas
 
 Menú **Flota**. Entra la oficina de Flota (carga y opera), las oficinas de consulta (solo miran) y

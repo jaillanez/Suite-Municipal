@@ -124,6 +124,8 @@ def _limpiar() -> None:
             ),
             (f"DELETE FROM bancos.grupo WHERE extracto_id IN ({extractos})", {}),
             (f"DELETE FROM bancos.extracto WHERE cuenta_id IN ({cuentas})", {}),
+            (f"DELETE FROM bancos.liquidacion_tarjeta WHERE cuenta_id IN ({cuentas})", {}),
+            ("DELETE FROM bancos.cobro_tarjeta WHERE creado_por LIKE 'PRUEBA%'", {}),
             (
                 f"DELETE FROM bancos.movimiento WHERE cuenta_id IN ({cuentas}) "
                 f"OR pago_id IN ({pagos})",

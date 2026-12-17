@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 
-from sqlalchemy import ColumnElement, case, func, select, text
+from sqlalchemy import ColumnElement, case, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from municipal.modules.bancos.application import registro
@@ -37,6 +37,7 @@ from municipal.modules.bancos.infrastructure.models import (
     ConfiguracionModel,
     ExtractoModel,
     LibroModel,
+    LiquidacionTarjetaModel,
     MovimientoModel,
 )
 from municipal.modules.expedientes.application.servicio import Alcance
@@ -532,6 +533,12 @@ async def anular(
             await registro.anular(session, x, motivo=m, firma=firma, ahora=ahora)
         except registro.MovimientoConciliado as exc:
             raise BancoInvalido(str(exc)) from exc
+    # Las liquidaciones de tarjeta de una acreditación anulada quedan libres para otra.
+    await session.execute(
+        update(LiquidacionTarjetaModel)
+        .where(LiquidacionTarjetaModel.movimiento_id == mov.id)
+        .values(movimiento_id=None)
+    )
     _evento(
         session,
         alcance.actor,
