@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
-import type { AsientosApi, ConciliacionApi, MovimientoApi } from '@/lib/bancos';
+import type { AsientosApi, CanalApi, CanalesApi, ConciliacionApi, MovimientoApi } from '@/lib/bancos';
 import { claseSentido, sumar } from '@/lib/bancos';
 import { fechaCalendario, fechaHora } from '@/lib/fechas';
 import { datosMunicipio } from '@/lib/municipio';
@@ -10,12 +10,14 @@ import { pesos } from '@/lib/presupuesto';
 import {
   AgregarRenglon,
   Automatico,
+  CargarBruto,
   CerrarConciliacion,
   ConciliarGrupo,
   Desvincular,
   EditarSaldos,
   ImportarRenglones,
   QuitarRenglon,
+  RegistrarRecaudacion,
   RegistrarRenglon,
   Vincular,
 } from '../../FormulariosFondos';
@@ -33,18 +35,41 @@ function Fila({ etiqueta, valor, fuerte = false }: { etiqueta: string; valor: st
   );
 }
 
-function Movimiento({ m }: { m: MovimientoApi }) {
+function Movimiento({ m, canales, opera }: { m: MovimientoApi; canales: CanalApi[]; opera: boolean }) {
+  const canal = m.canal_id ? canales.find((c) => c.id === m.canal_id) : undefined;
   return (
     <span className="block text-xs text-suave">
       Libro: {fechaCalendario(m.fecha)} · {m.concepto}
       {m.comprobante ? ` · ${m.comprobante}` : ''} · <span className="whitespace-nowrap">{pesos(m.importe_con_signo)}</span>
+      {m.tipo === 'recaudacion' && (
+        <span className="mt-0.5 flex flex-wrap items-center gap-2">
+          <span>
+            {canal?.nombre ?? 'Recaudación'}
+            {m.bruto ? (
+              <>
+                {' '}
+                · bruto <span className="whitespace-nowrap">{pesos(m.bruto)}</span>, comisión{' '}
+                <span className="whitespace-nowrap">{pesos(sumar([m.bruto, `-${m.importe}`]))}</span>
+              </>
+            ) : canal?.acredita === 'neto' ? (
+              <span className="text-amber-900"> · falta el bruto de la liquidación</span>
+            ) : null}
+          </span>
+          {opera && !m.anulado && (m.bruto || canal?.acredita === 'neto') && (
+            <span className="print:hidden">
+              <CargarBruto movimiento={m} canal={canal} />
+            </span>
+          )}
+        </span>
+      )}
+      {m.tipo === 'comision_recaudacion' && canal && <span className="block">Comisión de {canal.nombre}</span>}
     </span>
   );
 }
 
 export default async function Conciliacion({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const [r, acceso, municipio, asientos] = await Promise.all([
+  const [r, acceso, municipio, asientos, listaCanales] = await Promise.all([
     leer<ConciliacionApi>(`/api/v1/bancos/conciliaciones/${encodeURIComponent(id)}`, 'No pudimos cargar la conciliación.'),
     accesoBancos(),
     datosMunicipio(),
@@ -52,6 +77,7 @@ export default async function Conciliacion({ params }: { params: Promise<{ id: s
       `/api/v1/bancos/conciliaciones/${encodeURIComponent(id)}/asientos`,
       'No pudimos armar los asientos propuestos.',
     ),
+    leer<CanalesApi>('/api/v1/bancos/canales', 'No pudimos cargar los canales de recaudación.'),
   ]);
   if (!r.ok) {
     return (
@@ -65,6 +91,9 @@ export default async function Conciliacion({ params }: { params: Promise<{ id: s
   const opera = d.puede_operar;
   const tipos = acceso.ok ? acceso.datos.tipos_desde_renglon : { ingreso: [], egreso: [] };
   const sueltos = d.renglones.filter((x) => x.grupo_id === null).length;
+  const conCanal = d.renglones.filter((x) => x.grupo_id === null && x.canal_id !== null).length;
+  const canales = listaCanales.ok ? listaCanales.datos.canales : [];
+  const activos = canales.filter((c) => c.activo);
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
@@ -76,6 +105,7 @@ export default async function Conciliacion({ params }: { params: Promise<{ id: s
             <>
               <ImportarRenglones extracto={d.id} />
               <AgregarRenglon extracto={d.id} desde={d.desde} hasta={d.hasta} />
+              {conCanal > 0 && <RegistrarRecaudacion extracto={d.id} cantidad={conCanal} />}
               {sueltos > 0 && <Automatico extracto={d.id} dias={d.tolerancia_dias} />}
               <ConciliarGrupo
                 extracto={d.id}
@@ -211,6 +241,11 @@ export default async function Conciliacion({ params }: { params: Promise<{ id: s
                       <td className="px-2 py-1.5 align-top">
                         {x.concepto}
                         {x.comprobante && <span className="block text-xs text-suave">Comprobante {x.comprobante}</span>}
+                        {x.canal && (
+                          <span className="mt-0.5 inline-block rounded-full bg-marca-50 px-2 py-0.5 text-xs text-marca-700">
+                            {Number(x.importe) > 0 ? 'Cobro' : 'Comisión'}: {x.canal}
+                          </span>
+                        )}
                       </td>
                       <td className={`px-2 py-1.5 text-right align-top whitespace-nowrap ${claseSentido(x.importe)}`}>
                         {pesos(x.importe)}
@@ -225,7 +260,7 @@ export default async function Conciliacion({ params }: { params: Promise<{ id: s
                                 {x.renglones_del_grupo > 1 && ` junto con otros ${x.renglones_del_grupo - 1} renglón(es)`}
                               </span>
                               {x.movimientos.map((m) => (
-                                <Movimiento key={m.id} m={m} />
+                                <Movimiento key={m.id} m={m} canales={canales} opera={opera} />
                               ))}
                             </span>
                             {opera && (
@@ -248,6 +283,7 @@ export default async function Conciliacion({ params }: { params: Promise<{ id: s
                                   extracto={d.id}
                                   renglon={x}
                                   tipos={Number(x.importe) > 0 ? tipos.ingreso : tipos.egreso}
+                                  canales={activos}
                                 />
                                 <QuitarRenglon extracto={d.id} renglon={x} />
                               </span>
@@ -335,6 +371,7 @@ export default async function Conciliacion({ params }: { params: Promise<{ id: s
                               {a.tipo}
                               {a.conciliado ? '' : ' · todavía no está en el banco'}
                               {!a.balanceado && ' · no balancea: revisá el movimiento'}
+                              {a.aviso && <span className="block text-amber-900">{a.aviso}</span>}
                               {a.en_diario && ` · en el diario: asiento n.º ${a.en_diario}`}
                             </span>
                           </th>

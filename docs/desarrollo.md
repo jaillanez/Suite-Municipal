@@ -288,6 +288,18 @@ renglón) y la cierra. Contaduría consulta sin operar y vincula cuentas patrimo
 de recursos. Al terminar borra todo y restaura la configuración, la tolerancia, la numeración de
 recibos y los vínculos de los tipos de movimiento.
 
+Recaudación por canal (necesita `E2E_DB_URL` o la base en Docker, y un mes sin recaudación por
+canal cargada):
+
+```bash
+E2E_DB_URL=postgresql://postgres@localhost:5433/municipal node apps/web/e2e/recaudacion.cjs
+```
+
+Con las mismas oficinas `PRBI` y `PRBC`, una cuenta «PRUEBA-E2E» y una conciliación abierta:
+Tesorería agrega un canal que acredita el neto, pega un extracto con botón de pago (comisión e IVA)
+y el canal nuevo, registra la recaudación de una vez, carga el bruto y revisa el listado de
+comisiones del mes y su descarga. Contaduría consulta. Al terminar borra todo.
+
 Y los archivos del Banco San Juan y del sistema anterior:
 
 ```bash

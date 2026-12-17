@@ -15,8 +15,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from municipal.modules.bancos.application import conciliacion, contable, servicio
+from municipal.modules.bancos.application import canales, conciliacion, contable, servicio
 from municipal.modules.bancos.application.servicio import NoExiste, SinPermisoBancos
+from municipal.modules.bancos.domain.recaudacion import ETIQUETA_ACREDITA, Acredita
 from municipal.modules.bancos.domain.reglas import (
     ETIQUETA_TIPO,
     SENTIDO,
@@ -27,7 +28,7 @@ from municipal.modules.bancos.domain.reglas import (
     sugerir_tipo,
     transferencia_propia,
 )
-from municipal.modules.bancos.infrastructure.models import MovimientoModel
+from municipal.modules.bancos.infrastructure.models import CanalModel, MovimientoModel
 from municipal.modules.contabilidad.application import diario
 from municipal.modules.expedientes.application import servicio as expedientes
 from municipal.modules.expedientes.application.servicio import Alcance
@@ -199,6 +200,8 @@ class MovimientoOut(BaseModel):
     saldo: Decimal | None
     creado_por: str
     anulable: bool  # cargado en Bancos (no un pago ni un depósito de caja)
+    canal_id: uuid.UUID | None = None  # recaudación por canal y sus comisiones
+    bruto: Decimal | None = None  # bruto de la liquidación (recaudación que acredita el neto)
 
 
 def _movimiento(
@@ -221,6 +224,8 @@ def _movimiento(
         saldo=saldo,
         creado_por=m.creado_por,
         anulable=not m.anulado and not conciliado and m.origen not in ("pago", "caja"),
+        canal_id=m.canal_id,
+        bruto=m.bruto,
     )
 
 
@@ -447,6 +452,8 @@ class RenglonOut(BaseModel):
     # Para registrar en el libro lo que el banco tiene y el libro no.
     tipo_sugerido: str | None
     transferencia_propia: bool
+    canal_id: uuid.UUID | None = None  # canal de recaudación reconocido en el concepto
+    canal: str | None = None
 
 
 class ResumenOut(BaseModel):
@@ -523,8 +530,18 @@ async def _detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UU
                 movimientos=[_movimiento(m, conciliado=True) for m in f.movimientos],
                 renglones_del_grupo=f.renglones_del_grupo,
                 candidatos=[_movimiento(m) for m in f.candidatos],
-                tipo_sugerido=_sugerido(f.renglon.concepto, f.renglon.importe, d.cuit_municipio),
+                tipo_sugerido=(
+                    (
+                        Tipo.RECAUDACION.value
+                        if f.renglon.importe > 0
+                        else Tipo.COMISION_RECAUDACION.value
+                    )
+                    if f.canal
+                    else _sugerido(f.renglon.concepto, f.renglon.importe, d.cuit_municipio)
+                ),
                 transferencia_propia=transferencia_propia(f.renglon.concepto, d.cuit_municipio),
+                canal_id=f.canal.canal.id if f.canal else None,  # type: ignore[arg-type]
+                canal=f.canal.canal.nombre if f.canal else None,
             )
             for f in d.renglones
         ],
@@ -701,6 +718,8 @@ async def desvincular(
 class RegistrarRenglonIn(BaseModel):
     tipo: str = Field(max_length=40)
     concepto: str = Field(default="", max_length=400)
+    canal: str = Field(default="", max_length=40)  # recaudación o comisión por canal
+    bruto: str = Field(default="", max_length=40)  # recaudación: bruto de la liquidación
 
 
 @router.post(
@@ -715,7 +734,14 @@ async def registrar_renglon(
 ) -> DetalleOut:
     try:
         await conciliacion.registrar_desde_renglon(
-            session, alcance, id_extracto, id_renglon, tipo=cuerpo.tipo, concepto=cuerpo.concepto
+            session,
+            alcance,
+            id_extracto,
+            id_renglon,
+            tipo=cuerpo.tipo,
+            concepto=cuerpo.concepto,
+            canal=cuerpo.canal,
+            bruto=cuerpo.bruto,
         )
     except ERRORES as exc:
         raise _error(exc) from exc
@@ -825,6 +851,7 @@ class AsientoOut(BaseModel):
     debe: Decimal
     haber: Decimal
     lineas: list[LineaAsientoOut]
+    aviso: str = ""  # lo que falta además de las cuentas (por ejemplo, el bruto)
     en_diario: str | None = None  # «15/2026» si Contaduría ya lo pasó al libro diario
 
 
@@ -862,10 +889,256 @@ async def asientos(id_extracto: uuid.UUID, alcance: AlcanceDep, session: Session
                     )
                     for li in x.asiento.lineas
                 ],
+                aviso=x.asiento.aviso,
                 en_diario=(f"{d.numero}/{d.ejercicio}" if (d := ya.get(x.movimiento.id)) else None),
             )
             for x in a.asientos
         ],
         sin_asiento=[servicio.describir(m) for m in a.sin_asiento],
         faltan=a.faltan,
+    )
+
+
+# --- Recaudación por canal ---------------------------------------------------------------------
+
+
+class CanalOut(BaseModel):
+    id: uuid.UUID
+    nombre: str
+    frases_credito: str
+    frases_comision: str
+    acredita: str
+    acredita_etiqueta: str
+    activo: bool
+    actualizado_por: str
+    actualizado_en: str
+
+
+class CanalesOut(BaseModel):
+    canales: list[CanalOut]
+    puede_editar: bool
+    acredita: list[OpcionCanalOut]
+
+
+class OpcionCanalOut(BaseModel):
+    valor: str
+    etiqueta: str
+
+
+class CanalIn(BaseModel):
+    nombre: str = Field(max_length=200)
+    frases_credito: str = Field(max_length=1000)
+    frases_comision: str = Field(default="", max_length=1000)
+    acredita: str = Field(max_length=20)
+    activo: bool = True
+
+
+def _canal(c: CanalModel) -> CanalOut:
+    modo = Acredita(c.acredita)
+    return CanalOut(
+        id=c.id,
+        nombre=c.nombre,
+        frases_credito=c.frases_credito,
+        frases_comision=c.frases_comision,
+        acredita=modo.value,
+        acredita_etiqueta=ETIQUETA_ACREDITA[modo],
+        activo=c.activo,
+        actualizado_por=c.actualizado_por,
+        actualizado_en=c.actualizado_en.isoformat(),
+    )
+
+
+@router.get("/canales", response_model=CanalesOut)
+async def listar_canales(alcance: AlcanceDep, session: SessionDep) -> CanalesOut:
+    try:
+        r = await canales.listar(session, alcance)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return CanalesOut(
+        canales=[_canal(c) for c in r.canales],
+        puede_editar=r.puede_editar,
+        acredita=[OpcionCanalOut(valor=a.value, etiqueta=ETIQUETA_ACREDITA[a]) for a in Acredita],
+    )
+
+
+async def _guardar_canal(
+    session: AsyncSession, alcance: Alcance, id_canal: uuid.UUID | None, cuerpo: CanalIn
+) -> CanalOut:
+    try:
+        c = await canales.guardar(
+            session,
+            alcance,
+            id_canal,
+            nombre=cuerpo.nombre,
+            frases_credito=cuerpo.frases_credito,
+            frases_comision=cuerpo.frases_comision,
+            acredita=cuerpo.acredita,
+            activo=cuerpo.activo,
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return _canal(c)
+
+
+@router.post("/canales", response_model=CanalOut, status_code=201)
+async def crear_canal(cuerpo: CanalIn, alcance: AlcanceDep, session: SessionDep) -> CanalOut:
+    return await _guardar_canal(session, alcance, None, cuerpo)
+
+
+@router.put("/canales/{id_canal}", response_model=CanalOut)
+async def cambiar_canal(
+    id_canal: uuid.UUID, cuerpo: CanalIn, alcance: AlcanceDep, session: SessionDep
+) -> CanalOut:
+    return await _guardar_canal(session, alcance, id_canal, cuerpo)
+
+
+class RecaudacionOut(BaseModel):
+    recaudaciones: int
+    comisiones: int
+
+
+@router.post("/conciliaciones/{id_extracto}/recaudacion", response_model=RecaudacionOut)
+async def registrar_recaudacion(
+    id_extracto: uuid.UUID, alcance: AlcanceDep, session: SessionDep
+) -> RecaudacionOut:
+    try:
+        n, c = await conciliacion.registrar_recaudacion(session, alcance, id_extracto)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return RecaudacionOut(recaudaciones=n, comisiones=c)
+
+
+class BrutoIn(BaseModel):
+    bruto: str = Field(default="", max_length=40)  # vacío = borrar
+
+
+@router.put("/movimientos/{id_movimiento}/bruto", response_model=MovimientoOut)
+async def fijar_bruto(
+    id_movimiento: uuid.UUID, cuerpo: BrutoIn, alcance: AlcanceDep, session: SessionDep
+) -> MovimientoOut:
+    try:
+        m = await canales.fijar_bruto(session, alcance, id_movimiento, cuerpo.bruto)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return _movimiento(m, conciliado=m.grupo_id is not None)
+
+
+class FilaComisionOut(BaseModel):
+    fecha: date
+    banco: str
+    concepto: str
+    comprobante: str
+    importe: Decimal
+    como: str
+    movimiento_id: uuid.UUID
+
+
+class ComisionCanalOut(BaseModel):
+    canal: str
+    total: Decimal
+    filas: list[FilaComisionOut]
+
+
+class ComisionesOut(BaseModel):
+    desde: date
+    hasta: date
+    canales: list[ComisionCanalOut]
+    total: Decimal
+    sin_bruto: int
+
+
+async def _comisiones(
+    session: AsyncSession, alcance: Alcance, anio: int, mes: int
+) -> canales.Comisiones:
+    try:
+        return await canales.comisiones(session, alcance, anio, mes)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+
+
+@router.get("/comisiones", response_model=ComisionesOut)
+async def comisiones(
+    alcance: AlcanceDep,
+    session: SessionDep,
+    anio: Annotated[int, Query(ge=2000, le=2100)],
+    mes: Annotated[int, Query(ge=1, le=12)],
+) -> ComisionesOut:
+    r = await _comisiones(session, alcance, anio, mes)
+    return ComisionesOut(
+        desde=r.desde,
+        hasta=r.hasta,
+        canales=[
+            ComisionCanalOut(
+                canal=c.canal,
+                total=c.total,
+                filas=[
+                    FilaComisionOut(
+                        fecha=f.fecha,
+                        banco=f.banco,
+                        concepto=f.concepto,
+                        comprobante=f.comprobante,
+                        importe=f.importe,
+                        como=f.como,
+                        movimiento_id=f.movimiento_id,
+                    )
+                    for f in c.filas
+                ],
+            )
+            for c in r.canales
+        ],
+        total=r.total,
+        sin_bruto=r.sin_bruto,
+    )
+
+
+def _celda(valor: str) -> str:
+    # Punto y coma como separador (Excel en castellano); comillas si hace falta. Un texto que
+    # empieza con = + - @ se antepone con un apóstrofo para que Excel no lo tome como fórmula.
+    if valor[:1] in ("=", "+", "-", "@"):
+        valor = "'" + valor
+    if any(c in valor for c in ';"\n'):
+        valor = '"' + valor.replace('"', '""') + '"'
+    return valor
+
+
+@router.get("/comisiones.csv")
+async def comisiones_csv(
+    alcance: AlcanceDep,
+    session: SessionDep,
+    anio: Annotated[int, Query(ge=2000, le=2100)],
+    mes: Annotated[int, Query(ge=1, le=12)],
+) -> Response:
+    """El listado de comisiones del mes, para abrir en Excel (importes con coma decimal)."""
+    r = await _comisiones(session, alcance, anio, mes)
+    filas = [
+        [
+            "Canal",
+            "Fecha",
+            "Cuenta bancaria",
+            "Concepto del banco",
+            "Comprobante",
+            "Cómo",
+            "Importe",
+        ]
+    ]
+    for c in r.canales:
+        for f in c.filas:
+            filas.append(
+                [
+                    c.canal,
+                    f.fecha.strftime("%d/%m/%Y"),
+                    f.banco,
+                    f.concepto,
+                    f.comprobante,
+                    f.como,
+                    f"{f.importe:.2f}".replace(".", ","),
+                ]
+            )
+        filas.append([f"Total {c.canal}", "", "", "", "", "", f"{c.total:.2f}".replace(".", ",")])
+    filas.append(["Total del mes", "", "", "", "", "", f"{r.total:.2f}".replace(".", ",")])
+    texto = "\r\n".join(";".join(_celda(x) for x in fila) for fila in filas) + "\r\n"
+    return Response(
+        content=("\ufeff" + texto).encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="comisiones-{anio}-{mes:02d}.csv"'},
     )

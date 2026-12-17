@@ -1,0 +1,188 @@
+"""Canales de recaudación: reconocer en el extracto del banco por dónde entró cada cobro.
+
+Cada canal (Plus Pago, Red Link, Pago Fácil, tarjetas, transferencias…) tiene las frases con que
+el banco escribe sus **créditos** y, si cobra comisión aparte, las de sus **débitos de comisión**.
+Las frases se cargan en Tesorería → Configuración: no están fijas en el código (las de fábrica son
+las que aparecen en el resumen del Banco San Juan, cuenta 640, de 2026).
+
+Reglas:
+
+- Un crédito del extracto es del canal cuya frase de crédito aparece en el concepto; un débito, del
+  canal cuya frase de comisión aparece. Se compara sin mayúsculas, tildes ni signos, por palabras
+  enteras. Gana el primer canal según su orden.
+- El renglón «I.V.A.» que viene justo después de un renglón de un canal (mismo día) es el IVA de
+  su comisión: va a ese canal, como comisión. Si antes hay otro renglón, queda sin canal.
+- Una transferencia entre cuentas del propio municipio no es recaudación (ver
+  `reglas.transferencia_propia`).
+- El asiento de la recaudación va siempre por el **bruto** (ver `asientos.asiento_recaudacion`).
+  Si el canal acredita el neto (ya descontada la comisión), el bruto sale de la liquidación y se
+  carga en el movimiento; mientras falte, el asiento queda incompleto.
+
+Este módulo no importa SQLAlchemy ni FastAPI.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+from enum import StrEnum
+
+from municipal.modules.bancos.domain.reglas import BancoInvalido, _normalizar, leer_importe
+
+LARGO_NOMBRE = 80
+LARGO_FRASES = 500
+MAXIMO_FRASES = 20
+
+
+class Acredita(StrEnum):
+    BRUTO = "bruto"  # el banco acredita el total cobrado; la comisión, si hay, la debita aparte
+    NETO = "neto"  # el banco acredita lo cobrado menos la comisión
+
+
+ETIQUETA_ACREDITA = {
+    Acredita.BRUTO: "El total cobrado (la comisión se debita aparte)",
+    Acredita.NETO: "El neto (ya descontada la comisión)",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class Canal:
+    id: object
+    nombre: str
+    frases_credito: tuple[str, ...]
+    frases_comision: tuple[str, ...] = ()
+    acredita: Acredita = Acredita.BRUTO
+
+
+class Clase(StrEnum):
+    RECAUDACION = "recaudacion"
+    COMISION = "comision"
+
+
+@dataclass(frozen=True, slots=True)
+class Clasificado:
+    canal: Canal
+    clase: Clase
+
+
+def validar_nombre(valor: str | None) -> str:
+    nombre = " ".join((valor or "").split())
+    if not nombre:
+        raise BancoInvalido("Escribí el nombre del canal. Ejemplo: «Plus Pago».")
+    if len(nombre) > LARGO_NOMBRE:
+        raise BancoInvalido(f"El nombre puede tener hasta {LARGO_NOMBRE} caracteres.")
+    return nombre
+
+
+def leer_frases(valor: str | None, *, obligatorio: bool) -> tuple[str, ...]:
+    """Frases separadas por punto y coma o por renglón. Devuelve el texto tal cual (sin repetir)."""
+    texto = valor or ""
+    if len(texto) > LARGO_FRASES:
+        raise BancoInvalido(f"Las frases pueden ocupar hasta {LARGO_FRASES} caracteres.")
+    salida: list[str] = []
+    vistas: set[str] = set()
+    for parte in re.split(r"[;\n]", texto):
+        frase = " ".join(parte.split())
+        clave = _normalizar(frase)
+        if not clave or clave in vistas:
+            continue
+        if len(clave) < 3:
+            raise BancoInvalido(
+                f"«{frase}» es muy corta: escribí al menos 3 letras, como figura en el extracto."
+            )
+        vistas.add(clave)
+        salida.append(frase)
+    if len(salida) > MAXIMO_FRASES:
+        raise BancoInvalido(f"Cargá hasta {MAXIMO_FRASES} frases por campo.")
+    if obligatorio and not salida:
+        raise BancoInvalido(
+            "Escribí al menos una frase de cómo figura el crédito en el extracto. "
+            "Ejemplo: «CR BOTON PAGO»."
+        )
+    return tuple(salida)
+
+
+def unir_frases(frases: tuple[str, ...] | list[str]) -> str:
+    return "; ".join(frases)
+
+
+def leer_acredita(valor: str | None) -> Acredita:
+    try:
+        return Acredita((valor or "").strip())
+    except ValueError as exc:
+        raise BancoInvalido("Elegí si el banco acredita el total cobrado o el neto.") from exc
+
+
+def _contiene(texto: str, frase: str) -> bool:
+    clave = _normalizar(frase)
+    return bool(clave) and f" {clave} " in f" {texto} "
+
+
+def _es_iva(texto: str) -> bool:
+    return texto.startswith("i v a") or texto.startswith("iva ") or texto == "iva"
+
+
+def canal_del_concepto(concepto: str, importe: Decimal, canales: list[Canal]) -> Clasificado | None:
+    """El canal de un renglón suelto, sin mirar los vecinos (para el IVA, ver `clasificar`)."""
+    texto = _normalizar(concepto)
+    for c in canales:
+        frases = c.frases_credito if importe > 0 else c.frases_comision
+        if any(_contiene(texto, f) for f in frases):
+            return Clasificado(c, Clase.RECAUDACION if importe > 0 else Clase.COMISION)
+    return None
+
+
+@dataclass(frozen=True, slots=True)
+class RenglonBanco:
+    clave: object
+    fecha: date
+    concepto: str
+    importe: Decimal  # con signo
+
+
+def clasificar(
+    renglones: list[RenglonBanco],
+    canales: list[Canal],
+    es_propia: Callable[[str], bool] | None = None,
+) -> dict[object, Clasificado]:
+    """Canal de cada renglón del extracto que lo tenga, en el orden del extracto.
+
+    ``es_propia``: función ``(concepto) -> bool`` que reconoce las transferencias entre cuentas
+    del municipio (no son recaudación).
+    """
+    salida: dict[object, Clasificado] = {}
+    anterior: tuple[date, Canal] | None = None  # canal del renglón anterior, para el IVA
+    for r in renglones:
+        hallado = None
+        if not (r.importe > 0 and es_propia is not None and es_propia(r.concepto)):
+            hallado = canal_del_concepto(r.concepto, r.importe, canales)
+        if (
+            hallado is None
+            and r.importe < 0
+            and _es_iva(_normalizar(r.concepto))
+            and anterior is not None
+            and anterior[0] == r.fecha
+        ):
+            hallado = Clasificado(anterior[1], Clase.COMISION)
+        if hallado is None:
+            anterior = None
+            continue
+        salida[r.clave] = hallado
+        anterior = (r.fecha, hallado.canal)
+    return salida
+
+
+def leer_bruto(valor: str | Decimal | None, neto: Decimal) -> Decimal | None:
+    """El bruto de la liquidación: vacío = no se sabe todavía; si se carga, no menor al neto."""
+    if valor is None or (isinstance(valor, str) and not valor.strip()):
+        return None
+    bruto = leer_importe(valor, "el bruto")
+    if bruto < neto:
+        raise BancoInvalido(
+            "El bruto es lo cobrado antes de la comisión: no puede ser menor a lo que acreditó "
+            "el banco."
+        )
+    return bruto

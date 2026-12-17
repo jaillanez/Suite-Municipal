@@ -3,7 +3,12 @@ import Link from "next/link";
 
 import { llamarApi } from "@/lib/api";
 import { nombreOficina } from "@/lib/expedientes";
-import { porGrupo, type ItemCajaApi, type VinculosApi } from "@/lib/bancos";
+import {
+  porGrupo,
+  type CanalesApi,
+  type ItemCajaApi,
+  type VinculosApi,
+} from "@/lib/bancos";
 import {
   type CuentaApi,
   type NumeracionTesoreriaApi,
@@ -20,6 +25,7 @@ import { ListaRetenciones } from "../ListaRetenciones";
 import {
   FijarRecibo,
   FormularioCaja,
+  FormularioCanal,
   FormularioConcepto,
   Tolerancia,
   VincularCuentasContables,
@@ -49,6 +55,7 @@ export default async function Configuracion() {
     cajas,
     conceptos,
     vinculos,
+    canales,
   ] = await Promise.all([
     oficinas(),
     llamarApi<TipoRetencionApi[]>("/api/v1/tesoreria/retenciones/tipos").catch(
@@ -71,6 +78,10 @@ export default async function Configuracion() {
     leer<VinculosApi>(
       "/api/v1/bancos/vinculos-contables",
       "No pudimos cargar las cuentas contables.",
+    ),
+    leer<CanalesApi>(
+      "/api/v1/bancos/canales",
+      "No pudimos cargar los canales de recaudación.",
     ),
   ]);
   const anioCaja = caja.ok ? Number(caja.datos.hoy.slice(0, 4)) : acceso.anio;
@@ -307,6 +318,86 @@ export default async function Configuracion() {
               <p role="alert" className="mt-2 text-sm text-error">
                 {bancos.mensaje}
               </p>
+            )}
+          </section>
+
+          <section
+            aria-labelledby="t-canales"
+            className="rounded-lg border border-borde bg-white p-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 id="t-canales" className="font-semibold">
+                Canales de recaudación
+              </h2>
+              {canales.ok && canales.datos.puede_editar && (
+                <FormularioCanal acredita={canales.datos.acredita} />
+              )}
+            </div>
+            <p className="mt-1 text-sm text-suave">
+              Con estas frases la conciliación reconoce por dónde entró cada
+              cobro y registra de una vez la recaudación y sus comisiones. Los
+              canales cargados de fábrica salen de los extractos del Banco San
+              Juan (cuenta 640) de 2026: revisalos. Sus cuentas contables se
+              vinculan abajo, en «Cuentas contables».
+            </p>
+            {!canales.ok ? (
+              <p role="alert" className="mt-2 text-sm text-error">
+                {canales.mensaje}
+              </p>
+            ) : (
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full min-w-[40rem] text-sm">
+                  <caption className="sr-only">Canales de recaudación</caption>
+                  <thead className="bg-fondo text-left">
+                    <tr>
+                      <th scope="col" className="px-2 py-1.5">
+                        Canal
+                      </th>
+                      <th scope="col" className="px-2 py-1.5">
+                        Cobro en el extracto
+                      </th>
+                      <th scope="col" className="px-2 py-1.5">
+                        Comisión en el extracto
+                      </th>
+                      <th scope="col" className="px-2 py-1.5">
+                        El banco acredita
+                      </th>
+                      <th scope="col" className="px-2 py-1.5">
+                        <span className="sr-only">Acciones</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-borde">
+                    {canales.datos.canales.map((c) => (
+                      <tr key={c.id} className={c.activo ? "" : "text-suave"}>
+                        <td className="px-2 py-1.5 align-top">
+                          {c.nombre}
+                          {!c.activo && (
+                            <span className="block text-xs">Dado de baja</span>
+                          )}
+                        </td>
+                        <td className="px-2 py-1.5 align-top">
+                          {c.frases_credito}
+                        </td>
+                        <td className="px-2 py-1.5 align-top">
+                          {c.frases_comision || "—"}
+                        </td>
+                        <td className="px-2 py-1.5 align-top">
+                          {c.acredita === "neto" ? "El neto" : "El total"}
+                        </td>
+                        <td className="px-2 py-1.5 text-right align-top">
+                          {canales.datos.puede_editar && (
+                            <FormularioCanal
+                              canal={c}
+                              acredita={canales.datos.acredita}
+                            />
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </section>
 

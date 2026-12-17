@@ -39,6 +39,8 @@ def nuevo(
     deposito_id: uuid.UUID | None = None,
     par_id: uuid.UUID | None = None,
     id_movimiento: uuid.UUID | None = None,
+    canal_id: uuid.UUID | None = None,
+    bruto: Decimal | None = None,
 ) -> MovimientoModel:
     return MovimientoModel(
         id=id_movimiento or uuid.uuid4(),
@@ -53,6 +55,8 @@ def nuevo(
         pago_id=pago_id,
         deposito_id=deposito_id,
         par_id=par_id,
+        canal_id=canal_id,
+        bruto=bruto,
         anulado=False,
         motivo_anulacion="",
         creado_por=firma,

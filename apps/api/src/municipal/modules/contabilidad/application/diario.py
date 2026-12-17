@@ -569,6 +569,11 @@ async def pasar(
     ):
         x = por_id[i]
         mov = x.movimiento
+        if not x.asiento.completo and not x.asiento.faltan and x.asiento.aviso:
+            raise AsientoInvalido(
+                f"{formatear_pesos(mov.importe)} del {mov.fecha:%d/%m/%Y} ({mov.concepto}): "
+                f"{x.asiento.aviso}"
+            )
         if not x.asiento.completo:
             que = ", ".join(x.asiento.faltan) or "el asiento no balancea"
             raise AsientoInvalido(

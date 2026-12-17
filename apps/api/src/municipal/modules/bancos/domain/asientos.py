@@ -13,6 +13,10 @@ Reglas:
 - Egreso: Debe la del tipo, Haber la del banco.
 - Pago a proveedor: Debe la del tipo «pago» por el bruto, Haber el banco por el neto y cada
   retención por su importe.
+- Recaudación por canal: Debe el banco por lo acreditado y la comisión del canal por lo que el
+  banco descontó; Haber el canal por el **bruto** (nunca por el neto). Si el canal acredita el neto
+  y falta el bruto de la liquidación, el asiento queda incompleto y lo dice.
+- Comisión de recaudación (y su IVA): Debe la comisión del canal, Haber el banco.
 - Transferencia entre cuentas del municipio: Debe el banco que recibe, Haber el que manda. El
   asiento sale una sola vez, del lado que manda.
 
@@ -56,6 +60,16 @@ def clave_retencion(id_tipo: object) -> str:
     return f"retencion:{id_tipo}"
 
 
+def clave_canal(id_canal: object) -> str:
+    """El recurso (o la cuenta) donde se imputa lo cobrado por ese canal."""
+    return f"canal:{id_canal}"
+
+
+def clave_comision(id_canal: object) -> str:
+    """El gasto donde se imputan las comisiones (e IVA) que cobra ese canal."""
+    return f"comision:{id_canal}"
+
+
 @dataclass(frozen=True, slots=True)
 class CuentaContable:
     codigo: str
@@ -75,6 +89,7 @@ class Linea:
 @dataclass(frozen=True, slots=True)
 class Asiento:
     lineas: list[Linea] = field(default_factory=list)
+    aviso: str = ""  # lo que falta además de las cuentas (por ejemplo, el bruto)
 
     @property
     def debe(self) -> Decimal:
@@ -94,7 +109,7 @@ class Asiento:
 
     @property
     def completo(self) -> bool:
-        return self.balanceado and not self.faltan
+        return self.balanceado and not self.faltan and not self.aviso
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,3 +184,58 @@ def asiento_movimiento(
             _linea(vinculos, b, nombre_banco, CERO, importe),
         ]
     )
+
+
+def asiento_recaudacion(
+    vinculos: dict[str, CuentaContable],
+    *,
+    tipo: Tipo,
+    importe: Decimal,
+    banco: tuple[object, str],
+    canal: tuple[object, str] | None,
+    bruto: Decimal | None,
+    acredita_neto: bool,
+) -> Asiento:
+    """Asiento de una recaudación o de una comisión de un canal. ``importe``: lo que movió el
+    banco. ``canal``: (id, nombre), o None si el movimiento quedó sin canal."""
+    id_banco, nombre_banco = banco
+    b = clave_banco(id_banco)
+    if canal is None:
+        return Asiento(
+            [_linea(vinculos, b, nombre_banco, importe, CERO)]
+            if tipo == Tipo.RECAUDACION
+            else [_linea(vinculos, b, nombre_banco, CERO, importe)],
+            aviso="El movimiento no tiene canal de recaudación.",
+        )
+    id_canal, nombre_canal = canal
+    if tipo == Tipo.COMISION_RECAUDACION:
+        return Asiento(
+            [
+                _linea(
+                    vinculos, clave_comision(id_canal), f"Comisión {nombre_canal}", importe, CERO
+                ),
+                _linea(vinculos, b, nombre_banco, CERO, importe),
+            ]
+        )
+    total = bruto if bruto is not None else importe
+    lineas = [_linea(vinculos, b, nombre_banco, importe, CERO)]
+    if total > importe:
+        lineas.append(
+            _linea(
+                vinculos,
+                clave_comision(id_canal),
+                f"Comisión {nombre_canal}",
+                total - importe,
+                CERO,
+            )
+        )
+    lineas.append(
+        _linea(vinculos, clave_canal(id_canal), f"Recaudación {nombre_canal}", CERO, total)
+    )
+    aviso = ""
+    if acredita_neto and bruto is None:
+        aviso = (
+            f"Falta el bruto de la liquidación de {nombre_canal}: el banco acreditó el neto y "
+            "el asiento va por el bruto."
+        )
+    return Asiento(lineas, aviso=aviso)

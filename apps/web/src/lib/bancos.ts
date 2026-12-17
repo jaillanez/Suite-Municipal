@@ -51,6 +51,10 @@ export interface MovimientoApi {
   saldo: string | null;
   creado_por: string;
   anulable: boolean;
+  /** Recaudación por canal y sus comisiones. */
+  canal_id: string | null;
+  /** Bruto de la liquidación (recaudación de un canal que acredita el neto). */
+  bruto: string | null;
 }
 
 export interface LibroApi {
@@ -100,6 +104,9 @@ export interface RenglonApi {
   candidatos: MovimientoApi[];
   tipo_sugerido: string | null;
   transferencia_propia: boolean;
+  /** Canal de recaudación que se reconoce en el concepto del banco. */
+  canal_id: string | null;
+  canal: string | null;
 }
 
 export interface ResumenConciliacionApi {
@@ -339,6 +346,8 @@ export interface AsientoApi {
   debe: string;
   haber: string;
   lineas: LineaAsientoApi[];
+  /** Lo que falta además de las cuentas (por ejemplo, el bruto de la liquidación). */
+  aviso: string;
   /** «15/2026» si Contaduría ya lo pasó al libro diario. */
   en_diario: string | null;
 }
@@ -357,4 +366,56 @@ export function porGrupo<T extends { grupo: string }>(
   for (const f of filas)
     grupos.set(f.grupo, [...(grupos.get(f.grupo) ?? []), f]);
   return [...grupos.entries()];
+}
+
+// --- Recaudación por canal -----------------------------------------------------------------------
+
+export interface CanalApi {
+  id: string;
+  nombre: string;
+  /** Frases separadas por punto y coma. */
+  frases_credito: string;
+  frases_comision: string;
+  acredita: "bruto" | "neto";
+  acredita_etiqueta: string;
+  activo: boolean;
+  actualizado_por: string;
+  actualizado_en: string;
+}
+
+export interface CanalesApi {
+  canales: CanalApi[];
+  puede_editar: boolean;
+  acredita: { valor: string; etiqueta: string }[];
+}
+
+export interface FilaComisionApi {
+  fecha: string;
+  banco: string;
+  concepto: string;
+  comprobante: string;
+  importe: string;
+  como: string;
+  movimiento_id: string;
+}
+
+export interface ComisionesApi {
+  desde: string;
+  hasta: string;
+  canales: { canal: string; total: string; filas: FilaComisionApi[] }[];
+  total: string;
+  /** Recaudaciones de canales que acreditan el neto que todavía no tienen el bruto cargado. */
+  sin_bruto: number;
+}
+
+/** Tipos del libro que llevan canal de recaudación. */
+export const TIPOS_CON_CANAL = ["recaudacion", "comision_recaudacion"];
+
+/** «2026-11» → [2026, 11]; null si no es un mes válido. */
+export function leerMes(valor: string | undefined): [number, number] | null {
+  const m = /^(\d{4})-(\d{2})$/.exec(valor ?? "");
+  if (!m) return null;
+  const anio = Number(m[1]);
+  const mes = Number(m[2]);
+  return anio >= 2000 && anio <= 2100 && mes >= 1 && mes <= 12 ? [anio, mes] : null;
 }

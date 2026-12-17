@@ -26,12 +26,17 @@ from municipal.modules.bancos.domain.asientos import (
     CuentaContable,
     Retencion,
     asiento_movimiento,
+    asiento_recaudacion,
     clave_banco,
+    clave_canal,
+    clave_comision,
     clave_retencion,
     clave_tipo,
 )
+from municipal.modules.bancos.domain.recaudacion import Acredita
 from municipal.modules.bancos.domain.reglas import ETIQUETA_TIPO, BancoInvalido, Tipo
 from municipal.modules.bancos.infrastructure.models import (
+    CanalModel,
     ExtractoModel,
     MovimientoModel,
     VinculoContableModel,
@@ -53,6 +58,7 @@ from municipal.shared.domain.tiempo import ahora_utc
 GRUPO_BANCOS = "Cuentas bancarias"
 GRUPO_TIPOS = "Movimientos del libro banco"
 GRUPO_RETENCIONES = "Retenciones al pagar"
+GRUPO_CANALES = "Canales de recaudación"
 
 
 def nombre_banco(c: CuentaModel) -> str:
@@ -144,6 +150,12 @@ async def _claves(session: AsyncSession) -> list[tuple[str, str, str]]:
     ).scalars():
         nombre = r.nombre + ("" if r.activa else " (dada de baja)")
         salida.append((clave_retencion(r.id), GRUPO_RETENCIONES, nombre))
+    for canal in (
+        await session.execute(select(CanalModel).order_by(CanalModel.orden, CanalModel.nombre))
+    ).scalars():
+        baja = "" if canal.activo else " (dado de baja)"
+        salida.append((clave_canal(canal.id), GRUPO_CANALES, f"Recaudación {canal.nombre}{baja}"))
+        salida.append((clave_comision(canal.id), GRUPO_CANALES, f"Comisión {canal.nombre}{baja}"))
     return salida
 
 
@@ -363,6 +375,7 @@ async def propuestas(
     banco = bancos.get(id_cuenta)
     if banco is None:
         raise NoExiste("La cuenta bancaria no existe.")
+    canales = {c.id: c for c in (await session.execute(select(CanalModel))).scalars()}
     salida: list[AsientoMovimiento] = []
     sin_asiento: list[MovimientoModel] = []
     faltan: list[str] = []
@@ -374,16 +387,28 @@ async def propuestas(
             if b is not None:
                 otro = (b.id, nombre_banco(b))
         pago = pagos.get(m.pago_id) if m.pago_id else None
-        asiento = asiento_movimiento(
-            vinc,
-            tipo=tipo,
-            importe=m.importe,
-            banco=(banco.id, nombre_banco(banco)),
-            etiqueta_tipo=ETIQUETA_TIPO[tipo],
-            otro_banco=otro,
-            bruto=pago.importe if pago else None,
-            retenciones=retenciones.get(pago.id, []) if pago else None,
-        )
+        if tipo in (Tipo.RECAUDACION, Tipo.COMISION_RECAUDACION):
+            canal = canales.get(m.canal_id) if m.canal_id else None
+            asiento: Asiento | None = asiento_recaudacion(
+                vinc,
+                tipo=tipo,
+                importe=m.importe,
+                banco=(banco.id, nombre_banco(banco)),
+                canal=(canal.id, canal.nombre) if canal else None,
+                bruto=m.bruto,
+                acredita_neto=canal is not None and canal.acredita == Acredita.NETO.value,
+            )
+        else:
+            asiento = asiento_movimiento(
+                vinc,
+                tipo=tipo,
+                importe=m.importe,
+                banco=(banco.id, nombre_banco(banco)),
+                etiqueta_tipo=ETIQUETA_TIPO[tipo],
+                otro_banco=otro,
+                bruto=pago.importe if pago else None,
+                retenciones=retenciones.get(pago.id, []) if pago else None,
+            )
         if asiento is None:
             sin_asiento.append(m)
             continue

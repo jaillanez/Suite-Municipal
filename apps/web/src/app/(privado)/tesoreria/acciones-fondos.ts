@@ -294,7 +294,12 @@ export async function registrarRenglon(_a: EstadoAccion | null, datos: FormData)
   return ejecutar(
     `${renglon(datos)}/registrar`,
     'POST',
-    { tipo: texto(datos, 'tipo'), concepto: texto(datos, 'concepto') },
+    {
+      tipo: texto(datos, 'tipo'),
+      concepto: texto(datos, 'concepto'),
+      canal: texto(datos, 'canal'),
+      bruto: texto(datos, 'bruto'),
+    },
     'Se registró en el libro y quedó conciliado.',
     'No pudimos registrar el movimiento.',
   );
@@ -307,6 +312,43 @@ export async function cerrarConciliacion(_a: EstadoAccion | null, datos: FormDat
     undefined,
     'Se cerró la conciliación. Ya se puede imprimir.',
     'No pudimos cerrar la conciliación.',
+  );
+}
+
+export async function registrarRecaudacion(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar<{ recaudaciones: number; comisiones: number }>(
+    `${ext(datos)}/recaudacion`,
+    'POST',
+    undefined,
+    (r) => `Se registraron ${r.recaudaciones} cobro(s) y ${r.comisiones} comisión(es) en el libro, ya conciliados.`,
+    'No pudimos registrar la recaudación.',
+  );
+}
+
+export async function fijarBruto(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${BANCOS}/movimientos/${id(datos, 'movimiento')}/bruto`,
+    'PUT',
+    { bruto: texto(datos, 'bruto') },
+    texto(datos, 'bruto') ? 'Se guardó el bruto de la liquidación.' : 'Se borró el bruto.',
+    'No pudimos guardar el bruto.',
+  );
+}
+
+export async function guardarCanal(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const clave = texto(datos, 'id');
+  return ejecutar(
+    clave ? `${BANCOS}/canales/${encodeURIComponent(clave)}` : `${BANCOS}/canales`,
+    clave ? 'PUT' : 'POST',
+    {
+      nombre: texto(datos, 'nombre'),
+      frases_credito: texto(datos, 'frases_credito'),
+      frases_comision: texto(datos, 'frases_comision'),
+      acredita: texto(datos, 'acredita'),
+      activo: texto(datos, 'activa') !== 'no',
+    },
+    'Se guardó el canal de recaudación.',
+    'No pudimos guardar el canal.',
   );
 }
 
