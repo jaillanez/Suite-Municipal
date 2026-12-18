@@ -57,7 +57,7 @@ function limpiar() {
   sql("DELETE FROM expedientes.integrante WHERE oficina_codigo = 'PRBA'");
   sql("DELETE FROM expedientes.oficina WHERE codigo = 'PRBA'");
   sql("DELETE FROM asistente.modelo_texto WHERE titulo LIKE 'PRUEBA-E2E%'");
-  sql('DELETE FROM expedientes.membrete_logo');
+  sql("DELETE FROM expedientes.membrete_logo WHERE clave = 'decretos'");
 }
 
 async function ingresar(pagina, usuario, clave) {
@@ -73,7 +73,7 @@ async function main() {
   const previos = sql(
     "SELECT (SELECT count(*) FROM expedientes.oficina WHERE codigo = 'PRBA') + " +
       "(SELECT count(*) FROM expedientes.expediente WHERE letra = 'ZZZ') + " +
-      '(SELECT count(*) FROM expedientes.membrete_logo)',
+      "(SELECT count(*) FROM expedientes.membrete_logo WHERE clave = 'decretos')",
   );
   if (previos !== '0') {
     throw new Error('La base ya tiene la oficina PRBA, expedientes ZZZ o logos del membrete: la prueba no corre.');

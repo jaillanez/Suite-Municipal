@@ -54,7 +54,8 @@ Solo administradores.
   notas) y **Escudo de los decretos** (va centrado, con «Municipalidad de Rivadavia – San Juan»,
   en los decretos). Se elige una imagen PNG o JPG de hasta 2 MB y se toca **Subir** (o
   **Reemplazar**); **Quitar** la saca. Sin logo, la nota lleva el membrete escrito. Cuando cambie
-  la gestión, alcanza con reemplazar la imagen.
+  la gestión, alcanza con reemplazar la imagen. El logo de las notas ya viene cargado (el de
+  «Rivadavia Cumple», el mismo que usa Riva+); el escudo hay que subirlo.
 - **Modelos de nota**: la lista que aparece en **Usar un modelo** al escribir una actuación.
   **Agregar un modelo** abre el mismo editor con formato; **Modificar** y **Borrar** en cada uno.
   En el texto, {expediente}, {asunto} y {oficina} se completan solos; lo que va entre

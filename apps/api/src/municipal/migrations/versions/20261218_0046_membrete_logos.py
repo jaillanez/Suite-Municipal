@@ -5,6 +5,10 @@ gestión y los decretos el escudo con «Municipalidad de Rivadavia – San Juan�
 los sube desde Configuración (PNG o JPG; se guardan como PNG limpio). Sin logo, el membrete es
 solo texto.
 
+El logo de las notas viene cargado: es el de «Rivadavia Cumple – Gestión Sergio Miodowsky» que usa
+suite-tarjeta (apps/web/public/marca/rivadavia-cumple.png, rama produccion). El escudo no está en
+suite-tarjeta: se sube desde Configuración.
+
 Revision ID: 0046_membrete_logos
 Revises: 0045_modelos_de_nota
 Create Date: 2026-12-18
@@ -13,6 +17,8 @@ Create Date: 2026-12-18
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import UTC, datetime
+from pathlib import Path
 
 import sqlalchemy as sa
 from alembic import op
@@ -24,6 +30,7 @@ depends_on: str | Sequence[str] | None = None
 
 E = "expedientes"
 ROL_APP = "municipal_app"
+LOGO_NOTAS = Path(__file__).resolve().parent.parent / "data" / "logo-rivadavia-cumple.png"
 
 
 def upgrade() -> None:
@@ -48,6 +55,25 @@ def upgrade() -> None:
         END
         $$;
         """
+    )
+    tabla = sa.table(
+        "membrete_logo",
+        sa.column("clave", sa.String),
+        sa.column("imagen", sa.LargeBinary),
+        sa.column("actualizado_en", sa.DateTime(timezone=True)),
+        sa.column("actualizado_por", sa.String),
+        schema=E,
+    )
+    op.bulk_insert(
+        tabla,
+        [
+            {
+                "clave": "notas",
+                "imagen": LOGO_NOTAS.read_bytes(),
+                "actualizado_en": datetime.now(UTC),
+                "actualizado_por": "logo de suite-tarjeta (migración)",
+            }
+        ],
     )
 
 

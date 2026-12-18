@@ -491,6 +491,10 @@ def test_logos_del_membrete(cliente: TestClient) -> None:
     _oficinas_e_integrantes(c)
     exp = _caratular(c)
     png = _png_prueba()
+    # La migración trae el logo de las notas: se aparta y se vuelve a poner al final.
+    previo = c.get(f"{CONFIG}/membrete/notas.png", headers=_admin())
+    assert previo.status_code == 200 and previo.content[:4] == b"\x89PNG"
+    assert c.delete(f"{CONFIG}/membrete/notas", headers=_admin()).status_code == 204
     try:
         r = c.put(f"{CONFIG}/membrete/notas", json={"contenido_base64": png}, headers=_ana())
         assert r.status_code == 403, r.text
@@ -517,7 +521,12 @@ def test_logos_del_membrete(cliente: TestClient) -> None:
             assert r.status_code == 200, r.text
             assert len(PdfReader(io.BytesIO(r.content)).pages[0].images) == imagenes
     finally:
-        for clave in ("notas", "decretos"):
-            c.delete(f"{CONFIG}/membrete/{clave}", headers=_admin())
+        c.delete(f"{CONFIG}/membrete/decretos", headers=_admin())
+        r = c.put(
+            f"{CONFIG}/membrete/notas",
+            json={"contenido_base64": base64.b64encode(previo.content).decode()},
+            headers=_admin(),
+        )
+        assert r.status_code == 204, r.text
     r = c.delete(f"{CONFIG}/membrete/decretos", headers=_admin())
     assert r.status_code == 404, r.text
