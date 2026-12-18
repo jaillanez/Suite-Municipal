@@ -695,9 +695,35 @@ descontada. Por eso pasa por una **cuenta puente** (Tesorería → **Tarjetas**)
    La comisión entra en el listado del mes.
 4. **Cuenta puente**: lo cobrado contra lo liquidado por fecha de operación (una liquidación con
    operaciones viejas cae en el día en que se cobraron) y lo pendiente de liquidar al cierre.
-5. Las cuentas contables se vinculan en **Tesorería → Configuración**, grupo «Tarjetas (cuenta
-   puente)». Contaduría pasa los asientos de los cobros al diario desde **Contabilidad → Asientos de
+5. Las cuentas contables se vinculan en **Tesorería → Configuración**, grupo «Tarjetas,
+   colectores y ramos». Contaduría pasa los asientos de los cobros al diario desde **Contabilidad → Asientos de
    Tesorería**, sección «Cobros con tarjeta».
+
+### Colectores: rendiciones y comisión
+
+Tesorería → **Colectores**. Cada colector tiene número, nombre y el porcentaje que le corresponde
+sobre lo que cobra (el «porcentaje para el colector» de su informe; por ejemplo, 10 %).
+
+1. **Agregar colector** (Tesorería o un administrador). Con **Editar** se cambia el porcentaje o se
+   da de baja. El porcentaje nuevo vale para las rendiciones que se carguen después.
+2. **Cargar rendición** (Tesorería): el colector, la fecha, el ramo, el importe cobrado y cómo lo
+   entregó: en efectivo, depositado o transferido a una cuenta del municipio, o con tarjeta de
+   crédito o débito. Antes de guardar muestra lo que le corresponde al colector.
+3. El asiento va por **todo lo cobrado**, sin descontar el porcentaje: Debe el efectivo, la cuenta
+   del banco o la cuenta puente de la tarjeta; Haber el recurso del ramo. Ejemplo: el colector
+   n.º 56 rinde $ 116.318,24 en efectivo de Inmuebles → Debe «Efectivo recaudado por colectores»
+   $ 116.318,24, Haber «Recaudación de Inmuebles» $ 116.318,24. Le corresponden $ 11.631,82.
+4. Si la entregó en el banco, 1908 carga el ingreso en el libro banco de esa cuenta para
+   conciliarlo con el extracto; su asiento sale con el libro banco. Si fue con tarjeta, suma a lo
+   cobrado en la cuenta puente (ver Tarjetas).
+5. **Comisión de colectores**: lo cobrado y la comisión de cada colector en el período elegido, con
+   el total. Se imprime para el expediente de pago. Las rendiciones anuladas no cuentan.
+6. **Anular**: una rendición que ya está en el libro diario no se anula (Contaduría tiene que
+   anular el asiento primero); si fue al banco, se anula también su ingreso, salvo que esté
+   conciliado.
+7. Contaduría pasa al diario las rendiciones en efectivo o con tarjeta desde **Contabilidad →
+   Asientos de Tesorería**, sección «Rendiciones de colectores». La cuenta de «Efectivo recaudado
+   por colectores» se vincula en Tesorería → Configuración.
 
 ## Flota: vehículos y máquinas
 

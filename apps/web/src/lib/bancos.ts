@@ -518,3 +518,57 @@ export function deCentavos(c: bigint): string {
   const abs = negativo ? -c : c;
   return `${negativo ? "-" : ""}${abs / 100n}.${(abs % 100n).toString().padStart(2, "0")}`;
 }
+
+// --- Colectores ----------------------------------------------------------------------------------
+
+export interface ColectorApi {
+  id: string;
+  numero: number;
+  nombre: string;
+  porcentaje: string;
+  activo: boolean;
+}
+
+export interface RendicionApi {
+  id: string;
+  fecha: string;
+  colector: string;
+  colector_id: string;
+  ramo: string;
+  ramo_etiqueta: string;
+  destino: string;
+  destino_etiqueta: string;
+  banco: string;
+  importe: string;
+  porcentaje: string;
+  comision: string;
+  detalle: string;
+  anulado: boolean;
+  motivo_anulacion: string;
+  lineas: { que: string; cuenta: string | null; debe: string; haber: string }[];
+  en_diario: number | null;
+  conciliado: boolean;
+}
+
+export interface ColectoresApi {
+  desde: string;
+  hasta: string;
+  colectores: ColectorApi[];
+  rendiciones: RendicionApi[];
+  comisiones: { colector: string; numero: number; recaudado: string; comision: string; rendiciones: number }[];
+  total_recaudado: string;
+  total_comision: string;
+  cuentas: { id: string; nombre: string }[];
+  ramos: OpcionTarjetaApi[];
+  destinos: OpcionTarjetaApi[];
+  faltan: string[];
+  puede_operar: boolean;
+  puede_editar: boolean;
+}
+
+/** Porcentaje de la API («10.00») para mostrar («10 %», «7,5 %»). */
+export function porcentaje(valor: string): string {
+  const n = Number(valor);
+  if (!Number.isFinite(n)) return valor;
+  return `${n.toLocaleString("es-AR", { maximumFractionDigits: 2 })} %`;
+}
