@@ -51,6 +51,17 @@ por defecto DeepSeek, `deepseek-chat`) y recrear solo la API:
 (propia de 1908) para llegar al servicio; la base sigue sin salida a Internet. Después, un
 administrador enciende el asistente en **Configuración** (viene apagado).
 
+## Correo de liquidaciones
+
+La contraseña del correo se carga desde Tesorería → Configuración y se guarda cifrada con
+`MUNICIPAL_CIFRADO_CLAVE`, que va solo en el `.env` de `/opt/municipal-pruebas/` (nunca en el
+repo). Para crearla, una sola vez:
+`echo "MUNICIPAL_CIFRADO_CLAVE=$(docker compose --env-file .env -f compose.yml exec -T m1908-api python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')" >> .env`.
+Si se pierde o se cambia, hay que volver a cargar la contraseña del correo. Para prender la lectura
+diaria, agregar `MUNICIPAL_CORREO_LECTURA_PROGRAMADA=true`. En los dos casos, recrear solo la API:
+`docker compose --env-file .env -f compose.yml up -d m1908-api`. La API sale a Internet por la red
+`salida` (puerto 993 del servidor de correo).
+
 ## Volver atrás
 
 - Sacar el link: `bash caddy-sitio.sh quitar` (deja el Caddyfile como antes; hay copias en `respaldos/`).

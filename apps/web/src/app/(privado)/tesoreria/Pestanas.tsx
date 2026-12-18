@@ -31,6 +31,7 @@ export function Pestanas({
             etiqueta: 'Colectores',
             activa: ruta.startsWith('/tesoreria/colectores'),
           },
+          { ruta: '/tesoreria/correo', etiqueta: 'Liquidaciones por correo', activa: ruta.startsWith('/tesoreria/correo') },
           { ruta: '/tesoreria/comisiones', etiqueta: 'Comisiones', activa: ruta.startsWith('/tesoreria/comisiones') },
         ]
       : []),

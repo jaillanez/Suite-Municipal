@@ -617,3 +617,61 @@ export interface PartesApi {
   faltan: string[];
   puede_operar: boolean;
 }
+
+// --- Correo de liquidaciones -----------------------------------------------------------------------
+
+export interface CorreoConfigApi {
+  servidor: string;
+  puerto: number;
+  usuario: string;
+  tiene_clave: boolean;
+  carpeta: string;
+  frases: string[];
+  hora: string;
+  activo: boolean;
+  ultima_lectura_en: string | null;
+  ultimo_resultado: string;
+  ultimo_ok: boolean | null;
+  actualizado_en: string | null;
+  actualizado_por: string | null;
+  programada: boolean;
+  hay_clave_servidor: boolean;
+  administra: boolean;
+  opera: boolean;
+}
+
+export interface AdjuntoCorreoApi {
+  id: string;
+  nombre: string;
+  tipo: string;
+  tamanio: number;
+}
+
+export interface MensajeCorreoApi {
+  id: string;
+  remitente: string;
+  asunto: string;
+  recibido_en: string | null;
+  leido_en: string;
+  estado: 'pendiente' | 'revisado' | 'descartado';
+  estado_etiqueta: string;
+  nota: string;
+  revisado_por: string | null;
+  revisado_en: string | null;
+  omitidos: string[];
+  adjuntos: AdjuntoCorreoApi[];
+  texto: string | null;
+}
+
+export interface BandejaCorreoApi {
+  mensajes: MensajeCorreoApi[];
+  pendientes: number;
+  opera: boolean;
+}
+
+/** Tamaño de un adjunto, legible (por ejemplo «245 KB»). */
+export function tamanio(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`;
+}

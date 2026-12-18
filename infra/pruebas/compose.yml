@@ -116,6 +116,10 @@ services:
       MUNICIPAL_IA_API_KEY: ${MUNICIPAL_IA_API_KEY:-}
       MUNICIPAL_IA_BASE_URL: ${MUNICIPAL_IA_BASE_URL:-https://api.deepseek.com}
       MUNICIPAL_IA_MODELO: ${MUNICIPAL_IA_MODELO:-deepseek-chat}
+      # Correo de liquidaciones: clave para cifrar su contraseña (solo en el .env de este
+      # servidor) y lectura diaria (apagada hasta que se pruebe con el correo real).
+      MUNICIPAL_CIFRADO_CLAVE: ${MUNICIPAL_CIFRADO_CLAVE:-}
+      MUNICIPAL_CORREO_LECTURA_PROGRAMADA: ${MUNICIPAL_CORREO_LECTURA_PROGRAMADA:-false}
     # «salida»: la API necesita llegar al servicio de IA en Internet. La base sigue sin salida.
     networks: [interna, salida]
     depends_on:

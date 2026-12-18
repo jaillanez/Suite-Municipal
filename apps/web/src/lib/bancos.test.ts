@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  tamanio,
   aCentavos,
   claseSentido,
   deCentavos,
@@ -79,5 +80,13 @@ describe("porcentaje", () => {
   it("muestra el porcentaje del colector con coma decimal", () => {
     expect(porcentaje("10.00")).toBe("10 %");
     expect(porcentaje("7.50")).toBe("7,5 %");
+  });
+});
+
+describe('tamanio', () => {
+  it('muestra el tamaño de un adjunto en B, KB o MB', () => {
+    expect(tamanio(512)).toBe('512 B');
+    expect(tamanio(250 * 1024)).toBe('250 KB');
+    expect(tamanio(3.5 * 1024 * 1024)).toBe('3,5 MB');
   });
 });

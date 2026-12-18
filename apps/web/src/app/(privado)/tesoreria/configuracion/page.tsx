@@ -6,6 +6,7 @@ import { nombreOficina } from "@/lib/expedientes";
 import {
   porGrupo,
   type CanalesApi,
+  type CorreoConfigApi,
   type ItemCajaApi,
   type VinculosApi,
 } from "@/lib/bancos";
@@ -21,6 +22,7 @@ import {
   EditarNumero,
   FormularioCuenta,
 } from "../Ajustes";
+import { ConfigurarCorreo, ProbarCorreo } from "../FormulariosCorreo";
 import { ListaRetenciones } from "../ListaRetenciones";
 import {
   FijarRecibo,
@@ -31,6 +33,7 @@ import {
   VincularCuentasContables,
 } from "../FormulariosFondos";
 import { accesoBancos, accesoCaja, accesoTesoreria, leer } from "../datos";
+import { fechaHora } from "@/lib/fechas";
 
 export const metadata: Metadata = { title: "Configuración de Tesorería" };
 
@@ -56,6 +59,7 @@ export default async function Configuracion() {
     conceptos,
     vinculos,
     canales,
+    correo,
   ] = await Promise.all([
     oficinas(),
     llamarApi<TipoRetencionApi[]>("/api/v1/tesoreria/retenciones/tipos").catch(
@@ -82,6 +86,10 @@ export default async function Configuracion() {
     leer<CanalesApi>(
       "/api/v1/bancos/canales",
       "No pudimos cargar los canales de recaudación.",
+    ),
+    leer<CorreoConfigApi>(
+      "/api/v1/bancos/correo/config",
+      "No pudimos cargar el correo de liquidaciones.",
     ),
   ]);
   const anioCaja = caja.ok ? Number(caja.datos.hoy.slice(0, 4)) : acceso.anio;
@@ -398,6 +406,107 @@ export default async function Configuracion() {
                   </tbody>
                 </table>
               </div>
+            )}
+          </section>
+
+          <section
+            aria-labelledby="t-correo"
+            id="t-correo"
+            className="rounded-lg border border-borde bg-white p-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-semibold">Correo de liquidaciones</h2>
+              {correo.ok && correo.datos.administra && (
+                <div className="flex flex-wrap gap-2">
+                  {correo.datos.servidor && correo.datos.tiene_clave && (
+                    <ProbarCorreo />
+                  )}
+                  <ConfigurarCorreo config={correo.datos} />
+                </div>
+              )}
+            </div>
+            <p className="mt-1 text-sm text-suave">
+              El correo donde llegan las liquidaciones (por ejemplo, las de
+              Pago Fácil). 1908 lo lee todos los días a la hora indicada y deja
+              los correos en{" "}
+              <Link href="/tesoreria/correo" className="underline">
+                Liquidaciones por correo
+              </Link>{" "}
+              para revisar. Solo lee: no borra ni marca nada.
+            </p>
+            {!correo.ok ? (
+              <p role="alert" className="mt-2 text-sm text-error">
+                {correo.mensaje}
+              </p>
+            ) : (
+              <>
+                {!correo.datos.hay_clave_servidor && (
+                  <p className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+                    El servidor todavía no tiene la clave para guardar
+                    contraseñas cifradas: pedile al administrador del sistema
+                    que la cargue (MUNICIPAL_CIFRADO_CLAVE). Hasta entonces no
+                    se puede guardar la contraseña del correo.
+                  </p>
+                )}
+                {correo.datos.servidor ? (
+                  <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-4">
+                    <div>
+                      <dt className="text-suave">Correo</dt>
+                      <dd className="break-words">
+                        {correo.datos.usuario} en {correo.datos.servidor}:
+                        {correo.datos.puerto}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-suave">Contraseña</dt>
+                      <dd
+                        className={
+                          correo.datos.tiene_clave ? "" : "text-amber-900"
+                        }
+                      >
+                        {correo.datos.tiene_clave
+                          ? "Guardada (cifrada)"
+                          : "Falta cargarla"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-suave">Lectura diaria</dt>
+                      <dd>
+                        {correo.datos.activo
+                          ? `Prendida, a las ${correo.datos.hora}`
+                          : "Apagada"}
+                        {correo.datos.activo && !correo.datos.programada && (
+                          <span className="block text-xs text-amber-900">
+                            El servidor todavía no tiene activada la lectura
+                            programada (MUNICIPAL_CORREO_LECTURA_PROGRAMADA).
+                          </span>
+                        )}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-suave">Frases</dt>
+                      <dd>{correo.datos.frases.join(" · ")}</dd>
+                    </div>
+                    {correo.datos.ultima_lectura_en && (
+                      <div className="sm:col-span-4">
+                        <dt className="text-suave">Última lectura</dt>
+                        <dd
+                          className={
+                            correo.datos.ultimo_ok === false ? "text-error" : ""
+                          }
+                        >
+                          {fechaHora(correo.datos.ultima_lectura_en)}:{" "}
+                          {correo.datos.ultimo_resultado}
+                        </dd>
+                      </div>
+                    )}
+                  </dl>
+                ) : (
+                  <p className="mt-3 text-sm text-amber-900">
+                    Todavía no está configurado.
+                  </p>
+                )}
+              </>
             )}
           </section>
 

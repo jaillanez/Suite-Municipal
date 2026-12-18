@@ -98,6 +98,17 @@ class Settings(BaseSettings):
     ia_modelo: str = "deepseek-chat"
     ia_timeout_segundos: float = 60.0
 
+    # Clave para cifrar los secretos que se cargan desde la aplicación (por ejemplo, la contraseña
+    # del correo donde llegan las liquidaciones). Es una clave Fernet: se genera con
+    # `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`.
+    # Solo por variable de entorno; si se pierde, hay que volver a cargar esas contraseñas.
+    cifrado_clave: SecretStr = SecretStr("")
+
+    # Lectura del correo de liquidaciones a la hora configurada (Tesorería → Configuración).
+    # Apagada por defecto: se enciende en el servidor con MUNICIPAL_CORREO_LECTURA_PROGRAMADA=true.
+    correo_lectura_programada: bool = False
+    correo_imap_timeout_segundos: float = 30.0
+
     @property
     def qr_flota_base(self) -> str:
         return (self.flota_qr_base_url or f"{self.web_url.rstrip('/')}/f").rstrip("/")
