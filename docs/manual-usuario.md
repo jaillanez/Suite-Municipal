@@ -60,6 +60,9 @@ Solo administradores.
   **Agregar un modelo** abre el mismo editor con formato; **Modificar** y **Borrar** en cada uno.
   En el texto, {expediente}, {asunto} y {oficina} se completan solos; lo que va entre
   [corchetes] lo completa quien escribe la nota.
+  En **Cuándo se sugiere solo** se marca si es la nota que inicia el expediente, el tipo de
+  trámite, la oficina que lo escribe y palabras del asunto (separadas por coma). Al escribir una
+  nota, el sistema pone el modelo que mejor coincide; lo que se deja vacío no cuenta.
 
 ## Configuración: papeles y rubros de proveedores
 
@@ -273,13 +276,16 @@ oficina».
   a la derecha o **Justificar**, **Sangría de primera línea**, listas con viñetas o numeradas y
   **Deshacer**/**Rehacer**. El membrete, el lugar y la fecha y el bloque de firma no se escriben: los
   agrega el sistema.
-- **Usar un modelo**: arriba del texto hay una lista con modelos de nota sacados de expedientes
-  reales del municipio (eximición de tasas y compra): pedido del vecino, pases de Rentas,
-  informes de Inspectores, del Área Social y de Auditoría, dictamen de Asesoría Letrada, decretos,
-  elevación al Concejo, pases de Hacienda, Compras y Suministro, entre otros. Al elegir uno, el
-  número de expediente, el asunto y la oficina salen escritos; lo que el sistema no sabe (por
-  ejemplo **[apellido y nombre]** o **[nomenclatura]**) queda entre corchetes para completarlo.
-  **Volver a lo que había** deshace el cambio.
+- **Modelo sugerido**: al abrir la nota ya aparece escrito el modelo que corresponde al momento
+  del expediente (por ejemplo, la nota de pedido si es la nota inicial de una compra, o el
+  dictamen si el expediente está en Asesoría Letrada). Arriba dice cuál es y por qué. **Empezar en
+  blanco** lo saca. Los modelos salen de expedientes reales del municipio (eximición de tasas y
+  compra). El número de expediente, el asunto y la oficina salen escritos; lo que el sistema no
+  sabe (por ejemplo **[apellido y nombre]** o **[nomenclatura]**) queda entre corchetes para
+  completarlo.
+- **Buscar otro modelo**: se escribe en el buscador y aparecen los que coinciden, aunque haya
+  errores de ortografía («exsimision decreto» encuentra el decreto de eximición). Se elige con las
+  flechas y Enter, o tocándolo. **Volver a lo que había** deshace el cambio.
 - En cada actuación hay tres enlaces: **Imprimir** (abre la nota en PDF para imprimir), **PDF**
   (la baja con membrete, foja, lugar y fecha, firma y huella) y **Word** (una copia .docx para
   editar aparte; lo que vale es lo registrado en el expediente, la copia no lo cambia).

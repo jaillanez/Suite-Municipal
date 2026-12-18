@@ -75,5 +75,11 @@ class ModeloTextoModel(Base):
     # «sugerido» (los textos en gris de siempre) o «nota» (biblioteca de modelos, migración 0045).
     uso: Mapped[str] = mapped_column(String(10), default="sugerido")
     formato: Mapped[str | None] = mapped_column(Text)
+    # Cuándo se sugiere solo (modelos de nota): nota de inicio, tipo de trámite, oficina y palabras
+    # del asunto. Vacío = no cuenta para elegirlo.
+    inicio: Mapped[bool] = mapped_column(default=False)
+    tipo_codigo: Mapped[str | None] = mapped_column(String(20))
+    oficina_codigo: Mapped[str | None] = mapped_column(String(10))
+    palabras: Mapped[str | None] = mapped_column(String(300))
     actualizado_en: Mapped[datetime] = mapped_column(TS)
     actualizado_por: Mapped[str] = mapped_column(String(120))

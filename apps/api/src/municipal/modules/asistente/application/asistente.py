@@ -15,6 +15,7 @@ Reglas que se cumplen siempre:
 
 from __future__ import annotations
 
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, time
@@ -279,6 +280,34 @@ def _puede_configurar(alcance: Alcance) -> None:
         raise SinPermisoExpediente("Solo un administrador cambia los modelos de texto.")
 
 
+@dataclass(frozen=True)
+class CuandoSeSugiere:
+    """Datos para sugerir un modelo de nota solo, según el momento del expediente."""
+
+    inicio: bool = False
+    tipo_codigo: str | None = None
+    oficina_codigo: str | None = None
+    palabras: str | None = None
+
+
+_CODIGO = re.compile(r"^[A-Z0-9_]{1,20}$")
+
+
+def _aplicar_cuando(fila: ModeloTextoModel, cuando: CuandoSeSugiere) -> None:
+    tipo = (cuando.tipo_codigo or "").strip().upper() or None
+    oficina = (cuando.oficina_codigo or "").strip().upper() or None
+    for valor, largo in ((tipo, 20), (oficina, 10)):
+        if valor is not None and (not _CODIGO.match(valor) or len(valor) > largo):
+            raise AsistenteInvalido("El tipo de trámite o la oficina no son válidos.")
+    palabras = ", ".join(p.strip() for p in (cuando.palabras or "").split(",") if p.strip())
+    if len(palabras) > 300:
+        raise AsistenteInvalido("Las palabras del asunto pueden tener hasta 300 letras.")
+    fila.inicio = cuando.inicio
+    fila.tipo_codigo = tipo
+    fila.oficina_codigo = oficina
+    fila.palabras = palabras or None
+
+
 async def actualizar_modelo(
     session: AsyncSession,
     alcance: Alcance,
@@ -286,6 +315,7 @@ async def actualizar_modelo(
     texto: str,
     formato: str | None = None,
     titulo: str | None = None,
+    cuando: CuandoSeSugiere | None = None,
 ) -> ModeloTextoModel:
     _puede_configurar(alcance)
     fila = await session.get(ModeloTextoModel, clave)
@@ -294,6 +324,8 @@ async def actualizar_modelo(
     fila.texto, fila.formato = _contenido_modelo(texto, formato)
     if titulo is not None and fila.uso == "nota":  # los títulos de los sugeridos no cambian
         fila.titulo = _titulo_modelo(titulo)
+    if cuando is not None and fila.uso == "nota":
+        _aplicar_cuando(fila, cuando)
     fila.actualizado_en = ahora_utc()
     fila.actualizado_por = (alcance.actor.nombre or alcance.actor.id)[:120]
     _evento(
@@ -309,7 +341,12 @@ async def actualizar_modelo(
 
 
 async def crear_modelo(
-    session: AsyncSession, alcance: Alcance, titulo: str, texto: str, formato: str | None
+    session: AsyncSession,
+    alcance: Alcance,
+    titulo: str,
+    texto: str,
+    formato: str | None,
+    cuando: CuandoSeSugiere | None = None,
 ) -> ModeloTextoModel:
     """Un modelo de nota nuevo para la lista «Usar un modelo»."""
     _puede_configurar(alcance)
@@ -325,6 +362,7 @@ async def crear_modelo(
         actualizado_en=ahora_utc(),
         actualizado_por=(alcance.actor.nombre or alcance.actor.id)[:120],
     )
+    _aplicar_cuando(fila, cuando or CuandoSeSugiere())
     session.add(fila)
     _evento(
         session,

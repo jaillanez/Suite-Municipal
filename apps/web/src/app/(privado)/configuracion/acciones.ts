@@ -112,7 +112,17 @@ export async function guardarModeloNota(_anterior: EstadoDocumento | null, datos
   try {
     await llamarApi(clave ? `/api/v1/asistente/modelos/${clave}` : '/api/v1/asistente/modelos', {
       method: clave ? 'PUT' : 'POST',
-      body: JSON.stringify({ titulo, texto, formato }),
+      body: JSON.stringify({
+        titulo,
+        texto,
+        formato,
+        cuando: {
+          inicio: datos.get('inicio') === 'on',
+          tipo_codigo: String(datos.get('tipo_codigo') ?? '') || null,
+          oficina_codigo: String(datos.get('oficina_codigo') ?? '') || null,
+          palabras: String(datos.get('palabras') ?? '').slice(0, 300) || null,
+        },
+      }),
     });
     revalidatePath('/configuracion');
     revalidatePath('/expedientes', 'layout');

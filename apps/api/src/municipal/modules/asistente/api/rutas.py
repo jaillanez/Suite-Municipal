@@ -256,18 +256,37 @@ class ModeloOut(BaseModel):
     # HTML del editor (limpio, armado por el servidor). None = solo texto.
     formato: str | None
     actualizado_por: str
+    # Cuándo se sugiere solo (modelos de nota).
+    inicio: bool = False
+    tipo_codigo: str | None = None
+    oficina_codigo: str | None = None
+    palabras: str | None = None
+
+
+class CuandoIn(BaseModel):
+    inicio: bool = False
+    tipo_codigo: str | None = Field(default=None, max_length=20)
+    oficina_codigo: str | None = Field(default=None, max_length=10)
+    palabras: str | None = Field(default=None, max_length=300)
+
+    def a_dominio(self) -> asistente.CuandoSeSugiere:
+        return asistente.CuandoSeSugiere(
+            self.inicio, self.tipo_codigo, self.oficina_codigo, self.palabras
+        )
 
 
 class ModeloIn(BaseModel):
     texto: str = Field(default="", max_length=8000)
     formato: str | None = Field(default=None, max_length=40000)
     titulo: str | None = Field(default=None, max_length=200)
+    cuando: CuandoIn | None = None
 
 
 class ModeloNuevoIn(BaseModel):
     titulo: str = Field(max_length=200)
     texto: str = Field(default="", max_length=8000)
     formato: str | None = Field(default=None, max_length=40000)
+    cuando: CuandoIn | None = None
 
 
 def _modelo_out(f: ModeloTextoModel) -> ModeloOut:
@@ -278,6 +297,10 @@ def _modelo_out(f: ModeloTextoModel) -> ModeloOut:
         uso=f.uso,
         formato=a_html(leer_html(f.formato)) if f.formato else None,
         actualizado_por=f.actualizado_por,
+        inicio=f.inicio,
+        tipo_codigo=f.tipo_codigo,
+        oficina_codigo=f.oficina_codigo,
+        palabras=f.palabras,
     )
 
 
@@ -293,7 +316,14 @@ async def ver_modelos(alcance: AlcanceDep, session: SessionDep) -> list[ModeloOu
 @router.post("/modelos", response_model=ModeloOut, status_code=201)
 async def nuevo_modelo(datos: ModeloNuevoIn, alcance: AlcanceDep, session: SessionDep) -> ModeloOut:
     try:
-        f = await asistente.crear_modelo(session, alcance, datos.titulo, datos.texto, datos.formato)
+        f = await asistente.crear_modelo(
+            session,
+            alcance,
+            datos.titulo,
+            datos.texto,
+            datos.formato,
+            datos.cuando.a_dominio() if datos.cuando else None,
+        )
     except _ERRORES as exc:
         raise _error(exc) from exc
     return _modelo_out(f)
@@ -305,7 +335,13 @@ async def guardar_modelo(
 ) -> ModeloOut:
     try:
         f = await asistente.actualizar_modelo(
-            session, alcance, clave[:30], datos.texto, datos.formato, datos.titulo
+            session,
+            alcance,
+            clave[:30],
+            datos.texto,
+            datos.formato,
+            datos.titulo,
+            datos.cuando.a_dominio() if datos.cuando else None,
         )
     except _ERRORES as exc:
         raise _error(exc) from exc

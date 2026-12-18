@@ -20,7 +20,9 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
+import { BuscadorModelos } from '@/components/BuscadorModelos';
 import { cambioAlFinal, parrafosDe, registrarEditor } from '@/lib/editores';
+import type { ModeloBuscable } from '@/lib/modelosNota';
 
 /** Sangría de primera línea en los párrafos (como en las notas en papel). */
 const Sangria = Extension.create({
@@ -42,7 +44,7 @@ const Sangria = Extension.create({
 });
 
 /** Un modelo de nota listo para poner en el editor. */
-export interface ModeloParaEditor {
+export interface ModeloParaEditor extends ModeloBuscable {
   clave: string;
   titulo: string;
   html: string;
@@ -128,6 +130,7 @@ export function EditorNota({
   maxLength = 20000,
   modelos = [],
   inicial = '',
+  sugerido,
 }: {
   id: string;
   name: string;
@@ -140,11 +143,14 @@ export function EditorNota({
   modelos?: ModeloParaEditor[];
   /** Contenido de entrada (HTML), por ejemplo al modificar un modelo en Configuración. */
   inicial?: string;
+  /** Modelo que corresponde al momento del expediente: se pone solo al abrir (se puede cambiar). */
+  sugerido?: { clave: string; motivo: string } | null;
 }) {
   const [plano, setPlano] = useState('');
   const [html, setHtml] = useState('');
   const [elegido, setElegido] = useState<{
     titulo: string;
+    motivo?: string;
     volver: () => void;
   } | null>(null);
 
@@ -152,7 +158,13 @@ export function EditorNota({
     immediatelyRender: false,
     content: inicial || undefined,
     onCreate: ({ editor: e }) => {
-      if (!inicial) return;
+      // Sin contenido de entrada, el modelo que corresponde ya queda puesto.
+      const m = !inicial && sugerido ? modelos.find((x) => x.clave === sugerido.clave) : undefined;
+      if (m) {
+        e.commands.setContent(m.html, { emitUpdate: false });
+        setElegido({ titulo: m.titulo, motivo: sugerido?.motivo, volver: () => e.commands.clearContent(true) });
+      }
+      if (!inicial && !m) return;
       setPlano(textoPlano(e));
       setHtml(e.isEmpty ? '' : e.getHTML());
     },
@@ -225,9 +237,8 @@ export function EditorNota({
     editor.commands.setContent(contenidoDe(sugerencia), { emitUpdate: true });
     editor.commands.focus('end');
   };
-  const usarModelo = (clave: string) => {
-    const m = modelos.find((x) => x.clave === clave);
-    if (!editor || !m) return;
+  const usarModelo = (m: ModeloParaEditor) => {
+    if (!editor) return;
     const copia = editor.getJSON();
     editor.commands.setContent(m.html, { emitUpdate: true });
     editor.commands.focus('start');
@@ -242,26 +253,11 @@ export function EditorNota({
   return (
     <div>
       {modelos.length > 0 && (
-        <div className="mt-1 mb-2">
-          <label htmlFor={`${id}-modelo`} className="text-xs font-medium text-suave">
-            Usar un modelo
-          </label>
-          <select
-            id={`${id}-modelo`}
-            value=""
-            onChange={(e) => usarModelo(e.target.value)}
-            className="mt-0.5 block w-full rounded-md border border-borde bg-white px-2 py-1.5 text-sm"
-          >
-            <option value="">Elegí un modelo de nota…</option>
-            {modelos.map((m) => (
-              <option key={m.clave} value={m.clave}>
-                {m.titulo}
-              </option>
-            ))}
-          </select>
+        <div className="mt-1 mb-2 space-y-1.5">
           {elegido && (
-            <p role="status" className="mt-1 text-xs text-suave">
-              Se puso el modelo «{elegido.titulo}». Completá lo que está entre [corchetes].{' '}
+            <p role="status" className="rounded-md bg-marca-50 px-3 py-2 text-xs text-marca-900">
+              {elegido.motivo ? 'Modelo sugerido' : 'Modelo'}: <strong>{elegido.titulo}</strong>
+              {elegido.motivo ? ` (${elegido.motivo})` : ''}. Completá lo que está entre [corchetes].{' '}
               <button
                 type="button"
                 onClick={() => {
@@ -270,10 +266,16 @@ export function EditorNota({
                 }}
                 className="text-marca-700 underline"
               >
-                Volver a lo que había
+                {elegido.motivo ? 'Empezar en blanco' : 'Volver a lo que había'}
               </button>
             </p>
           )}
+          <BuscadorModelos
+            id={`${id}-modelo`}
+            modelos={modelos}
+            alElegir={usarModelo}
+            etiqueta={elegido ? 'Buscar otro modelo' : 'Buscar un modelo de nota'}
+          />
         </div>
       )}
       <div className="mt-1 rounded-md border border-borde bg-white focus-within:border-marca-600">

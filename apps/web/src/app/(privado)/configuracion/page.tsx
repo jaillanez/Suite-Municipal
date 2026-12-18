@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 
 import { ErrorApi, llamarApi, type DocumentoRequeridoApi, type RubroConfigApi } from '@/lib/api';
 import { dolares, porcentajeUsadas, type ConfiguracionAsistenteApi, type ModeloTextoApi } from '@/lib/asistente';
-import type { AccesoExpedientesApi } from '@/lib/expedientes';
+import type { AccesoExpedientesApi, RecorridosApi } from '@/lib/expedientes';
 import { fechaHora } from '@/lib/fechas';
 import { sesionActual } from '@/lib/sesion-actual';
 
@@ -67,7 +67,25 @@ export default async function Configuracion() {
   if (puedeConfigurar) {
     logos = await llamarApi<LogoApi[]>('/api/v1/expedientes-config/membrete').catch(() => [] as LogoApi[]);
   }
+  // Tipos de trámite, para decir cuándo se sugiere cada modelo de nota.
+  let tipos: { codigo: string; nombre: string }[] = [];
+  if (puedeConfigurar) {
+    tipos = await llamarApi<RecorridosApi>('/api/v1/expedientes-config/recorridos')
+      .then((r) => r.flujos.map((f) => f.tipo).filter((t) => t.activo))
+      .catch(() => []);
+  }
   const usadas = asistente ? porcentajeUsadas(asistente.uso_del_mes) : null;
+  const nombreDe = (lista: { codigo: string; nombre: string }[], codigo: string) =>
+    lista.find((x) => x.codigo === codigo)?.nombre ?? codigo;
+  const cuandoSeSugiere = (m: ModeloTextoApi) =>
+    [
+      m.inicio ? 'nota de inicio' : '',
+      m.tipo_codigo ? `trámite ${nombreDe(tipos, m.tipo_codigo)}` : '',
+      m.oficina_codigo ? nombreDe(oficinas, m.oficina_codigo) : '',
+      m.palabras ? `asunto con: ${m.palabras}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -231,7 +249,7 @@ export default async function Configuracion() {
                 4121-T-2026 (eximición de tasas), sin datos de personas.
               </p>
             </div>
-            <FormularioModeloNota />
+            <FormularioModeloNota tipos={tipos} oficinas={oficinas} />
           </div>
           <ul className="divide-y divide-borde">
             {modelos
@@ -244,10 +262,13 @@ export default async function Configuracion() {
                   <div className="min-w-0">
                     <p className="font-medium">{m.titulo}</p>
                     <p className="mt-1 line-clamp-2 text-sm text-suave">{m.texto}</p>
+                    {cuandoSeSugiere(m) && (
+                      <p className="mt-1 text-xs text-marca-700">Se sugiere solo: {cuandoSeSugiere(m)}</p>
+                    )}
                     <p className="mt-1 text-xs text-suave">Última modificación por {m.actualizado_por}</p>
                   </div>
                   <div className="flex shrink-0 gap-2">
-                    <FormularioModeloNota modelo={m} />
+                    <FormularioModeloNota modelo={m} tipos={tipos} oficinas={oficinas} />
                     <BorrarModeloNota modelo={m} />
                   </div>
                 </li>

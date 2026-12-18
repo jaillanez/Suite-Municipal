@@ -114,6 +114,11 @@ export interface ModeloTextoApi {
   uso?: 'sugerido' | 'nota' | string;
   /** HTML con formato, limpio (lo arma el servidor). */
   formato?: string | null;
+  /** Cuándo se sugiere solo (modelos de nota). */
+  inicio?: boolean;
+  tipo_codigo?: string | null;
+  oficina_codigo?: string | null;
+  palabras?: string | null;
   titulo: string;
   texto: string;
   actualizado_por: string;

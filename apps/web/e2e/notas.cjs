@@ -129,8 +129,32 @@ async function main() {
     await compras.getByRole('button', { name: 'Agregar la nota inicial' }).click();
     d = compras.getByRole('dialog', { name: 'Agregar la nota inicial' });
     const texto = d.getByRole('textbox', { name: 'Texto', exact: true });
-    await d.getByLabel('Usar un modelo').selectOption({ label: 'Eximición de tasas: decreto que la otorga' });
-    await d.getByText('Se puso el modelo «Eximición de tasas: decreto que la otorga»').waitFor();
+    // Al abrir, el modelo que corresponde ya está puesto: es la nota inicial de una compra.
+    const aviso = d.getByRole('status').filter({ hasText: 'Modelo sugerido' });
+    await aviso.waitFor();
+    assert.match(await aviso.innerText(), /Compra o contratación: nota de pedido de la oficina/);
+    assert.match(await aviso.innerText(), /es la nota de inicio/);
+    assert.match(await texto.innerText(), /solicitar la compra de \[qué se compra o contrata\]/, 'el modelo ya está escrito');
+    await d.screenshot({ path: path.join(CAPTURAS, 'notas-modelo-sugerido.png') });
+    await d.getByRole('button', { name: 'Empezar en blanco' }).click();
+    assert.equal((await texto.innerText()).trim(), '', 'empieza en blanco');
+    ok('al abrir la nota inicial ya está puesto el modelo que corresponde (nota de pedido de compra)');
+
+    // Buscar otro con errores de ortografía.
+    const buscador = d.getByRole('combobox', { name: 'Buscar un modelo de nota' });
+    await buscador.fill('exsimision decretto');
+    const opcion = d.getByRole('option', { name: 'Eximición de tasas: decreto que la otorga' });
+    await opcion.waitFor();
+    await d.screenshot({ path: path.join(CAPTURAS, 'notas-buscar-modelo.png') });
+    assert.equal(
+      await d.getByRole('option').first().innerText(),
+      'Eximición de tasas: decreto que la otorga',
+      'el más parecido va primero',
+    );
+    await buscador.click();
+    await opcion.waitFor();
+    await buscador.press('Enter');
+    await d.getByRole('status').filter({ hasText: 'Modelo: Eximición de tasas: decreto que la otorga' }).waitFor();
     assert.equal(await texto.locator('p[style*="center"] strong', { hasText: 'DECRETA' }).count(), 1);
     assert.match(
       await texto.innerText(),
@@ -140,9 +164,7 @@ async function main() {
     assert.match(await texto.innerText(), /\[apellido y nombre\]/, 'lo que no sabe queda entre corchetes');
     await d.getByRole('button', { name: 'Volver a lo que había' }).click();
     assert.equal((await texto.innerText()).trim(), '', 'vuelve a lo que había (vacío)');
-    ok(
-      'elige un modelo de nota (decreto): sale con formato y el número de expediente; «Volver a lo que había» lo saca',
-    );
+    ok('busca «exsimision decretto» y encuentra el decreto de eximición; «Volver a lo que había» lo saca');
 
     const boton = (nombre) =>
       d.getByRole('toolbar', { name: 'Formato de texto' }).getByRole('button', { name: nombre, exact: true });
@@ -289,8 +311,21 @@ async function main() {
     await dm.getByRole('textbox', { name: 'Texto del modelo' }).click();
     await dm.getByRole('button', { name: 'Negrita', exact: true }).click();
     await admin.keyboard.type('PRUEBA {expediente}');
+    await dm.getByLabel('Es la nota que inicia el expediente').check();
+    await dm.getByLabel('Oficina que lo escribe').selectOption({ label: 'Asesoría Letrada' });
+    await dm.getByLabel('Palabras del asunto (separadas por coma)').fill('PRUEBA, resmas');
     await dm.getByRole('button', { name: 'Guardar' }).click();
     await biblioteca.getByRole('listitem').filter({ hasText: 'PRUEBA-E2E Modelo nuevo' }).waitFor();
+    assert.equal(
+      sql("SELECT inicio || '|' || oficina_codigo || '|' || palabras FROM asistente.modelo_texto WHERE titulo = 'PRUEBA-E2E Modelo nuevo'"),
+      'true|LEG|PRUEBA, resmas',
+      'guarda cuándo se sugiere',
+    );
+    await biblioteca
+      .getByRole('listitem')
+      .filter({ hasText: 'PRUEBA-E2E Modelo nuevo' })
+      .getByText('Se sugiere solo: nota de inicio · Asesoría Letrada · asunto con: PRUEBA, resmas')
+      .waitFor();
     assert.match(
       sql("SELECT formato FROM asistente.modelo_texto WHERE titulo = 'PRUEBA-E2E Modelo nuevo'"),
       /<strong>PRUEBA \{expediente\}<\/strong>/,
@@ -306,7 +341,7 @@ async function main() {
       .getByRole('listitem')
       .filter({ hasText: 'PRUEBA-E2E Modelo nuevo' })
       .waitFor({ state: 'detached' });
-    ok('el administrador agrega un modelo con formato y lo borra');
+    ok('el administrador agrega un modelo con formato y cuándo se sugiere, y lo borra');
 
     const errores = erroresConsola.filter((e) => !/caret-color/.test(e));
     assert.deepEqual(errores, [], 'sin errores en consola');
