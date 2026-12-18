@@ -724,6 +724,34 @@ entró al banco, que muchas veces viene dividido, sumado o en otro día.
    diario no se corrige ni se anula hasta que Contaduría anule el asiento.
 7. Abajo, **Créditos del banco sin confirmar en ningún parte**: lo que entró y todavía no se asignó.
 
+### Liquidaciones por correo
+
+Las liquidaciones que llegan por correo (por ejemplo, las de Pago Fácil a rentas@…) se traen solas
+a 1908 y quedan en una bandeja para revisar. 1908 solo lee el correo: no borra, no mueve y no marca
+nada como leído.
+
+1. **Configurar** (Tesorería o un administrador): Tesorería → **Configuración**, sección «Correo de
+   liquidaciones» → **Configurar el correo**. Se cargan el servidor de correo (IMAP, por ejemplo
+   «mail.rivadavia.gob.ar», puerto 993), el usuario (la dirección completa), la contraseña (con
+   **Mostrar** se ve lo que escribiste), la carpeta (por lo general «INBOX»), la hora de la lectura
+   diaria (07:00) y las **frases** que reconocen una liquidación, una por renglón: se toma el correo
+   si el remitente o el asunto contiene alguna, sin importar mayúsculas ni acentos. Ejemplo: «Pago
+   Fácil» y «Servicio Electrónico de Pago».
+2. La contraseña se guarda cifrada y nunca se vuelve a mostrar. Para cambiar otro dato sin tocarla,
+   dejá el campo vacío.
+3. **Probar conexión**: entra al correo y avisa si pudo (por ejemplo, «El correo rechazó el usuario o
+   la contraseña»). No trae nada.
+4. Con «Leer el correo todos los días» tildado, 1908 lo lee una vez por día después de la hora
+   indicada. La primera vez trae los correos de los últimos 7 días; después, solo los nuevos. Si ese
+   día falla (por ejemplo, el correo no responde), no insiste: el error se ve en la bandeja y se
+   puede usar **Leer ahora**.
+5. Tesorería → **Liquidaciones por correo**: cada correo con su remitente, asunto, texto y adjuntos
+   (PDF, Excel, CSV…; se bajan con un clic). Los adjuntos de otro tipo o de más de 10 MB no se
+   guardan y se avisa cuáles son. **Leer ahora** (oficina de Tesorería) trae lo nuevo sin esperar.
+6. Revisá cada uno, cargá la liquidación en 1908 (por ejemplo, en Tarjetas o en la conciliación) y
+   **Marcar revisada** (con una nota opcional). Lo que no es una liquidación se **Descarta**
+   escribiendo por qué. Con **Volver a pendiente** se deshace. Contaduría y Auditoría consultan.
+
 ### Colectores: rendiciones y comisión
 
 Tesorería → **Colectores**. Cada colector tiene número, nombre y el porcentaje que le corresponde

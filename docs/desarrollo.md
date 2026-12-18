@@ -383,6 +383,27 @@ dependencia del proyecto: instalarlo aparte (`npx playwright@1 install chromium`
 `NODE_PATH` apuntando a esa instalación) o correrlo donde ya esté disponible. Las capturas quedan en
 `apps/web/e2e/resultados/` (no se suben al repositorio).
 
+Correo de liquidaciones (necesita `E2E_DB_URL` o la base en Docker, y la API con
+`MUNICIPAL_CIFRADO_CLAVE`):
+
+```bash
+E2E_DB_URL=postgresql://postgres@localhost:5433/municipal node apps/web/e2e/correo.cjs
+```
+
+No se conecta a ningún correo: el servidor es inventado y los correos de la bandeja se insertan en
+la base. Tesorería configura el correo (contraseña cifrada), prueba la conexión (tiene que fallar),
+baja un adjunto, descarta un correo y revisa otro. Al terminar borra todo y restaura la
+configuración del correo.
+
+### Correo de liquidaciones en desarrollo
+
+La lectura usa IMAP con TLS (`imaplib` de la biblioteca estándar) y solo lee. Las pruebas usan un
+buzón simulado (`imap.abrir_buzon` se reemplaza en `tests/integration/test_bancos_correo_db.py`).
+Para probar contra un correo real, cargá sus datos en Tesorería → Configuración y usá «Probar
+conexión» y «Leer ahora». La lectura diaria corre dentro de la API, cada minuto se fija si toca;
+se prende con `MUNICIPAL_CORREO_LECTURA_PROGRAMADA=true` (en desarrollo, apagada). Con varios
+procesos de la API no se lee dos veces (candado en la base).
+
 ## Variables de entorno
 
 Todas llevan el prefijo `MUNICIPAL_`. Ver `apps/api/.env.example`.
@@ -414,6 +435,9 @@ Todas llevan el prefijo `MUNICIPAL_`. Ver `apps/api/.env.example`.
 | `MUNICIPAL_IA_BASE_URL` | Dirección del servicio, compatible con OpenAI (`https://api.deepseek.com`). Solo https, salvo `http://127.0.0.1:` o `http://localhost:` para un servicio falso local |
 | `MUNICIPAL_IA_MODELO` | Modelo (`deepseek-chat`) |
 | `MUNICIPAL_IA_TIMEOUT_SEGUNDOS` | Espera máxima de cada pedido (60) |
+| `MUNICIPAL_CIFRADO_CLAVE` | Clave con la que se cifran las contraseñas guardadas desde la aplicación (la del correo de liquidaciones). Secreta: solo en el `.env` del servidor. Se genera con `uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Si se pierde o se cambia, hay que volver a cargar la contraseña del correo. Vacía: no se pueden guardar contraseñas |
+| `MUNICIPAL_CORREO_LECTURA_PROGRAMADA` | `true` prende la lectura diaria del correo de liquidaciones dentro de la API (por defecto `false`). La hora se elige en Tesorería → Configuración |
+| `MUNICIPAL_CORREO_IMAP_TIMEOUT_SEGUNDOS` | Espera máxima de la conexión con el correo (30) |
 
 ## Migraciones
 

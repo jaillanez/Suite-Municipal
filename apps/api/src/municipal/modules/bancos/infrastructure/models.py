@@ -1,10 +1,22 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, time
 from decimal import Decimal
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    Date,
+    DateTime,
+    ForeignKey,
+    Integer,
+    LargeBinary,
+    SmallInteger,
+    String,
+    Text,
+    Time,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -345,3 +357,65 @@ class ParteMovimientoModel(Base):
     )
     creado_por: Mapped[str] = mapped_column(String(120))
     creado_en: Mapped[datetime] = mapped_column(TS)
+
+
+class CorreoConfigModel(Base):
+    """Buzón IMAP de las liquidaciones (una sola fila). La contraseña va cifrada."""
+
+    __tablename__ = "correo_config"
+    __table_args__ = {"schema": ESQUEMA}
+
+    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    servidor: Mapped[str] = mapped_column(String(200))
+    puerto: Mapped[int] = mapped_column(Integer)
+    usuario: Mapped[str] = mapped_column(String(200))
+    clave_cifrada: Mapped[str] = mapped_column(Text)
+    carpeta: Mapped[str] = mapped_column(String(100))
+    frases: Mapped[str] = mapped_column(Text)
+    hora: Mapped[time] = mapped_column(Time)
+    activo: Mapped[bool] = mapped_column(Boolean)
+    uidvalidity: Mapped[int | None] = mapped_column(BigInteger)
+    ultimo_uid: Mapped[int | None] = mapped_column(BigInteger)
+    ultima_lectura_en: Mapped[datetime | None] = mapped_column(TS)
+    ultimo_dia_programado: Mapped[date | None] = mapped_column(Date)
+    ultimo_resultado: Mapped[str] = mapped_column(Text)
+    ultimo_ok: Mapped[bool | None] = mapped_column(Boolean)
+    actualizado_en: Mapped[datetime | None] = mapped_column(TS)
+    actualizado_por: Mapped[str | None] = mapped_column(String(120))
+
+
+class CorreoMensajeModel(Base):
+    """Correo traído del buzón, para revisar en la bandeja de liquidaciones."""
+
+    __tablename__ = "correo_mensaje"
+    __table_args__ = {"schema": ESQUEMA}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    message_id: Mapped[str] = mapped_column(String(300))
+    uid: Mapped[int] = mapped_column(BigInteger)
+    remitente: Mapped[str] = mapped_column(String(300))
+    asunto: Mapped[str] = mapped_column(String(500))
+    recibido_en: Mapped[datetime | None] = mapped_column(TS)
+    texto: Mapped[str] = mapped_column(Text)
+    omitidos: Mapped[str] = mapped_column(Text)
+    estado: Mapped[str] = mapped_column(String(20))
+    nota: Mapped[str] = mapped_column(String(500))
+    leido_en: Mapped[datetime] = mapped_column(TS)
+    revisado_por: Mapped[str | None] = mapped_column(String(120))
+    revisado_en: Mapped[datetime | None] = mapped_column(TS)
+
+
+class CorreoAdjuntoModel(Base):
+    """Adjunto de un correo de la bandeja."""
+
+    __tablename__ = "correo_adjunto"
+    __table_args__ = {"schema": ESQUEMA}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    mensaje_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.correo_mensaje.id", ondelete="CASCADE")
+    )
+    nombre: Mapped[str] = mapped_column(String(255))
+    tipo: Mapped[str] = mapped_column(String(100))
+    tamanio: Mapped[int] = mapped_column(Integer)
+    contenido: Mapped[bytes] = mapped_column(LargeBinary)

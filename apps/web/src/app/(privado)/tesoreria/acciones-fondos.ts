@@ -638,3 +638,58 @@ export async function anularParte(_a: EstadoAccion | null, datos: FormData): Pro
     'No pudimos anular el parte.',
   );
 }
+
+// --- Correo de liquidaciones -------------------------------------------------------------------
+
+export async function guardarCorreo(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const puerto = Number(texto(datos, 'puerto'));
+  if (!Number.isInteger(puerto)) return { ok: false, mensaje: 'El puerto es un número (por lo general 993).' };
+  return ejecutar(
+    `${BANCOS}/correo/config`,
+    'PUT',
+    {
+      servidor: texto(datos, 'servidor'),
+      puerto,
+      usuario: texto(datos, 'usuario'),
+      // La contraseña no se recorta: puede tener espacios. Vacía: se mantiene la guardada.
+      clave: String(datos.get('clave') ?? '') || null,
+      carpeta: texto(datos, 'carpeta'),
+      frases: String(datos.get('frases') ?? ''),
+      hora: texto(datos, 'hora'),
+      activo: datos.get('activo') === 'on',
+    },
+    'Se guardó el correo de liquidaciones.',
+    'No pudimos guardar el correo.',
+  );
+}
+
+export async function probarCorreo(): Promise<EstadoAccion> {
+  return ejecutar<{ mensaje: string }>(
+    `${BANCOS}/correo/probar`,
+    'POST',
+    undefined,
+    (r) => r.mensaje,
+    'No pudimos probar la conexión con el correo.',
+  );
+}
+
+export async function leerCorreo(): Promise<EstadoAccion> {
+  return ejecutar<{ mensaje: string }>(
+    `${BANCOS}/correo/leer`,
+    'POST',
+    undefined,
+    (r) => r.mensaje,
+    'No pudimos leer el correo.',
+  );
+}
+
+export async function revisarCorreo(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const estado = texto(datos, 'estado');
+  return ejecutar(
+    `${BANCOS}/correo/mensajes/${id(datos, 'mensaje')}`,
+    'PUT',
+    { estado, nota: texto(datos, 'observacion') },
+    estado === 'revisado' ? 'Se marcó como revisada.' : estado === 'descartado' ? 'Se descartó el correo.' : 'Volvió a pendiente.',
+    'No pudimos guardar la revisión.',
+  );
+}
