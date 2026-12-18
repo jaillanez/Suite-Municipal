@@ -24,6 +24,7 @@ import {
   type DisponibilidadApi,
   type ModeloTextoApi,
 } from '@/lib/asistente';
+import { elegirSugerido } from '@/lib/modelosNota';
 import { fechaCalendario, fechaHora } from '@/lib/fechas';
 import { pesos } from '@/lib/presupuesto';
 import {
@@ -126,6 +127,28 @@ export default async function Expediente({
     // Con recorrido, la providencia no repite el texto del próximo paso.
     motivo: flujo ? '' : motivoDelPase(proximo?.pase_sugerido ? proximo.texto : null),
   };
+  // Biblioteca de modelos de nota (Configuración), para buscar y elegir al escribir.
+  const notas = listaModelos
+    .filter((m) => m.uso === 'nota')
+    .map((m) => ({
+      clave: m.clave,
+      titulo: m.titulo,
+      texto: m.texto,
+      palabras: m.palabras,
+      inicio: m.inicio,
+      tipo_codigo: m.tipo_codigo,
+      oficina_codigo: m.oficina_codigo,
+      html: modeloEnHtml(m, valores),
+    }));
+  const tareaActual = flujo?.pasos.find((p) => p.estado === 'actual')?.tarea;
+  const sugerido = elegirSugerido(notas, {
+    inicial: detalle.actuaciones.length === 0,
+    tipo: e.tipo_codigo ?? flujo?.tipo_codigo ?? null,
+    tipoNombre: flujo?.tipo_nombre ?? null,
+    oficina: e.oficina_actual,
+    oficinaNombre: of(e.oficina_actual),
+    textos: [e.asunto, tareaActual ?? '', proximo?.te_toca ? `${proximo.accion} ${proximo.texto}` : ''],
+  });
   const modelos = {
     actuacion: rellenarModelo(
       (textoActuacion === 'Agregar la nota inicial' ? modelo('nota_inicial') : modelo('actuacion')) ?? '',
@@ -134,9 +157,9 @@ export default async function Expediente({
     pase: modelo('pase') ?? 'Pasen las presentes actuaciones a {oficina_destino}{motivo}.',
     valores,
     // Biblioteca de modelos de nota (Configuración), para elegir de una lista al escribir.
-    notas: listaModelos
-      .filter((m) => m.uso === 'nota')
-      .map((m) => ({ clave: m.clave, titulo: m.titulo, html: modeloEnHtml(m, valores) })),
+    notas,
+    // El modelo que corresponde al momento: se pone solo al abrir la nota (se puede cambiar).
+    sugerido: sugerido ? { clave: sugerido.modelo.clave, motivo: sugerido.motivo } : null,
   };
   const limites = {
     maxArchivos: acceso.max_adjuntos,

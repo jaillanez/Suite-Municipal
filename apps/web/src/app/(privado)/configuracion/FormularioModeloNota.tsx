@@ -23,7 +23,15 @@ const AYUDA =
   'No escribas datos de personas reales en el modelo.';
 
 /** Agregar (sin `modelo`) o modificar un modelo de la biblioteca de notas, con el editor con formato. */
-export function FormularioModeloNota({ modelo }: { modelo?: ModeloTextoApi }) {
+export function FormularioModeloNota({
+  modelo,
+  tipos = [],
+  oficinas = [],
+}: {
+  modelo?: ModeloTextoApi;
+  tipos?: { codigo: string; nombre: string }[];
+  oficinas?: { codigo: string; nombre: string }[];
+}) {
   const [abierto, setAbierto] = useState(false);
   const dialogo = useDialogo(abierto);
   const [estado, accion, guardando] = useActionState<EstadoDocumento | null, FormData>(async (anterior, datos) => {
@@ -95,6 +103,66 @@ export function FormularioModeloNota({ modelo }: { modelo?: ModeloTextoApi }) {
               }
             />
             <p className="mt-1 text-xs text-suave">{AYUDA}</p>
+            <fieldset className="mt-4 rounded-md border border-borde p-3">
+              <legend className="px-1 text-sm font-medium">Cuándo se sugiere solo</legend>
+              <p className="text-xs text-suave">
+                Al escribir una nota, el sistema pone el modelo que mejor coincide con el expediente. Lo que dejes
+                vacío no cuenta.
+              </p>
+              <label className="mt-3 flex items-center gap-2 text-sm">
+                <input type="checkbox" name="inicio" defaultChecked={modelo?.inicio ?? false} />
+                Es la nota que inicia el expediente
+              </label>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor={`${id}-tipo`} className="block text-sm">
+                    Tipo de trámite
+                  </label>
+                  <select
+                    id={`${id}-tipo`}
+                    name="tipo_codigo"
+                    defaultValue={modelo?.tipo_codigo ?? ''}
+                    className="mt-1 w-full rounded-md border border-borde bg-white px-2 py-2 text-sm"
+                  >
+                    <option value="">Cualquiera</option>
+                    {tipos.map((t) => (
+                      <option key={t.codigo} value={t.codigo}>
+                        {t.nombre}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor={`${id}-oficina`} className="block text-sm">
+                    Oficina que lo escribe
+                  </label>
+                  <select
+                    id={`${id}-oficina`}
+                    name="oficina_codigo"
+                    defaultValue={modelo?.oficina_codigo ?? ''}
+                    className="mt-1 w-full rounded-md border border-borde bg-white px-2 py-2 text-sm"
+                  >
+                    <option value="">Cualquiera</option>
+                    {oficinas.map((o) => (
+                      <option key={o.codigo} value={o.codigo}>
+                        {o.nombre}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <label htmlFor={`${id}-palabras`} className="mt-3 block text-sm">
+                Palabras del asunto (separadas por coma)
+              </label>
+              <input
+                id={`${id}-palabras`}
+                name="palabras"
+                defaultValue={modelo?.palabras ?? ''}
+                maxLength={300}
+                placeholder="Por ejemplo: eximición, tasas, discapacidad"
+                className="mt-1 w-full rounded-md border border-borde px-3 py-2 text-sm"
+              />
+            </fieldset>
             {estado && !estado.ok && (
               <p role="alert" className="mt-3 text-sm text-error">
                 {estado.mensaje}

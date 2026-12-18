@@ -399,6 +399,11 @@ def test_biblioteca_de_modelos_de_nota(cliente: TestClient) -> None:  # noqa: F8
     assert "{expediente}" in decreto["texto"] and "[apellido y nombre]" in decreto["texto"]
     assert sum(1 for m in r.json() if m["uso"] == "nota") >= 14
     assert por_clave["nota_inicial"]["uso"] == "sugerido"
+    # Cuándo se sugiere solo: el pedido inicia una compra; el decreto lo escribe Intendencia.
+    pedido = por_clave["compra_nota_pedido"]
+    assert pedido["inicio"] is True and pedido["tipo_codigo"] == "COMPRA"
+    assert decreto["inicio"] is False and decreto["oficina_codigo"] == "INT"
+    assert "eximición" in decreto["palabras"]
 
     nuevo = {
         "titulo": "  PRUEBA   modelo  ",
@@ -425,6 +430,25 @@ def test_biblioteca_de_modelos_de_nota(cliente: TestClient) -> None:  # noqa: F8
         )
         assert r.status_code == 200, r.text
         assert r.json()["titulo"] == "PRUEBA cambiado" and "<u>Otro</u>" in r.json()["formato"]
+        cuando = {
+            "inicio": True,
+            "tipo_codigo": "compra",
+            "oficina_codigo": " leg ",
+            "palabras": " PRUEBA uno ,, dos ",
+        }
+        r = c.put(
+            f"{ASI}/modelos/{m['clave']}", json={"texto": "x", "cuando": cuando}, headers=_admin()
+        )
+        assert r.status_code == 200, r.text
+        g = r.json()
+        assert (g["inicio"], g["tipo_codigo"], g["oficina_codigo"]) == (True, "COMPRA", "LEG")
+        assert g["palabras"] == "PRUEBA uno, dos"
+        r = c.put(
+            f"{ASI}/modelos/{m['clave']}",
+            json={"texto": "x", "cuando": {"oficina_codigo": "a b"}},
+            headers=_admin(),
+        )
+        assert r.status_code == 422, r.text
         # Los textos sugeridos no se borran ni cambian de nombre.
         r = c.delete(f"{ASI}/modelos/pase", headers=_admin())
         assert r.status_code == 422, r.text

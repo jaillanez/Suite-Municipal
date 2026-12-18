@@ -46,7 +46,13 @@ interface Props {
   textoActuacion?: string;
   /** Textos sugeridos en gris (modelos de Configuración): el de la actuación ya completo; el del
    * pase, con sus datos, porque la oficina de destino la elige la persona. */
-  modelos?: { actuacion: string; pase: string; valores: ValoresModelo; notas?: ModeloParaEditor[] };
+  modelos?: {
+    actuacion: string;
+    pase: string;
+    valores: ValoresModelo;
+    notas?: ModeloParaEditor[];
+    sugerido?: { clave: string; motivo: string } | null;
+  };
 }
 
 /** Botones del expediente. Solo se muestran los que la API dice que corresponden; la API vuelve a
@@ -124,7 +130,14 @@ export function AccionesExpediente({
             variante={destacar === 'actuacion' ? 'principal' : 'secundario'}
           >
             <p className="mt-4 block text-sm font-medium">Texto</p>
-            <EditorNota id="a-texto" name="texto" etiqueta="Texto" sugerencia={modelos?.actuacion ?? ''} modelos={modelos?.notas} />
+            <EditorNota
+              id="a-texto"
+              name="texto"
+              etiqueta="Texto"
+              sugerencia={modelos?.actuacion ?? ''}
+              modelos={modelos?.notas}
+              sugerido={modelos?.sugerido}
+            />
             <p className="mt-1 text-xs text-suave">
               El membrete, el lugar y la fecha y la firma los agrega el sistema al bajar la nota en PDF o Word.
             </p>

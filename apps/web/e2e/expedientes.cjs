@@ -227,6 +227,10 @@ async function main() {
     d = compras.getByRole('dialog', { name: 'Agregar la nota inicial' });
     await d.getByText('Empieza en la foja 3.').waitFor();
     const texto = d.getByRole('textbox', { name: 'Texto', exact: true });
+    // Es la nota inicial de una compra: el modelo de nota de pedido ya está puesto.
+    await d.getByRole('status').filter({ hasText: 'Modelo sugerido: Compra o contratación: nota de pedido de la oficina' }).waitFor();
+    // En blanco, vuelve el texto sugerido en gris, que no se escribe solo.
+    await d.getByRole('button', { name: 'Empezar en blanco' }).click();
     await d.getByText('Texto sugerido (modelo de Configuración)').waitFor();
     assert.equal((await texto.innerText()).trim(), '', 'la sugerencia no se escribe sola');
     await texto.focus();
