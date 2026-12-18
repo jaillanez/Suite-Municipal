@@ -120,9 +120,13 @@ export function CargarRendicion({
       textoConfirmar="Cargar"
       variante="principal"
       ancho="40rem"
+      soloAviso={activos.length === 0}
     >
       {activos.length === 0 ? (
-        <p className="mt-3 text-sm text-suave">Primero agregá el colector en la lista de colectores.</p>
+        <p className="mt-3 text-sm text-suave">
+          Todavía no hay colectores activos. Agregalo primero con «Agregar colector», en la sección «Colectores» de esta
+          página.
+        </p>
       ) : (
         <div className="grid gap-x-4 sm:grid-cols-2">
           <div className="sm:col-span-2">

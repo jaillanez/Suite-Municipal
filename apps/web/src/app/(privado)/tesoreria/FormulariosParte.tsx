@@ -127,6 +127,7 @@ export function ConfirmarCreditos({ parte, candidatos }: { parte: ParteApi; cand
       descripcion={`Tildá los créditos de ${parte.cuenta} que corresponden a este parte (${pesos(parte.total)}). Pueden ser de otro día: una transferencia que llegó después se confirma en el parte al que pertenece. Si el banco acreditó el neto (QR), cuenta el bruto cargado en la conciliación.`}
       textoConfirmar="Guardar"
       ancho="44rem"
+      soloAviso={opciones.length === 0}
     >
       {opciones.length === 0 ? (
         <p className="mt-3 text-sm text-suave">
