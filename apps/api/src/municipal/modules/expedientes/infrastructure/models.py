@@ -252,6 +252,18 @@ class ClaveFirmaModel(Base):
     actualizado_por: Mapped[str] = mapped_column(String(120))
 
 
+class MembreteLogoModel(Base):
+    """Logo del membrete: «notas» o «decretos» (migración 0046). PNG ya normalizado."""
+
+    __tablename__ = "membrete_logo"
+    __table_args__ = {"schema": ESQUEMA}
+
+    clave: Mapped[str] = mapped_column(String(10), primary_key=True)
+    imagen: Mapped[bytes] = mapped_column(LargeBinary)
+    actualizado_en: Mapped[datetime] = mapped_column(TS)
+    actualizado_por: Mapped[str] = mapped_column(String(120))
+
+
 class ConfiguracionModel(Base):
     __tablename__ = "configuracion"
     __table_args__ = {"schema": ESQUEMA}

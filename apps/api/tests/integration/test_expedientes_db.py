@@ -469,3 +469,55 @@ def test_nota_con_formato_y_descargas(cliente: TestClient) -> None:
     # El expediente completo en PDF sigue armándose con la nota con formato.
     r = c.get(f"{API}/{exp['id']}/pdf", headers=_ana())
     assert r.status_code == 200 and r.content.startswith(b"%PDF")
+
+
+def _png_prueba() -> str:
+    import base64 as b64
+    import io
+
+    from PIL import Image
+
+    salida = io.BytesIO()
+    Image.new("RGB", (240, 80), (10, 80, 150)).save(salida, format="PNG")
+    return b64.b64encode(salida.getvalue()).decode()
+
+
+def test_logos_del_membrete(cliente: TestClient) -> None:
+    import io
+
+    from pypdf import PdfReader
+
+    c = cliente
+    _oficinas_e_integrantes(c)
+    exp = _caratular(c)
+    png = _png_prueba()
+    try:
+        r = c.put(f"{CONFIG}/membrete/notas", json={"contenido_base64": png}, headers=_ana())
+        assert r.status_code == 403, r.text
+        r = c.put(f"{CONFIG}/membrete/otro", json={"contenido_base64": png}, headers=_admin())
+        assert r.status_code == 404, r.text
+        r = c.put(
+            f"{CONFIG}/membrete/notas", json={"contenido_base64": "bm8gZXM="}, headers=_admin()
+        )
+        assert r.status_code == 422, r.text
+        r = c.put(f"{CONFIG}/membrete/decretos", json={"contenido_base64": png}, headers=_admin())
+        assert r.status_code == 204, r.text
+        r = c.get(f"{CONFIG}/membrete", headers=_ana())
+        assert {x["clave"]: x["cargado"] for x in r.json()} == {"notas": False, "decretos": True}
+        r = c.get(f"{CONFIG}/membrete/decretos.png", headers=_ana())
+        assert r.status_code == 200 and r.content[:4] == b"\x89PNG"
+        # Un decreto baja con el escudo; una nota común, sin logo (no hay de notas cargado).
+        for texto, imagenes in (("DECRETO N° 1 -D.E.- PRUEBA", 1), ("PRUEBA nota común", 0)):
+            r = c.post(
+                f"{API}/{exp['id']}/actuaciones", json={"texto": texto, "fojas": 1}, headers=_ana()
+            )
+            assert r.status_code == 201, r.text
+            act = r.json()["actuaciones"][-1]
+            r = c.get(f"{API}/{exp['id']}/actuaciones/{act['id']}/nota.pdf", headers=_ana())
+            assert r.status_code == 200, r.text
+            assert len(PdfReader(io.BytesIO(r.content)).pages[0].images) == imagenes
+    finally:
+        for clave in ("notas", "decretos"):
+            c.delete(f"{CONFIG}/membrete/{clave}", headers=_admin())
+    r = c.delete(f"{CONFIG}/membrete/decretos", headers=_admin())
+    assert r.status_code == 404, r.text

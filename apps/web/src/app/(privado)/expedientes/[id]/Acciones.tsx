@@ -4,7 +4,7 @@ import { useState } from 'react';
 
 import { Dictado } from '@/components/Dictado';
 import { CampoConSugerencia } from '@/components/CampoConSugerencia';
-import { EditorNota } from '@/components/EditorNota';
+import { EditorNota, type ModeloParaEditor } from '@/components/EditorNota';
 import { SelectorArchivos } from '@/components/SelectorArchivos';
 import { rellenarModelo, type ValoresModelo } from '@/lib/asistente';
 import { CLASE_CAMPO } from '@/components/Modal';
@@ -46,7 +46,7 @@ interface Props {
   textoActuacion?: string;
   /** Textos sugeridos en gris (modelos de Configuración): el de la actuación ya completo; el del
    * pase, con sus datos, porque la oficina de destino la elige la persona. */
-  modelos?: { actuacion: string; pase: string; valores: ValoresModelo };
+  modelos?: { actuacion: string; pase: string; valores: ValoresModelo; notas?: ModeloParaEditor[] };
 }
 
 /** Botones del expediente. Solo se muestran los que la API dice que corresponden; la API vuelve a
@@ -124,7 +124,7 @@ export function AccionesExpediente({
             variante={destacar === 'actuacion' ? 'principal' : 'secundario'}
           >
             <p className="mt-4 block text-sm font-medium">Texto</p>
-            <EditorNota id="a-texto" name="texto" etiqueta="Texto" sugerencia={modelos?.actuacion ?? ''} />
+            <EditorNota id="a-texto" name="texto" etiqueta="Texto" sugerencia={modelos?.actuacion ?? ''} modelos={modelos?.notas} />
             <p className="mt-1 text-xs text-suave">
               El membrete, el lugar y la fecha y la firma los agrega el sistema al bajar la nota en PDF o Word.
             </p>

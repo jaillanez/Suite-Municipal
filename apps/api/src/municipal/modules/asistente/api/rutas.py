@@ -21,13 +21,14 @@ from municipal.modules.asistente.domain.reglas import (
     AsistenteNoDisponible,
     Tipo,
 )
-from municipal.modules.asistente.infrastructure.models import SugerenciaModel
+from municipal.modules.asistente.infrastructure.models import ModeloTextoModel, SugerenciaModel
 from municipal.modules.asistente.infrastructure.proveedor_ia import (
     ProveedorCompatibleOpenAI,
     ProveedorIA,
 )
 from municipal.modules.expedientes.application import servicio as expedientes
 from municipal.modules.expedientes.application.servicio import Alcance
+from municipal.modules.expedientes.domain.documento import a_html, leer_html
 from municipal.modules.identidad.api.deps import ActorDep
 from municipal.modules.identidad.domain.actor import Permiso
 from municipal.shared.infrastructure.database import get_session
@@ -251,11 +252,33 @@ class ModeloOut(BaseModel):
     clave: str
     titulo: str
     texto: str
+    uso: str
+    # HTML del editor (limpio, armado por el servidor). None = solo texto.
+    formato: str | None
     actualizado_por: str
 
 
 class ModeloIn(BaseModel):
-    texto: str = Field(max_length=8000)
+    texto: str = Field(default="", max_length=8000)
+    formato: str | None = Field(default=None, max_length=40000)
+    titulo: str | None = Field(default=None, max_length=200)
+
+
+class ModeloNuevoIn(BaseModel):
+    titulo: str = Field(max_length=200)
+    texto: str = Field(default="", max_length=8000)
+    formato: str | None = Field(default=None, max_length=40000)
+
+
+def _modelo_out(f: ModeloTextoModel) -> ModeloOut:
+    return ModeloOut(
+        clave=f.clave,
+        titulo=f.titulo,
+        texto=f.texto,
+        uso=f.uso,
+        formato=a_html(leer_html(f.formato)) if f.formato else None,
+        actualizado_por=f.actualizado_por,
+    )
 
 
 @router.get("/modelos", response_model=list[ModeloOut])
@@ -264,10 +287,16 @@ async def ver_modelos(alcance: AlcanceDep, session: SessionDep) -> list[ModeloOu
         filas = await asistente.modelos(session, alcance)
     except _ERRORES as exc:
         raise _error(exc) from exc
-    return [
-        ModeloOut(clave=f.clave, titulo=f.titulo, texto=f.texto, actualizado_por=f.actualizado_por)
-        for f in filas
-    ]
+    return [_modelo_out(f) for f in filas]
+
+
+@router.post("/modelos", response_model=ModeloOut, status_code=201)
+async def nuevo_modelo(datos: ModeloNuevoIn, alcance: AlcanceDep, session: SessionDep) -> ModeloOut:
+    try:
+        f = await asistente.crear_modelo(session, alcance, datos.titulo, datos.texto, datos.formato)
+    except _ERRORES as exc:
+        raise _error(exc) from exc
+    return _modelo_out(f)
 
 
 @router.put("/modelos/{clave}", response_model=ModeloOut)
@@ -275,12 +304,20 @@ async def guardar_modelo(
     clave: str, datos: ModeloIn, alcance: AlcanceDep, session: SessionDep
 ) -> ModeloOut:
     try:
-        f = await asistente.actualizar_modelo(session, alcance, clave[:30], datos.texto)
+        f = await asistente.actualizar_modelo(
+            session, alcance, clave[:30], datos.texto, datos.formato, datos.titulo
+        )
     except _ERRORES as exc:
         raise _error(exc) from exc
-    return ModeloOut(
-        clave=f.clave, titulo=f.titulo, texto=f.texto, actualizado_por=f.actualizado_por
-    )
+    return _modelo_out(f)
+
+
+@router.delete("/modelos/{clave}", status_code=204)
+async def borrar_modelo(clave: str, alcance: AlcanceDep, session: SessionDep) -> None:
+    try:
+        await asistente.borrar_modelo(session, alcance, clave[:30])
+    except _ERRORES as exc:
+        raise _error(exc) from exc
 
 
 class SugerenciaIn(BaseModel):

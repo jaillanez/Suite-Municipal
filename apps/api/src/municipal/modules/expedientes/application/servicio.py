@@ -14,7 +14,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import ColumnElement, and_, func, or_, select
@@ -62,7 +62,13 @@ from municipal.modules.expedientes.domain.integridad import (
     tras_fallo,
     validar_clave_nueva,
 )
-from municipal.modules.expedientes.domain.nota import NotaDoc, nota_docx, nota_pdf
+from municipal.modules.expedientes.domain.nota import (
+    LogoInvalido,
+    NotaDoc,
+    nota_docx,
+    nota_pdf,
+    preparar_logo,
+)
 from municipal.modules.expedientes.domain.pdf_expediente import (
     ActuacionPdf,
     AdjuntoPdf,
@@ -116,6 +122,7 @@ from municipal.modules.expedientes.infrastructure.models import (
     FlujoModel,
     FlujoPasoModel,
     IntegranteModel,
+    MembreteLogoModel,
     NumeradorModel,
     OficinaModel,
     PaseModel,
@@ -1916,6 +1923,9 @@ async def nota_descargable(
         huella=act.huella,
         bloques=bloques_de(act.texto, act.formato),
     )
+    logo = await session.get(MembreteLogoModel, "decretos" if nota.es_decreto else "notas")
+    if logo is not None:
+        nota = replace(nota, logo=logo.imagen)
     if formato == "pdf":
         archivo = ArchivoNota(nota.nombre_archivo("pdf"), "application/pdf", nota_pdf(nota))
     else:
@@ -2728,3 +2738,97 @@ async def desagregar(
     )
     await session.commit()
     return agregado
+
+
+# --- Logos del membrete (Configuración) ----------------------------------------------------------
+
+LOGOS_MEMBRETE = ("notas", "decretos")
+
+
+@dataclass(frozen=True, slots=True)
+class EstadoLogo:
+    clave: str
+    cargado: bool
+    actualizado_por: str | None
+    actualizado_en: datetime | None
+
+
+async def estado_membrete(session: AsyncSession, alcance: Alcance) -> list[EstadoLogo]:
+    if not (alcance.participa or alcance.actor.puede(Permiso.CONFIGURAR)):
+        raise SinPermisoExpediente(SIN_ACCESO)
+    filas = {
+        f.clave: f
+        for f in (
+            await session.execute(
+                select(
+                    MembreteLogoModel.clave,
+                    MembreteLogoModel.actualizado_por,
+                    MembreteLogoModel.actualizado_en,
+                )
+            )
+        ).all()
+    }
+    return [
+        EstadoLogo(
+            c,
+            c in filas,
+            filas[c].actualizado_por if c in filas else None,
+            filas[c].actualizado_en if c in filas else None,
+        )
+        for c in LOGOS_MEMBRETE
+    ]
+
+
+async def logo_membrete(session: AsyncSession, alcance: Alcance, clave: str) -> bytes:
+    if not (alcance.participa or alcance.actor.puede(Permiso.CONFIGURAR)):
+        raise SinPermisoExpediente(SIN_ACCESO)
+    fila = await session.get(MembreteLogoModel, clave) if clave in LOGOS_MEMBRETE else None
+    if fila is None:
+        raise NoExiste("No hay logo cargado.")
+    return fila.imagen
+
+
+def _configura(alcance: Alcance) -> None:
+    if not alcance.actor.puede(Permiso.CONFIGURAR):
+        raise SinPermisoExpediente("Solo un administrador cambia los logos del membrete.")
+
+
+async def guardar_logo(
+    session: AsyncSession, alcance: Alcance, clave: str, contenido: bytes
+) -> None:
+    _configura(alcance)
+    if clave not in LOGOS_MEMBRETE:
+        raise NoExiste("Ese logo no existe.")
+    try:
+        imagen = preparar_logo(contenido)
+    except LogoInvalido as exc:
+        raise ExpedienteInvalido(str(exc)) from exc
+    fila = await session.get(MembreteLogoModel, clave)
+    quien = (alcance.actor.nombre or alcance.actor.id)[:120]
+    if fila is None:
+        session.add(
+            MembreteLogoModel(
+                clave=clave, imagen=imagen, actualizado_en=ahora_utc(), actualizado_por=quien
+            )
+        )
+    else:
+        fila.imagen, fila.actualizado_en, fila.actualizado_por = imagen, ahora_utc(), quien
+    _evento(
+        session,
+        alcance.actor,
+        "expediente.logo_membrete",
+        "membrete",
+        clave,
+        {"bytes": len(imagen)},
+    )
+    await session.commit()
+
+
+async def quitar_logo(session: AsyncSession, alcance: Alcance, clave: str) -> None:
+    _configura(alcance)
+    fila = await session.get(MembreteLogoModel, clave) if clave in LOGOS_MEMBRETE else None
+    if fila is None:
+        raise NoExiste("No hay logo cargado.")
+    await session.delete(fila)
+    _evento(session, alcance.actor, "expediente.logo_membrete_quitado", "membrete", clave, {})
+    await session.commit()

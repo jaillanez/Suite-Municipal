@@ -59,6 +59,7 @@ from municipal.modules.auditoria.application.registrar import registrar_evento
 from municipal.modules.auditoria.domain.evento import EventoAuditoria
 from municipal.modules.expedientes.application import servicio as expedientes
 from municipal.modules.expedientes.application.servicio import Alcance
+from municipal.modules.expedientes.domain.documento import para_guardar
 from municipal.modules.expedientes.domain.reglas import (
     ETIQUETA_ACTUACION,
     SinPermisoExpediente,
@@ -245,19 +246,54 @@ async def modelos(session: AsyncSession, alcance: Alcance) -> list[ModeloTextoMo
     """Los ven quienes participan en expedientes (los usan al escribir) y los administradores."""
     if not (alcance.participa or alcance.actor.puede(Permiso.CONFIGURAR)):
         raise SinPermisoExpediente("No participás en expedientes.")
-    filas = await session.execute(select(ModeloTextoModel).order_by(ModeloTextoModel.clave))
+    filas = await session.execute(
+        select(ModeloTextoModel).order_by(ModeloTextoModel.uso.desc(), ModeloTextoModel.titulo)
+    )
     return list(filas.scalars().all())
 
 
-async def actualizar_modelo(
-    session: AsyncSession, alcance: Alcance, clave: str, texto: str
-) -> ModeloTextoModel:
+LARGO_TITULO_MODELO = 120
+
+
+def _contenido_modelo(texto: str, formato: str | None) -> tuple[str, str | None]:
+    """(texto plano validado, HTML limpio o None). El HTML se vuelve a leer con la misma lista
+    cerrada que las actuaciones; las variables se validan sobre el texto plano."""
+    if formato:
+        plano, limpio = para_guardar(formato)
+    else:
+        plano, limpio = texto, None
+    return leer_modelo(plano), limpio
+
+
+def _titulo_modelo(titulo: str) -> str:
+    limpio = " ".join(titulo.split())
+    if not limpio:
+        raise AsistenteInvalido("Escribí el nombre del modelo.")
+    if len(limpio) > LARGO_TITULO_MODELO:
+        raise AsistenteInvalido(f"El nombre puede tener hasta {LARGO_TITULO_MODELO} caracteres.")
+    return limpio
+
+
+def _puede_configurar(alcance: Alcance) -> None:
     if not alcance.actor.puede(Permiso.CONFIGURAR):
         raise SinPermisoExpediente("Solo un administrador cambia los modelos de texto.")
+
+
+async def actualizar_modelo(
+    session: AsyncSession,
+    alcance: Alcance,
+    clave: str,
+    texto: str,
+    formato: str | None = None,
+    titulo: str | None = None,
+) -> ModeloTextoModel:
+    _puede_configurar(alcance)
     fila = await session.get(ModeloTextoModel, clave)
     if fila is None:
         raise LookupError("El modelo no existe.")
-    fila.texto = leer_modelo(texto)
+    fila.texto, fila.formato = _contenido_modelo(texto, formato)
+    if titulo is not None and fila.uso == "nota":  # los títulos de los sugeridos no cambian
+        fila.titulo = _titulo_modelo(titulo)
     fila.actualizado_en = ahora_utc()
     fila.actualizado_por = (alcance.actor.nombre or alcance.actor.id)[:120]
     _evento(
@@ -266,10 +302,55 @@ async def actualizar_modelo(
         "asistente.modelo_texto",
         "modelo_texto",
         clave,
-        {"caracteres": len(fila.texto)},
+        {"caracteres": len(fila.texto), "con_formato": fila.formato is not None},
     )
     await session.commit()
     return fila
+
+
+async def crear_modelo(
+    session: AsyncSession, alcance: Alcance, titulo: str, texto: str, formato: str | None
+) -> ModeloTextoModel:
+    """Un modelo de nota nuevo para la lista «Usar un modelo»."""
+    _puede_configurar(alcance)
+    plano, limpio = _contenido_modelo(texto, formato)
+    if not plano:
+        raise AsistenteInvalido("Escribí el texto del modelo.")
+    fila = ModeloTextoModel(
+        clave=f"m_{uuid.uuid4().hex[:12]}",
+        titulo=_titulo_modelo(titulo),
+        texto=plano,
+        formato=limpio,
+        uso="nota",
+        actualizado_en=ahora_utc(),
+        actualizado_por=(alcance.actor.nombre or alcance.actor.id)[:120],
+    )
+    session.add(fila)
+    _evento(
+        session,
+        alcance,
+        "asistente.modelo_creado",
+        "modelo_texto",
+        fila.clave,
+        {"titulo": fila.titulo, "caracteres": len(plano)},
+    )
+    await session.commit()
+    return fila
+
+
+async def borrar_modelo(session: AsyncSession, alcance: Alcance, clave: str) -> None:
+    """Borra un modelo de la lista. Los tres textos sugeridos no se borran (se dejan vacíos)."""
+    _puede_configurar(alcance)
+    fila = await session.get(ModeloTextoModel, clave)
+    if fila is None:
+        raise LookupError("El modelo no existe.")
+    if fila.uso != "nota":
+        raise AsistenteInvalido("Este texto sugerido no se borra: se puede dejar vacío.")
+    _evento(
+        session, alcance, "asistente.modelo_borrado", "modelo_texto", clave, {"titulo": fila.titulo}
+    )
+    await session.delete(fila)
+    await session.commit()
 
 
 # --- Pedido de una sugerencia -------------------------------------------------------------------

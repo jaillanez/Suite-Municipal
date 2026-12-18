@@ -41,6 +41,13 @@ const Sangria = Extension.create({
   },
 });
 
+/** Un modelo de nota listo para poner en el editor. */
+export interface ModeloParaEditor {
+  clave: string;
+  titulo: string;
+  html: string;
+}
+
 function textoPlano(editor: Editor): string {
   return editor.getText({ blockSeparator: '\n\n' });
 }
@@ -119,6 +126,8 @@ export function EditorNota({
   etiqueta,
   sugerencia = '',
   maxLength = 20000,
+  modelos = [],
+  inicial = '',
 }: {
   id: string;
   name: string;
@@ -127,12 +136,26 @@ export function EditorNota({
   /** Texto sugerido (modelo de Configuración): se ofrece mientras el editor está vacío. */
   sugerencia?: string;
   maxLength?: number;
+  /** Modelos de nota para elegir de la lista (HTML ya completado con los datos del expediente). */
+  modelos?: ModeloParaEditor[];
+  /** Contenido de entrada (HTML), por ejemplo al modificar un modelo en Configuración. */
+  inicial?: string;
 }) {
   const [plano, setPlano] = useState('');
   const [html, setHtml] = useState('');
+  const [elegido, setElegido] = useState<{
+    titulo: string;
+    volver: () => void;
+  } | null>(null);
 
   const editor = useEditor({
     immediatelyRender: false,
+    content: inicial || undefined,
+    onCreate: ({ editor: e }) => {
+      if (!inicial) return;
+      setPlano(textoPlano(e));
+      setHtml(e.isEmpty ? '' : e.getHTML());
+    },
     extensions: [
       StarterKit.configure({
         heading: false,
@@ -143,7 +166,10 @@ export function EditorNota({
         strike: false,
         link: false,
       }),
-      TextAlign.configure({ types: ['paragraph'], alignments: ['left', 'center', 'right', 'justify'] }),
+      TextAlign.configure({
+        types: ['paragraph'],
+        alignments: ['left', 'center', 'right', 'justify'],
+      }),
       Sangria,
     ],
     editorProps: {
@@ -199,49 +225,137 @@ export function EditorNota({
     editor.commands.setContent(contenidoDe(sugerencia), { emitUpdate: true });
     editor.commands.focus('end');
   };
+  const usarModelo = (clave: string) => {
+    const m = modelos.find((x) => x.clave === clave);
+    if (!editor || !m) return;
+    const copia = editor.getJSON();
+    editor.commands.setContent(m.html, { emitUpdate: true });
+    editor.commands.focus('start');
+    setElegido({
+      titulo: m.titulo,
+      volver: () => editor.commands.setContent(copia, { emitUpdate: true }),
+    });
+  };
   const largo = plano.length;
   const conSugerencia = Boolean(sugerencia) && (estado?.vacio ?? true);
 
   return (
     <div>
+      {modelos.length > 0 && (
+        <div className="mt-1 mb-2">
+          <label htmlFor={`${id}-modelo`} className="text-xs font-medium text-suave">
+            Usar un modelo
+          </label>
+          <select
+            id={`${id}-modelo`}
+            value=""
+            onChange={(e) => usarModelo(e.target.value)}
+            className="mt-0.5 block w-full rounded-md border border-borde bg-white px-2 py-1.5 text-sm"
+          >
+            <option value="">Elegí un modelo de nota…</option>
+            {modelos.map((m) => (
+              <option key={m.clave} value={m.clave}>
+                {m.titulo}
+              </option>
+            ))}
+          </select>
+          {elegido && (
+            <p role="status" className="mt-1 text-xs text-suave">
+              Se puso el modelo «{elegido.titulo}». Completá lo que está entre [corchetes].{' '}
+              <button
+                type="button"
+                onClick={() => {
+                  elegido.volver();
+                  setElegido(null);
+                }}
+                className="text-marca-700 underline"
+              >
+                Volver a lo que había
+              </button>
+            </p>
+          )}
+        </div>
+      )}
       <div className="mt-1 rounded-md border border-borde bg-white focus-within:border-marca-600">
-        <div role="toolbar" aria-label={`Formato de ${etiqueta.toLowerCase()}`} className="flex flex-wrap gap-0.5 border-b border-borde p-1">
+        <div
+          role="toolbar"
+          aria-label={`Formato de ${etiqueta.toLowerCase()}`}
+          className="flex flex-wrap gap-0.5 border-b border-borde p-1"
+        >
           <Boton etiqueta="Negrita" activo={estado?.negrita} alTocar={() => editor?.chain().focus().toggleBold().run()}>
             <Bold className="size-4" aria-hidden />
           </Boton>
-          <Boton etiqueta="Cursiva" activo={estado?.cursiva} alTocar={() => editor?.chain().focus().toggleItalic().run()}>
+          <Boton
+            etiqueta="Cursiva"
+            activo={estado?.cursiva}
+            alTocar={() => editor?.chain().focus().toggleItalic().run()}
+          >
             <Italic className="size-4" aria-hidden />
           </Boton>
-          <Boton etiqueta="Subrayado" activo={estado?.subrayado} alTocar={() => editor?.chain().focus().toggleUnderline().run()}>
+          <Boton
+            etiqueta="Subrayado"
+            activo={estado?.subrayado}
+            alTocar={() => editor?.chain().focus().toggleUnderline().run()}
+          >
             <Underline className="size-4" aria-hidden />
           </Boton>
           <span aria-hidden className="mx-1 w-px self-stretch bg-borde" />
-          <Boton etiqueta="Alinear a la izquierda" activo={estado?.izquierda} alTocar={() => editor?.chain().focus().setTextAlign('left').run()}>
+          <Boton
+            etiqueta="Alinear a la izquierda"
+            activo={estado?.izquierda}
+            alTocar={() => editor?.chain().focus().setTextAlign('left').run()}
+          >
             <AlignLeft className="size-4" aria-hidden />
           </Boton>
-          <Boton etiqueta="Centrar" activo={estado?.centro} alTocar={() => editor?.chain().focus().setTextAlign('center').run()}>
+          <Boton
+            etiqueta="Centrar"
+            activo={estado?.centro}
+            alTocar={() => editor?.chain().focus().setTextAlign('center').run()}
+          >
             <AlignCenter className="size-4" aria-hidden />
           </Boton>
-          <Boton etiqueta="Alinear a la derecha" activo={estado?.derecha} alTocar={() => editor?.chain().focus().setTextAlign('right').run()}>
+          <Boton
+            etiqueta="Alinear a la derecha"
+            activo={estado?.derecha}
+            alTocar={() => editor?.chain().focus().setTextAlign('right').run()}
+          >
             <AlignRight className="size-4" aria-hidden />
           </Boton>
-          <Boton etiqueta="Justificar" activo={estado?.justificado} alTocar={() => editor?.chain().focus().setTextAlign('justify').run()}>
+          <Boton
+            etiqueta="Justificar"
+            activo={estado?.justificado}
+            alTocar={() => editor?.chain().focus().setTextAlign('justify').run()}
+          >
             <AlignJustify className="size-4" aria-hidden />
           </Boton>
           <Boton
             etiqueta="Sangría de primera línea"
             activo={estado?.sangria}
             alTocar={() =>
-              editor?.chain().focus().updateAttributes('paragraph', { sangria: !editor.getAttributes('paragraph').sangria }).run()
+              editor
+                ?.chain()
+                .focus()
+                .updateAttributes('paragraph', {
+                  sangria: !editor.getAttributes('paragraph').sangria,
+                })
+                .run()
             }
           >
             <IndentIncrease className="size-4" aria-hidden />
           </Boton>
           <span aria-hidden className="mx-1 w-px self-stretch bg-borde" />
-          <Boton etiqueta="Lista con viñetas" activo={estado?.vinetas} alTocar={() => editor?.chain().focus().toggleBulletList().run()}>
+          <Boton
+            etiqueta="Lista con viñetas"
+            activo={estado?.vinetas}
+            alTocar={() => editor?.chain().focus().toggleBulletList().run()}
+          >
             <List className="size-4" aria-hidden />
           </Boton>
-          <Boton etiqueta="Lista numerada" activo={estado?.numerada} alTocar={() => editor?.chain().focus().toggleOrderedList().run()}>
+          <Boton
+            etiqueta="Lista numerada"
+            activo={estado?.numerada}
+            alTocar={() => editor?.chain().focus().toggleOrderedList().run()}
+          >
             <ListOrdered className="size-4" aria-hidden />
           </Boton>
           <span aria-hidden className="mx-1 w-px self-stretch bg-borde" />

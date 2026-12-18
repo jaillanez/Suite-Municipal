@@ -385,3 +385,53 @@ def test_modelos_de_texto(cliente: TestClient) -> None:  # noqa: F811
     finally:
         r = c.put(f"{ASI}/modelos/nota_inicial", json={"texto": anterior}, headers=_admin())
         assert r.status_code == 200, r.text
+
+
+def test_biblioteca_de_modelos_de_nota(cliente: TestClient) -> None:  # noqa: F811
+    c = cliente
+    r = c.get(f"{ASI}/modelos", headers=_mesa())
+    assert r.status_code == 200, r.text
+    por_clave = {m["clave"]: m for m in r.json()}
+    # Los 14 modelos del expediente 4121-T-2026 vienen con formato y sin datos de personas.
+    decreto = por_clave["exim_decreto"]
+    assert decreto["uso"] == "nota"
+    assert "<strong>DECRETA</strong>" in decreto["formato"]
+    assert "{expediente}" in decreto["texto"] and "[apellido y nombre]" in decreto["texto"]
+    assert sum(1 for m in r.json() if m["uso"] == "nota") >= 14
+    assert por_clave["nota_inicial"]["uso"] == "sugerido"
+
+    nuevo = {
+        "titulo": "  PRUEBA   modelo  ",
+        "formato": '<p style="text-align: center"><strong>PRUEBA</strong> {oficina}</p>'
+        "<script>alert(1)</script><p>Segundo [dato]</p>",
+    }
+    r = c.post(f"{ASI}/modelos", json=nuevo, headers=_mesa())
+    assert r.status_code == 403, r.text
+    r = c.post(f"{ASI}/modelos", json={**nuevo, "formato": "<p>{nombre}</p>"}, headers=_admin())
+    assert r.status_code == 422, r.text
+    r = c.post(f"{ASI}/modelos", json={"titulo": " ", "texto": "x"}, headers=_admin())
+    assert r.status_code == 422, r.text
+    r = c.post(f"{ASI}/modelos", json=nuevo, headers=_admin())
+    assert r.status_code == 201, r.text
+    m = r.json()
+    try:
+        assert m["titulo"] == "PRUEBA modelo" and m["uso"] == "nota"
+        assert m["texto"] == "PRUEBA {oficina}\n\nSegundo [dato]"
+        assert "script" not in m["formato"] and "text-align: center" in m["formato"]
+        r = c.put(
+            f"{ASI}/modelos/{m['clave']}",
+            json={"titulo": "PRUEBA cambiado", "formato": "<p><u>Otro</u></p>"},
+            headers=_admin(),
+        )
+        assert r.status_code == 200, r.text
+        assert r.json()["titulo"] == "PRUEBA cambiado" and "<u>Otro</u>" in r.json()["formato"]
+        # Los textos sugeridos no se borran ni cambian de nombre.
+        r = c.delete(f"{ASI}/modelos/pase", headers=_admin())
+        assert r.status_code == 422, r.text
+        r = c.delete(f"{ASI}/modelos/{m['clave']}", headers=_mesa())
+        assert r.status_code == 403, r.text
+    finally:
+        r = c.delete(f"{ASI}/modelos/{m['clave']}", headers=_admin())
+        assert r.status_code == 204, r.text
+    r = c.delete(f"{ASI}/modelos/{m['clave']}", headers=_admin())
+    assert r.status_code == 404, r.text

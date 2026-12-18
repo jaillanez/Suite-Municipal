@@ -8,7 +8,9 @@ import { sesionActual } from '@/lib/sesion-actual';
 
 import { FormularioAsistente } from './FormularioAsistente';
 import { FormularioDocumento } from './FormularioDocumento';
+import { FormularioLogo, type LogoApi } from './FormularioLogo';
 import { FormularioModelo } from './FormularioModelo';
+import { BorrarModeloNota, FormularioModeloNota } from './FormularioModeloNota';
 import { FormularioRubro } from './FormularioRubro';
 
 export const metadata: Metadata = { title: 'Configuración' };
@@ -23,8 +25,7 @@ export default async function Configuracion() {
   try {
     documentos = await llamarApi<DocumentoRequeridoApi[]>('/api/v1/proveedores/documentos-requeridos');
   } catch (e) {
-    errorDocumentos =
-      e instanceof ErrorApi ? e.message : 'No pudimos cargar la documentación exigida a proveedores.';
+    errorDocumentos = e instanceof ErrorApi ? e.message : 'No pudimos cargar la documentación exigida a proveedores.';
   }
 
   let rubros: RubroConfigApi[] = [];
@@ -60,6 +61,11 @@ export default async function Configuracion() {
     } catch (e) {
       errorModelos = e instanceof ErrorApi ? e.message : 'No pudimos cargar los modelos de texto.';
     }
+  }
+  // Logos del membrete de las notas que se bajan en PDF o Word.
+  let logos: LogoApi[] = [];
+  if (puedeConfigurar) {
+    logos = await llamarApi<LogoApi[]>('/api/v1/expedientes-config/membrete').catch(() => [] as LogoApi[]);
   }
   const usadas = asistente ? porcentajeUsadas(asistente.uso_del_mes) : null;
 
@@ -135,7 +141,8 @@ export default async function Configuracion() {
           </p>
         ) : rubros.length === 0 ? (
           <p className="px-4 py-4 text-suave">
-            Todavía no se cargó ningún rubro.{puedeConfigurar ? ' Usá «Agregar rubro» para armar la lista.' : ''}
+            Todavía no se cargó ningún rubro.
+            {puedeConfigurar ? ' Usá «Agregar rubro» para armar la lista.' : ''}
           </p>
         ) : (
           <ul className="divide-y divide-borde">
@@ -173,18 +180,79 @@ export default async function Configuracion() {
             </p>
           ) : (
             <ul className="divide-y divide-borde">
-              {modelos.map((m) => (
-                <li key={m.clave} className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start sm:justify-between">
-                  <div className="min-w-0">
-                    <p className="font-medium">{m.titulo}</p>
-                    <p className="mt-1 text-sm whitespace-pre-line text-suave">{m.texto || 'Sin texto sugerido.'}</p>
-                    <p className="mt-1 text-xs text-suave">Última modificación por {m.actualizado_por}</p>
-                  </div>
-                  <FormularioModelo modelo={m} />
-                </li>
-              ))}
+              {modelos
+                .filter((m) => m.uso !== 'nota')
+                .map((m) => (
+                  <li
+                    key={m.clave}
+                    className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start sm:justify-between"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-medium">{m.titulo}</p>
+                      <p className="mt-1 text-sm whitespace-pre-line text-suave">{m.texto || 'Sin texto sugerido.'}</p>
+                      <p className="mt-1 text-xs text-suave">Última modificación por {m.actualizado_por}</p>
+                    </div>
+                    <FormularioModelo modelo={m} />
+                  </li>
+                ))}
             </ul>
           )}
+        </section>
+      )}
+
+      {puedeConfigurar && logos.length > 0 && (
+        <section aria-labelledby="t-membrete" className="mt-6 rounded-lg border border-borde bg-white">
+          <div className="border-b border-borde px-4 py-3">
+            <h2 id="t-membrete" className="font-semibold">
+              Membrete de las notas
+            </h2>
+            <p className="text-sm text-suave">
+              Los logos que van arriba en cada nota al bajarla en PDF o Word, como en los papeles de hoy: las notas con
+              el logo de la gestión y los decretos con el escudo. Cuando cambie la gestión, se reemplazan acá.
+            </p>
+          </div>
+          <ul className="divide-y divide-borde">
+            {logos.map((l) => (
+              <FormularioLogo key={l.clave} logo={l} version={l.actualizado_en ?? ''} />
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {puedeConfigurar && !errorModelos && (
+        <section aria-labelledby="t-modelos-nota" className="mt-6 rounded-lg border border-borde bg-white">
+          <div className="flex flex-col gap-2 border-b border-borde px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 id="t-modelos-nota" className="font-semibold">
+                Modelos de nota
+              </h2>
+              <p className="text-sm text-suave">
+                Al escribir una actuación se eligen de la lista «Usar un modelo». Los primeros salieron del expediente
+                4121-T-2026 (eximición de tasas), sin datos de personas.
+              </p>
+            </div>
+            <FormularioModeloNota />
+          </div>
+          <ul className="divide-y divide-borde">
+            {modelos
+              .filter((m) => m.uso === 'nota')
+              .map((m) => (
+                <li
+                  key={m.clave}
+                  className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-start sm:justify-between"
+                >
+                  <div className="min-w-0">
+                    <p className="font-medium">{m.titulo}</p>
+                    <p className="mt-1 line-clamp-2 text-sm text-suave">{m.texto}</p>
+                    <p className="mt-1 text-xs text-suave">Última modificación por {m.actualizado_por}</p>
+                  </div>
+                  <div className="flex shrink-0 gap-2">
+                    <FormularioModeloNota modelo={m} />
+                    <BorrarModeloNota modelo={m} />
+                  </div>
+                </li>
+              ))}
+          </ul>
         </section>
       )}
 
