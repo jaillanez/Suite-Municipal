@@ -323,6 +323,16 @@ Tesorería da de alta un colector (un porcentaje fuera de rango se rechaza prime
 rendición en efectivo y otra depositada en una cuenta «PRUEBA-E2E», revisa la comisión del período
 y anula la depositada; Contaduría pasa la rendición en efectivo al diario. Al terminar borra todo.
 
+Parte diario (necesita `E2E_DB_URL` o la base en Docker, sin vínculos de los ramos):
+
+```bash
+E2E_DB_URL=postgresql://postgres@localhost:5433/municipal node apps/web/e2e/parte.cjs
+```
+
+Con una cuenta «PRUEBA-E2E» y tres transferencias recibidas ya registradas: Tesorería carga el parte
+del día, confirma dos créditos (falta uno) y después el tercero; Contaduría pasa el asiento al
+diario. Al terminar borra todo.
+
 Y los archivos del Banco San Juan y del sistema anterior:
 
 ```bash

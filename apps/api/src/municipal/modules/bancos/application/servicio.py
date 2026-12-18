@@ -39,6 +39,8 @@ from municipal.modules.bancos.infrastructure.models import (
     LibroModel,
     LiquidacionTarjetaModel,
     MovimientoModel,
+    ParteModel,
+    ParteMovimientoModel,
 )
 from municipal.modules.expedientes.application.servicio import Alcance
 from municipal.modules.gasto.application.servicio import _evento, _firma, _hoy
@@ -523,6 +525,16 @@ async def anular(
     if mov.origen == Origen.COLECTOR.value:
         raise BancoInvalido(
             "Es la rendición de un colector: se anula desde Tesorería → Colectores."
+        )
+    en_parte = await session.scalar(
+        select(ParteModel.fecha)
+        .join(ParteMovimientoModel, ParteMovimientoModel.parte_id == ParteModel.id)
+        .where(ParteMovimientoModel.movimiento_id == mov.id)
+    )
+    if en_parte is not None:
+        raise BancoInvalido(
+            f"Está confirmado en el parte de Tesorería del {en_parte:%d/%m/%Y}: quitalo de ese "
+            "parte primero."
         )
     m = _motivo(motivo)
     movs = [mov]

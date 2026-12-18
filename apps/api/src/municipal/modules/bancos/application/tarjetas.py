@@ -51,6 +51,7 @@ from municipal.modules.bancos.infrastructure.models import (
     CobroTarjetaModel,
     LiquidacionTarjetaModel,
     MovimientoModel,
+    ParteMovimientoModel,
     RendicionColectorModel,
 )
 from municipal.modules.contabilidad.infrastructure.models import AsientoModel
@@ -332,6 +333,12 @@ async def vincular(
             raise BancoInvalido("La acreditación es de otra cuenta bancaria.")
         if nuevo.fecha < x.fecha_operacion:
             raise BancoInvalido("La acreditación es anterior a la fecha de operación.")
+        if await session.scalar(
+            select(ParteMovimientoModel.parte_id).where(
+                ParteMovimientoModel.movimiento_id == id_movimiento
+            )
+        ):
+            raise BancoInvalido("La acreditación está confirmada en un parte de transferencias.")
     x.movimiento_id = id_movimiento
     await session.flush()
     if anterior is not None:

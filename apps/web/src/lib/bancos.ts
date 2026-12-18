@@ -572,3 +572,48 @@ export function porcentaje(valor: string): string {
   if (!Number.isFinite(n)) return valor;
   return `${n.toLocaleString("es-AR", { maximumFractionDigits: 2 })} %`;
 }
+
+// --- Parte de Tesorería: transferencias y QR -----------------------------------------------------
+
+export interface CreditoParteApi {
+  id: string;
+  cuenta_id: string;
+  fecha: string;
+  concepto: string;
+  tipo_etiqueta: string;
+  importe: string;
+  cobrado: string;
+}
+
+export interface ParteApi {
+  id: string;
+  fecha: string;
+  cuenta_id: string;
+  cuenta: string;
+  medio: string;
+  medio_etiqueta: string;
+  detalle: string;
+  ramos: { ramo: string; etiqueta: string; importe: string }[];
+  total: string;
+  confirmado: string;
+  diferencia: string;
+  aviso: string;
+  creditos: CreditoParteApi[];
+  lineas: { que: string; cuenta: string | null; debe: string; haber: string }[];
+  en_diario: number | null;
+  anulado: boolean;
+  motivo_anulacion: string;
+}
+
+export interface PartesApi {
+  desde: string;
+  hasta: string;
+  partes: ParteApi[];
+  pendientes: ParteApi[];
+  candidatos: CreditoParteApi[];
+  cuentas: { id: string; nombre: string }[];
+  medios: OpcionTarjetaApi[];
+  ramos: OpcionTarjetaApi[];
+  faltan: string[];
+  puede_operar: boolean;
+}

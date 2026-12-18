@@ -396,7 +396,7 @@ export default async function Conciliacion({ params }: { params: Promise<{ id: s
               )}
               {asientos.datos.sin_asiento.length > 0 && (
                 <p className="mt-2 text-xs text-suave">
-                  Sin asiento acá (sale en la conciliación de la cuenta que mandó la transferencia):{' '}
+                  Sin asiento acá (sale con la cuenta del municipio que mandó la transferencia o con el parte de Tesorería en que se confirmó):{' '}
                   {asientos.datos.sin_asiento.join('; ')}.
                 </p>
               )}

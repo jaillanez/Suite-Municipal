@@ -57,6 +57,7 @@ from municipal.modules.bancos.infrastructure.models import (
     ExtractoModel,
     LiquidacionTarjetaModel,
     MovimientoModel,
+    ParteMovimientoModel,
     RendicionColectorModel,
     VinculoContableModel,
 )
@@ -407,11 +408,28 @@ async def propuestas(
     rendiciones = await _rendiciones_de(
         session, [m.id for m in movs if m.tipo == Tipo.COLECTOR.value]
     )
+    # Los créditos confirmados en un parte de Tesorería llevan el asiento del parte.
+    en_parte = (
+        set(
+            (
+                await session.execute(
+                    select(ParteMovimientoModel.movimiento_id).where(
+                        ParteMovimientoModel.movimiento_id.in_([m.id for m in movs])
+                    )
+                )
+            ).scalars()
+        )
+        if movs
+        else set()
+    )
     salida: list[AsientoMovimiento] = []
     sin_asiento: list[MovimientoModel] = []
     asiento: Asiento | None
     faltan: list[str] = []
     for m in movs:
+        if m.id in en_parte:
+            sin_asiento.append(m)
+            continue
         tipo = Tipo(m.tipo)
         otro = None
         if m.par_id is not None and m.par_id in pares:

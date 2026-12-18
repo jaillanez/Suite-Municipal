@@ -699,6 +699,31 @@ descontada. Por eso pasa por una **cuenta puente** (Tesorería → **Tarjetas**)
    colectores y ramos». Contaduría pasa los asientos de los cobros al diario desde **Contabilidad → Asientos de
    Tesorería**, sección «Cobros con tarjeta».
 
+### Parte diario: transferencias y QR
+
+Tesorería → **Parte diario**. Sirve para controlar lo cobrado por transferencia o QR contra lo que
+entró al banco, que muchas veces viene dividido, sumado o en otro día.
+
+1. Primero registrá los créditos del extracto en la conciliación de la cuenta: como «Transferencia
+   recibida» o, si el banco acredita el neto (por ejemplo QR Santander), como recaudación del canal,
+   con su bruto cargado.
+2. **Cargar parte del día** (Tesorería): fecha, medio (transferencias o QR), la cuenta donde entran
+   (por lo general, transferencias en el San Juan 640 y QR en el Santander) y el importe de cada ramo
+   tal como figura en el parte. Ejemplo del parte del 27/11: «TRANSFERENCIA INMUEBLE»
+   $ 53.131.236,79 → Inmuebles. Hay un parte por día, cuenta y medio; si te equivocaste, **Corregir**.
+3. **Confirmar créditos**: tildá los créditos del libro banco que corresponden a ese parte. Abajo se
+   ve cuánto llevás tildado y cuánto falta. Una transferencia que llegó otro día se confirma en el
+   parte al que pertenece.
+4. Mientras falte confirmar, el parte avisa cuánto falta y aparece arriba como **parte anterior que
+   todavía no cierra** en los días siguientes.
+5. Cuando cierra, el asiento queda listo, siempre por el bruto: Debe el banco por lo que entró (y la
+   comisión del canal si acreditó el neto), Haber cada ramo por lo del parte. Contaduría lo pasa al
+   diario desde **Contabilidad → Asientos de Tesorería**, sección «Partes de transferencias y QR».
+6. Los créditos confirmados en un parte no tienen asiento propio en el libro banco (su asiento es el
+   del parte) y no se anulan desde Bancos mientras estén en un parte. Un parte que ya está en el
+   diario no se corrige ni se anula hasta que Contaduría anule el asiento.
+7. Abajo, **Créditos del banco sin confirmar en ningún parte**: lo que entró y todavía no se asignó.
+
 ### Colectores: rendiciones y comisión
 
 Tesorería → **Colectores**. Cada colector tiene número, nombre y el porcentaje que le corresponde

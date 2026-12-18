@@ -20,12 +20,14 @@ from municipal.modules.bancos.application import (
     colectores,
     conciliacion,
     contable,
+    parte,
     servicio,
     tarjetas,
 )
 from municipal.modules.bancos.application.servicio import NoExiste, SinPermisoBancos
 from municipal.modules.bancos.domain.asientos import Asiento
 from municipal.modules.bancos.domain.colectores import ETIQUETA_DESTINO, Destino
+from municipal.modules.bancos.domain.parte import ETIQUETA_MEDIO, Medio
 from municipal.modules.bancos.domain.recaudacion import ETIQUETA_ACREDITA, Acredita
 from municipal.modules.bancos.domain.reglas import (
     ETIQUETA_TIPO,
@@ -1683,3 +1685,190 @@ async def anular_rendicion(
     except ERRORES as exc:
         raise _error(exc) from exc
     return CreadoOut(id=r.id)
+
+
+# --- Parte de Tesorería: transferencias y QR --------------------------------------------------
+
+
+class CreditoParteOut(BaseModel):
+    id: uuid.UUID
+    cuenta_id: uuid.UUID
+    fecha: date
+    concepto: str
+    tipo_etiqueta: str
+    importe: Decimal
+    cobrado: Decimal  # el bruto si el canal acredita el neto
+
+
+class RamoParteOut(BaseModel):
+    ramo: str
+    etiqueta: str
+    importe: Decimal
+
+
+class ParteOut(BaseModel):
+    id: uuid.UUID
+    fecha: date
+    cuenta_id: uuid.UUID
+    cuenta: str
+    medio: str
+    medio_etiqueta: str
+    detalle: str
+    ramos: list[RamoParteOut]
+    total: Decimal
+    confirmado: Decimal
+    diferencia: Decimal
+    aviso: str
+    creditos: list[CreditoParteOut]
+    lineas: list[LineaAsientoOut]
+    en_diario: int | None
+    anulado: bool
+    motivo_anulacion: str
+
+
+class PartesOut(BaseModel):
+    desde: date
+    hasta: date
+    partes: list[ParteOut]
+    pendientes: list[ParteOut]
+    candidatos: list[CreditoParteOut]
+    cuentas: list[CuentaTarjetaOut]
+    medios: list[OpcionTarjetaOut]
+    ramos: list[OpcionTarjetaOut]
+    faltan: list[str]
+    puede_operar: bool
+
+
+def _credito(m: MovimientoModel, canales: dict[uuid.UUID, CanalModel]) -> CreditoParteOut:
+    return CreditoParteOut(
+        id=m.id,
+        cuenta_id=m.cuenta_id,
+        fecha=m.fecha,
+        concepto=m.concepto,
+        tipo_etiqueta=ETIQUETA_TIPO[Tipo(m.tipo)],
+        importe=m.importe,
+        cobrado=parte.cobrado(m, canales),
+    )
+
+
+def _parte(x: parte.ParteLeido, canales: dict[uuid.UUID, CanalModel]) -> ParteOut:
+    p = x.parte
+    return ParteOut(
+        id=p.id,
+        fecha=p.fecha,
+        cuenta_id=p.cuenta_id,
+        cuenta=_nombre(x.cuenta) if x.cuenta else "",
+        medio=p.medio,
+        medio_etiqueta=ETIQUETA_MEDIO[Medio(p.medio)],
+        detalle=p.detalle,
+        ramos=[
+            RamoParteOut(ramo=r.value, etiqueta=ETIQUETA_RAMO[r], importe=imp)
+            for r, imp in x.ramos.items()
+        ],
+        total=x.total,
+        confirmado=x.confirmado,
+        diferencia=x.total - x.confirmado,
+        aviso=x.asiento.aviso,
+        creditos=[_credito(m, canales) for m in x.movimientos],
+        lineas=_lineas(x.asiento),
+        en_diario=x.en_diario,
+        anulado=p.anulado,
+        motivo_anulacion=p.motivo_anulacion,
+    )
+
+
+@router.get("/partes", response_model=PartesOut)
+async def ver_partes(
+    alcance: AlcanceDep,
+    session: SessionDep,
+    desde: Annotated[date, Query()],
+    hasta: Annotated[date, Query()],
+) -> PartesOut:
+    try:
+        r = await parte.partes(session, alcance, desde, hasta)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return PartesOut(
+        desde=r.desde,
+        hasta=r.hasta,
+        partes=[_parte(x, r.canales) for x in r.partes],
+        pendientes=[_parte(x, r.canales) for x in r.pendientes],
+        candidatos=[_credito(m, r.canales) for m in r.candidatos],
+        cuentas=[CuentaTarjetaOut(id=c.id, nombre=_nombre(c)) for c in r.cuentas],
+        medios=[OpcionTarjetaOut(valor=m.value, etiqueta=ETIQUETA_MEDIO[m]) for m in Medio],
+        ramos=[OpcionTarjetaOut(valor=x.value, etiqueta=ETIQUETA_RAMO[x]) for x in Ramo],
+        faltan=r.faltan,
+        puede_operar=r.puede_operar,
+    )
+
+
+class RamosParteIn(BaseModel):
+    inmuebles: str = Field(default="", max_length=40)
+    comercio: str = Field(default="", max_length=40)
+    varios: str = Field(default="", max_length=40)
+    detalle: str = Field(default="", max_length=400)
+
+    def ramos(self) -> dict[str, str | None]:
+        return {"inmuebles": self.inmuebles, "comercio": self.comercio, "varios": self.varios}
+
+
+class ParteIn(RamosParteIn):
+    fecha: date
+    cuenta_id: str = Field(max_length=40)
+    medio: str = Field(max_length=20)
+
+
+@router.post("/partes", response_model=CreadoOut, status_code=201)
+async def registrar_parte(cuerpo: ParteIn, alcance: AlcanceDep, session: SessionDep) -> CreadoOut:
+    try:
+        p = await parte.registrar(
+            session,
+            alcance,
+            fecha=cuerpo.fecha,
+            cuenta=cuerpo.cuenta_id,
+            medio=cuerpo.medio,
+            ramos=cuerpo.ramos(),
+            detalle=cuerpo.detalle,
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return CreadoOut(id=p.id)
+
+
+@router.put("/partes/{id_parte}", response_model=CreadoOut)
+async def corregir_parte(
+    id_parte: uuid.UUID, cuerpo: RamosParteIn, alcance: AlcanceDep, session: SessionDep
+) -> CreadoOut:
+    try:
+        p = await parte.corregir(
+            session, alcance, id_parte, ramos=cuerpo.ramos(), detalle=cuerpo.detalle
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return CreadoOut(id=p.id)
+
+
+class ConfirmadosIn(BaseModel):
+    movimientos: list[uuid.UUID] = Field(max_length=1000)
+
+
+@router.put("/partes/{id_parte}/confirmados", response_model=CreadoOut)
+async def confirmar_parte(
+    id_parte: uuid.UUID, cuerpo: ConfirmadosIn, alcance: AlcanceDep, session: SessionDep
+) -> CreadoOut:
+    try:
+        p = await parte.confirmar(session, alcance, id_parte, cuerpo.movimientos)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return CreadoOut(id=p.id)
+
+
+@router.post("/partes/{id_parte}/anular", response_model=CreadoOut)
+async def anular_parte(
+    id_parte: uuid.UUID, cuerpo: MotivoIn, alcance: AlcanceDep, session: SessionDep
+) -> CreadoOut:
+    try:
+        p = await parte.anular(session, alcance, id_parte, motivo=cuerpo.motivo)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return CreadoOut(id=p.id)

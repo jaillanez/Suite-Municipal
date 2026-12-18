@@ -134,6 +134,17 @@ def _limpiar() -> None:
             ),
             ("DELETE FROM bancos.colector WHERE nombre LIKE 'PRUEBA%'", {}),
             (
+                "DELETE FROM bancos.parte_movimiento WHERE parte_id IN "
+                f"(SELECT id FROM bancos.parte WHERE cuenta_id IN ({cuentas}))",
+                {},
+            ),
+            (
+                "DELETE FROM bancos.parte_ramo WHERE parte_id IN "
+                f"(SELECT id FROM bancos.parte WHERE cuenta_id IN ({cuentas}))",
+                {},
+            ),
+            (f"DELETE FROM bancos.parte WHERE cuenta_id IN ({cuentas})", {}),
+            (
                 f"DELETE FROM bancos.movimiento WHERE cuenta_id IN ({cuentas}) "
                 f"OR pago_id IN ({pagos})",
                 {},

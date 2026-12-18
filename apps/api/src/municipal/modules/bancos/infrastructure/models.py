@@ -292,3 +292,56 @@ class RendicionColectorModel(Base):
     anulado_en: Mapped[datetime | None] = mapped_column(TS)
     creado_por: Mapped[str] = mapped_column(String(120))
     creado_en: Mapped[datetime] = mapped_column(TS)
+
+
+class ParteModel(Base):
+    """Parte de Tesorería de un día: transferencias o QR que entran a una cuenta (ver
+    `domain/parte.py`)."""
+
+    __tablename__ = "parte"
+    __table_args__ = {"schema": ESQUEMA}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    fecha: Mapped[date] = mapped_column(Date)
+    cuenta_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tesoreria.cuenta.id")
+    )
+    medio: Mapped[str] = mapped_column(String(20))
+    detalle: Mapped[str] = mapped_column(String(200))
+    anulado: Mapped[bool] = mapped_column(Boolean)
+    motivo_anulacion: Mapped[str] = mapped_column(Text)
+    anulado_por: Mapped[str | None] = mapped_column(String(120))
+    anulado_en: Mapped[datetime | None] = mapped_column(TS)
+    creado_por: Mapped[str] = mapped_column(String(120))
+    creado_en: Mapped[datetime] = mapped_column(TS)
+    actualizado_por: Mapped[str] = mapped_column(String(120))
+    actualizado_en: Mapped[datetime] = mapped_column(TS)
+
+
+class ParteRamoModel(Base):
+    """Importe de un ramo en el parte."""
+
+    __tablename__ = "parte_ramo"
+    __table_args__ = {"schema": ESQUEMA}
+
+    parte_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.parte.id"), primary_key=True
+    )
+    ramo: Mapped[str] = mapped_column(String(20), primary_key=True)
+    importe: Mapped[Decimal] = mapped_column(Importe)
+
+
+class ParteMovimientoModel(Base):
+    """Crédito del libro banco confirmado en un parte."""
+
+    __tablename__ = "parte_movimiento"
+    __table_args__ = {"schema": ESQUEMA}
+
+    movimiento_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.movimiento.id"), primary_key=True
+    )
+    parte_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.parte.id")
+    )
+    creado_por: Mapped[str] = mapped_column(String(120))
+    creado_en: Mapped[datetime] = mapped_column(TS)
