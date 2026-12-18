@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import type { AsientosApi, CanalApi, CanalesApi, ConciliacionApi, MovimientoApi } from '@/lib/bancos';
-import { claseSentido, sumar } from '@/lib/bancos';
+import { claseSentido, filtrarPendientes, filtrarRenglones, leerFiltroConciliacion, sumar } from '@/lib/bancos';
 import { fechaCalendario, fechaHora } from '@/lib/fechas';
 import { datosMunicipio } from '@/lib/municipio';
 import { pesos } from '@/lib/presupuesto';
@@ -21,6 +21,7 @@ import {
   RegistrarRenglon,
   Vincular,
 } from '../../FormulariosFondos';
+import { parametro, type Parametros } from '../../../expedientes/datos';
 import { Imprimir } from '../../Imprimir';
 import { accesoBancos, leer } from '../../datos';
 
@@ -40,7 +41,8 @@ function Movimiento({ m, canales, opera }: { m: MovimientoApi; canales: CanalApi
   return (
     <span className="block text-xs text-suave">
       Libro: {fechaCalendario(m.fecha)} · {m.concepto}
-      {m.comprobante ? ` · ${m.comprobante}` : ''} · <span className="whitespace-nowrap">{pesos(m.importe_con_signo)}</span>
+      {m.comprobante ? ` · ${m.comprobante}` : ''} ·{' '}
+      <span className="whitespace-nowrap">{pesos(m.importe_con_signo)}</span>
       {m.tipo === 'recaudacion' && (
         <span className="mt-0.5 flex flex-wrap items-center gap-2">
           <span>
@@ -67,10 +69,25 @@ function Movimiento({ m, canales, opera }: { m: MovimientoApi; canales: CanalApi
   );
 }
 
-export default async function Conciliacion({ params }: { params: Promise<{ id: string }> }) {
+const CAMPO = 'mt-1 rounded-md border border-borde bg-white px-3 py-2';
+
+export default async function Conciliacion({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<Parametros>;
+}) {
   const { id } = await params;
+  const p = await searchParams;
+  const filtro = leerFiltroConciliacion(
+    Object.fromEntries(['estado', 'texto', 'importe', 'desde', 'hasta'].map((k) => [k, parametro(p, k, 100)])),
+  );
   const [r, acceso, municipio, asientos, listaCanales] = await Promise.all([
-    leer<ConciliacionApi>(`/api/v1/bancos/conciliaciones/${encodeURIComponent(id)}`, 'No pudimos cargar la conciliación.'),
+    leer<ConciliacionApi>(
+      `/api/v1/bancos/conciliaciones/${encodeURIComponent(id)}`,
+      'No pudimos cargar la conciliación.',
+    ),
     accesoBancos(),
     datosMunicipio(),
     leer<AsientosApi>(
@@ -94,6 +111,10 @@ export default async function Conciliacion({ params }: { params: Promise<{ id: s
   const conCanal = d.renglones.filter((x) => x.grupo_id === null && x.canal_id !== null).length;
   const canales = listaCanales.ok ? listaCanales.datos.canales : [];
   const activos = canales.filter((c) => c.activo);
+  const renglones = filtrarRenglones(d.renglones, filtro);
+  const pendientes = filtrarPendientes(d.pendientes, filtro);
+  const buscando = Boolean(filtro.texto.trim() || filtro.importe.trim() || filtro.desde || filtro.hasta);
+  const filtrando = buscando || filtro.estado !== 'sin_conciliar';
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
@@ -205,14 +226,94 @@ export default async function Conciliacion({ params }: { params: Promise<{ id: s
           </section>
         </div>
 
+        <form
+          aria-label="Filtrar renglones y partidas pendientes"
+          className="flex flex-wrap items-end gap-3 rounded-md border border-borde bg-fondo p-3 print:hidden"
+        >
+          <div>
+            <label htmlFor="fc-estado" className="block text-sm font-medium">
+              Mostrar
+            </label>
+            <select id="fc-estado" name="estado" defaultValue={filtro.estado} className={CAMPO}>
+              <option value="sin_conciliar">Solo sin conciliar</option>
+              <option value="conciliado">Solo conciliados</option>
+              <option value="todos">Todos</option>
+            </select>
+          </div>
+          <div className="min-w-56 flex-1">
+            <label htmlFor="fc-texto" className="block text-sm font-medium">
+              Buscar en concepto o comprobante
+            </label>
+            <input
+              id="fc-texto"
+              name="texto"
+              type="search"
+              defaultValue={filtro.texto}
+              placeholder="Ej.: DEBIN o 0201811973"
+              className={`${CAMPO} w-full`}
+            />
+          </div>
+          <div>
+            <label htmlFor="fc-importe" className="block text-sm font-medium">
+              Importe exacto
+            </label>
+            <input
+              id="fc-importe"
+              name="importe"
+              inputMode="decimal"
+              defaultValue={filtro.importe}
+              placeholder="Ej.: 60.751,35"
+              className={`${CAMPO} w-40`}
+            />
+          </div>
+          <div>
+            <label htmlFor="fc-desde" className="block text-sm font-medium">
+              Fecha desde
+            </label>
+            <input id="fc-desde" name="desde" type="date" defaultValue={filtro.desde} className={CAMPO} />
+          </div>
+          <div>
+            <label htmlFor="fc-hasta" className="block text-sm font-medium">
+              Fecha hasta
+            </label>
+            <input id="fc-hasta" name="hasta" type="date" defaultValue={filtro.hasta} className={CAMPO} />
+          </div>
+          <button type="submit" className="rounded-md bg-marca-600 px-4 py-2 text-sm font-medium text-white">
+            Filtrar
+          </button>
+          {filtrando && (
+            <Link
+              href={`/tesoreria/conciliaciones/${encodeURIComponent(id)}?estado=todos`}
+              className="px-1 py-2 text-sm text-marca-700 underline"
+            >
+              Ver todo
+            </Link>
+          )}
+        </form>
+
         <section aria-labelledby="t-renglones">
           <h3 id="t-renglones" className="font-semibold">
-            Renglones del extracto ({d.renglones.length})
+            Renglones del extracto{' '}
+            {renglones.length === d.renglones.length
+              ? `(${d.renglones.length})`
+              : `(${renglones.length} de ${d.renglones.length}${
+                  filtro.estado === 'sin_conciliar'
+                    ? ', solo los sin conciliar'
+                    : filtro.estado === 'conciliado'
+                      ? ', solo los conciliados'
+                      : ''
+                })`}
           </h3>
           {d.renglones.length === 0 ? (
             <p className="mt-2 text-suave">
               Todavía no hay renglones. Pegalos desde la planilla del banco o subí el archivo con «Pegar o subir
               renglones».
+            </p>
+          ) : renglones.length === 0 ? (
+            <p className="mt-2 text-suave">
+              {filtro.estado === 'sin_conciliar' && !buscando
+                ? 'No quedan renglones sin conciliar.'
+                : 'Ningún renglón coincide con el filtro.'}
             </p>
           ) : (
             <div className="mt-2 overflow-x-auto">
@@ -235,7 +336,7 @@ export default async function Conciliacion({ params }: { params: Promise<{ id: s
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-borde">
-                  {d.renglones.map((x) => (
+                  {renglones.map((x) => (
                     <tr key={x.id}>
                       <td className="px-2 py-1.5 align-top whitespace-nowrap">{fechaCalendario(x.fecha)}</td>
                       <td className="px-2 py-1.5 align-top">
@@ -257,7 +358,8 @@ export default async function Conciliacion({ params }: { params: Promise<{ id: s
                               <span className="block text-exito">
                                 Conciliado{x.automatico ? ' (automático)' : ''}
                                 {x.movimientos.length > 1 && ` con ${x.movimientos.length} movimientos`}
-                                {x.renglones_del_grupo > 1 && ` junto con otros ${x.renglones_del_grupo - 1} renglón(es)`}
+                                {x.renglones_del_grupo > 1 &&
+                                  ` junto con otros ${x.renglones_del_grupo - 1} renglón(es)`}
                               </span>
                               {x.movimientos.map((m) => (
                                 <Movimiento key={m.id} m={m} canales={canales} opera={opera} />
@@ -301,15 +403,21 @@ export default async function Conciliacion({ params }: { params: Promise<{ id: s
 
         <section aria-labelledby="t-pend">
           <h3 id="t-pend" className="font-semibold">
-            Partidas pendientes del libro ({d.pendientes.length})
+            Partidas pendientes del libro{' '}
+            {pendientes.length === d.pendientes.length
+              ? `(${d.pendientes.length})`
+              : `(${pendientes.length} de ${d.pendientes.length})`}
           </h3>
           <p className="mt-1 text-xs text-suave">
             Movimientos del libro hasta el {fechaCalendario(d.hasta)} que el banco todavía no registró: cheques no
             debitados, depósitos en tránsito.
           </p>
-          {d.pendientes.length > 0 && (
+          {d.pendientes.length > 0 && pendientes.length === 0 && (
+            <p className="mt-2 text-suave">Ninguna partida pendiente coincide con la búsqueda.</p>
+          )}
+          {pendientes.length > 0 && (
             <ul className="mt-2 divide-y divide-borde rounded-md border border-borde">
-              {d.pendientes.map((m) => (
+              {pendientes.map((m) => (
                 <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5">
                   <span>
                     {fechaCalendario(m.fecha)} · {m.concepto}
@@ -396,8 +504,8 @@ export default async function Conciliacion({ params }: { params: Promise<{ id: s
               )}
               {asientos.datos.sin_asiento.length > 0 && (
                 <p className="mt-2 text-xs text-suave">
-                  Sin asiento acá (sale con la cuenta del municipio que mandó la transferencia o con el parte de Tesorería en que se confirmó):{' '}
-                  {asientos.datos.sin_asiento.join('; ')}.
+                  Sin asiento acá (sale con la cuenta del municipio que mandó la transferencia o con el parte de
+                  Tesorería en que se confirmó): {asientos.datos.sin_asiento.join('; ')}.
                 </p>
               )}
             </>

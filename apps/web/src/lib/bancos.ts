@@ -44,7 +44,7 @@ export interface MovimientoApi {
   importe_con_signo: string;
   concepto: string;
   comprobante: string;
-  origen: "manual" | "pago" | "caja" | "extracto" | "transferencia";
+  origen: "manual" | "pago" | "caja" | "extracto" | "transferencia" | "importado" | "colector";
   anulado: boolean;
   motivo_anulacion: string;
   conciliado: boolean;
@@ -674,4 +674,169 @@ export function tamanio(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`;
+}
+
+/** Primer y último día del mes (`mes` de 1 a 12), en `aaaa-mm-dd`. */
+export function rangoDelMes(
+  anio: number,
+  mes: number,
+): { desde: string; hasta: string } {
+  const ultimo = new Date(Date.UTC(anio, mes, 0)).getUTCDate();
+  const mm = String(mes).padStart(2, "0");
+  return {
+    desde: `${anio}-${mm}-01`,
+    hasta: `${anio}-${mm}-${String(ultimo).padStart(2, "0")}`,
+  };
+}
+
+/** Mes `aaaa-mm` si el período es exactamente un mes completo; si no, null. */
+export function mesCompleto(desde: string, hasta: string): string | null {
+  if (desde.slice(0, 7) !== hasta.slice(0, 7)) return null;
+  const r = rangoDelMes(Number(desde.slice(0, 4)), Number(desde.slice(5, 7)));
+  return r.desde === desde && r.hasta === hasta ? desde.slice(0, 7) : null;
+}
+
+/** Filtros de búsqueda del libro banco (vienen de la URL). */
+export interface FiltroLibro {
+  /** Texto a buscar en concepto o comprobante. */
+  texto: string;
+  /** Etiqueta del tipo de movimiento («» = todos). */
+  tipo: string;
+  estado: "" | "sin_conciliar" | "conciliado" | "anulado";
+  /** Importe exacto, sin signo, como lo escribe el usuario («543.149,50»). */
+  importe: string;
+}
+
+function sinAcentos(t: string): string {
+  return t
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+/** Movimientos del libro que cumplen los filtros. Un importe ilegible no filtra nada. */
+export function filtrarMovimientos(
+  movimientos: MovimientoApi[],
+  f: FiltroLibro,
+): MovimientoApi[] {
+  const texto = sinAcentos(f.texto.trim());
+  const importe = f.importe.trim()
+    ? leerCentavos(f.importe.replace("-", ""))
+    : null;
+  return movimientos.filter((m) => {
+    if (texto && !sinAcentos(`${m.concepto} ${m.comprobante}`).includes(texto))
+      return false;
+    if (f.tipo && m.tipo_etiqueta !== f.tipo) return false;
+    if (f.estado === "anulado" && !m.anulado) return false;
+    if (f.estado === "conciliado" && (m.anulado || !m.conciliado)) return false;
+    if (f.estado === "sin_conciliar" && (m.anulado || m.conciliado))
+      return false;
+    if (importe !== null && aCentavos(m.importe.replace("-", "")) !== importe)
+      return false;
+    return true;
+  });
+}
+
+/** Un día del libro banco: sus movimientos, lo que entró y salió y el saldo al cierre. */
+export interface DiaLibro {
+  fecha: string;
+  movimientos: MovimientoApi[];
+  /** Suma de los ingresos no anulados de los movimientos mostrados. */
+  entro: string;
+  /** Suma de los egresos no anulados de los movimientos mostrados (negativa). */
+  salio: string;
+  /** Saldo del libro al terminar el día (sobre todos los movimientos, no solo los filtrados). */
+  saldo_cierre: string | null;
+}
+
+/** Agrupa por fecha los movimientos mostrados; el saldo al cierre sale de todos los del día. */
+export function agruparPorDia(mostrados: MovimientoApi[], todos: MovimientoApi[]): DiaLibro[] {
+  const cierre = new Map<string, string>();
+  for (const m of todos) if (m.saldo !== null) cierre.set(m.fecha, m.saldo);
+  const dias: DiaLibro[] = [];
+  for (const m of mostrados) {
+    let dia = dias[dias.length - 1];
+    if (!dia || dia.fecha !== m.fecha) {
+      dia = { fecha: m.fecha, movimientos: [], entro: "0.00", salio: "0.00", saldo_cierre: cierre.get(m.fecha) ?? null };
+      dias.push(dia);
+    }
+    dia.movimientos.push(m);
+    if (m.anulado) continue;
+    if (aCentavos(m.importe_con_signo) >= 0n) dia.entro = sumar([dia.entro, m.importe_con_signo]);
+    else dia.salio = sumar([dia.salio, m.importe_con_signo]);
+  }
+  return dias;
+}
+
+/** Asiento de un movimiento del libro banco (`GET /contabilidad/tesoreria/movimientos/{id}/asiento`). */
+export interface AsientoMovimientoApi {
+  movimiento_id: string;
+  estado: "diario" | "propuesto" | "sin_asiento";
+  motivo: string;
+  diario: {
+    id: string;
+    ejercicio: number;
+    numero: number;
+    fecha: string;
+    concepto: string;
+    origen_etiqueta: string;
+    anulado: boolean;
+    lineas: { cuenta_id: string; cuenta: string; debe: string; haber: string; detalle: string }[];
+  } | null;
+  propuesto: { que: string; cuenta: string | null; debe: string; haber: string }[] | null;
+  completo: boolean;
+  faltan: string[];
+  aviso: string;
+}
+
+/** Filtros de la pantalla de conciliación (vienen de la URL). */
+export interface FiltroConciliacion {
+  /** Por defecto solo los renglones sin conciliar. */
+  estado: "sin_conciliar" | "conciliado" | "todos";
+  texto: string;
+  importe: string;
+  desde: string;
+  hasta: string;
+}
+
+/** Lee los filtros de la conciliación; un estado desconocido o vacío vale «sin conciliar». */
+export function leerFiltroConciliacion(p: Record<string, string>): FiltroConciliacion {
+  const estado = p.estado === "conciliado" || p.estado === "todos" ? p.estado : "sin_conciliar";
+  return {
+    estado,
+    texto: (p.texto ?? "").slice(0, 100),
+    importe: (p.importe ?? "").slice(0, 30),
+    desde: fechaValida(p.desde) ?? "",
+    hasta: fechaValida(p.hasta) ?? "",
+  };
+}
+
+function cumpleBusqueda(
+  x: { fecha: string; concepto: string; comprobante: string; importe: string },
+  f: FiltroConciliacion,
+): boolean {
+  const texto = sinAcentos(f.texto.trim());
+  if (texto && !sinAcentos(`${x.concepto} ${x.comprobante}`).includes(texto)) return false;
+  const importe = f.importe.trim() ? leerCentavos(f.importe.replace("-", "")) : null;
+  if (importe !== null && aCentavos(x.importe.replace("-", "")) !== importe) return false;
+  if (f.desde && x.fecha < f.desde) return false;
+  if (f.hasta && x.fecha > f.hasta) return false;
+  return true;
+}
+
+/** Renglones del extracto que cumplen los filtros. */
+export function filtrarRenglones<T extends { fecha: string; concepto: string; comprobante: string; importe: string; grupo_id: string | null }>(
+  renglones: T[],
+  f: FiltroConciliacion,
+): T[] {
+  return renglones.filter((x) => {
+    if (f.estado === "sin_conciliar" && x.grupo_id !== null) return false;
+    if (f.estado === "conciliado" && x.grupo_id === null) return false;
+    return cumpleBusqueda(x, f);
+  });
+}
+
+/** Partidas pendientes del libro (todas sin cruzar) que cumplen la búsqueda (texto, importe, fecha). */
+export function filtrarPendientes(movimientos: MovimientoApi[], f: FiltroConciliacion): MovimientoApi[] {
+  return movimientos.filter((m) => cumpleBusqueda(m, f));
 }

@@ -2,24 +2,19 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import type { LibroApi } from '@/lib/bancos';
-import { claseSentido, fechaValida, primeroDelMes } from '@/lib/bancos';
+import type { FiltroLibro } from '@/lib/bancos';
+import { fechaValida, filtrarMovimientos, primeroDelMes } from '@/lib/bancos';
 import { fechaCalendario } from '@/lib/fechas';
 import { pesos } from '@/lib/presupuesto';
 
 import { parametro, type Parametros } from '../../../expedientes/datos';
-import { AnularMovimiento, ImportarLibro, NuevoMovimiento } from '../../FormulariosFondos';
+import { ImportarLibro, NuevoMovimiento } from '../../FormulariosFondos';
 import { Imprimir } from '../../Imprimir';
 import { accesoBancos, accesoCaja, leer } from '../../datos';
+import { FiltroPeriodo } from './FiltroPeriodo';
+import { TablaLibro } from './TablaLibro';
 
 export const metadata: Metadata = { title: 'Libro banco' };
-
-const ORIGEN: Record<string, string> = {
-  pago: 'Tesorería (pago)',
-  caja: 'Caja',
-  extracto: 'Desde el extracto',
-  transferencia: 'Transferencia propia',
-  manual: 'Tesorería',
-};
 
 export default async function LibroBanco({
   params,
@@ -46,6 +41,23 @@ export default async function LibroBanco({
     );
   }
   const l = r.datos;
+  const estado = parametro(p, 'estado', 20);
+  const filtro: FiltroLibro = {
+    texto: parametro(p, 'texto', 100),
+    tipo: parametro(p, 'tipo', 100),
+    estado: estado === 'sin_conciliar' || estado === 'conciliado' || estado === 'anulado' ? estado : '',
+    importe: parametro(p, 'importe', 30),
+  };
+  const filtrando = Boolean(filtro.texto.trim() || filtro.tipo || filtro.estado || filtro.importe.trim());
+  const movimientos = filtrarMovimientos(l.movimientos, filtro);
+  const consulta = (formato: string) =>
+    `/tesoreria/bancos/${encodeURIComponent(id)}/descargar?${new URLSearchParams({
+      formato,
+      desde,
+      hasta,
+      ...Object.fromEntries(Object.entries(filtro).filter(([, v]) => v)),
+    })}`;
+  const tipos = [...new Set(l.movimientos.map((m) => m.tipo_etiqueta))].sort((a, b) => a.localeCompare(b, 'es'));
   const opera = acceso.ok && acceso.datos.opera && l.activa && l.libro_abierto;
   return (
     <div className="space-y-5">
@@ -56,38 +68,26 @@ export default async function LibroBanco({
         <div className="flex flex-wrap gap-2">
           {opera && <ImportarLibro cuenta={l.cuenta_id} />}
           {opera && acceso.ok && <NuevoMovimiento cuenta={l.cuenta_id} tipos={acceso.datos.tipos_manuales} hoy={hoy} />}
+          {l.libro_abierto && (
+            <>
+              <a
+                href={consulta('xlsx')}
+                className="rounded-md border border-borde bg-white px-4 py-2 text-sm font-medium"
+              >
+                Descargar Excel
+              </a>
+              <a
+                href={consulta('pdf')}
+                className="rounded-md border border-borde bg-white px-4 py-2 text-sm font-medium"
+              >
+                Descargar PDF
+              </a>
+            </>
+          )}
           <Imprimir />
         </div>
       </div>
-      <form className="flex flex-wrap items-end gap-3 rounded-lg border border-borde bg-white p-4 print:hidden">
-        <div>
-          <label htmlFor="lb-desde" className="block text-sm font-medium">
-            Desde
-          </label>
-          <input
-            id="lb-desde"
-            name="desde"
-            type="date"
-            defaultValue={desde}
-            className="mt-1 rounded-md border border-borde bg-white px-3 py-2"
-          />
-        </div>
-        <div>
-          <label htmlFor="lb-hasta" className="block text-sm font-medium">
-            Hasta
-          </label>
-          <input
-            id="lb-hasta"
-            name="hasta"
-            type="date"
-            defaultValue={hasta}
-            className="mt-1 rounded-md border border-borde bg-white px-3 py-2"
-          />
-        </div>
-        <button type="submit" className="rounded-md bg-marca-600 px-4 py-2 text-sm font-medium text-white">
-          Ver
-        </button>
-      </form>
+      <FiltroPeriodo key={`${desde}|${hasta}`} desde={desde} hasta={hasta} hoy={hoy} filtro={filtro} tipos={tipos} />
 
       <article className="rounded-lg border border-borde bg-white text-sm print:border-0">
         <header className="flex flex-wrap items-start justify-between gap-3 p-4">
@@ -119,63 +119,36 @@ export default async function LibroBanco({
         ) : l.movimientos.length === 0 ? (
           <p className="p-4 pt-0 text-suave">No hay movimientos en ese período.</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <caption className="sr-only">Movimientos del libro banco</caption>
-              <thead className="bg-fondo text-left">
-                <tr>
-                  <th scope="col" className="px-3 py-2">
-                    Fecha
-                  </th>
-                  <th scope="col" className="px-3 py-2">
-                    Concepto
-                  </th>
-                  <th scope="col" className="px-3 py-2">
-                    Comprobante
-                  </th>
-                  <th scope="col" className="px-3 py-2 text-right">
-                    Importe
-                  </th>
-                  <th scope="col" className="px-3 py-2 text-right">
-                    Saldo
-                  </th>
-                  <th scope="col" className="px-3 py-2">
-                    Banco
-                  </th>
-                  <th scope="col" className="px-3 py-2 print:hidden">
-                    <span className="sr-only">Acciones</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-borde">
-                {l.movimientos.map((m) => (
-                  <tr key={m.id} className={m.anulado ? 'text-suave' : ''}>
-                    <td className="px-3 py-2 whitespace-nowrap">{fechaCalendario(m.fecha)}</td>
-                    <td className="px-3 py-2">
-                      <span className={`block ${m.anulado ? 'line-through' : ''}`}>{m.concepto}</span>
-                      <span className="block text-xs text-suave">
-                        {m.tipo_etiqueta} · {ORIGEN[m.origen] ?? m.origen}
-                        {m.anulado && ` · Anulado: ${m.motivo_anulacion}`}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2">{m.comprobante || '—'}</td>
-                    <td
-                      className={`px-3 py-2 text-right whitespace-nowrap ${m.anulado ? 'line-through' : claseSentido(m.importe_con_signo)}`}
-                    >
-                      {pesos(m.importe_con_signo)}
-                    </td>
-                    <td className="px-3 py-2 text-right whitespace-nowrap">{m.saldo === null ? '—' : pesos(m.saldo)}</td>
-                    <td className="px-3 py-2 text-xs whitespace-nowrap">
-                      {m.anulado ? '' : m.conciliado ? 'Conciliado' : 'Pendiente'}
-                    </td>
-                    <td className="px-3 py-2 text-right print:hidden">
-                      {opera && m.anulable && <AnularMovimiento movimiento={m} />}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 pb-3 text-xs text-suave">
+              <p>
+                «Sin conciliar»: todavía no se encontró en el extracto del banco. «Conciliado»: ya se controló contra el
+                extracto.
+              </p>
+              {filtrando && (
+                <p className="print:hidden">
+                  Mostrando {movimientos.length} de {l.movimientos.length} movimientos.{' '}
+                  <Link
+                    href={`/tesoreria/bancos/${encodeURIComponent(id)}?desde=${desde}&hasta=${hasta}`}
+                    className="text-marca-700 underline"
+                  >
+                    Quitar filtros
+                  </Link>
+                </p>
+              )}
+            </div>
+            {movimientos.length === 0 ? (
+              <p className="p-4 pt-0 text-suave">Ningún movimiento del período coincide con la búsqueda.</p>
+            ) : (
+              <TablaLibro
+                key={`${desde}|${hasta}|${filtrando}`}
+                mostrados={movimientos}
+                todos={l.movimientos}
+                opera={Boolean(opera)}
+                abiertos={filtrando}
+              />
+            )}
+          </>
         )}
       </article>
     </div>

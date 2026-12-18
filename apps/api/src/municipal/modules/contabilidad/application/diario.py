@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from municipal.modules.bancos.application import colectores as bancos_colectores
 from municipal.modules.bancos.application import contable as bancos_contable
 from municipal.modules.bancos.application import parte as bancos_parte
+from municipal.modules.bancos.application import servicio as bancos_servicio
 from municipal.modules.bancos.application import tarjetas as bancos_tarjetas
 from municipal.modules.bancos.application.contable import AsientoMovimiento, OpcionContable
 from municipal.modules.bancos.domain.asientos import Asiento as AsientoPropuesto
@@ -32,6 +33,7 @@ from municipal.modules.bancos.infrastructure.models import (
     ColectorModel,
     MovimientoModel,
     ParteModel,
+    ParteMovimientoModel,
     RendicionColectorModel,
 )
 from municipal.modules.contabilidad.domain.asientos import (
@@ -505,6 +507,91 @@ async def en_diario(
         ).scalars()
         if a.movimiento_id is not None
     }
+
+
+@dataclass(frozen=True, slots=True)
+class AsientoDeMovimiento:
+    """El asiento de un movimiento del libro banco, para verlo desde el libro.
+
+    ``estado``: «diario» (ya registrado), «propuesto» (todavía no pasó al diario) o
+    «sin_asiento» (``motivo`` dice por qué).
+    """
+
+    movimiento: MovimientoModel
+    estado: str
+    motivo: str
+    diario: AsientoLeido | None
+    propuesto: AsientoPropuesto | None
+
+
+async def asiento_de_movimiento(
+    session: AsyncSession, alcance: Alcance, id_movimiento: uuid.UUID
+) -> AsientoDeMovimiento:
+    """Lo ve quien ve el libro banco (Bancos), aunque no consulte el libro diario."""
+    try:
+        await bancos_servicio.exigir_ve(session, alcance)
+    except bancos_servicio.SinPermisoBancos as exc:
+        raise SinPermisoDiario(str(exc)) from exc
+    mov = await session.get(MovimientoModel, id_movimiento)
+    if mov is None:
+        raise NoExiste("El movimiento no existe.")
+    ya = (await en_diario(session, [mov.id])).get(mov.id)
+    if ya is not None:
+        leido = (await _leer(session, [ya]))[0]
+        motivo = (
+            "El movimiento está anulado: Contaduría tiene que anular este asiento."
+            if mov.anulado
+            else ""
+        )
+        return AsientoDeMovimiento(mov, "diario", motivo, leido, None)
+    if mov.anulado:
+        return AsientoDeMovimiento(
+            mov, "sin_asiento", "El movimiento está anulado: no lleva asiento.", None, None
+        )
+    id_parte = (
+        await session.execute(
+            select(ParteMovimientoModel.parte_id).where(
+                ParteMovimientoModel.movimiento_id == mov.id
+            )
+        )
+    ).scalar_one_or_none()
+    if id_parte is not None:
+        del_parte = (
+            await session.execute(
+                select(AsientoModel).where(
+                    AsientoModel.parte_id == id_parte, AsientoModel.anulado.is_(False)
+                )
+            )
+        ).scalar_one_or_none()
+        if del_parte is not None:
+            leido = (await _leer(session, [del_parte]))[0]
+            return AsientoDeMovimiento(
+                mov,
+                "diario",
+                "Este crédito va dentro del asiento del parte diario de Tesorería.",
+                leido,
+                None,
+            )
+        return AsientoDeMovimiento(
+            mov,
+            "sin_asiento",
+            "Este crédito va en el asiento del parte diario de Tesorería, que todavía no pasó "
+            "al libro diario.",
+            None,
+            None,
+        )
+    p = await bancos_contable.propuestas(session, mov.cuenta_id, mov.fecha, mov.fecha)
+    for x in p.asientos:
+        if x.movimiento.id == mov.id:
+            return AsientoDeMovimiento(mov, "propuesto", "", None, x.asiento)
+    motivo = (
+        "No lleva asiento propio: es una transferencia recibida de otra cuenta del municipio y el "
+        "asiento sale del movimiento de la cuenta que la envió."
+        if mov.tipo == Tipo.TRANSFERENCIA_ENTRADA.value
+        else "No lleva asiento propio: es una transferencia entre cuentas del municipio sin la "
+        "otra cuenta registrada."
+    )
+    return AsientoDeMovimiento(mov, "sin_asiento", motivo, None, None)
 
 
 async def pendientes(

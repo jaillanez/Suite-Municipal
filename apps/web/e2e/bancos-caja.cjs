@@ -269,7 +269,22 @@ async function main() {
     await d.getByLabel('Importe').fill('1.500');
     await d.getByLabel('Concepto').fill('Comisión mantenimiento de cuenta');
     await confirmar(tes, d, 'Registrar', 'Se registró el movimiento en el libro.');
+    // Agrupado por día (cerrado): se ve el saldo al cierre; «Expandir todo» muestra el libro completo.
+    await tes.getByText('Saldo al cierre').first().waitFor();
+    await tes.getByLabel(/^Expandir todo/).check();
     await tes.getByRole('row').filter({ hasText: 'Comisión mantenimiento de cuenta' }).filter({ hasText: '-$ 1.500,00' }).waitFor();
+    // Al tocar el movimiento se ve su asiento contable (todavía propuesto).
+    await tes.getByRole('button', { name: 'Comisión mantenimiento de cuenta', exact: true }).click();
+    const ventanaAsiento = tes.getByRole('dialog', { name: 'Asiento contable' });
+    await ventanaAsiento.getByText(/Asiento propuesto|no tiene asiento contable/).waitFor();
+    await ventanaAsiento.getByRole('button', { name: 'Cerrar' }).click();
+    // Descargas con el período y los filtros elegidos.
+    for (const [nombre, tipo] of [['Descargar Excel', 'spreadsheetml'], ['Descargar PDF', 'application/pdf']]) {
+      const href = await tes.getByRole('link', { name: nombre }).getAttribute('href');
+      const resp = await tes.request.get(`${WEB}${href}`);
+      assert.equal(resp.status(), 200, nombre);
+      assert.ok(resp.headers()['content-type'].includes(tipo), nombre);
+    }
     await tes.getByRole('row').filter({ hasText: 'TR-E2E-1' }).filter({ hasText: '-$ 20.000,00' }).waitFor();
     ok('Tesorería abre los libros (San Juan $ 100.000, BBVA $ 0), transfiere $ 20.000 y carga una comisión');
 
@@ -376,6 +391,8 @@ async function main() {
     await confirmar(tes, d, 'Crear', 'Se creó la conciliación.');
     await tes.getByRole('link', { name: CUENTA_A }).first().click();
     await tes.getByRole('heading', { name: 'Conciliación bancaria', exact: true }).waitFor();
+    // Por defecto se ven solo los renglones sin conciliar: esta prueba revisa también los conciliados.
+    await tes.goto(`${tes.url().split('?')[0]}?estado=todos`);
     d = await abrir(tes, 'Pegar o subir renglones', 'Cargar renglones del extracto');
     // Como lo manda el banco: encabezado con los datos de la cuenta, columna Saldo y pie. El
     // depósito de la caja ($ 12.000 + el cheque de $ 8.000) el banco lo acredita en dos renglones.

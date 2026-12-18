@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 
 import { ErrorApi, llamarApi } from '@/lib/api';
+import type { AsientoMovimientoApi } from '@/lib/bancos';
 import type { EstadoAccion } from '@/lib/presupuesto';
 
 const BANCOS = '/api/v1/bancos';
@@ -692,4 +693,18 @@ export async function revisarCorreo(_a: EstadoAccion | null, datos: FormData): P
     estado === 'revisado' ? 'Se marcó como revisada.' : estado === 'descartado' ? 'Se descartó el correo.' : 'Volvió a pendiente.',
     'No pudimos guardar la revisión.',
   );
+}
+
+/** Asiento contable de un movimiento del libro banco (solo lectura, para la ventana del libro). */
+export async function leerAsientoMovimiento(
+  idMovimiento: string,
+): Promise<{ ok: true; datos: AsientoMovimientoApi } | { ok: false; mensaje: string }> {
+  try {
+    const datos = await llamarApi<AsientoMovimientoApi>(
+      `/api/v1/contabilidad/tesoreria/movimientos/${encodeURIComponent(idMovimiento)}/asiento`,
+    );
+    return { ok: true, datos };
+  } catch (e) {
+    return { ok: false, mensaje: e instanceof ErrorApi ? e.message : 'No pudimos cargar el asiento contable.' };
+  }
 }

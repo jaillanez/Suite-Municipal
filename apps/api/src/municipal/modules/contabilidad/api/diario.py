@@ -347,6 +347,50 @@ async def pendientes(
     )
 
 
+class AsientoDeMovimientoOut(BaseModel):
+    """El asiento de un movimiento del libro banco (ver ``diario.asiento_de_movimiento``)."""
+
+    movimiento_id: uuid.UUID
+    estado: str  # diario | propuesto | sin_asiento
+    motivo: str
+    diario: AsientoOut | None
+    propuesto: list[LineaPropuestaOut] | None
+    completo: bool
+    faltan: list[str]
+    aviso: str
+
+
+@router.get("/tesoreria/movimientos/{id_movimiento}/asiento", response_model=AsientoDeMovimientoOut)
+async def asiento_de_movimiento(
+    id_movimiento: uuid.UUID, alcance: AlcanceDep, session: SessionDep
+) -> AsientoDeMovimientoOut:
+    try:
+        x = await diario.asiento_de_movimiento(session, alcance, id_movimiento)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    p = x.propuesto
+    return AsientoDeMovimientoOut(
+        movimiento_id=x.movimiento.id,
+        estado=x.estado,
+        motivo=x.motivo,
+        diario=_asiento(x.diario) if x.diario else None,
+        propuesto=[
+            LineaPropuestaOut(
+                que=li.que,
+                cuenta=f"{li.cuenta.codigo} {li.cuenta.nombre}" if li.cuenta else None,
+                debe=li.debe,
+                haber=li.haber,
+            )
+            for li in p.lineas
+        ]
+        if p
+        else None,
+        completo=p.completo if p else x.diario is not None,
+        faltan=p.faltan if p else [],
+        aviso=p.aviso if p else "",
+    )
+
+
 class PasarIn(BaseModel):
     cuenta_id: uuid.UUID
     desde: date

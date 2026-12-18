@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import ProgrammingError
 
+from municipal.modules.bancos.domain.planilla import leer_xlsx
 from tests.integration.test_bancos_caja_db import BAN, INICIO, _cuenta, _dia
 from tests.integration.test_gasto_db import (
     CFG,
@@ -122,6 +123,29 @@ def test_libro_diario_mayor_y_balance(cliente: TestClient) -> None:  # noqa: F81
     desde, hasta = INICIO.isoformat(), HOY.isoformat()
     periodo = {"desde": desde, "hasta": hasta}
 
+    # Descarga del libro banco en Excel y PDF, con el período y los filtros de la pantalla.
+    url_desc = f"{BAN}/cuentas/{a}/libro/descargar"
+    r = c.get(
+        url_desc, params={"formato": "xlsx", **periodo, "texto": "prueba-a"}, headers=_de("conta")
+    )
+    assert r.status_code == 200, r.text
+    assert r.headers["content-type"].startswith("application/vnd.openxmlformats")
+    assert "attachment" in r.headers["content-disposition"]
+    filas = leer_xlsx(r.content)
+    datos = [f for f in filas if f and f[0][:2].isdigit() and len(f) > 6]
+    assert len(datos) == 2 and all(f[1] == "PRUEBA-A" for f in datos), filas
+    assert any(f and f[0].startswith("Filtro:") for f in filas)
+    r = c.get(url_desc, params={"formato": "pdf", **periodo}, headers=_de("auditor"))
+    assert r.status_code == 200 and r.content.startswith(b"%PDF")
+    assert (
+        c.get(url_desc, params={"formato": "pdf", **periodo}, headers=_de("pide")).status_code
+        == 403
+    )
+    assert (
+        c.get(url_desc, params={"formato": "doc", **periodo}, headers=_de("conta")).status_code
+        == 422
+    )
+
     # Quién ve y quién registra.
     ac = c.get(f"{CON}/diario/acceso", headers=_de("conta")).json()
     assert (ac["ve"], ac["registra"], ac["hoy"]) == (True, True, HOY.isoformat())
@@ -202,6 +226,22 @@ def test_libro_diario_mayor_y_balance(cliente: TestClient) -> None:  # noqa: F81
     r = c.post(f"{CON}/tesoreria/pasar", json=pasar, headers=_de("conta"))
     assert r.status_code == 422 and "falta vincular" in r.json()["mensaje"], r.text
 
+    # Asiento de un movimiento, visto desde el libro banco: propuesto e incompleto.
+    def asiento_mov(id_mov: str, quien: str = "conta") -> Any:
+        return c.get(f"{CON}/tesoreria/movimientos/{id_mov}/asiento", headers=_de(quien))
+
+    deb_mov = next(x for x in p["propuestos"] if x["tipo"] == "Débito del banco")
+    v = asiento_mov(deb_mov["movimiento_id"], "auditor").json()
+    assert (v["estado"], v["completo"], v["diario"]) == ("propuesto", False, None), v
+    assert v["faltan"] and len(v["propuesto"]) == 2
+    assert asiento_mov(deb_mov["movimiento_id"], "pide").status_code == 403
+    assert asiento_mov(str(uuid.uuid4())).status_code == 404
+    # La transferencia que entra en la cuenta B no lleva asiento propio.
+    libro_b = c.get(f"{BAN}/cuentas/{b}/libro", params=periodo, headers=_de("conta")).json()
+    entrada = next(x for x in libro_b["movimientos"] if x["tipo"] == "transferencia_entrada")
+    v = asiento_mov(entrada["id"]).json()
+    assert v["estado"] == "sin_asiento" and "cuenta que la envió" in v["motivo"], v
+
     # Contaduría vincula y pasa todo; Auditoría no puede pasar.
     todo = {
         "vinculos": [
@@ -224,6 +264,14 @@ def test_libro_diario_mayor_y_balance(cliente: TestClient) -> None:  # noqa: F81
     assert r.status_code == 422 and "ya está en el diario" in r.json()["mensaje"]
     p = c.get(pend_url, params=q, headers=_de("conta")).json()
     assert all(x["en_diario"] for x in p["propuestos"])
+    v = asiento_mov(deb_mov["movimiento_id"]).json()
+    numero_deb = next(x for x in p["propuestos"] if x["tipo"] == "Débito del banco")["en_diario"]
+    assert v["estado"] == "diario" and v["completo"] and v["propuesto"] is None, v
+    assert f"{v['diario']['numero']}/{v['diario']['ejercicio']}" == numero_deb["numero"]
+    assert [(li["debe"], li["haber"]) for li in v["diario"]["lineas"]] == [
+        ("15.50", "0.00"),
+        ("0.00", "15.50"),
+    ]
     # La conciliación muestra el número del diario.
     ext = {
         "cuenta_id": a,
@@ -282,6 +330,9 @@ def test_libro_diario_mayor_y_balance(cliente: TestClient) -> None:  # noqa: F81
     ]
     p = c.get(pend_url, params=q, headers=_de("conta")).json()
     assert sum(1 for x in p["propuestos"] if x["en_diario"] is None) == 1
+    # Con el asiento anulado, el movimiento vuelve a mostrar el propuesto.
+    v = asiento_mov(deb_mov["movimiento_id"]).json()
+    assert (v["estado"], v["completo"]) == ("propuesto", True), v
     m = c.get(f"{CON}/mayor", params={"cuenta": ids["ba"], **periodo}, headers=_de("conta")).json()
     assert m["saldo_final"] == "100.00"
 
@@ -305,6 +356,8 @@ def test_libro_diario_mayor_y_balance(cliente: TestClient) -> None:  # noqa: F81
     assert r.status_code == 200, r.text
     p = c.get(pend_url, params=q, headers=_de("conta")).json()
     assert [x["numero"] for x in p["movimiento_anulado"]] == [rec["en_diario"]["numero"]]
+    v = asiento_mov(rec["movimiento_id"]).json()
+    assert v["estado"] == "diario" and "anulado" in v["motivo"], v
 
     # Eventos de auditoría.
     eventos = _sql(

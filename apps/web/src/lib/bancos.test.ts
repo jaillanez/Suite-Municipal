@@ -1,16 +1,24 @@
 import { describe, expect, it } from 'vitest';
 
+import type { MovimientoApi } from './bancos';
 import {
+  agruparPorDia,
   tamanio,
   aCentavos,
   claseSentido,
   deCentavos,
   fechaValida,
+  filtrarMovimientos,
+  filtrarPendientes,
+  filtrarRenglones,
+  leerFiltroConciliacion,
   leerCentavos,
   leerMes,
+  mesCompleto,
   porGrupo,
   porcentaje,
   primeroDelMes,
+  rangoDelMes,
   sumar,
 } from './bancos';
 
@@ -88,5 +96,152 @@ describe('tamanio', () => {
     expect(tamanio(512)).toBe('512 B');
     expect(tamanio(250 * 1024)).toBe('250 KB');
     expect(tamanio(3.5 * 1024 * 1024)).toBe('3,5 MB');
+  });
+
+  it('arma el período de un mes completo (con febrero bisiesto)', () => {
+    expect(rangoDelMes(2026, 6)).toEqual({
+      desde: '2026-06-01',
+      hasta: '2026-06-30',
+    });
+    expect(rangoDelMes(2026, 12)).toEqual({
+      desde: '2026-12-01',
+      hasta: '2026-12-31',
+    });
+    expect(rangoDelMes(2028, 2)).toEqual({
+      desde: '2028-02-01',
+      hasta: '2028-02-29',
+    });
+    expect(rangoDelMes(2026, 2)).toEqual({
+      desde: '2026-02-01',
+      hasta: '2026-02-28',
+    });
+  });
+
+  it('reconoce si el período es un mes completo', () => {
+    expect(mesCompleto('2026-06-01', '2026-06-30')).toBe('2026-06');
+    expect(mesCompleto('2026-12-01', '2026-12-18')).toBeNull();
+    expect(mesCompleto('2026-05-01', '2026-06-30')).toBeNull();
+  });
+
+  it('filtra el libro por texto, tipo, estado e importe', () => {
+    const base = {
+      tipo: 'x',
+      sentido: 'ingreso',
+      importe_con_signo: '0',
+      origen: 'manual',
+      anulado: false,
+      motivo_anulacion: '',
+      saldo: null,
+      creado_por: '',
+      anulable: true,
+      canal_id: null,
+      bruto: null,
+    } as const;
+    const movs: MovimientoApi[] = [
+      {
+        ...base,
+        id: '1',
+        fecha: '2026-10-01',
+        tipo_etiqueta: 'Ingreso',
+        importe: '543149.50',
+        concepto: 'RECAUD. RED LINK',
+        comprobante: '10000864653',
+        conciliado: false,
+      },
+      {
+        ...base,
+        id: '2',
+        fecha: '2026-10-01',
+        tipo_etiqueta: 'Comisión',
+        importe: '12000.00',
+        concepto: 'Área Género',
+        comprobante: '777',
+        conciliado: true,
+      },
+      {
+        ...base,
+        id: '3',
+        fecha: '2026-10-02',
+        tipo_etiqueta: 'Ingreso',
+        importe: '12000.00',
+        concepto: 'Pago Fácil',
+        comprobante: '',
+        conciliado: false,
+        anulado: true,
+      },
+    ];
+    const ids = (f: Partial<Parameters<typeof filtrarMovimientos>[1]>) =>
+      filtrarMovimientos(movs, {
+        texto: '',
+        tipo: '',
+        estado: '',
+        importe: '',
+        ...f,
+      }).map((m) => m.id);
+    expect(ids({})).toEqual(['1', '2', '3']);
+    expect(ids({ texto: 'red link' })).toEqual(['1']);
+    expect(ids({ texto: 'genero' })).toEqual(['2']);
+    expect(ids({ texto: '8646' })).toEqual(['1']);
+    expect(ids({ tipo: 'Ingreso' })).toEqual(['1', '3']);
+    expect(ids({ estado: 'sin_conciliar' })).toEqual(['1']);
+    expect(ids({ estado: 'conciliado' })).toEqual(['2']);
+    expect(ids({ estado: 'anulado' })).toEqual(['3']);
+    expect(ids({ importe: '543.149,50' })).toEqual(['1']);
+    expect(ids({ importe: '$ 12.000' })).toEqual(['2', '3']);
+    expect(ids({ importe: 'abc' })).toEqual(['1', '2', '3']);
+  });
+
+  it('agrupa el libro por día con lo que entró, salió y el saldo al cierre', () => {
+    const base = {
+      tipo: 'x', tipo_etiqueta: 'x', sentido: 'ingreso', importe: '0', origen: 'manual', anulado: false,
+      motivo_anulacion: '', creado_por: '', anulable: true, canal_id: null, bruto: null, concepto: '',
+      comprobante: '', conciliado: false,
+    } as const;
+    const todos: MovimientoApi[] = [
+      { ...base, id: '1', fecha: '2026-10-01', importe_con_signo: '100.50', saldo: '1100.50' },
+      { ...base, id: '2', fecha: '2026-10-01', importe_con_signo: '-40.00', saldo: '1060.50' },
+      { ...base, id: '3', fecha: '2026-10-01', importe_con_signo: '999.00', saldo: null, anulado: true },
+      { ...base, id: '4', fecha: '2026-10-02', importe_con_signo: '10.00', saldo: '1070.50' },
+    ];
+    const dias = agruparPorDia(todos, todos);
+    expect(dias.map((d) => [d.fecha, d.movimientos.length, d.entro, d.salio, d.saldo_cierre])).toEqual([
+      ['2026-10-01', 3, '100.50', '-40.00', '1060.50'],
+      ['2026-10-02', 1, '10.00', '0.00', '1070.50'],
+    ]);
+    // Filtrado: los totales son de lo mostrado, el saldo al cierre es el real del día.
+    const filtrado = agruparPorDia([todos[0]!], todos);
+    expect(filtrado.map((d) => [d.entro, d.salio, d.saldo_cierre])).toEqual([['100.50', '0.00', '1060.50']]);
+  });
+
+  it('filtra la conciliación: por defecto solo los sin conciliar', () => {
+    const r = (id: string, fecha: string, importe: string, grupo: string | null, concepto = 'PRUEBA') => ({
+      id, fecha, importe, grupo_id: grupo, concepto, comprobante: `C${id}`,
+    });
+    const renglones = [
+      r('1', '2026-01-02', '60751.35', null, 'CR POR DEBIN PRUEBA'),
+      r('2', '2026-01-02', '-6727.37', 'g1', 'DB COMISION BOTON DE PAGO'),
+      r('3', '2026-01-05', '-12268.70', null, 'FV COM CONVENIO'),
+    ];
+    const ids = (p: Record<string, string>) => filtrarRenglones(renglones, leerFiltroConciliacion(p)).map((x) => x.id);
+    expect(ids({})).toEqual(['1', '3']);
+    expect(ids({ estado: 'raro' })).toEqual(['1', '3']);
+    expect(ids({ estado: 'conciliado' })).toEqual(['2']);
+    expect(ids({ estado: 'todos' })).toEqual(['1', '2', '3']);
+    expect(ids({ estado: 'todos', texto: 'comision' })).toEqual(['2']);
+    expect(ids({ texto: 'c3' })).toEqual(['3']);
+    expect(ids({ importe: '12.268,70' })).toEqual(['3']);
+    expect(ids({ desde: '2026-01-03' })).toEqual(['3']);
+    expect(ids({ hasta: '2026-01-02', estado: 'todos' })).toEqual(['1', '2']);
+    expect(ids({ desde: '2026-13-01' })).toEqual(['1', '3']);
+    const base = {
+      tipo: 'x', tipo_etiqueta: 'x', sentido: 'egreso', importe_con_signo: '-1', origen: 'manual', anulado: false,
+      motivo_anulacion: '', saldo: null, creado_por: '', anulable: true, canal_id: null, bruto: null, conciliado: false,
+    } as const;
+    const pend: MovimientoApi[] = [
+      { ...base, id: 'a', fecha: '2026-01-02', importe: '100.00', concepto: 'Cheque KAZAN', comprobante: '6893' },
+      { ...base, id: 'b', fecha: '2026-01-09', importe: '200.00', concepto: 'Cheque OTRO', comprobante: '6895' },
+    ];
+    expect(filtrarPendientes(pend, leerFiltroConciliacion({ texto: 'kazan' })).map((m) => m.id)).toEqual(['a']);
+    expect(filtrarPendientes(pend, leerFiltroConciliacion({ importe: '200' })).map((m) => m.id)).toEqual(['b']);
   });
 });
