@@ -1,7 +1,7 @@
 'use client';
 
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 
 import type { MovimientoApi } from '@/lib/bancos';
 import { agruparPorDia, claseSentido } from '@/lib/bancos';
@@ -9,6 +9,19 @@ import { fechaCalendario } from '@/lib/fechas';
 import { pesos } from '@/lib/presupuesto';
 
 import { AnularMovimiento } from '../../FormulariosFondos';
+import { VerAsiento } from './VerAsiento';
+
+const CLAVE_PLANO = 'libro-banco-expandir-todo';
+const EVENTO_PLANO = 'libro-banco-plano';
+
+function suscribirPlano(aviso: () => void) {
+  window.addEventListener('storage', aviso);
+  window.addEventListener(EVENTO_PLANO, aviso);
+  return () => {
+    window.removeEventListener('storage', aviso);
+    window.removeEventListener(EVENTO_PLANO, aviso);
+  };
+}
 
 const ORIGEN: Record<string, string> = {
   pago: 'Tesorería (pago)',
@@ -16,6 +29,7 @@ const ORIGEN: Record<string, string> = {
   extracto: 'Desde el extracto',
   transferencia: 'Transferencia propia',
   manual: 'Tesorería',
+  colector: 'Rendición de colector',
 };
 
 /**
@@ -37,6 +51,17 @@ export function TablaLibro({
   const dias = agruparPorDia(mostrados, todos);
   const [abierto, setAbierto] = useState<Set<string>>(() => new Set(abiertos ? dias.map((d) => d.fecha) : []));
 
+  // «Expandir todo»: el libro completo sin agrupar, como antes. Se recuerda en este navegador.
+  const plano = useSyncExternalStore(
+    suscribirPlano,
+    () => localStorage.getItem(CLAVE_PLANO) === '1',
+    () => false,
+  );
+  function cambiarPlano(valor: boolean) {
+    localStorage.setItem(CLAVE_PLANO, valor ? '1' : '0');
+    window.dispatchEvent(new Event(EVENTO_PLANO));
+  }
+
   function alternar(fecha: string) {
     setAbierto((a) => {
       const n = new Set(a);
@@ -48,21 +73,11 @@ export function TablaLibro({
 
   return (
     <>
-      <div className="flex flex-wrap gap-2 px-4 pb-3 print:hidden">
-        <button
-          type="button"
-          onClick={() => setAbierto(new Set(dias.map((d) => d.fecha)))}
-          className="rounded-md border border-borde bg-white px-3 py-1.5 text-sm"
-        >
-          Abrir todos los días
-        </button>
-        <button
-          type="button"
-          onClick={() => setAbierto(new Set())}
-          className="rounded-md border border-borde bg-white px-3 py-1.5 text-sm"
-        >
-          Cerrar todos los días
-        </button>
+      <div className="px-4 pb-3 print:hidden">
+        <label className="inline-flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={plano} onChange={(e) => cambiarPlano(e.target.checked)} className="size-4" />
+          Expandir todo (ver el libro completo, sin agrupar por día)
+        </label>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full">
@@ -93,11 +108,11 @@ export function TablaLibro({
             </tr>
           </thead>
           {dias.map((dia) => {
-            const visible = abierto.has(dia.fecha);
+            const visible = plano || abierto.has(dia.fecha);
             const Flecha = visible ? ChevronDown : ChevronRight;
             return (
               <tbody key={dia.fecha} className="divide-y divide-borde border-t-2 border-borde">
-                <tr className="bg-marca-50">
+                <tr className={plano ? 'hidden' : 'bg-marca-50'}>
                   <th scope="rowgroup" colSpan={3} className="px-3 py-2 text-left font-semibold">
                     <button
                       type="button"
@@ -129,11 +144,16 @@ export function TablaLibro({
                   >
                     <td className="px-3 py-2 whitespace-nowrap">{fechaCalendario(m.fecha)}</td>
                     <td className="px-3 py-2">
-                      <span className={`block ${m.anulado ? 'line-through' : ''}`}>{m.concepto}</span>
-                      <span className="block text-xs text-suave">
-                        {m.tipo_etiqueta} · {ORIGEN[m.origen] ?? m.origen}
-                        {m.anulado && ` · Anulado: ${m.motivo_anulacion}`}
-                      </span>
+                      <VerAsiento movimiento={m} />
+                      {/* Los traídos del libro banco anterior no llevan leyenda: son los datos tal cual. */}
+                      {m.origen === 'importado' ? (
+                        m.anulado && <span className="block text-xs text-suave">Anulado: {m.motivo_anulacion}</span>
+                      ) : (
+                        <span className="block text-xs text-suave">
+                          {m.tipo_etiqueta} · {ORIGEN[m.origen] ?? m.origen}
+                          {m.anulado && ` · Anulado: ${m.motivo_anulacion}`}
+                        </span>
+                      )}
                     </td>
                     <td className="px-3 py-2">{m.comprobante || '—'}</td>
                     <td

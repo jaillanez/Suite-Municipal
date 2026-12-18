@@ -9,6 +9,9 @@ import {
   deCentavos,
   fechaValida,
   filtrarMovimientos,
+  filtrarPendientes,
+  filtrarRenglones,
+  leerFiltroConciliacion,
   leerCentavos,
   leerMes,
   mesCompleto,
@@ -208,5 +211,37 @@ describe('tamanio', () => {
     // Filtrado: los totales son de lo mostrado, el saldo al cierre es el real del día.
     const filtrado = agruparPorDia([todos[0]!], todos);
     expect(filtrado.map((d) => [d.entro, d.salio, d.saldo_cierre])).toEqual([['100.50', '0.00', '1060.50']]);
+  });
+
+  it('filtra la conciliación: por defecto solo los sin conciliar', () => {
+    const r = (id: string, fecha: string, importe: string, grupo: string | null, concepto = 'PRUEBA') => ({
+      id, fecha, importe, grupo_id: grupo, concepto, comprobante: `C${id}`,
+    });
+    const renglones = [
+      r('1', '2026-01-02', '60751.35', null, 'CR POR DEBIN PRUEBA'),
+      r('2', '2026-01-02', '-6727.37', 'g1', 'DB COMISION BOTON DE PAGO'),
+      r('3', '2026-01-05', '-12268.70', null, 'FV COM CONVENIO'),
+    ];
+    const ids = (p: Record<string, string>) => filtrarRenglones(renglones, leerFiltroConciliacion(p)).map((x) => x.id);
+    expect(ids({})).toEqual(['1', '3']);
+    expect(ids({ estado: 'raro' })).toEqual(['1', '3']);
+    expect(ids({ estado: 'conciliado' })).toEqual(['2']);
+    expect(ids({ estado: 'todos' })).toEqual(['1', '2', '3']);
+    expect(ids({ estado: 'todos', texto: 'comision' })).toEqual(['2']);
+    expect(ids({ texto: 'c3' })).toEqual(['3']);
+    expect(ids({ importe: '12.268,70' })).toEqual(['3']);
+    expect(ids({ desde: '2026-01-03' })).toEqual(['3']);
+    expect(ids({ hasta: '2026-01-02', estado: 'todos' })).toEqual(['1', '2']);
+    expect(ids({ desde: '2026-13-01' })).toEqual(['1', '3']);
+    const base = {
+      tipo: 'x', tipo_etiqueta: 'x', sentido: 'egreso', importe_con_signo: '-1', origen: 'manual', anulado: false,
+      motivo_anulacion: '', saldo: null, creado_por: '', anulable: true, canal_id: null, bruto: null, conciliado: false,
+    } as const;
+    const pend: MovimientoApi[] = [
+      { ...base, id: 'a', fecha: '2026-01-02', importe: '100.00', concepto: 'Cheque KAZAN', comprobante: '6893' },
+      { ...base, id: 'b', fecha: '2026-01-09', importe: '200.00', concepto: 'Cheque OTRO', comprobante: '6895' },
+    ];
+    expect(filtrarPendientes(pend, leerFiltroConciliacion({ texto: 'kazan' })).map((m) => m.id)).toEqual(['a']);
+    expect(filtrarPendientes(pend, leerFiltroConciliacion({ importe: '200' })).map((m) => m.id)).toEqual(['b']);
   });
 });

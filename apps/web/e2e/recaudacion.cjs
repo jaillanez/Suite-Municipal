@@ -196,7 +196,7 @@ async function main() {
     ok('Tesorería ve los canales de fábrica y agrega uno que acredita el neto');
 
     // --- Conciliación: pegar el extracto y ver los canales reconocidos ---
-    const url = `${WEB}/tesoreria/conciliaciones/${idExtracto}`;
+    const url = `${WEB}/tesoreria/conciliaciones/${idExtracto}?estado=todos`;
     await tes.goto(url);
     d = await abrir(tes, 'Pegar o subir renglones', 'Cargar renglones del extracto');
     await d.locator('textarea[name="texto"]').fill(

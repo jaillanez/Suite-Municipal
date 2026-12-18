@@ -44,7 +44,7 @@ export interface MovimientoApi {
   importe_con_signo: string;
   concepto: string;
   comprobante: string;
-  origen: "manual" | "pago" | "caja" | "extracto" | "transferencia";
+  origen: "manual" | "pago" | "caja" | "extracto" | "transferencia" | "importado" | "colector";
   anulado: boolean;
   motivo_anulacion: string;
   conciliado: boolean;
@@ -766,4 +766,77 @@ export function agruparPorDia(mostrados: MovimientoApi[], todos: MovimientoApi[]
     else dia.salio = sumar([dia.salio, m.importe_con_signo]);
   }
   return dias;
+}
+
+/** Asiento de un movimiento del libro banco (`GET /contabilidad/tesoreria/movimientos/{id}/asiento`). */
+export interface AsientoMovimientoApi {
+  movimiento_id: string;
+  estado: "diario" | "propuesto" | "sin_asiento";
+  motivo: string;
+  diario: {
+    id: string;
+    ejercicio: number;
+    numero: number;
+    fecha: string;
+    concepto: string;
+    origen_etiqueta: string;
+    anulado: boolean;
+    lineas: { cuenta_id: string; cuenta: string; debe: string; haber: string; detalle: string }[];
+  } | null;
+  propuesto: { que: string; cuenta: string | null; debe: string; haber: string }[] | null;
+  completo: boolean;
+  faltan: string[];
+  aviso: string;
+}
+
+/** Filtros de la pantalla de conciliación (vienen de la URL). */
+export interface FiltroConciliacion {
+  /** Por defecto solo los renglones sin conciliar. */
+  estado: "sin_conciliar" | "conciliado" | "todos";
+  texto: string;
+  importe: string;
+  desde: string;
+  hasta: string;
+}
+
+/** Lee los filtros de la conciliación; un estado desconocido o vacío vale «sin conciliar». */
+export function leerFiltroConciliacion(p: Record<string, string>): FiltroConciliacion {
+  const estado = p.estado === "conciliado" || p.estado === "todos" ? p.estado : "sin_conciliar";
+  return {
+    estado,
+    texto: (p.texto ?? "").slice(0, 100),
+    importe: (p.importe ?? "").slice(0, 30),
+    desde: fechaValida(p.desde) ?? "",
+    hasta: fechaValida(p.hasta) ?? "",
+  };
+}
+
+function cumpleBusqueda(
+  x: { fecha: string; concepto: string; comprobante: string; importe: string },
+  f: FiltroConciliacion,
+): boolean {
+  const texto = sinAcentos(f.texto.trim());
+  if (texto && !sinAcentos(`${x.concepto} ${x.comprobante}`).includes(texto)) return false;
+  const importe = f.importe.trim() ? leerCentavos(f.importe.replace("-", "")) : null;
+  if (importe !== null && aCentavos(x.importe.replace("-", "")) !== importe) return false;
+  if (f.desde && x.fecha < f.desde) return false;
+  if (f.hasta && x.fecha > f.hasta) return false;
+  return true;
+}
+
+/** Renglones del extracto que cumplen los filtros. */
+export function filtrarRenglones<T extends { fecha: string; concepto: string; comprobante: string; importe: string; grupo_id: string | null }>(
+  renglones: T[],
+  f: FiltroConciliacion,
+): T[] {
+  return renglones.filter((x) => {
+    if (f.estado === "sin_conciliar" && x.grupo_id !== null) return false;
+    if (f.estado === "conciliado" && x.grupo_id === null) return false;
+    return cumpleBusqueda(x, f);
+  });
+}
+
+/** Partidas pendientes del libro (todas sin cruzar) que cumplen la búsqueda (texto, importe, fecha). */
+export function filtrarPendientes(movimientos: MovimientoApi[], f: FiltroConciliacion): MovimientoApi[] {
+  return movimientos.filter((m) => cumpleBusqueda(m, f));
 }

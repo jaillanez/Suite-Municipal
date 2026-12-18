@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from municipal.config import get_settings
 from municipal.modules.bancos.application import (
     canales,
     colectores,
@@ -25,6 +26,7 @@ from municipal.modules.bancos.application import (
     tarjetas,
 )
 from municipal.modules.bancos.application.servicio import NoExiste, SinPermisoBancos
+from municipal.modules.bancos.domain import exportar_libro
 from municipal.modules.bancos.domain.asientos import Asiento
 from municipal.modules.bancos.domain.colectores import ETIQUETA_DESTINO, Destino
 from municipal.modules.bancos.domain.parte import ETIQUETA_MEDIO, Medio
@@ -34,6 +36,7 @@ from municipal.modules.bancos.domain.reglas import (
     SENTIDO,
     TIPOS_MANUALES,
     BancoInvalido,
+    Sentido,
     Tipo,
     con_signo,
     sugerir_tipo,
@@ -56,6 +59,7 @@ from municipal.modules.expedientes.application.servicio import Alcance
 from municipal.modules.gasto.application.servicio import _hoy
 from municipal.modules.identidad.api.deps import ActorDep
 from municipal.modules.tesoreria.infrastructure.models import CuentaModel
+from municipal.shared.domain.tiempo import ahora_local
 from municipal.shared.infrastructure.database import get_session
 
 router = APIRouter(prefix="/api/v1/bancos", tags=["bancos"])
@@ -299,6 +303,80 @@ async def libro(
         movimientos=[
             _movimiento(f.movimiento, saldo=f.saldo, conciliado=f.conciliado) for f in lib.filas
         ],
+    )
+
+
+@router.get("/cuentas/{id_cuenta}/libro/descargar")
+async def descargar_libro(
+    id_cuenta: uuid.UUID,
+    alcance: AlcanceDep,
+    session: SessionDep,
+    formato: Annotated[str, Query(pattern="^(xlsx|pdf)$")],
+    desde: Annotated[date | None, Query()] = None,
+    hasta: Annotated[date | None, Query()] = None,
+    texto: Annotated[str, Query(max_length=100)] = "",
+    tipo: Annotated[str, Query(max_length=100)] = "",
+    estado: Annotated[str, Query(max_length=20)] = "",
+    importe: Annotated[str, Query(max_length=30)] = "",
+) -> Response:
+    """El libro banco en Excel o PDF, con el período y los filtros de la pantalla."""
+    hoy = _hoy()
+    hasta = hasta or hoy
+    desde = desde or hasta.replace(day=1)
+    try:
+        lib = await servicio.libro(session, alcance, id_cuenta, desde=desde, hasta=hasta)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    filtro = exportar_libro.Filtro(
+        texto=texto,
+        tipo=tipo,
+        estado=estado if estado in exportar_libro.ESTADOS else "",
+        importe=importe,
+    )
+    renglones = [
+        exportar_libro.Renglon(
+            fecha=f.movimiento.fecha,
+            concepto=f.movimiento.concepto,
+            comprobante=f.movimiento.comprobante,
+            tipo_etiqueta=ETIQUETA_TIPO[Tipo(f.movimiento.tipo)],
+            ingreso=f.movimiento.sentido == Sentido.INGRESO.value,
+            importe=f.movimiento.importe,
+            saldo=f.saldo,
+            conciliado=f.conciliado,
+            anulado=f.movimiento.anulado,
+            motivo_anulacion=f.movimiento.motivo_anulacion,
+        )
+        for f in lib.filas
+    ]
+    datos = exportar_libro.LibroParaDescargar(
+        cuenta=_nombre(lib.cuenta),
+        denominacion=lib.cuenta.denominacion,
+        desde=lib.desde,
+        hasta=lib.hasta,
+        saldo_anterior=lib.saldo_anterior,
+        ingresos=lib.ingresos,
+        egresos=lib.egresos,
+        saldo_final=lib.saldo_final,
+        renglones=exportar_libro.filtrar(renglones, filtro),
+        filtro=filtro,
+        generado=ahora_local(get_settings().municipio_timezone),
+    )
+    if formato == "xlsx":
+        contenido = exportar_libro.libro_xlsx(datos)
+        tipo_mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    else:
+        contenido = exportar_libro.libro_pdf(datos)
+        tipo_mime = "application/pdf"
+    return Response(
+        content=contenido,
+        media_type=tipo_mime,
+        headers={
+            "Content-Disposition": (
+                f'attachment; filename="{exportar_libro.nombre_archivo(datos, formato)}"'
+            ),
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        },
     )
 
 

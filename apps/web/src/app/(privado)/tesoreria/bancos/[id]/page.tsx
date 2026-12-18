@@ -50,6 +50,13 @@ export default async function LibroBanco({
   };
   const filtrando = Boolean(filtro.texto.trim() || filtro.tipo || filtro.estado || filtro.importe.trim());
   const movimientos = filtrarMovimientos(l.movimientos, filtro);
+  const consulta = (formato: string) =>
+    `/tesoreria/bancos/${encodeURIComponent(id)}/descargar?${new URLSearchParams({
+      formato,
+      desde,
+      hasta,
+      ...Object.fromEntries(Object.entries(filtro).filter(([, v]) => v)),
+    })}`;
   const tipos = [...new Set(l.movimientos.map((m) => m.tipo_etiqueta))].sort((a, b) => a.localeCompare(b, 'es'));
   const opera = acceso.ok && acceso.datos.opera && l.activa && l.libro_abierto;
   return (
@@ -61,6 +68,22 @@ export default async function LibroBanco({
         <div className="flex flex-wrap gap-2">
           {opera && <ImportarLibro cuenta={l.cuenta_id} />}
           {opera && acceso.ok && <NuevoMovimiento cuenta={l.cuenta_id} tipos={acceso.datos.tipos_manuales} hoy={hoy} />}
+          {l.libro_abierto && (
+            <>
+              <a
+                href={consulta('xlsx')}
+                className="rounded-md border border-borde bg-white px-4 py-2 text-sm font-medium"
+              >
+                Descargar Excel
+              </a>
+              <a
+                href={consulta('pdf')}
+                className="rounded-md border border-borde bg-white px-4 py-2 text-sm font-medium"
+              >
+                Descargar PDF
+              </a>
+            </>
+          )}
           <Imprimir />
         </div>
       </div>

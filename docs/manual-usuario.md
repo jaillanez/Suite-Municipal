@@ -630,6 +630,20 @@ Comprob., Proveedor, Exped, Debe y Haber). Debe entra como ingreso y Haber como 
 subir de nuevo el mismo archivo o uno más completo: lo que ya estaba no se repite. Si una fila está
 mal, el sistema dice cuál y no carga nada.
 
+**Consultar el libro banco**: elegí el **Mes** y el **Año** y se completan solos «Desde» y «Hasta»
+(por ejemplo, junio 2026 = 01/06/2026 al 30/06/2026); las fechas se pueden cambiar a mano. Para
+buscar un dato: texto del concepto o comprobante, importe exacto (por ejemplo, 543.149,50), tipo y
+conciliación («Sin conciliar» = todavía no se encontró en el extracto del banco). Los movimientos
+salen agrupados por día: cerrado, cada día muestra lo que entró, lo que salió y el saldo al cierre;
+la flecha lo abre. **Expandir todo** muestra el libro completo sin agrupar (el navegador lo
+recuerda). Tocando el concepto de un movimiento se ve su asiento contable: el del libro diario, el
+propuesto si todavía no pasó, o por qué no tiene. **Descargar Excel** y **Descargar PDF** bajan el
+libro con el período y los filtros elegidos.
+
+**Conciliar**: la pantalla de la conciliación muestra por defecto solo los renglones del extracto
+**sin conciliar**; en «Mostrar» se eligen los conciliados o todos. También se filtra por texto o
+comprobante, importe y fecha; la búsqueda se aplica además a las partidas pendientes del libro.
+
 **Caja, cada día**
 
 1. **Abrir caja** con el efectivo con que arranca (el sistema propone lo que quedó al cerrar).
