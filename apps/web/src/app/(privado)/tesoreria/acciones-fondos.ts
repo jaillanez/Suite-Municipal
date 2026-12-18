@@ -589,3 +589,52 @@ export async function anularRendicion(_a: EstadoAccion | null, datos: FormData):
     'No pudimos anular la rendición.',
   );
 }
+
+// --- Parte de Tesorería ------------------------------------------------------------------------
+
+const ramosParte = (datos: FormData) => ({
+  inmuebles: texto(datos, 'inmuebles'),
+  comercio: texto(datos, 'comercio'),
+  varios: texto(datos, 'varios'),
+  detalle: texto(datos, 'detalle'),
+});
+
+export async function guardarParte(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const clave = texto(datos, 'id');
+  if (clave) {
+    return ejecutar(
+      `${BANCOS}/partes/${encodeURIComponent(clave)}`,
+      'PUT',
+      ramosParte(datos),
+      'Se corrigió el parte.',
+      'No pudimos corregir el parte.',
+    );
+  }
+  return ejecutar(
+    `${BANCOS}/partes`,
+    'POST',
+    { fecha: texto(datos, 'fecha'), cuenta_id: texto(datos, 'cuenta'), medio: texto(datos, 'medio'), ...ramosParte(datos) },
+    'Se cargó el parte.',
+    'No pudimos cargar el parte.',
+  );
+}
+
+export async function confirmarParte(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${BANCOS}/partes/${id(datos, 'parte')}/confirmados`,
+    'PUT',
+    { movimientos: datos.getAll('movimiento').map(String) },
+    'Se guardaron los créditos confirmados.',
+    'No pudimos guardar los créditos confirmados.',
+  );
+}
+
+export async function anularParte(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${BANCOS}/partes/${id(datos, 'parte')}/anular`,
+    'POST',
+    motivo(datos),
+    'Se anuló el parte.',
+    'No pudimos anular el parte.',
+  );
+}
