@@ -56,6 +56,8 @@ function limpiar() {
   sql("DELETE FROM expedientes.expediente WHERE letra = 'ZZZ'");
   sql("DELETE FROM expedientes.integrante WHERE oficina_codigo = 'PRBA'");
   sql("DELETE FROM expedientes.oficina WHERE codigo = 'PRBA'");
+  sql("DELETE FROM asistente.modelo_texto WHERE titulo LIKE 'PRUEBA-E2E%'");
+  sql("DELETE FROM expedientes.membrete_logo WHERE clave = 'decretos'");
 }
 
 async function ingresar(pagina, usuario, clave) {
@@ -70,12 +72,17 @@ async function ingresar(pagina, usuario, clave) {
 async function main() {
   const previos = sql(
     "SELECT (SELECT count(*) FROM expedientes.oficina WHERE codigo = 'PRBA') + " +
-      "(SELECT count(*) FROM expedientes.expediente WHERE letra = 'ZZZ')",
+      "(SELECT count(*) FROM expedientes.expediente WHERE letra = 'ZZZ') + " +
+      "(SELECT count(*) FROM expedientes.membrete_logo WHERE clave = 'decretos')",
   );
-  if (previos !== '0') throw new Error('La base ya tiene la oficina PRBA o expedientes ZZZ: la prueba no corre.');
+  if (previos !== '0') {
+    throw new Error('La base ya tiene la oficina PRBA, expedientes ZZZ o logos del membrete: la prueba no corre.');
+  }
   configPrevia = sql("SELECT activo || '|' || oficinas::text FROM asistente.configuracion WHERE id = 1");
   const ahora = "now(), 'prueba e2e'";
-  sql(`INSERT INTO expedientes.oficina (codigo, nombre, letra, activa, actualizado_en, actualizado_por) VALUES ('PRBA', '${COMPRAS}', 'PRBA', true, ${ahora})`);
+  sql(
+    `INSERT INTO expedientes.oficina (codigo, nombre, letra, activa, actualizado_en, actualizado_por) VALUES ('PRBA', '${COMPRAS}', 'PRBA', true, ${ahora})`,
+  );
   sql(
     `INSERT INTO expedientes.integrante (id, oficina_codigo, email, nombre, activo, actualizado_en, actualizado_por) VALUES ` +
       `('${crypto.randomUUID()}', 'PRBA', 'compras.prueba@rivadavia.test', 'Compras De Prueba', true, ${ahora})`,
@@ -85,7 +92,10 @@ async function main() {
   const navegador = await chromium.launch();
   const erroresConsola = [];
   const nueva = async () => {
-    const ctx = await navegador.newContext({ locale: 'es-AR', acceptDownloads: true });
+    const ctx = await navegador.newContext({
+      locale: 'es-AR',
+      acceptDownloads: true,
+    });
     const p = await ctx.newPage();
     p.on('console', (m) => {
       if (m.type() === 'error') erroresConsola.push(m.text().slice(0, 500));
@@ -97,7 +107,9 @@ async function main() {
     await ingresar(mesa, 'mesa.prueba', 'Prueba-Mesa-2026');
     await mesa.goto(`${WEB}/expedientes`);
     await mesa.getByRole('button', { name: 'Registrar carátula' }).click();
-    let d = mesa.getByRole('dialog', { name: 'Registrar carátula de expediente' });
+    let d = mesa.getByRole('dialog', {
+      name: 'Registrar carátula de expediente',
+    });
     await d.getByLabel('Es un expediente anterior que ya tiene número').check();
     await d.getByLabel('Número', { exact: true }).fill('99904');
     await d.getByLabel('Letra').fill('zzz');
@@ -117,7 +129,23 @@ async function main() {
     await compras.getByRole('button', { name: 'Agregar la nota inicial' }).click();
     d = compras.getByRole('dialog', { name: 'Agregar la nota inicial' });
     const texto = d.getByRole('textbox', { name: 'Texto', exact: true });
-    const boton = (nombre) => d.getByRole('toolbar', { name: 'Formato de texto' }).getByRole('button', { name: nombre, exact: true });
+    await d.getByLabel('Usar un modelo').selectOption({ label: 'Eximición de tasas: decreto que la otorga' });
+    await d.getByText('Se puso el modelo «Eximición de tasas: decreto que la otorga»').waitFor();
+    assert.equal(await texto.locator('p[style*="center"] strong', { hasText: 'DECRETA' }).count(), 1);
+    assert.match(
+      await texto.innerText(),
+      /VISTO: El Expediente N° 99904-ZZZ-2026; y/,
+      'completa el número de expediente',
+    );
+    assert.match(await texto.innerText(), /\[apellido y nombre\]/, 'lo que no sabe queda entre corchetes');
+    await d.getByRole('button', { name: 'Volver a lo que había' }).click();
+    assert.equal((await texto.innerText()).trim(), '', 'vuelve a lo que había (vacío)');
+    ok(
+      'elige un modelo de nota (decreto): sale con formato y el número de expediente; «Volver a lo que había» lo saca',
+    );
+
+    const boton = (nombre) =>
+      d.getByRole('toolbar', { name: 'Formato de texto' }).getByRole('button', { name: nombre, exact: true });
     await texto.click();
     await boton('Centrar').click();
     await boton('Negrita').click();
@@ -137,7 +165,11 @@ async function main() {
     await compras.keyboard.press('Enter'); // sale de la lista
     await compras.keyboard.type('Saludo atentamente.');
     assert.equal(await texto.locator('p[style*="center"] strong').innerText(), 'NOTA DE PEDIDO');
-    assert.match(await texto.locator('p[data-sangria]').first().innerText(), /^Por la presente/, 'el párrafo tiene sangría');
+    assert.match(
+      await texto.locator('p[data-sangria]').first().innerText(),
+      /^Por la presente/,
+      'el párrafo tiene sangría',
+    );
     assert.equal(await texto.locator('ul li').count(), 2);
     await d.getByText(/\d+ de 20\.000 caracteres/).waitFor();
     ok('escribe título centrado en negrita, párrafo justificado con sangría y una lista con viñetas');
@@ -151,10 +183,16 @@ async function main() {
     assert.equal(await texto.locator('ul li').count(), 2);
     ok('pide un borrador a la IA y con Deshacer vuelve la nota con su formato');
 
-    await compras.screenshot({ path: path.join(CAPTURAS, 'notas-editor.png'), fullPage: true });
+    await compras.screenshot({
+      path: path.join(CAPTURAS, 'notas-editor.png'),
+      fullPage: true,
+    });
     await d.getByRole('button', { name: 'Agregar', exact: true }).click();
     await compras.getByRole('status').filter({ hasText: 'Se agregó la actuación al expediente.' }).waitFor();
-    const nota = compras.getByRole('region', { name: /Actuaciones/ }).or(compras.locator('section[aria-labelledby="t-actuaciones"]')).first();
+    const nota = compras
+      .getByRole('region', { name: /Actuaciones/ })
+      .or(compras.locator('section[aria-labelledby="t-actuaciones"]'))
+      .first();
     await nota.locator('strong', { hasText: 'NOTA DE PEDIDO' }).waitFor();
     await nota.locator('.texto-nota li', { hasText: 'Tóner' }).waitFor();
     ok('la guarda y en el expediente se ve con su formato');
@@ -175,7 +213,10 @@ async function main() {
         compras.waitForEvent('download'),
         compras.getByRole('link', { name: nombre }).click(),
       ]);
-      return { nombre: descarga.suggestedFilename(), bytes: fs.readFileSync(await descarga.path()) };
+      return {
+        nombre: descarga.suggestedFilename(),
+        bytes: fs.readFileSync(await descarga.path()),
+      };
     };
     const pdf = await bajar('PDF de la actuación 1');
     assert.match(pdf.nombre, /actuacion-1\.pdf$/);
@@ -205,12 +246,67 @@ async function main() {
     ok('cada descarga queda registrada en la auditoría');
 
     // --- Otra persona sin acceso no la baja ---
-    const ajena = await (await navegador.newContext()).request.get(
-      `${url}/actuaciones/${crypto.randomUUID()}/nota/pdf`,
-      { maxRedirects: 0 },
-    );
+    const ajena = await (
+      await navegador.newContext()
+    ).request.get(`${url}/actuaciones/${crypto.randomUUID()}/nota/pdf`, {
+      maxRedirects: 0,
+    });
     assert.notEqual(ajena.status(), 200, 'sin sesión no se baja nada');
     ok('sin sesión no se puede bajar la nota');
+
+    // --- Configuración: logos del membrete y biblioteca de modelos ---
+    const admin = await nueva();
+    await ingresar(admin, 'admin.prueba', 'Prueba-Admin-2026');
+    await admin.goto(`${WEB}/configuracion`);
+    const membrete = admin.getByRole('region', {
+      name: 'Membrete de las notas',
+    });
+    await membrete
+      .getByLabel(/Imagen para escudo de los decretos/)
+      .setInputFiles(path.join(__dirname, 'datos', 'logo-prueba.png'));
+    await membrete
+      .getByRole('listitem')
+      .filter({ hasText: 'Escudo de los decretos' })
+      .getByRole('button', { name: 'Subir' })
+      .click();
+    await membrete.getByRole('status').filter({ hasText: 'Se guardó el logo.' }).waitFor();
+    await membrete.getByRole('img', { name: 'Escudo de los decretos' }).waitFor();
+    await admin.waitForFunction(
+      () => {
+        const i = document.querySelector('img[alt="Escudo de los decretos"]');
+        return i && i.complete && i.naturalWidth > 0;
+      },
+      null,
+      { timeout: 30000 },
+    );
+    ok('el administrador sube el escudo de los decretos y lo ve en Configuración');
+
+    const biblioteca = admin.getByRole('region', { name: 'Modelos de nota' });
+    assert.ok((await biblioteca.getByRole('listitem').count()) >= 24, 'trae los modelos de los expedientes reales');
+    await biblioteca.getByRole('button', { name: 'Agregar un modelo' }).click();
+    const dm = admin.getByRole('dialog', { name: 'Agregar un modelo de nota' });
+    await dm.getByLabel('Nombre del modelo').fill('PRUEBA-E2E Modelo nuevo');
+    await dm.getByRole('textbox', { name: 'Texto del modelo' }).click();
+    await dm.getByRole('button', { name: 'Negrita', exact: true }).click();
+    await admin.keyboard.type('PRUEBA {expediente}');
+    await dm.getByRole('button', { name: 'Guardar' }).click();
+    await biblioteca.getByRole('listitem').filter({ hasText: 'PRUEBA-E2E Modelo nuevo' }).waitFor();
+    assert.match(
+      sql("SELECT formato FROM asistente.modelo_texto WHERE titulo = 'PRUEBA-E2E Modelo nuevo'"),
+      /<strong>PRUEBA \{expediente\}<\/strong>/,
+    );
+    await biblioteca
+      .getByRole('button', {
+        name: 'Borrar el modelo «PRUEBA-E2E Modelo nuevo»',
+      })
+      .click();
+    const db = admin.getByRole('dialog', { name: 'Borrar el modelo' });
+    await db.getByRole('button', { name: 'Borrar', exact: true }).click();
+    await biblioteca
+      .getByRole('listitem')
+      .filter({ hasText: 'PRUEBA-E2E Modelo nuevo' })
+      .waitFor({ state: 'detached' });
+    ok('el administrador agrega un modelo con formato y lo borra');
 
     const errores = erroresConsola.filter((e) => !/caret-color/.test(e));
     assert.deepEqual(errores, [], 'sin errores en consola');

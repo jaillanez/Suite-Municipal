@@ -110,6 +110,10 @@ export function providenciaSugerida(oficina: string, falta: string): string {
 /** Modelo de texto que se sugiere en gris (se edita en Configuración). */
 export interface ModeloTextoApi {
   clave: 'nota_inicial' | 'pase' | 'actuacion' | string;
+  /** «sugerido» (texto en gris de siempre) o «nota» (biblioteca para elegir de una lista). */
+  uso?: 'sugerido' | 'nota' | string;
+  /** HTML con formato, limpio (lo arma el servidor). */
+  formato?: string | null;
   titulo: string;
   texto: string;
   actualizado_por: string;
@@ -126,6 +130,25 @@ export function rellenarModelo(texto: string, valores: ValoresModelo): string {
       return v === 'asunto' ? valor.replace(/[.\s]+$/, '') : valor;
     })
     .trim();
+}
+
+function escaparHtml(texto: string): string {
+  return texto.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+/** El modelo de nota en HTML, con las variables completas (los valores se escapan). Si el modelo
+ * no tiene formato, cada párrafo del texto va en su <p>. */
+export function modeloEnHtml(modelo: Pick<ModeloTextoApi, 'texto' | 'formato'>, valores: ValoresModelo): string {
+  const base =
+    modelo.formato ||
+    modelo.texto
+      .split(/\n\s*\n/)
+      .map((p) => `<p>${escaparHtml(p).replace(/\n/g, '<br>')}</p>`)
+      .join('');
+  return base.replace(/\{(asunto|expediente|oficina|oficina_destino|motivo)\}/g, (_, v: keyof ValoresModelo) => {
+    const valor = (valores[v] ?? '').trim();
+    return escaparHtml(v === 'asunto' ? valor.replace(/[.\s]+$/, '') : valor);
+  });
 }
 
 /** « para la imputación preventiva» a partir de «Falta la imputación preventiva: hay que darle

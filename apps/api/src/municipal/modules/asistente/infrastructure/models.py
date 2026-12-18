@@ -72,5 +72,8 @@ class ModeloTextoModel(Base):
     clave: Mapped[str] = mapped_column(String(30), primary_key=True)
     titulo: Mapped[str] = mapped_column(String(120))
     texto: Mapped[str] = mapped_column(Text)
+    # «sugerido» (los textos en gris de siempre) o «nota» (biblioteca de modelos, migración 0045).
+    uso: Mapped[str] = mapped_column(String(10), default="sugerido")
+    formato: Mapped[str | None] = mapped_column(Text)
     actualizado_en: Mapped[datetime] = mapped_column(TS)
     actualizado_por: Mapped[str] = mapped_column(String(120))

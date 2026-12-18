@@ -1103,6 +1103,67 @@ def _hoy() -> date:
     return hoy_local(get_settings().municipio_timezone)
 
 
+class LogoOut(BaseModel):
+    clave: str  # «notas» o «decretos»
+    cargado: bool
+    actualizado_por: str | None
+    actualizado_en: datetime | None
+
+
+class LogoIn(BaseModel):
+    contenido_base64: str = Field(max_length=3_000_000)
+
+
+@config_router.get("/membrete", response_model=list[LogoOut])
+async def membrete(alcance: AlcanceDep, session: SessionDep) -> list[LogoOut]:
+    try:
+        estado = await servicio.estado_membrete(session, alcance)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return [
+        LogoOut(
+            clave=e.clave,
+            cargado=e.cargado,
+            actualizado_por=e.actualizado_por,
+            actualizado_en=e.actualizado_en,
+        )
+        for e in estado
+    ]
+
+
+@config_router.get("/membrete/{clave}.png")
+async def ver_logo(clave: str, alcance: AlcanceDep, session: SessionDep) -> Response:
+    try:
+        imagen = await servicio.logo_membrete(session, alcance, clave)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return Response(
+        content=imagen,
+        media_type="image/png",
+        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"},
+    )
+
+
+@config_router.put("/membrete/{clave}", status_code=204)
+async def subir_logo(clave: str, cuerpo: LogoIn, alcance: AlcanceDep, session: SessionDep) -> None:
+    try:
+        contenido = base64.b64decode(cuerpo.contenido_base64, validate=True)
+    except ValueError as exc:
+        raise HTTPException(422, "No se pudo leer la imagen.") from exc
+    try:
+        await servicio.guardar_logo(session, alcance, clave, contenido)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+
+
+@config_router.delete("/membrete/{clave}", status_code=204)
+async def quitar_logo(clave: str, alcance: AlcanceDep, session: SessionDep) -> None:
+    try:
+        await servicio.quitar_logo(session, alcance, clave)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+
+
 class NumeracionOut(BaseModel):
     anio: int
     proximo: int

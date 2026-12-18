@@ -18,6 +18,7 @@ import {
   haceDias,
   motivoDelPase,
   providenciaSugerida,
+  modeloEnHtml,
   rellenarModelo,
   type CircuitoApi,
   type DisponibilidadApi,
@@ -132,6 +133,10 @@ export default async function Expediente({
     ),
     pase: modelo('pase') ?? 'Pasen las presentes actuaciones a {oficina_destino}{motivo}.',
     valores,
+    // Biblioteca de modelos de nota (Configuración), para elegir de una lista al escribir.
+    notas: listaModelos
+      .filter((m) => m.uso === 'nota')
+      .map((m) => ({ clave: m.clave, titulo: m.titulo, html: modeloEnHtml(m, valores) })),
   };
   const limites = {
     maxArchivos: acceso.max_adjuntos,

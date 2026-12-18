@@ -63,6 +63,18 @@ class NotaDoc:
     firmada: bool
     huella: str | None
     bloques: tuple[Bloque, ...]
+    # Logo del membrete (PNG ya normalizado, ver `preparar_logo`): el de las notas o, si la nota
+    # es un decreto, el escudo. Sin logo, el membrete es solo texto.
+    logo: bytes | None = None
+
+    @property
+    def es_decreto(self) -> bool:
+        """La nota empieza con «DECRETO…» (así empiezan los modelos de decreto)."""
+        primero = next(
+            (b for b in self.bloques if "".join(t.texto for t in b.tramos).strip()), None
+        )
+        texto = "".join(t.texto for t in primero.tramos).strip() if primero else ""
+        return bool(re.match(r"decreto\b", texto, re.IGNORECASE))
 
     @property
     def fecha(self) -> date:
@@ -96,6 +108,49 @@ class NotaDoc:
         return f"{base}-actuacion-{self.orden}.{extension}"
 
 
+# --- Logo del membrete ---------------------------------------------------------------------------
+
+LOGO_MAX_BYTES = 2 * 1024 * 1024
+LOGO_MAX_PX = 1200
+
+
+class LogoInvalido(ValueError):
+    pass
+
+
+def preparar_logo(contenido: bytes) -> bytes:
+    """Valida una imagen PNG o JPG y la devuelve como PNG limpio (sin metadatos), de hasta
+    LOGO_MAX_PX de lado. Así el PDF y el Word reciben siempre lo mismo."""
+    from PIL import Image, UnidentifiedImageError
+
+    if not contenido or len(contenido) > LOGO_MAX_BYTES:
+        raise LogoInvalido("El logo tiene que ser una imagen de hasta 2 MB.")
+    try:
+        with Image.open(io.BytesIO(contenido)) as img:
+            if img.format not in ("PNG", "JPEG"):
+                raise LogoInvalido("El logo tiene que ser PNG o JPG.")
+            img.load()
+            limpia = img.convert("RGBA")
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
+        raise LogoInvalido("No se pudo leer la imagen. Probá con un PNG o JPG.") from exc
+    limpia.thumbnail((LOGO_MAX_PX, LOGO_MAX_PX))
+    salida = io.BytesIO()
+    limpia.save(salida, format="PNG", optimize=True)
+    return salida.getvalue()
+
+
+def _medida_logo(logo: bytes, alto_mm: float, ancho_max_mm: float) -> tuple[float, float]:
+    """(ancho, alto) en mm para que entre en `alto_mm` sin pasar `ancho_max_mm`."""
+    from PIL import Image
+
+    with Image.open(io.BytesIO(logo)) as img:
+        ancho_px, alto_px = img.size
+    ancho = alto_mm * ancho_px / alto_px
+    if ancho > ancho_max_mm:
+        return ancho_max_mm, ancho_max_mm * alto_px / ancho_px
+    return ancho, alto_mm
+
+
 # --- PDF ---------------------------------------------------------------------------------------
 
 
@@ -109,6 +164,40 @@ class _Hoja(FPDF):
         self.set_author(_texto(nota.organismo))
 
     def header(self) -> None:
+        n = self.nota
+        if n.es_decreto:
+            self._membrete_decreto()
+        elif n.logo:
+            ancho, alto = _medida_logo(n.logo, 16, 70)
+            self.image(io.BytesIO(n.logo), x=self.l_margin, y=12, w=ancho, h=alto)
+            self.set_y(12 + alto + 3)
+        else:
+            self._membrete_texto()
+        self.set_font("Helvetica", "", 9)
+        self.cell(
+            0,
+            5,
+            _texto(f"Expediente N.º {n.caratula} · {n.fojas}"),
+            new_x=XPos.LMARGIN,
+            new_y=YPos.NEXT,
+            align="R",
+        )
+        self.ln(2)
+
+    def _membrete_decreto(self) -> None:
+        """Escudo centrado, «Municipalidad de Rivadavia» y «SAN JUAN» (como los decretos)."""
+        n = self.nota
+        if n.logo:
+            ancho, alto = _medida_logo(n.logo, 18, 40)
+            self.image(io.BytesIO(n.logo), x=(self.w - ancho) / 2, y=10, w=ancho, h=alto)
+            self.set_y(10 + alto + 1)
+        self.set_font("Times", "I", 15)
+        self.cell(0, 7, _texto(n.organismo), new_x=XPos.LMARGIN, new_y=YPos.NEXT, align="C")
+        self.set_font("Helvetica", "BU", 9)
+        self.cell(0, 5, _texto(n.provincia.upper()), new_x=XPos.LMARGIN, new_y=YPos.NEXT, align="C")
+        self.ln(2)
+
+    def _membrete_texto(self) -> None:
         n = self.nota
         self.set_font("Helvetica", "B", 12)
         self.cell(0, 6, _texto(n.organismo.upper()), new_x=XPos.LMARGIN, new_y=YPos.NEXT, align="C")
@@ -124,16 +213,6 @@ class _Hoja(FPDF):
         self.set_draw_color(120)
         self.line(self.l_margin, self.get_y() + 1, self.w - self.r_margin, self.get_y() + 1)
         self.ln(4)
-        self.set_font("Helvetica", "", 9)
-        self.cell(
-            0,
-            5,
-            _texto(f"Expediente N.º {n.caratula} · {n.fojas}"),
-            new_x=XPos.LMARGIN,
-            new_y=YPos.NEXT,
-            align="R",
-        )
-        self.ln(2)
 
     def footer(self) -> None:
         n = self.nota
@@ -239,10 +318,51 @@ def _parrafo(
     return f"<w:p><w:pPr>{''.join(ppr)}</w:pPr>{runs}</w:p>"
 
 
-def _documento_xml(nota: NotaDoc) -> str:
-    p: list[str] = [
+_EMU_MM = 36000
+
+
+def _imagen(logo: bytes, alto_mm: float, ancho_max_mm: float) -> str:
+    """El logo como dibujo en línea de Word (relación rIdLogo → media/logo.png)."""
+    ancho, alto = _medida_logo(logo, alto_mm, ancho_max_mm)
+    cx, cy = int(ancho * _EMU_MM), int(alto * _EMU_MM)
+    return (
+        "<w:r><w:drawing>"
+        '<wp:inline distT="0" distB="0" distL="0" distR="0" '
+        'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">'
+        f'<wp:extent cx="{cx}" cy="{cy}"/><wp:docPr id="1" name="Logo"/>'
+        '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+        '<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">'
+        '<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">'
+        '<pic:nvPicPr><pic:cNvPr id="1" name="logo.png"/><pic:cNvPicPr/></pic:nvPicPr>'
+        '<pic:blipFill><a:blip r:embed="rIdLogo" xmlns:r="http://schemas.openxmlformats.org/'
+        'officeDocument/2006/relationships"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>'
+        f'<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm>'
+        '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>'
+        "</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"
+    )
+
+
+def _membrete_docx(nota: NotaDoc) -> list[str]:
+    if nota.es_decreto:
+        p = [_parrafo(_imagen(nota.logo, 18, 40), jc="center", despues=0)] if nota.logo else []
+        return [
+            *p,
+            _parrafo(_run(nota.organismo, cursiva=True, tam=15), jc="center", despues=0),
+            _parrafo(
+                _run(nota.provincia.upper(), negrita=True, subrayado=True, tam=9), jc="center"
+            ),
+        ]
+    if nota.logo:
+        return [_parrafo(_imagen(nota.logo, 16, 70))]
+    return [
         _parrafo(_run(nota.organismo.upper(), negrita=True, tam=12), jc="center", despues=0),
         _parrafo(_run(f"Provincia de {nota.provincia}", tam=9), jc="center"),
+    ]
+
+
+def _documento_xml(nota: NotaDoc) -> str:
+    p: list[str] = [
+        *_membrete_docx(nota),
         _parrafo(_run(f"Expediente N.º {nota.caratula} · {nota.fojas}", tam=9), jc="right"),
         _parrafo(_run(nota.lugar_y_fecha), jc="right", despues=360),
     ]
@@ -289,6 +409,7 @@ _TIPOS = (
     '<Default Extension="rels" '
     'ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
     '<Default Extension="xml" ContentType="application/xml"/>'
+    '<Default Extension="png" ContentType="image/png"/>'
     '<Override PartName="/word/document.xml" '
     'ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
     '<Override PartName="/word/styles.xml" '
@@ -307,7 +428,12 @@ _RELACIONES_DOC = (
     '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
     '<Relationship Id="rId1" '
     'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" '
-    'Target="styles.xml"/></Relationships>'
+    'Target="styles.xml"/>{logo}</Relationships>'
+)
+_RELACION_LOGO = (
+    '<Relationship Id="rIdLogo" '
+    'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" '
+    'Target="media/logo.png"/>'
 )
 _ESTILOS = (
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -327,7 +453,12 @@ def nota_docx(nota: NotaDoc) -> bytes:
     with zipfile.ZipFile(salida, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("[Content_Types].xml", _TIPOS)
         z.writestr("_rels/.rels", _RELACIONES)
-        z.writestr("word/_rels/document.xml.rels", _RELACIONES_DOC)
+        z.writestr(
+            "word/_rels/document.xml.rels",
+            _RELACIONES_DOC.replace("{logo}", _RELACION_LOGO if nota.logo else ""),
+        )
+        if nota.logo:
+            z.writestr("word/media/logo.png", nota.logo)
         z.writestr("word/styles.xml", _ESTILOS)
         z.writestr("word/document.xml", _documento_xml(nota))
     return salida.getvalue()

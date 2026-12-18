@@ -46,6 +46,21 @@ manda el texto de los PDF del expediente, con los datos personales ocultos; los 
 tienen texto y las fotos no se leen. Arriba se ve el gasto del mes y cuántos borradores se usaron tal cual, con cambios o se
 descartaron. Cada pedido queda en la auditoría.
 
+## Configuración: membrete y modelos de nota
+
+Solo administradores.
+
+- **Membrete de las notas**: dos logos, **Logo de las notas** (va arriba a la izquierda en las
+  notas) y **Escudo de los decretos** (va centrado, con «Municipalidad de Rivadavia – San Juan»,
+  en los decretos). Se elige una imagen PNG o JPG de hasta 2 MB y se toca **Subir** (o
+  **Reemplazar**); **Quitar** la saca. Sin logo, la nota lleva el membrete escrito. Cuando cambie
+  la gestión, alcanza con reemplazar la imagen. El logo de las notas ya viene cargado (el de
+  «Rivadavia Cumple», el mismo que usa Riva+); el escudo hay que subirlo.
+- **Modelos de nota**: la lista que aparece en **Usar un modelo** al escribir una actuación.
+  **Agregar un modelo** abre el mismo editor con formato; **Modificar** y **Borrar** en cada uno.
+  En el texto, {expediente}, {asunto} y {oficina} se completan solos; lo que va entre
+  [corchetes] lo completa quien escribe la nota.
+
 ## Configuración: papeles y rubros de proveedores
 
 En **Configuración** hay dos listas más, que arma el municipio:
@@ -258,6 +273,13 @@ oficina».
   a la derecha o **Justificar**, **Sangría de primera línea**, listas con viñetas o numeradas y
   **Deshacer**/**Rehacer**. El membrete, el lugar y la fecha y el bloque de firma no se escriben: los
   agrega el sistema.
+- **Usar un modelo**: arriba del texto hay una lista con modelos de nota sacados de expedientes
+  reales del municipio (eximición de tasas y compra): pedido del vecino, pases de Rentas,
+  informes de Inspectores, del Área Social y de Auditoría, dictamen de Asesoría Letrada, decretos,
+  elevación al Concejo, pases de Hacienda, Compras y Suministro, entre otros. Al elegir uno, el
+  número de expediente, el asunto y la oficina salen escritos; lo que el sistema no sabe (por
+  ejemplo **[apellido y nombre]** o **[nomenclatura]**) queda entre corchetes para completarlo.
+  **Volver a lo que había** deshace el cambio.
 - En cada actuación hay tres enlaces: **Imprimir** (abre la nota en PDF para imprimir), **PDF**
   (la baja con membrete, foja, lugar y fecha, firma y huella) y **Word** (una copia .docx para
   editar aparte; lo que vale es lo registrado en el expediente, la copia no lo cambia).
@@ -411,7 +433,7 @@ oficina».
   (como el autocompletado de un chat). Con **Tab**, o tocando **Usar el texto sugerido** en el
   celular, queda escrito y se corrige como cualquier texto. Si se escribe otra cosa, desaparece.
   No usa IA: sale de **Configuración → Textos sugeridos del expediente**, donde un administrador
-  los modifica. Los de entrada son borradores a revisar con los modelos reales del municipio.
+  los modifica.
 - **Archivos y fotos**: **Subir archivos** (PDF, JPG o PNG) y **Sacar foto**, que en el celular
   abre la cámara del teléfono y en la computadora abre la cámara web en una ventana (**Tomar la
   foto**; la primera vez el navegador pide permiso). Lo elegido aparece en una lista y se puede quitar con la cruz antes de agregar.

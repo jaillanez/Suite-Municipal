@@ -99,3 +99,76 @@ export async function guardarModeloTexto(_anterior: EstadoDocumento | null, dato
     return { ok: false, mensaje };
   }
 }
+
+/** Crea (sin `clave`) o modifica (con `clave`) un modelo de la biblioteca de notas. */
+export async function guardarModeloNota(_anterior: EstadoDocumento | null, datos: FormData): Promise<EstadoDocumento> {
+  const clave = String(datos.get('clave') ?? '');
+  if (clave && !/^[a-z0-9_]{1,30}$/.test(clave)) return { ok: false, mensaje: 'El modelo no existe.' };
+  const titulo = String(datos.get('titulo') ?? '').trim();
+  const texto = String(datos.get('texto') ?? '');
+  const formato = String(datos.get('formato') ?? '') || null;
+  if (!titulo) return { ok: false, mensaje: 'Escribí el nombre del modelo.' };
+  if (!texto.trim()) return { ok: false, mensaje: 'Escribí el texto del modelo.' };
+  try {
+    await llamarApi(clave ? `/api/v1/asistente/modelos/${clave}` : '/api/v1/asistente/modelos', {
+      method: clave ? 'PUT' : 'POST',
+      body: JSON.stringify({ titulo, texto, formato }),
+    });
+    revalidatePath('/configuracion');
+    revalidatePath('/expedientes', 'layout');
+    return { ok: true, mensaje: clave ? 'Se guardó el modelo.' : 'Se agregó el modelo.' };
+  } catch (error) {
+    const mensaje = error instanceof ErrorApi ? error.message : 'No pudimos guardar el modelo.';
+    return { ok: false, mensaje };
+  }
+}
+
+export async function borrarModeloNota(_anterior: EstadoDocumento | null, datos: FormData): Promise<EstadoDocumento> {
+  const clave = String(datos.get('clave') ?? '');
+  if (!/^[a-z0-9_]{1,30}$/.test(clave)) return { ok: false, mensaje: 'El modelo no existe.' };
+  try {
+    await llamarApi(`/api/v1/asistente/modelos/${clave}`, { method: 'DELETE' });
+    revalidatePath('/configuracion');
+    revalidatePath('/expedientes', 'layout');
+    return { ok: true, mensaje: 'Se borró el modelo.' };
+  } catch (error) {
+    const mensaje = error instanceof ErrorApi ? error.message : 'No pudimos borrar el modelo.';
+    return { ok: false, mensaje };
+  }
+}
+
+const LOGOS = ['notas', 'decretos'];
+
+/** Sube (o reemplaza) un logo del membrete: «notas» o «decretos». */
+export async function subirLogo(_anterior: EstadoDocumento | null, datos: FormData): Promise<EstadoDocumento> {
+  const clave = String(datos.get('clave') ?? '');
+  if (!LOGOS.includes(clave)) return { ok: false, mensaje: 'Ese logo no existe.' };
+  const archivo = datos.get('imagen');
+  if (!(archivo instanceof File) || archivo.size === 0) return { ok: false, mensaje: 'Elegí una imagen PNG o JPG.' };
+  if (archivo.size > 2 * 1024 * 1024) return { ok: false, mensaje: 'La imagen puede pesar hasta 2 MB.' };
+  try {
+    const contenido_base64 = Buffer.from(await archivo.arrayBuffer()).toString('base64');
+    await llamarApi(`/api/v1/expedientes-config/membrete/${clave}`, {
+      method: 'PUT',
+      body: JSON.stringify({ contenido_base64 }),
+    });
+    revalidatePath('/configuracion');
+    return { ok: true, mensaje: 'Se guardó el logo.' };
+  } catch (error) {
+    const mensaje = error instanceof ErrorApi ? error.message : 'No pudimos guardar el logo.';
+    return { ok: false, mensaje };
+  }
+}
+
+export async function quitarLogo(_anterior: EstadoDocumento | null, datos: FormData): Promise<EstadoDocumento> {
+  const clave = String(datos.get('clave') ?? '');
+  if (!LOGOS.includes(clave)) return { ok: false, mensaje: 'Ese logo no existe.' };
+  try {
+    await llamarApi(`/api/v1/expedientes-config/membrete/${clave}`, { method: 'DELETE' });
+    revalidatePath('/configuracion');
+    return { ok: true, mensaje: 'Se quitó el logo.' };
+  } catch (error) {
+    const mensaje = error instanceof ErrorApi ? error.message : 'No pudimos quitar el logo.';
+    return { ok: false, mensaje };
+  }
+}
