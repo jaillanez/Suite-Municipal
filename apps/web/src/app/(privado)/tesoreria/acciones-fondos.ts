@@ -654,7 +654,7 @@ export async function guardarCorreo(_a: EstadoAccion | null, datos: FormData): P
       usuario: texto(datos, 'usuario'),
       // La contraseña no se recorta: puede tener espacios. Vacía: se mantiene la guardada.
       clave: String(datos.get('clave') ?? '') || null,
-      carpeta: texto(datos, 'carpeta'),
+      carpetas: String(datos.get('carpetas') ?? ''),
       frases: String(datos.get('frases') ?? ''),
       hora: texto(datos, 'hora'),
       activo: datos.get('activo') === 'on',

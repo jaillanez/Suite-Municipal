@@ -27,12 +27,13 @@ class DatosBuzon:
     puerto: int
     usuario: str
     clave: str
-    carpeta: str
     timeout: float
 
 
 class Buzon(Protocol):
-    uidvalidity: int
+    def elegir(self, carpeta: str) -> int:
+        """Abre la carpeta (solo lectura) y devuelve su UIDVALIDITY."""
+        ...
 
     def uids_desde(self, desde_uid: int | None, dias_atras: int) -> list[int]: ...
 
@@ -62,12 +63,16 @@ class BuzonImap:
         except imaplib.IMAP4.error as exc:
             self.cerrar()
             raise ErrorDeCorreo("El correo rechazó el usuario o la contraseña.") from exc
-        tipo, _ = self._c.select(f'"{datos.carpeta}"', readonly=True)
+
+    def elegir(self, carpeta: str) -> int:
+        try:
+            tipo, _ = self._c.select(f'"{carpeta}"', readonly=True)
+        except imaplib.IMAP4.error:
+            tipo = "NO"
         if tipo != "OK":
-            self.cerrar()
-            raise ErrorDeCorreo(f"No existe la carpeta «{datos.carpeta}» en el correo.")
+            raise ErrorDeCorreo(f"No existe la carpeta «{carpeta}» en el correo.")
         respuesta = self._c.response("UIDVALIDITY")[1]
-        self.uidvalidity = int(respuesta[0]) if respuesta and respuesta[0] else 0
+        return int(respuesta[0]) if respuesta and respuesta[0] else 0
 
     def uids_desde(self, desde_uid: int | None, dias_atras: int) -> list[int]:
         if desde_uid is None:

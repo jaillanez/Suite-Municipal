@@ -42,14 +42,24 @@ def test_frases_una_por_renglon_sin_repetir() -> None:
         "Pago Fácil",
         "Servicio Electrónico",
     ]
-    with pytest.raises(BancoInvalido, match="al menos una frase"):
-        c.leer_frases("  \n ")
+    assert c.leer_frases("  \n ") == []  # sin frases: todos los correos de las carpetas
+
+
+def test_carpetas_una_por_renglon() -> None:
+    assert c.leer_carpetas("INBOX.PAGO FACIL\n\nINBOX.RAPIPAGO\nINBOX.PAGO FACIL") == [
+        "INBOX.PAGO FACIL",
+        "INBOX.RAPIPAGO",
+    ]
+    assert c.leer_carpetas("") == ["INBOX"]
+    with pytest.raises(BancoInvalido):
+        c.leer_carpetas('INBOX"x')
 
 
 def test_coincide_sin_acentos_ni_mayusculas() -> None:
     assert c.coincide("liquidaciones@prueba.test", "LIQUIDACION PAGO FACIL", ["Pago Fácil"])
     assert c.coincide("Servicio Electrónico <x@prueba.test>", "Aviso", ["servicio electronico"])
     assert not c.coincide("ofertas@prueba.test", "Promoción", ["Pago Fácil"])
+    assert c.coincide("ofertas@prueba.test", "Promoción", [])
 
 
 def test_validaciones_de_la_configuracion() -> None:

@@ -37,7 +37,7 @@ class ConfigOut(BaseModel):
     puerto: int
     usuario: str
     tiene_clave: bool
-    carpeta: str
+    carpetas: list[str]
     frases: list[str]
     hora: str
     activo: bool
@@ -58,7 +58,7 @@ def _config(v: correo.VistaConfig) -> ConfigOut:
         puerto=v.puerto,
         usuario=v.usuario,
         tiene_clave=v.tiene_clave,
-        carpeta=v.carpeta,
+        carpetas=v.carpetas,
         frases=v.frases,
         hora=v.hora.strftime("%H:%M"),
         activo=v.activo,
@@ -87,8 +87,8 @@ class ConfigIn(BaseModel):
     puerto: int
     usuario: str = Field(max_length=300)
     clave: str | None = Field(default=None, max_length=200)  # vacía: se mantiene la guardada
-    carpeta: str = Field(default="INBOX", max_length=200)
-    frases: str = Field(max_length=6000)
+    carpetas: str = Field(default="INBOX", max_length=4000)  # una por renglón
+    frases: str = Field(default="", max_length=6000)
     hora: str = Field(default="07:00", max_length=10)
     activo: bool = False
 
@@ -103,7 +103,7 @@ async def guardar_config(cuerpo: ConfigIn, alcance: AlcanceDep, session: Session
             puerto=cuerpo.puerto,
             usuario=cuerpo.usuario,
             clave=cuerpo.clave,
-            carpeta=cuerpo.carpeta,
+            carpeta=cuerpo.carpetas,
             frases=cuerpo.frases,
             hora=cuerpo.hora,
             activo=cuerpo.activo,
@@ -152,6 +152,7 @@ class AdjuntoOut(BaseModel):
 
 class MensajeOut(BaseModel):
     id: uuid.UUID
+    carpeta: str
     remitente: str
     asunto: str
     recibido_en: datetime | None
@@ -173,6 +174,7 @@ def _mensaje(v: correo.MensajeVista, con_texto: bool = False) -> MensajeOut:
     m = v.m
     return MensajeOut(
         id=m.id,
+        carpeta=m.carpeta,
         remitente=m.remitente,
         asunto=m.asunto,
         recibido_en=m.recibido_en,
