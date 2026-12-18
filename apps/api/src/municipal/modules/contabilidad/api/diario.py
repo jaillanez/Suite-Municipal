@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from municipal.modules.bancos.application.colectores import describir_rendicion
+from municipal.modules.bancos.application.parte import describir_parte
 from municipal.modules.bancos.application.tarjetas import describir_cobro
 from municipal.modules.bancos.domain.reglas import ETIQUETA_TIPO, Tipo
 from municipal.modules.bancos.infrastructure.models import MovimientoModel
@@ -519,6 +520,86 @@ async def pasar_colectores(
     try:
         hechos = await diario.pasar_colectores(
             session, alcance, cuerpo.desde, cuerpo.hasta, cuerpo.rendiciones
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return PasadosOut(pasados=len(hechos), numeros=[f"{a.numero}/{a.ejercicio}" for a in hechos])
+
+
+class PartePropuestoOut(BaseModel):
+    parte_id: uuid.UUID
+    fecha: date
+    concepto: str
+    completo: bool
+    importe: Decimal
+    aviso: str
+    faltan: list[str]
+    lineas: list[LineaPropuestaOut]
+    en_diario: EnDiarioOut | None
+
+
+class PendientesPartesOut(BaseModel):
+    desde: date
+    hasta: date
+    propuestos: list[PartePropuestoOut]
+    faltan: list[str]
+    parte_anulado: list[EnDiarioOut]
+
+
+@router.get("/tesoreria/partes", response_model=PendientesPartesOut)
+async def pendientes_partes(
+    alcance: AlcanceDep,
+    session: SessionDep,
+    desde: Annotated[date, Query()],
+    hasta: Annotated[date, Query()],
+) -> PendientesPartesOut:
+    try:
+        p = await diario.pendientes_partes(session, alcance, desde, hasta)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return PendientesPartesOut(
+        desde=desde,
+        hasta=hasta,
+        propuestos=[
+            PartePropuestoOut(
+                parte_id=x.parte.parte.id,
+                fecha=x.parte.parte.fecha,
+                concepto=describir_parte(x.parte.parte, x.parte.cuenta),
+                completo=x.parte.asiento.completo,
+                importe=x.parte.total,
+                aviso=x.parte.asiento.aviso,
+                faltan=x.parte.asiento.faltan,
+                lineas=[
+                    LineaPropuestaOut(
+                        que=li.que,
+                        cuenta=f"{li.cuenta.codigo} {li.cuenta.nombre}" if li.cuenta else None,
+                        debe=li.debe,
+                        haber=li.haber,
+                    )
+                    for li in x.parte.asiento.lineas
+                ],
+                en_diario=_en_diario(x.en_diario),
+            )
+            for x in p.propuestos
+        ],
+        faltan=p.faltan,
+        parte_anulado=[e for a in p.parte_anulado if (e := _en_diario(a))],
+    )
+
+
+class PasarPartesIn(BaseModel):
+    desde: date
+    hasta: date
+    partes: list[uuid.UUID] = Field(max_length=5000)
+
+
+@router.post("/tesoreria/partes/pasar", response_model=PasadosOut)
+async def pasar_partes(
+    cuerpo: PasarPartesIn, alcance: AlcanceDep, session: SessionDep
+) -> PasadosOut:
+    try:
+        hechos = await diario.pasar_partes(
+            session, alcance, cuerpo.desde, cuerpo.hasta, cuerpo.partes
         )
     except ERRORES as exc:
         raise _error(exc) from exc

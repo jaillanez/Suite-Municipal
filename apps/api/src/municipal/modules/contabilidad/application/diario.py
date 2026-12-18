@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from municipal.modules.bancos.application import colectores as bancos_colectores
 from municipal.modules.bancos.application import contable as bancos_contable
+from municipal.modules.bancos.application import parte as bancos_parte
 from municipal.modules.bancos.application import tarjetas as bancos_tarjetas
 from municipal.modules.bancos.application.contable import AsientoMovimiento, OpcionContable
 from municipal.modules.bancos.domain.asientos import Asiento as AsientoPropuesto
@@ -30,6 +31,7 @@ from municipal.modules.bancos.infrastructure.models import (
     CobroTarjetaModel,
     ColectorModel,
     MovimientoModel,
+    ParteModel,
     RendicionColectorModel,
 )
 from municipal.modules.contabilidad.domain.asientos import (
@@ -180,6 +182,7 @@ async def _registrar(
     anula_id: uuid.UUID | None = None,
     cobro_tarjeta_id: uuid.UUID | None = None,
     rendicion_colector_id: uuid.UUID | None = None,
+    parte_id: uuid.UUID | None = None,
 ) -> AsientoModel:
     """Valida, numera y agrega el asiento a la sesión (sin commit)."""
     lineas = validar_lineas(lineas)
@@ -201,6 +204,7 @@ async def _registrar(
         anula_id=anula_id,
         cobro_tarjeta_id=cobro_tarjeta_id,
         rendicion_colector_id=rendicion_colector_id,
+        parte_id=parte_id,
         total=total,
         anulado=False,
         motivo_anulacion="",
@@ -829,6 +833,109 @@ async def pasar_colectores(
         await session.rollback()
         raise Concurrencia(
             "Otra persona pasó alguna de estas rendiciones al mismo tiempo: actualizá la página."
+        ) from exc
+    return salida
+
+
+@dataclass(frozen=True, slots=True)
+class PartePropuesto:
+    parte: bancos_parte.ParteLeido
+    en_diario: AsientoModel | None
+
+
+@dataclass(frozen=True, slots=True)
+class PendientesPartes:
+    propuestos: list[PartePropuesto]
+    faltan: list[str]
+    # Asientos vigentes de partes que Tesorería anuló después: hay que anularlos acá.
+    parte_anulado: list[AsientoModel]
+
+
+async def pendientes_partes(
+    session: AsyncSession, alcance: Alcance, desde: date, hasta: date
+) -> PendientesPartes:
+    """Asientos de los partes de transferencias y QR del período."""
+    await exigir_ve(session, alcance)
+    _rango(desde, hasta)
+    filas = await bancos_parte.partes_para_diario(session, desde, hasta)
+    ya = await bancos_parte.en_diario_partes(session, [x.parte.id for x in filas])
+    faltan: list[str] = []
+    for x in filas:
+        for f in x.asiento.faltan:
+            if f not in faltan:
+                faltan.append(f)
+    anulados = list(
+        (
+            await session.execute(
+                select(AsientoModel)
+                .join(ParteModel, ParteModel.id == AsientoModel.parte_id)
+                .where(ParteModel.anulado.is_(True), AsientoModel.anulado.is_(False))
+                .order_by(AsientoModel.ejercicio, AsientoModel.numero)
+            )
+        ).scalars()
+    )
+    return PendientesPartes(
+        [PartePropuesto(x, ya.get(x.parte.id)) for x in filas], faltan, anulados
+    )
+
+
+async def pasar_partes(
+    session: AsyncSession,
+    alcance: Alcance,
+    desde: date,
+    hasta: date,
+    ids_parte: list[uuid.UUID],
+) -> list[AsientoModel]:
+    """Pasa al diario los asientos de los partes elegidos (solo los que ya cierran)."""
+    await exigir_registra(session, alcance)
+    _rango(desde, hasta)
+    if not ids_parte:
+        raise AsientoInvalido("Elegí al menos un parte para pasar al diario.")
+    filas = {x.parte.id: x for x in await bancos_parte.partes_para_diario(session, desde, hasta)}
+    elegidos = list(dict.fromkeys(ids_parte))
+    if any(i not in filas for i in elegidos):
+        raise AsientoInvalido(
+            "Algún parte ya no está en el período o fue anulado: actualizá la página."
+        )
+    ya = await bancos_parte.en_diario_partes(session, elegidos)
+    if ya:
+        nums = ", ".join(f"{a.numero}/{a.ejercicio}" for a in ya.values())
+        raise AsientoInvalido(f"Algún parte ya está en el diario (asiento {nums}).")
+    hoy = _hoy()
+    salida: list[AsientoModel] = []
+    for i in sorted(elegidos, key=lambda x: (filas[x].parte.fecha, filas[x].parte.creado_en)):
+        x = filas[i]
+        asiento = x.asiento
+        if not asiento.completo:
+            if asiento.aviso:
+                que = asiento.aviso
+            elif asiento.faltan:
+                que = f"falta vincular {', '.join(asiento.faltan)} en Tesorería → Configuración."
+            else:
+                que = "el asiento no balancea."
+            raise AsientoInvalido(f"Parte del {x.parte.fecha:%d/%m/%Y}: {que}")
+        validar_fecha(x.parte.fecha, hoy)
+        lineas = [
+            LineaNueva(li.cuenta.id, li.debe, li.haber, li.que)  # type: ignore[union-attr]
+            for li in asiento.lineas
+        ]
+        salida.append(
+            await _registrar(
+                session,
+                alcance,
+                fecha=x.parte.fecha,
+                concepto=bancos_parte.describir_parte(x.parte, x.cuenta),
+                lineas=_juntar(lineas),
+                origen="parte",
+                parte_id=x.parte.id,
+            )
+        )
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise Concurrencia(
+            "Otra persona pasó alguno de estos partes al mismo tiempo: actualizá la página."
         ) from exc
     return salida
 
