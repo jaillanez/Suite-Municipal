@@ -245,3 +245,50 @@ class LiquidacionTarjetaModel(Base):
     anulado_en: Mapped[datetime | None] = mapped_column(TS)
     creado_por: Mapped[str] = mapped_column(String(120))
     creado_en: Mapped[datetime] = mapped_column(TS)
+
+
+class ColectorModel(Base):
+    """Colector (cobrador): número del informe, nombre y porcentaje (ver `domain/colectores.py`)."""
+
+    __tablename__ = "colector"
+    __table_args__ = {"schema": ESQUEMA}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    numero: Mapped[int] = mapped_column(Integer)
+    nombre: Mapped[str] = mapped_column(String(120))
+    porcentaje: Mapped[Decimal] = mapped_column(Importe)
+    activo: Mapped[bool] = mapped_column(Boolean)
+    actualizado_en: Mapped[datetime] = mapped_column(TS)
+    actualizado_por: Mapped[str] = mapped_column(String(120))
+
+
+class RendicionColectorModel(Base):
+    """Lo que un colector entregó un día, de un ramo, por una vía. `movimiento_id`: el ingreso
+    en el libro banco cuando lo depositó o transfirió a una cuenta del municipio."""
+
+    __tablename__ = "rendicion_colector"
+    __table_args__ = {"schema": ESQUEMA}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    colector_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.colector.id")
+    )
+    fecha: Mapped[date] = mapped_column(Date)
+    ramo: Mapped[str] = mapped_column(String(20))
+    destino: Mapped[str] = mapped_column(String(20))
+    cuenta_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tesoreria.cuenta.id")
+    )
+    movimiento_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.movimiento.id")
+    )
+    importe: Mapped[Decimal] = mapped_column(Importe)
+    porcentaje: Mapped[Decimal] = mapped_column(Importe)
+    comision: Mapped[Decimal] = mapped_column(Importe)
+    detalle: Mapped[str] = mapped_column(String(300))
+    anulado: Mapped[bool] = mapped_column(Boolean)
+    motivo_anulacion: Mapped[str] = mapped_column(Text)
+    anulado_por: Mapped[str | None] = mapped_column(String(120))
+    anulado_en: Mapped[datetime | None] = mapped_column(TS)
+    creado_por: Mapped[str] = mapped_column(String(120))
+    creado_en: Mapped[datetime] = mapped_column(TS)

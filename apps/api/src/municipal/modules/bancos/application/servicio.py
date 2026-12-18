@@ -520,6 +520,10 @@ async def anular(
         )
     if mov.origen == Origen.CAJA.value:
         raise BancoInvalido("Es un depósito de la caja: se anula desde la caja.")
+    if mov.origen == Origen.COLECTOR.value:
+        raise BancoInvalido(
+            "Es la rendición de un colector: se anula desde Tesorería → Colectores."
+        )
     m = _motivo(motivo)
     movs = [mov]
     if mov.par_id is not None:

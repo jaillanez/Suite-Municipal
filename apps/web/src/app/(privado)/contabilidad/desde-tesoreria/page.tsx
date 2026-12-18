@@ -3,12 +3,12 @@ import Link from 'next/link';
 
 import { CLASE_CAMPO } from '@/components/Modal';
 import { type CuentaBancoApi, primeroDelMes } from '@/lib/bancos';
-import { type PendientesApi, type PendientesTarjetasApi, periodo } from '@/lib/diario';
+import { type PendientesApi, type PendientesColectoresApi, type PendientesTarjetasApi, periodo } from '@/lib/diario';
 import { fechaCalendario } from '@/lib/fechas';
 
 import { Error, FiltroPeriodo, SinAcceso } from '../Filtros';
 import { accesoDiario, leer } from '../datos-diario';
-import { pasarAlDiario, pasarTarjetasAlDiario } from '../acciones-diario';
+import { pasarAlDiario, pasarColectoresAlDiario, pasarTarjetasAlDiario } from '../acciones-diario';
 import { PasarAlDiario } from './PasarAlDiario';
 
 export const metadata: Metadata = { title: 'Asientos de Tesorería' };
@@ -28,6 +28,10 @@ export default async function DesdeTesoreria({
   const t = await leer<PendientesTarjetasApi>(
     `/api/v1/contabilidad/tesoreria/tarjetas?desde=${desde}&hasta=${hasta}`,
     'No pudimos armar los asientos de los cobros con tarjeta.',
+  );
+  const col = await leer<PendientesColectoresApi>(
+    `/api/v1/contabilidad/tesoreria/colectores?desde=${desde}&hasta=${hasta}`,
+    'No pudimos armar los asientos de las rendiciones de colectores.',
   );
   const p = elegida
     ? await leer<PendientesApi>(
@@ -166,6 +170,58 @@ export default async function DesdeTesoreria({
               campo="cobro"
               accion={pasarTarjetasAlDiario}
               vacio="No hay cobros con tarjeta en este período."
+              registra={acceso.datos.registra}
+            />
+          </>
+        )}
+      </section>
+      <section aria-labelledby="t-col" className="space-y-3 border-t border-borde pt-4">
+        <div>
+          <h3 id="t-col" className="font-semibold">
+            Rendiciones de colectores del {fechaCalendario(desde)} al {fechaCalendario(hasta)}
+          </h3>
+          <p className="text-sm text-suave">
+            Lo que entregaron los colectores en efectivo o con tarjeta (lo carga Tesorería en{' '}
+            <Link href="/tesoreria/colectores" className="underline">
+              Tesorería → Colectores
+            </Link>
+            ): Debe el efectivo o la cuenta puente, Haber el recurso del ramo, por todo lo cobrado. Las depositadas en el
+            banco salen arriba, con el movimiento de la cuenta.
+          </p>
+        </div>
+        {!col.ok ? (
+          <Error mensaje={col.mensaje} />
+        ) : (
+          <>
+            {col.datos.rendicion_anulada.length > 0 && (
+              <div role="alert" className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900">
+                Tesorería anuló rendiciones que ya estaban en el diario. Anulá estos asientos en el{' '}
+                <Link href="/contabilidad/diario" className="underline">
+                  libro diario
+                </Link>
+                : n.º {col.datos.rendicion_anulada.map((x) => x.numero).join(', ')}.
+              </div>
+            )}
+            {col.datos.faltan.length > 0 && (
+              <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+                Falta vincular la cuenta contable de: {col.datos.faltan.join(', ')}. Se vinculan en{' '}
+                <Link href="/tesoreria/configuracion" className="underline">
+                  Tesorería → Configuración
+                </Link>
+                .
+              </div>
+            )}
+            <PasarAlDiario
+              items={col.datos.propuestos.map((x) => ({
+                ...x,
+                id: x.rendicion_id,
+                detalle: 'Rendición de colector',
+                balanceado: true,
+              }))}
+              ocultos={{ desde, hasta }}
+              campo="rendicion"
+              accion={pasarColectoresAlDiario}
+              vacio="No hay rendiciones en efectivo o con tarjeta en este período."
               registra={acceso.datos.registra}
             />
           </>

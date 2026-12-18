@@ -102,6 +102,18 @@ export interface PendientesTarjetasApi {
   cobro_anulado: { id: string; numero: string }[];
 }
 
+export interface RendicionPropuestaApi extends Omit<CobroPropuestoApi, 'cobro_id'> {
+  rendicion_id: string;
+}
+
+export interface PendientesColectoresApi {
+  desde: string;
+  hasta: string;
+  propuestos: RendicionPropuestaApi[];
+  faltan: string[];
+  rendicion_anulada: { id: string; numero: string }[];
+}
+
 export interface MayorApi {
   cuenta: CuentaDiarioApi;
   desde: string;

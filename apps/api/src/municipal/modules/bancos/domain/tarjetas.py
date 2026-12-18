@@ -68,7 +68,7 @@ def nombre_puente(clase: ClaseTarjeta) -> str:
 
 
 def nombre_ramo(ramo: Ramo) -> str:
-    return f"Cobros con tarjeta de {ETIQUETA_RAMO[ramo]}"
+    return f"Recaudación de {ETIQUETA_RAMO[ramo]} (recurso)"
 
 
 def leer_clase(valor: str | None) -> ClaseTarjeta:

@@ -312,6 +312,17 @@ registrada y cuentas patrimoniales inventadas: Tesorería carga dos cobros del d
 liquidaciones (una mal sumada primero), ve el saldo del puente y las vincula con la acreditación;
 Contaduría pasa los cobros al diario. Al terminar borra todo y deja la configuración como estaba.
 
+Colectores (necesita `E2E_DB_URL` o la base en Docker, sin vínculos de `colector:efectivo` ni de los
+ramos):
+
+```bash
+E2E_DB_URL=postgresql://postgres@localhost:5433/municipal node apps/web/e2e/colectores.cjs
+```
+
+Tesorería da de alta un colector (un porcentaje fuera de rango se rechaza primero), carga una
+rendición en efectivo y otra depositada en una cuenta «PRUEBA-E2E», revisa la comisión del período
+y anula la depositada; Contaduría pasa la rendición en efectivo al diario. Al terminar borra todo.
+
 Y los archivos del Banco San Juan y del sistema anterior:
 
 ```bash

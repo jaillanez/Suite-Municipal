@@ -20,12 +20,18 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from municipal.modules.bancos.application import colectores as bancos_colectores
 from municipal.modules.bancos.application import contable as bancos_contable
 from municipal.modules.bancos.application import tarjetas as bancos_tarjetas
 from municipal.modules.bancos.application.contable import AsientoMovimiento, OpcionContable
 from municipal.modules.bancos.domain.asientos import Asiento as AsientoPropuesto
 from municipal.modules.bancos.domain.reglas import ETIQUETA_TIPO, Tipo
-from municipal.modules.bancos.infrastructure.models import CobroTarjetaModel, MovimientoModel
+from municipal.modules.bancos.infrastructure.models import (
+    CobroTarjetaModel,
+    ColectorModel,
+    MovimientoModel,
+    RendicionColectorModel,
+)
 from municipal.modules.contabilidad.domain.asientos import (
     CERO,
     AsientoInvalido,
@@ -173,6 +179,7 @@ async def _registrar(
     movimiento_id: uuid.UUID | None = None,
     anula_id: uuid.UUID | None = None,
     cobro_tarjeta_id: uuid.UUID | None = None,
+    rendicion_colector_id: uuid.UUID | None = None,
 ) -> AsientoModel:
     """Valida, numera y agrega el asiento a la sesión (sin commit)."""
     lineas = validar_lineas(lineas)
@@ -193,6 +200,7 @@ async def _registrar(
         movimiento_id=movimiento_id,
         anula_id=anula_id,
         cobro_tarjeta_id=cobro_tarjeta_id,
+        rendicion_colector_id=rendicion_colector_id,
         total=total,
         anulado=False,
         motivo_anulacion="",
@@ -229,6 +237,7 @@ async def _registrar(
             "total": str(total),
             "movimiento_id": str(movimiento_id) if movimiento_id else None,
             "cobro_tarjeta_id": str(cobro_tarjeta_id) if cobro_tarjeta_id else None,
+            "rendicion_colector_id": str(rendicion_colector_id) if rendicion_colector_id else None,
             "anula_id": str(anula_id) if anula_id else None,
         },
     )
@@ -711,6 +720,115 @@ async def pasar_tarjetas(
         await session.rollback()
         raise Concurrencia(
             "Otra persona pasó alguno de estos cobros al mismo tiempo: actualizá la página."
+        ) from exc
+    return salida
+
+
+@dataclass(frozen=True, slots=True)
+class RendicionPropuesta:
+    rendicion: RendicionColectorModel
+    colector: ColectorModel
+    asiento: AsientoPropuesto
+    en_diario: AsientoModel | None
+
+
+@dataclass(frozen=True, slots=True)
+class PendientesColectores:
+    propuestos: list[RendicionPropuesta]
+    faltan: list[str]
+    # Asientos vigentes de rendiciones que Tesorería anuló después: hay que anularlos acá.
+    rendicion_anulada: list[AsientoModel]
+
+
+async def pendientes_colectores(
+    session: AsyncSession, alcance: Alcance, desde: date, hasta: date
+) -> PendientesColectores:
+    """Asientos de las rendiciones de colectores en efectivo o con tarjeta (las depositadas
+    salen con el libro banco de su cuenta)."""
+    await exigir_ve(session, alcance)
+    _rango(desde, hasta)
+    filas = await bancos_colectores.rendiciones_para_diario(session, desde, hasta)
+    ya = await bancos_colectores.en_diario_rendiciones(session, [r.id for r, _, _ in filas])
+    faltan: list[str] = []
+    for _, _, a in filas:
+        for f in a.faltan:
+            if f not in faltan:
+                faltan.append(f)
+    anulados = list(
+        (
+            await session.execute(
+                select(AsientoModel)
+                .join(
+                    RendicionColectorModel,
+                    RendicionColectorModel.id == AsientoModel.rendicion_colector_id,
+                )
+                .where(RendicionColectorModel.anulado.is_(True), AsientoModel.anulado.is_(False))
+                .order_by(AsientoModel.ejercicio, AsientoModel.numero)
+            )
+        ).scalars()
+    )
+    return PendientesColectores(
+        [RendicionPropuesta(r, c, a, ya.get(r.id)) for r, c, a in filas], faltan, anulados
+    )
+
+
+async def pasar_colectores(
+    session: AsyncSession,
+    alcance: Alcance,
+    desde: date,
+    hasta: date,
+    ids_rendicion: list[uuid.UUID],
+) -> list[AsientoModel]:
+    """Pasa al diario los asientos de las rendiciones elegidas (armados acá, como en `pasar`)."""
+    await exigir_registra(session, alcance)
+    _rango(desde, hasta)
+    if not ids_rendicion:
+        raise AsientoInvalido("Elegí al menos una rendición para pasar al diario.")
+    filas = {
+        r.id: (r, c, a)
+        for r, c, a in await bancos_colectores.rendiciones_para_diario(session, desde, hasta)
+    }
+    elegidos = list(dict.fromkeys(ids_rendicion))
+    if any(i not in filas for i in elegidos):
+        raise AsientoInvalido(
+            "Alguna rendición ya no está en el período o fue anulada: actualizá la página."
+        )
+    ya = await bancos_colectores.en_diario_rendiciones(session, elegidos)
+    if ya:
+        nums = ", ".join(f"{a.numero}/{a.ejercicio}" for a in ya.values())
+        raise AsientoInvalido(f"Alguna rendición ya está en el diario (asiento {nums}).")
+    hoy = _hoy()
+    salida: list[AsientoModel] = []
+    for i in sorted(elegidos, key=lambda x: (filas[x][0].fecha, filas[x][0].creado_en)):
+        rend, col, asiento = filas[i]
+        if not asiento.completo:
+            que = ", ".join(asiento.faltan) or "el asiento no balancea"
+            raise AsientoInvalido(
+                f"Rendición de {formatear_pesos(rend.importe)} del {rend.fecha:%d/%m/%Y}: "
+                f"falta vincular {que} en Tesorería → Configuración."
+            )
+        validar_fecha(rend.fecha, hoy)
+        lineas = [
+            LineaNueva(li.cuenta.id, li.debe, li.haber, li.que)  # type: ignore[union-attr]
+            for li in asiento.lineas
+        ]
+        salida.append(
+            await _registrar(
+                session,
+                alcance,
+                fecha=rend.fecha,
+                concepto=bancos_colectores.describir_rendicion(rend, col),
+                lineas=_juntar(lineas),
+                origen="colector",
+                rendicion_colector_id=rend.id,
+            )
+        )
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise Concurrencia(
+            "Otra persona pasó alguna de estas rendiciones al mismo tiempo: actualizá la página."
         ) from exc
     return salida
 

@@ -542,3 +542,50 @@ export async function anularLiquidacion(_a: EstadoAccion | null, datos: FormData
     'No pudimos anular la liquidación.',
   );
 }
+
+// --- Colectores --------------------------------------------------------------------------------
+
+export async function guardarColector(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const clave = texto(datos, 'id');
+  return ejecutar(
+    clave ? `${BANCOS}/colectores/${encodeURIComponent(clave)}` : `${BANCOS}/colectores`,
+    clave ? 'PUT' : 'POST',
+    {
+      numero: Number(texto(datos, 'numero')) || 0,
+      nombre: texto(datos, 'nombre'),
+      porcentaje: texto(datos, 'porcentaje'),
+      activo: texto(datos, 'activo') !== 'no',
+    },
+    'Se guardó el colector.',
+    'No pudimos guardar el colector.',
+  );
+}
+
+export async function registrarRendicion(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const destino = texto(datos, 'destino');
+  return ejecutar(
+    `${BANCOS}/colectores/rendiciones`,
+    'POST',
+    {
+      colector_id: texto(datos, 'colector'),
+      fecha: texto(datos, 'fecha'),
+      ramo: texto(datos, 'ramo'),
+      destino,
+      cuenta_id: destino === 'banco' ? texto(datos, 'cuenta') : '',
+      importe: texto(datos, 'importe'),
+      detalle: texto(datos, 'detalle'),
+    },
+    'Se cargó la rendición del colector.',
+    'No pudimos cargar la rendición.',
+  );
+}
+
+export async function anularRendicion(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${BANCOS}/colectores/rendiciones/${id(datos, 'rendicion')}/anular`,
+    'POST',
+    motivo(datos),
+    'Se anuló la rendición.',
+    'No pudimos anular la rendición.',
+  );
+}

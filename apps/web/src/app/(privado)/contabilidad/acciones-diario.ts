@@ -101,3 +101,21 @@ export async function pasarTarjetasAlDiario(_a: EstadoAccion | null, datos: Form
     return fallo(e, 'No pudimos pasar los asientos al diario.');
   }
 }
+
+/** Pasa al diario los asientos de las rendiciones de colectores tildadas. */
+export async function pasarColectoresAlDiario(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const rendiciones = datos.getAll('rendicion').map(String);
+  if (rendiciones.length === 0) return { ok: false, mensaje: 'Tildá al menos una rendición.' };
+  try {
+    const r = await llamarApi<{ pasados: number; numeros: string[] }>(`${API}/tesoreria/colectores/pasar`, {
+      method: 'POST',
+      body: JSON.stringify({ desde: texto(datos, 'desde'), hasta: texto(datos, 'hasta'), rendiciones }),
+    });
+    revalidatePath('/contabilidad', 'layout');
+    revalidatePath('/tesoreria', 'layout');
+    const nums = r.numeros.length > 0 ? ` (n.º ${r.numeros[0]}${r.numeros.length > 1 ? ` a ${r.numeros.at(-1)}` : ''})` : '';
+    return { ok: true, mensaje: `Se pasaron ${r.pasados} asientos al libro diario${nums}.` };
+  } catch (e) {
+    return fallo(e, 'No pudimos pasar los asientos al diario.');
+  }
+}

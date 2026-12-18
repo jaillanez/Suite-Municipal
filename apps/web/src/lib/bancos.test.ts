@@ -8,6 +8,7 @@ import {
   leerCentavos,
   leerMes,
   porGrupo,
+  porcentaje,
   primeroDelMes,
   sumar,
 } from './bancos';
@@ -71,5 +72,12 @@ describe('leerCentavos y deCentavos', () => {
   it('vuelve a texto de la API', () => {
     expect(deCentavos(8935058n)).toBe('89350.58');
     expect(deCentavos(-5n)).toBe('-0.05');
+  });
+});
+
+describe("porcentaje", () => {
+  it("muestra el porcentaje del colector con coma decimal", () => {
+    expect(porcentaje("10.00")).toBe("10 %");
+    expect(porcentaje("7.50")).toBe("7,5 %");
   });
 });

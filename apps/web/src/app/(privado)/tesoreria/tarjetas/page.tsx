@@ -191,7 +191,7 @@ export default async function Tarjetas({
               <Link href="/tesoreria/configuracion" className="underline">
                 Tesorería → Configuración
               </Link>{' '}
-              (grupo «Tarjetas (cuenta puente)»).
+              (grupo «Tarjetas, colectores y ramos»).
             </p>
           )}
 

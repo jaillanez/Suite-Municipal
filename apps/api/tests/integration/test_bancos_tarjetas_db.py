@@ -218,7 +218,7 @@ def test_tarjetas_con_cuenta_puente(cliente: TestClient) -> None:  # noqa: F811
     primero = next(x for x in mios if x["cobro_id"] == ids_cobro[0])
     assert [(x["que"], x["debe"], x["haber"]) for x in primero["lineas"]] == [
         ("Tarjetas de crédito a cobrar (cuenta puente)", "600.00", "0.00"),
-        ("Cobros con tarjeta de Inmuebles", "0.00", "600.00"),
+        ("Recaudación de Inmuebles (recurso)", "0.00", "600.00"),
     ]
     pasar = {**q, "cobros": ids_cobro}
     assert c.post(f"{pend_url}/pasar", json=pasar, headers=_de("auditor")).status_code == 403

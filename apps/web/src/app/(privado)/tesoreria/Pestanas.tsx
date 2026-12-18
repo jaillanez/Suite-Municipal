@@ -25,6 +25,11 @@ export function Pestanas({
             activa: ruta.startsWith('/tesoreria/conciliaciones'),
           },
           { ruta: '/tesoreria/tarjetas', etiqueta: 'Tarjetas', activa: ruta.startsWith('/tesoreria/tarjetas') },
+          {
+            ruta: '/tesoreria/colectores',
+            etiqueta: 'Colectores',
+            activa: ruta.startsWith('/tesoreria/colectores'),
+          },
           { ruta: '/tesoreria/comisiones', etiqueta: 'Comisiones', activa: ruta.startsWith('/tesoreria/comisiones') },
         ]
       : []),

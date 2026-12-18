@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from municipal.modules.bancos.application.colectores import describir_rendicion
 from municipal.modules.bancos.application.tarjetas import describir_cobro
 from municipal.modules.bancos.domain.reglas import ETIQUETA_TIPO, Tipo
 from municipal.modules.bancos.infrastructure.models import MovimientoModel
@@ -440,6 +441,84 @@ async def pasar_tarjetas(
     try:
         hechos = await diario.pasar_tarjetas(
             session, alcance, cuerpo.desde, cuerpo.hasta, cuerpo.cobros
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return PasadosOut(pasados=len(hechos), numeros=[f"{a.numero}/{a.ejercicio}" for a in hechos])
+
+
+class RendicionPropuestaOut(BaseModel):
+    rendicion_id: uuid.UUID
+    fecha: date
+    concepto: str
+    completo: bool
+    importe: Decimal
+    faltan: list[str]
+    lineas: list[LineaPropuestaOut]
+    en_diario: EnDiarioOut | None
+
+
+class PendientesColectoresOut(BaseModel):
+    desde: date
+    hasta: date
+    propuestos: list[RendicionPropuestaOut]
+    faltan: list[str]
+    rendicion_anulada: list[EnDiarioOut]
+
+
+@router.get("/tesoreria/colectores", response_model=PendientesColectoresOut)
+async def pendientes_colectores(
+    alcance: AlcanceDep,
+    session: SessionDep,
+    desde: Annotated[date, Query()],
+    hasta: Annotated[date, Query()],
+) -> PendientesColectoresOut:
+    try:
+        p = await diario.pendientes_colectores(session, alcance, desde, hasta)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return PendientesColectoresOut(
+        desde=desde,
+        hasta=hasta,
+        propuestos=[
+            RendicionPropuestaOut(
+                rendicion_id=x.rendicion.id,
+                fecha=x.rendicion.fecha,
+                concepto=describir_rendicion(x.rendicion, x.colector),
+                completo=x.asiento.completo,
+                importe=x.rendicion.importe,
+                faltan=x.asiento.faltan,
+                lineas=[
+                    LineaPropuestaOut(
+                        que=li.que,
+                        cuenta=f"{li.cuenta.codigo} {li.cuenta.nombre}" if li.cuenta else None,
+                        debe=li.debe,
+                        haber=li.haber,
+                    )
+                    for li in x.asiento.lineas
+                ],
+                en_diario=_en_diario(x.en_diario),
+            )
+            for x in p.propuestos
+        ],
+        faltan=p.faltan,
+        rendicion_anulada=[e for a in p.rendicion_anulada if (e := _en_diario(a))],
+    )
+
+
+class PasarColectoresIn(BaseModel):
+    desde: date
+    hasta: date
+    rendiciones: list[uuid.UUID] = Field(max_length=5000)
+
+
+@router.post("/tesoreria/colectores/pasar", response_model=PasadosOut)
+async def pasar_colectores(
+    cuerpo: PasarColectoresIn, alcance: AlcanceDep, session: SessionDep
+) -> PasadosOut:
+    try:
+        hechos = await diario.pasar_colectores(
+            session, alcance, cuerpo.desde, cuerpo.hasta, cuerpo.rendiciones
         )
     except ERRORES as exc:
         raise _error(exc) from exc

@@ -28,7 +28,7 @@ const AYUDA = "mt-1 text-xs text-suave";
 const OPCIONAL = <span className="font-normal text-suave">(opcional)</span>;
 
 /** Campo controlado: React no lo vacía si el servidor rechaza el formulario. */
-function Texto({
+export function Texto({
   id,
   nombre,
   etiqueta,
@@ -73,7 +73,7 @@ function Texto({
   );
 }
 
-function Opciones({
+export function Opciones({
   id,
   nombre,
   etiqueta,
