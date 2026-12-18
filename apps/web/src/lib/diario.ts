@@ -83,6 +83,25 @@ export interface PendientesApi {
   movimiento_anulado: { id: string; numero: string }[];
 }
 
+export interface CobroPropuestoApi {
+  cobro_id: string;
+  fecha: string;
+  concepto: string;
+  completo: boolean;
+  importe: string;
+  faltan: string[];
+  lineas: PropuestoApi['lineas'];
+  en_diario: PropuestoApi['en_diario'];
+}
+
+export interface PendientesTarjetasApi {
+  desde: string;
+  hasta: string;
+  propuestos: CobroPropuestoApi[];
+  faltan: string[];
+  cobro_anulado: { id: string; numero: string }[];
+}
+
 export interface MayorApi {
   cuenta: CuentaDiarioApi;
   desde: string;

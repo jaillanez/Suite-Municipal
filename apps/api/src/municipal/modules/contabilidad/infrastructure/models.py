@@ -98,6 +98,9 @@ class AsientoModel(Base):
     anula_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.asiento.id")
     )
+    cobro_tarjeta_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("bancos.cobro_tarjeta.id")
+    )
     total: Mapped[Decimal] = mapped_column(Importe)
     anulado: Mapped[bool] = mapped_column(Boolean, default=False)
     motivo_anulacion: Mapped[str] = mapped_column(Text, default="")

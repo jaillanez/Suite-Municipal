@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from municipal.modules.bancos.application.tarjetas import describir_cobro
 from municipal.modules.bancos.domain.reglas import ETIQUETA_TIPO, Tipo
 from municipal.modules.bancos.infrastructure.models import MovimientoModel
 from municipal.modules.contabilidad.application import diario
@@ -361,6 +362,84 @@ async def pasar(cuerpo: PasarIn, alcance: AlcanceDep, session: SessionDep) -> Pa
     try:
         hechos = await diario.pasar(
             session, alcance, cuerpo.cuenta_id, cuerpo.desde, cuerpo.hasta, cuerpo.movimientos
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return PasadosOut(pasados=len(hechos), numeros=[f"{a.numero}/{a.ejercicio}" for a in hechos])
+
+
+class CobroPropuestoOut(BaseModel):
+    cobro_id: uuid.UUID
+    fecha: date
+    concepto: str
+    completo: bool
+    importe: Decimal
+    faltan: list[str]
+    lineas: list[LineaPropuestaOut]
+    en_diario: EnDiarioOut | None
+
+
+class PendientesTarjetasOut(BaseModel):
+    desde: date
+    hasta: date
+    propuestos: list[CobroPropuestoOut]
+    faltan: list[str]
+    cobro_anulado: list[EnDiarioOut]
+
+
+@router.get("/tesoreria/tarjetas", response_model=PendientesTarjetasOut)
+async def pendientes_tarjetas(
+    alcance: AlcanceDep,
+    session: SessionDep,
+    desde: Annotated[date, Query()],
+    hasta: Annotated[date, Query()],
+) -> PendientesTarjetasOut:
+    try:
+        p = await diario.pendientes_tarjetas(session, alcance, desde, hasta)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return PendientesTarjetasOut(
+        desde=desde,
+        hasta=hasta,
+        propuestos=[
+            CobroPropuestoOut(
+                cobro_id=x.cobro.id,
+                fecha=x.cobro.fecha,
+                concepto=describir_cobro(x.cobro),
+                completo=x.asiento.completo,
+                importe=x.cobro.importe,
+                faltan=x.asiento.faltan,
+                lineas=[
+                    LineaPropuestaOut(
+                        que=li.que,
+                        cuenta=f"{li.cuenta.codigo} {li.cuenta.nombre}" if li.cuenta else None,
+                        debe=li.debe,
+                        haber=li.haber,
+                    )
+                    for li in x.asiento.lineas
+                ],
+                en_diario=_en_diario(x.en_diario),
+            )
+            for x in p.propuestos
+        ],
+        faltan=p.faltan,
+        cobro_anulado=[e for a in p.cobro_anulado if (e := _en_diario(a))],
+    )
+
+
+class PasarTarjetasIn(BaseModel):
+    desde: date
+    hasta: date
+    cobros: list[uuid.UUID] = Field(max_length=5000)
+
+
+@router.post("/tesoreria/tarjetas/pasar", response_model=PasadosOut)
+async def pasar_tarjetas(
+    cuerpo: PasarTarjetasIn, alcance: AlcanceDep, session: SessionDep
+) -> PasadosOut:
+    try:
+        hechos = await diario.pasar_tarjetas(
+            session, alcance, cuerpo.desde, cuerpo.hasta, cuerpo.cobros
         )
     except ERRORES as exc:
         raise _error(exc) from exc

@@ -470,3 +470,75 @@ export async function cerrarCaja(_a: EstadoAccion | null, datos: FormData): Prom
     'No pudimos cerrar la caja.',
   );
 }
+
+// --- Tarjetas ----------------------------------------------------------------------------------
+
+export async function registrarCobroTarjeta(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${BANCOS}/tarjetas/cobros`,
+    'POST',
+    {
+      fecha: texto(datos, 'fecha'),
+      clase: texto(datos, 'clase'),
+      ramo: texto(datos, 'ramo'),
+      tarjeta: texto(datos, 'tarjeta'),
+      importe: texto(datos, 'importe'),
+      detalle: texto(datos, 'detalle'),
+    },
+    'Se cargó el cobro con tarjeta.',
+    'No pudimos cargar el cobro.',
+  );
+}
+
+export async function anularCobroTarjeta(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${BANCOS}/tarjetas/cobros/${id(datos, 'cobro')}/anular`,
+    'POST',
+    motivo(datos),
+    'Se anuló el cobro con tarjeta.',
+    'No pudimos anular el cobro.',
+  );
+}
+
+export async function registrarLiquidacion(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${BANCOS}/tarjetas/liquidaciones`,
+    'POST',
+    {
+      numero: texto(datos, 'numero'),
+      tarjeta: texto(datos, 'tarjeta'),
+      clase: texto(datos, 'clase'),
+      fecha_operacion: texto(datos, 'fecha_operacion'),
+      fecha_pago: texto(datos, 'fecha_pago'),
+      cuenta_id: texto(datos, 'cuenta'),
+      bruto: texto(datos, 'bruto'),
+      arancel: texto(datos, 'arancel'),
+      iva: texto(datos, 'iva'),
+      otros: texto(datos, 'otros'),
+      neto: texto(datos, 'neto'),
+    },
+    'Se cargó la liquidación.',
+    'No pudimos cargar la liquidación.',
+  );
+}
+
+export async function vincularLiquidacion(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const movimiento = texto(datos, 'movimiento');
+  return ejecutar(
+    `${BANCOS}/tarjetas/liquidaciones/${id(datos, 'liquidacion')}/acreditacion`,
+    'PUT',
+    { movimiento_id: movimiento || null },
+    movimiento ? 'Se vinculó la liquidación con la acreditación del banco.' : 'Se desvinculó la liquidación.',
+    'No pudimos guardar el vínculo.',
+  );
+}
+
+export async function anularLiquidacion(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${BANCOS}/tarjetas/liquidaciones/${id(datos, 'liquidacion')}/anular`,
+    'POST',
+    motivo(datos),
+    'Se anuló la liquidación.',
+    'No pudimos anular la liquidación.',
+  );
+}

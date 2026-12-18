@@ -21,9 +21,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from municipal.modules.bancos.application import contable as bancos_contable
+from municipal.modules.bancos.application import tarjetas as bancos_tarjetas
 from municipal.modules.bancos.application.contable import AsientoMovimiento, OpcionContable
+from municipal.modules.bancos.domain.asientos import Asiento as AsientoPropuesto
 from municipal.modules.bancos.domain.reglas import ETIQUETA_TIPO, Tipo
-from municipal.modules.bancos.infrastructure.models import MovimientoModel
+from municipal.modules.bancos.infrastructure.models import CobroTarjetaModel, MovimientoModel
 from municipal.modules.contabilidad.domain.asientos import (
     CERO,
     AsientoInvalido,
@@ -170,6 +172,7 @@ async def _registrar(
     origen: str,
     movimiento_id: uuid.UUID | None = None,
     anula_id: uuid.UUID | None = None,
+    cobro_tarjeta_id: uuid.UUID | None = None,
 ) -> AsientoModel:
     """Valida, numera y agrega el asiento a la sesión (sin commit)."""
     lineas = validar_lineas(lineas)
@@ -189,6 +192,7 @@ async def _registrar(
         origen=origen,
         movimiento_id=movimiento_id,
         anula_id=anula_id,
+        cobro_tarjeta_id=cobro_tarjeta_id,
         total=total,
         anulado=False,
         motivo_anulacion="",
@@ -224,6 +228,7 @@ async def _registrar(
             "origen": origen,
             "total": str(total),
             "movimiento_id": str(movimiento_id) if movimiento_id else None,
+            "cobro_tarjeta_id": str(cobro_tarjeta_id) if cobro_tarjeta_id else None,
             "anula_id": str(anula_id) if anula_id else None,
         },
     )
@@ -602,6 +607,110 @@ async def pasar(
         await session.rollback()
         raise Concurrencia(
             "Otra persona pasó alguno de estos movimientos al mismo tiempo: actualizá la página."
+        ) from exc
+    return salida
+
+
+@dataclass(frozen=True, slots=True)
+class CobroPropuesto:
+    cobro: CobroTarjetaModel
+    asiento: AsientoPropuesto
+    en_diario: AsientoModel | None
+
+
+@dataclass(frozen=True, slots=True)
+class PendientesTarjetas:
+    propuestos: list[CobroPropuesto]
+    faltan: list[str]
+    # Asientos vigentes de cobros que Tesorería anuló después: hay que anularlos acá.
+    cobro_anulado: list[AsientoModel]
+
+
+async def pendientes_tarjetas(
+    session: AsyncSession, alcance: Alcance, desde: date, hasta: date
+) -> PendientesTarjetas:
+    """Asientos propuestos de los cobros con tarjeta del período (ver `bancos/.../tarjetas.py`)."""
+    await exigir_ve(session, alcance)
+    _rango(desde, hasta)
+    cobros = await bancos_tarjetas.cobros_para_diario(session, desde, hasta)
+    ya = await bancos_tarjetas.en_diario_cobros(session, [c.id for c, _ in cobros])
+    faltan: list[str] = []
+    for _, a in cobros:
+        for f in a.faltan:
+            if f not in faltan:
+                faltan.append(f)
+    anulados = list(
+        (
+            await session.execute(
+                select(AsientoModel)
+                .join(CobroTarjetaModel, CobroTarjetaModel.id == AsientoModel.cobro_tarjeta_id)
+                .where(CobroTarjetaModel.anulado.is_(True), AsientoModel.anulado.is_(False))
+                .order_by(AsientoModel.ejercicio, AsientoModel.numero)
+            )
+        ).scalars()
+    )
+    return PendientesTarjetas(
+        [CobroPropuesto(c, a, ya.get(c.id)) for c, a in cobros], faltan, anulados
+    )
+
+
+async def pasar_tarjetas(
+    session: AsyncSession,
+    alcance: Alcance,
+    desde: date,
+    hasta: date,
+    ids_cobro: list[uuid.UUID],
+) -> list[AsientoModel]:
+    """Pasa al diario los asientos de los cobros con tarjeta elegidos. Como en `pasar`, las
+    líneas se arman acá, desde los cobros y los vínculos vigentes."""
+    await exigir_registra(session, alcance)
+    _rango(desde, hasta)
+    if not ids_cobro:
+        raise AsientoInvalido("Elegí al menos un cobro para pasar al diario.")
+    cobros = {
+        c.id: (c, a) for c, a in await bancos_tarjetas.cobros_para_diario(session, desde, hasta)
+    }
+    elegidos = list(dict.fromkeys(ids_cobro))
+    if any(i not in cobros for i in elegidos):
+        raise AsientoInvalido(
+            "Algún cobro ya no está en el período o fue anulado: actualizá la página."
+        )
+    ya = await bancos_tarjetas.en_diario_cobros(session, elegidos)
+    if ya:
+        nums = ", ".join(f"{a.numero}/{a.ejercicio}" for a in ya.values())
+        raise AsientoInvalido(f"Algún cobro ya está en el diario (asiento {nums}).")
+    hoy = _hoy()
+    salida: list[AsientoModel] = []
+    for i in sorted(elegidos, key=lambda x: (cobros[x][0].fecha, cobros[x][0].creado_en)):
+        cobro, asiento = cobros[i]
+        if not asiento.completo:
+            que = ", ".join(asiento.faltan) or "el asiento no balancea"
+            raise AsientoInvalido(
+                f"Cobro con tarjeta de {formatear_pesos(cobro.importe)} del "
+                f"{cobro.fecha:%d/%m/%Y}: falta vincular {que} en Tesorería → Configuración."
+            )
+        validar_fecha(cobro.fecha, hoy)
+        lineas = [
+            LineaNueva(li.cuenta.id, li.debe, li.haber, li.que)  # type: ignore[union-attr]
+            for li in asiento.lineas
+        ]
+        salida.append(
+            await _registrar(
+                session,
+                alcance,
+                fecha=cobro.fecha,
+                concepto=bancos_tarjetas.describir_cobro(cobro),
+                lineas=_juntar(lineas),
+                origen="tarjeta",
+                cobro_tarjeta_id=cobro.id,
+            )
+        )
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise Concurrencia(
+            "Otra persona pasó alguno de estos cobros al mismo tiempo: actualizá la página."
         ) from exc
     return salida
 

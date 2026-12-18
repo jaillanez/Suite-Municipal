@@ -4,28 +4,43 @@ import { useActionState, useState } from 'react';
 
 import { CLASE_BOTON_PRINCIPAL } from '@/components/Modal';
 import type { EstadoAccion } from '@/lib/contabilidad';
-import type { PendientesApi } from '@/lib/diario';
+import type { PropuestoApi } from '@/lib/diario';
 import { fechaCalendario } from '@/lib/fechas';
 import { pesos } from '@/lib/presupuesto';
 
-import { pasarAlDiario } from '../acciones-diario';
+/** Un asiento propuesto para pasar al diario: de un movimiento del banco o de un cobro con tarjeta. */
+export interface ItemPasar {
+  id: string;
+  fecha: string;
+  concepto: string;
+  importe: string;
+  detalle: string; // tipo, conciliado…
+  completo: boolean;
+  balanceado: boolean;
+  faltan: string[];
+  lineas: PropuestoApi['lineas'];
+  en_diario: PropuestoApi['en_diario'];
+}
 
 export function PasarAlDiario({
-  datos,
-  cuenta,
-  desde,
-  hasta,
+  items,
+  ocultos,
+  campo,
+  accion: accionServidor,
+  vacio,
   registra,
 }: {
-  datos: PendientesApi;
-  cuenta: string;
-  desde: string;
-  hasta: string;
+  items: ItemPasar[];
+  ocultos: Record<string, string>;
+  /** Nombre del campo de cada casilla (lo lee la acción del servidor). */
+  campo: string;
+  accion: (anterior: EstadoAccion | null, datos: FormData) => Promise<EstadoAccion>;
+  vacio: string;
   registra: boolean;
 }) {
-  const listos = datos.propuestos.filter((x) => x.completo && !x.en_diario).map((x) => x.movimiento_id);
+  const listos = items.filter((x) => x.completo && !x.en_diario).map((x) => x.id);
   const [tildados, setTildados] = useState<Set<string>>(new Set(listos));
-  const [estado, accion, enviando] = useActionState<EstadoAccion | null, FormData>(pasarAlDiario, null);
+  const [estado, accion, enviando] = useActionState<EstadoAccion | null, FormData>(accionServidor, null);
   const alternar = (id: string) =>
     setTildados((t) => {
       const n = new Set(t);
@@ -35,39 +50,38 @@ export function PasarAlDiario({
     });
   const elegidos = listos.filter((id) => tildados.has(id));
 
-  if (datos.propuestos.length === 0) {
-    return <p className="rounded-lg border border-borde bg-white p-4 text-sm">No hay movimientos en este período.</p>;
+  if (items.length === 0) {
+    return <p className="rounded-lg border border-borde bg-white p-4 text-sm">{vacio}</p>;
   }
   return (
     <form action={accion} className="space-y-3">
-      <input type="hidden" name="cuenta_id" value={cuenta} />
-      <input type="hidden" name="desde" value={desde} />
-      <input type="hidden" name="hasta" value={hasta} />
+      {Object.entries(ocultos).map(([k, v]) => (
+        <input key={k} type="hidden" name={k} value={v} />
+      ))}
       <ul className="space-y-2">
-        {datos.propuestos.map((x) => {
+        {items.map((x) => {
           const puede = registra && x.completo && !x.en_diario;
           return (
-            <li key={x.movimiento_id} className={`rounded-lg border border-borde bg-white p-3 ${x.en_diario ? 'opacity-75' : ''}`}>
+            <li key={x.id} className={`rounded-lg border border-borde bg-white p-3 ${x.en_diario ? 'opacity-75' : ''}`}>
               <div className="flex items-start gap-3">
                 {registra && (
                   <input
                     type="checkbox"
-                    name="movimiento"
-                    value={x.movimiento_id}
-                    id={`m-${x.movimiento_id}`}
+                    name={campo}
+                    value={x.id}
+                    id={`m-${x.id}`}
                     disabled={!puede}
-                    checked={puede && tildados.has(x.movimiento_id)}
-                    onChange={() => alternar(x.movimiento_id)}
+                    checked={puede && tildados.has(x.id)}
+                    onChange={() => alternar(x.id)}
                     className="mt-1 size-4"
                   />
                 )}
                 <div className="min-w-0 flex-1">
-                  <label htmlFor={`m-${x.movimiento_id}`} className="font-medium">
+                  <label htmlFor={`m-${x.id}`} className="font-medium">
                     {fechaCalendario(x.fecha)} · {x.concepto} · {pesos(x.importe)}
                   </label>
                   <p className="text-xs text-suave">
-                    {x.tipo}
-                    {x.conciliado ? ' · conciliado con el banco' : ' · todavía no está en el banco'}
+                    {x.detalle}
                     {x.en_diario && ` · en el diario: asiento n.º ${x.en_diario.numero}`}
                     {!x.completo && x.faltan.length > 0 && ` · falta vincular: ${x.faltan.join(', ')}`}
                     {!x.balanceado && ' · no balancea: revisá el movimiento'}

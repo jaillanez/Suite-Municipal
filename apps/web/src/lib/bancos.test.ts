@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
-import { aCentavos, claseSentido, fechaValida, leerMes, porGrupo, primeroDelMes, sumar } from './bancos';
+import {
+  aCentavos,
+  claseSentido,
+  deCentavos,
+  fechaValida,
+  leerCentavos,
+  leerMes,
+  porGrupo,
+  primeroDelMes,
+  sumar,
+} from './bancos';
 
 describe('bancos y caja', () => {
   it('suma importes con signo sin coma flotante', () => {
@@ -45,5 +55,21 @@ describe("leerMes", () => {
     expect(leerMes("2026-13")).toBeNull();
     expect(leerMes("11/2026")).toBeNull();
     expect(leerMes(undefined)).toBeNull();
+  });
+});
+
+describe('leerCentavos y deCentavos', () => {
+  it('lee importes como los escribe Tesorería', () => {
+    expect(leerCentavos('96.324,46')).toBe(9632446n);
+    expect(leerCentavos('1234.5')).toBe(123450n);
+    expect(leerCentavos('1.000')).toBe(100000n);
+    expect(leerCentavos('$ 5,763.54')).toBe(576354n);
+    expect(leerCentavos('')).toBe(0n);
+    expect(leerCentavos('12,345')).toBeNull();
+    expect(leerCentavos('abc')).toBeNull();
+  });
+  it('vuelve a texto de la API', () => {
+    expect(deCentavos(8935058n)).toBe('89350.58');
+    expect(deCentavos(-5n)).toBe('-0.05');
   });
 });

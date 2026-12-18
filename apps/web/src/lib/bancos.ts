@@ -419,3 +419,102 @@ export function leerMes(valor: string | undefined): [number, number] | null {
   const mes = Number(m[2]);
   return anio >= 2000 && anio <= 2100 && mes >= 1 && mes <= 12 ? [anio, mes] : null;
 }
+
+// --- Tarjetas con cuenta puente --------------------------------------------------------------
+
+export interface OpcionTarjetaApi {
+  valor: string;
+  etiqueta: string;
+}
+
+export interface CobroTarjetaApi {
+  id: string;
+  fecha: string;
+  clase: string;
+  clase_etiqueta: string;
+  ramo: string;
+  ramo_etiqueta: string;
+  tarjeta: string;
+  importe: string;
+  detalle: string;
+  anulado: boolean;
+  motivo_anulacion: string;
+  lineas: { que: string; cuenta: string | null; debe: string; haber: string }[];
+  en_diario: string | null;
+}
+
+export interface LiquidacionTarjetaApi {
+  id: string;
+  numero: string;
+  tarjeta: string;
+  clase: string;
+  clase_etiqueta: string;
+  fecha_operacion: string;
+  fecha_pago: string;
+  cuenta_id: string;
+  banco: string;
+  bruto: string;
+  arancel: string;
+  iva: string;
+  otros: string;
+  neto: string;
+  anulado: boolean;
+  motivo_anulacion: string;
+  acreditacion: string | null;
+  acreditacion_id: string | null;
+  aviso: string;
+}
+
+export interface AcreditableApi {
+  id: string;
+  cuenta_id: string;
+  fecha: string;
+  descripcion: string;
+  importe: string;
+  vinculado: string;
+}
+
+export interface TarjetasApi {
+  desde: string;
+  hasta: string;
+  cobros: CobroTarjetaApi[];
+  liquidaciones: LiquidacionTarjetaApi[];
+  sin_acreditar: LiquidacionTarjetaApi[];
+  acreditables: AcreditableApi[];
+  puente: {
+    fecha: string;
+    clase: string;
+    clase_etiqueta: string;
+    cobrado: string;
+    liquidado: string;
+    diferencia: string;
+  }[];
+  pendiente: { clase: string; clase_etiqueta: string; anterior: string; al_cierre: string }[];
+  cuentas: { id: string; nombre: string }[];
+  clases: OpcionTarjetaApi[];
+  ramos: OpcionTarjetaApi[];
+  faltan: string[];
+  puede_operar: boolean;
+}
+
+/** Importe escrito por el usuario («1.234,56», «1234.56») a centavos, o null si no se entiende. */
+export function leerCentavos(texto: string): bigint | null {
+  let t = texto.trim().replace(/\s|\$/g, "");
+  if (t === "") return 0n;
+  if (t.includes(",") && t.includes(".")) {
+    t = t.lastIndexOf(",") > t.lastIndexOf(".") ? t.replace(/\./g, "").replace(",", ".") : t.replace(/,/g, "");
+  } else if (t.includes(",")) {
+    t = t.replace(/\./g, "").replace(",", ".");
+  } else if (/^\d{1,3}(\.\d{3})+$/.test(t)) {
+    t = t.replace(/\./g, "");
+  }
+  if (!/^\d+(\.\d{1,2})?$/.test(t)) return null;
+  return aCentavos(t);
+}
+
+/** Centavos a texto de la API («1234.50»). */
+export function deCentavos(c: bigint): string {
+  const negativo = c < 0n;
+  const abs = negativo ? -c : c;
+  return `${negativo ? "-" : ""}${abs / 100n}.${(abs % 100n).toString().padStart(2, "0")}`;
+}

@@ -3,11 +3,12 @@ import Link from 'next/link';
 
 import { CLASE_CAMPO } from '@/components/Modal';
 import { type CuentaBancoApi, primeroDelMes } from '@/lib/bancos';
-import { type PendientesApi, periodo } from '@/lib/diario';
+import { type PendientesApi, type PendientesTarjetasApi, periodo } from '@/lib/diario';
 import { fechaCalendario } from '@/lib/fechas';
 
 import { Error, FiltroPeriodo, SinAcceso } from '../Filtros';
 import { accesoDiario, leer } from '../datos-diario';
+import { pasarAlDiario, pasarTarjetasAlDiario } from '../acciones-diario';
 import { PasarAlDiario } from './PasarAlDiario';
 
 export const metadata: Metadata = { title: 'Asientos de Tesorería' };
@@ -24,6 +25,10 @@ export default async function DesdeTesoreria({
   const { desde, hasta } = periodo(hoy, q.desde ?? primeroDelMes(hoy), q.hasta);
   const cuentas = await leer<CuentaBancoApi[]>('/api/v1/bancos/cuentas', 'No pudimos cargar las cuentas bancarias.');
   const elegida = q.cuenta ?? '';
+  const t = await leer<PendientesTarjetasApi>(
+    `/api/v1/contabilidad/tesoreria/tarjetas?desde=${desde}&hasta=${hasta}`,
+    'No pudimos armar los asientos de los cobros con tarjeta.',
+  );
   const p = elegida
     ? await leer<PendientesApi>(
         `/api/v1/contabilidad/tesoreria/pendientes?cuenta_id=${encodeURIComponent(elegida)}&desde=${desde}&hasta=${hasta}`,
@@ -96,10 +101,15 @@ export default async function DesdeTesoreria({
             {p.datos.propuestos.filter((x) => x.en_diario).length} ya en el diario.
           </p>
           <PasarAlDiario
-            datos={p.datos}
-            cuenta={elegida}
-            desde={desde}
-            hasta={hasta}
+            items={p.datos.propuestos.map((x) => ({
+              ...x,
+              id: x.movimiento_id,
+              detalle: `${x.tipo}${x.conciliado ? ' · conciliado con el banco' : ' · todavía no está en el banco'}`,
+            }))}
+            ocultos={{ cuenta_id: elegida, desde, hasta }}
+            campo="movimiento"
+            accion={pasarAlDiario}
+            vacio="No hay movimientos en este período."
             registra={acceso.datos.registra}
           />
           {p.datos.sin_asiento.length > 0 && (
@@ -109,6 +119,58 @@ export default async function DesdeTesoreria({
           )}
         </>
       )}
+      <section aria-labelledby="t-tarj" className="space-y-3 border-t border-borde pt-4">
+        <div>
+          <h3 id="t-tarj" className="font-semibold">
+            Cobros con tarjeta del {fechaCalendario(desde)} al {fechaCalendario(hasta)}
+          </h3>
+          <p className="text-sm text-suave">
+            Lo cobrado con tarjeta cada día (lo carga Tesorería desde el parte, en{' '}
+            <Link href="/tesoreria/tarjetas" className="underline">
+              Tesorería → Tarjetas
+            </Link>
+            ): Debe la cuenta puente de la tarjeta, Haber el recurso del ramo. La acreditación de la procesadora sale
+            arriba, con el movimiento de la cuenta bancaria.
+          </p>
+        </div>
+        {!t.ok ? (
+          <Error mensaje={t.mensaje} />
+        ) : (
+          <>
+            {t.datos.cobro_anulado.length > 0 && (
+              <div role="alert" className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900">
+                Tesorería anuló cobros con tarjeta que ya estaban en el diario. Anulá estos asientos en el{' '}
+                <Link href="/contabilidad/diario" className="underline">
+                  libro diario
+                </Link>
+                : n.º {t.datos.cobro_anulado.map((x) => x.numero).join(', ')}.
+              </div>
+            )}
+            {t.datos.faltan.length > 0 && (
+              <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+                Falta vincular la cuenta contable de: {t.datos.faltan.join(', ')}. Se vinculan en{' '}
+                <Link href="/tesoreria/configuracion" className="underline">
+                  Tesorería → Configuración
+                </Link>
+                .
+              </div>
+            )}
+            <PasarAlDiario
+              items={t.datos.propuestos.map((x) => ({
+                ...x,
+                id: x.cobro_id,
+                detalle: 'Cobro con tarjeta',
+                balanceado: true,
+              }))}
+              ocultos={{ desde, hasta }}
+              campo="cobro"
+              accion={pasarTarjetasAlDiario}
+              vacio="No hay cobros con tarjeta en este período."
+              registra={acceso.datos.registra}
+            />
+          </>
+        )}
+      </section>
     </section>
   );
 }

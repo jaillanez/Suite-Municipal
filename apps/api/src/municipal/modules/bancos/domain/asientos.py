@@ -16,6 +16,8 @@ Reglas:
 - Recaudación por canal: Debe el banco por lo acreditado y la comisión del canal por lo que el
   banco descontó; Haber el canal por el **bruto** (nunca por el neto). Si el canal acredita el neto
   y falta el bruto de la liquidación, el asiento queda incompleto y lo dice.
+- Acreditación de tarjetas con liquidaciones vinculadas: igual, pero el Haber va a la cuenta
+  puente de cada clase (crédito o débito) por el bruto de sus liquidaciones (ver `tarjetas.py`).
 - Comisión de recaudación (y su IVA): Debe la comisión del canal, Haber el banco.
 - Transferencia entre cuentas del municipio: Debe el banco que recibe, Haber el que manda. El
   asiento sale una sola vez, del lado que manda.
@@ -195,9 +197,15 @@ def asiento_recaudacion(
     canal: tuple[object, str] | None,
     bruto: Decimal | None,
     acredita_neto: bool,
+    puentes: list[tuple[str, str, Decimal]] | None = None,
+    aviso_puentes: str = "",
 ) -> Asiento:
     """Asiento de una recaudación o de una comisión de un canal. ``importe``: lo que movió el
-    banco. ``canal``: (id, nombre), o None si el movimiento quedó sin canal."""
+    banco. ``canal``: (id, nombre), o None si el movimiento quedó sin canal.
+
+    ``puentes``: si la acreditación tiene liquidaciones de tarjeta vinculadas, (clave, nombre,
+    bruto) de cada cuenta puente: el Haber va a esas cuentas en vez de al canal, y el bruto es su
+    suma (ver `tarjetas.py`). ``aviso_puentes``: si el neto de esas liquidaciones no cierra."""
     id_banco, nombre_banco = banco
     b = clave_banco(id_banco)
     if canal is None:
@@ -217,7 +225,10 @@ def asiento_recaudacion(
                 _linea(vinculos, b, nombre_banco, CERO, importe),
             ]
         )
-    total = bruto if bruto is not None else importe
+    if puentes:
+        total = sum((x[2] for x in puentes), CERO)
+    else:
+        total = bruto if bruto is not None else importe
     lineas = [_linea(vinculos, b, nombre_banco, importe, CERO)]
     if total > importe:
         lineas.append(
@@ -229,6 +240,9 @@ def asiento_recaudacion(
                 CERO,
             )
         )
+    if puentes:
+        lineas.extend(_linea(vinculos, clave, que, CERO, imp) for clave, que, imp in puentes)
+        return Asiento(lineas, aviso=aviso_puentes)
     lineas.append(
         _linea(vinculos, clave_canal(id_canal), f"Recaudación {nombre_canal}", CERO, total)
     )
