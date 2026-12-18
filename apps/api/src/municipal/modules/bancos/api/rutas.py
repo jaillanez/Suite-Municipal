@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from municipal.modules.bancos.application import (
     canales,
+    colectores,
     conciliacion,
     contable,
     servicio,
@@ -24,6 +25,7 @@ from municipal.modules.bancos.application import (
 )
 from municipal.modules.bancos.application.servicio import NoExiste, SinPermisoBancos
 from municipal.modules.bancos.domain.asientos import Asiento
+from municipal.modules.bancos.domain.colectores import ETIQUETA_DESTINO, Destino
 from municipal.modules.bancos.domain.recaudacion import ETIQUETA_ACREDITA, Acredita
 from municipal.modules.bancos.domain.reglas import (
     ETIQUETA_TIPO,
@@ -41,7 +43,11 @@ from municipal.modules.bancos.domain.tarjetas import (
     ClaseTarjeta,
     Ramo,
 )
-from municipal.modules.bancos.infrastructure.models import CanalModel, MovimientoModel
+from municipal.modules.bancos.infrastructure.models import (
+    CanalModel,
+    ColectorModel,
+    MovimientoModel,
+)
 from municipal.modules.contabilidad.application import diario
 from municipal.modules.expedientes.application import servicio as expedientes
 from municipal.modules.expedientes.application.servicio import Alcance
@@ -236,7 +242,7 @@ def _movimiento(
         conciliado=conciliado,
         saldo=saldo,
         creado_por=m.creado_por,
-        anulable=not m.anulado and not conciliado and m.origen not in ("pago", "caja"),
+        anulable=not m.anulado and not conciliado and m.origen not in ("pago", "caja", "colector"),
         canal_id=m.canal_id,
         bruto=m.bruto,
     )
@@ -1475,3 +1481,205 @@ async def anular_liquidacion_tarjeta(
     except ERRORES as exc:
         raise _error(exc) from exc
     return CreadoOut(id=x.id)
+
+
+# --- Colectores ------------------------------------------------------------------------------
+
+
+class ColectorOut(BaseModel):
+    id: uuid.UUID
+    numero: int
+    nombre: str
+    porcentaje: Decimal
+    activo: bool
+
+
+class ColectorIn(BaseModel):
+    numero: int
+    nombre: str = Field(max_length=200)
+    porcentaje: str = Field(max_length=20)
+    activo: bool = True
+
+
+class RendicionOut(BaseModel):
+    id: uuid.UUID
+    fecha: date
+    colector: str
+    colector_id: uuid.UUID
+    ramo: str
+    ramo_etiqueta: str
+    destino: str
+    destino_etiqueta: str
+    banco: str
+    importe: Decimal
+    porcentaje: Decimal
+    comision: Decimal
+    detalle: str
+    anulado: bool
+    motivo_anulacion: str
+    lineas: list[LineaAsientoOut]
+    en_diario: int | None
+    conciliado: bool
+
+
+class ComisionColectorOut(BaseModel):
+    colector: str
+    numero: int
+    recaudado: Decimal
+    comision: Decimal
+    rendiciones: int
+
+
+class ColectoresOut(BaseModel):
+    desde: date
+    hasta: date
+    colectores: list[ColectorOut]
+    rendiciones: list[RendicionOut]
+    comisiones: list[ComisionColectorOut]
+    total_recaudado: Decimal
+    total_comision: Decimal
+    cuentas: list[CuentaTarjetaOut]
+    ramos: list[OpcionTarjetaOut]
+    destinos: list[OpcionTarjetaOut]
+    faltan: list[str]
+    puede_operar: bool
+    puede_editar: bool
+
+
+def _colector(c: ColectorModel) -> ColectorOut:
+    return ColectorOut(
+        id=c.id, numero=c.numero, nombre=c.nombre, porcentaje=c.porcentaje, activo=c.activo
+    )
+
+
+@router.get("/colectores", response_model=ColectoresOut)
+async def ver_colectores(
+    alcance: AlcanceDep,
+    session: SessionDep,
+    desde: Annotated[date, Query()],
+    hasta: Annotated[date, Query()],
+) -> ColectoresOut:
+    try:
+        r = await colectores.colectores(session, alcance, desde, hasta)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return ColectoresOut(
+        desde=r.desde,
+        hasta=r.hasta,
+        colectores=[_colector(c) for c in r.colectores],
+        rendiciones=[
+            RendicionOut(
+                id=x.rendicion.id,
+                fecha=x.rendicion.fecha,
+                colector=colectores.nombre_colector(x.colector),
+                colector_id=x.colector.id,
+                ramo=x.rendicion.ramo,
+                ramo_etiqueta=ETIQUETA_RAMO[Ramo(x.rendicion.ramo)],
+                destino=x.rendicion.destino,
+                destino_etiqueta=ETIQUETA_DESTINO[Destino(x.rendicion.destino)],
+                banco=x.banco,
+                importe=x.rendicion.importe,
+                porcentaje=x.rendicion.porcentaje,
+                comision=x.rendicion.comision,
+                detalle=x.rendicion.detalle,
+                anulado=x.rendicion.anulado,
+                motivo_anulacion=x.rendicion.motivo_anulacion,
+                lineas=_lineas(x.asiento),
+                en_diario=x.en_diario,
+                conciliado=x.conciliado,
+            )
+            for x in r.rendiciones
+        ],
+        comisiones=[
+            ComisionColectorOut(
+                colector=colectores.nombre_colector(c.colector),
+                numero=c.colector.numero,
+                recaudado=c.recaudado,
+                comision=c.comision,
+                rendiciones=c.rendiciones,
+            )
+            for c in r.comisiones
+        ],
+        total_recaudado=r.total_recaudado,
+        total_comision=r.total_comision,
+        cuentas=[CuentaTarjetaOut(id=c.id, nombre=_nombre(c)) for c in r.cuentas],
+        ramos=[OpcionTarjetaOut(valor=x.value, etiqueta=ETIQUETA_RAMO[x]) for x in Ramo],
+        destinos=[OpcionTarjetaOut(valor=d.value, etiqueta=ETIQUETA_DESTINO[d]) for d in Destino],
+        faltan=r.faltan,
+        puede_operar=r.puede_operar,
+        puede_editar=r.puede_editar,
+    )
+
+
+async def _guardar_colector(
+    session: AsyncSession, alcance: Alcance, id_colector: uuid.UUID | None, cuerpo: ColectorIn
+) -> ColectorOut:
+    try:
+        c = await colectores.guardar(
+            session,
+            alcance,
+            id_colector,
+            numero=cuerpo.numero,
+            nombre=cuerpo.nombre,
+            porcentaje=cuerpo.porcentaje,
+            activo=cuerpo.activo,
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return _colector(c)
+
+
+@router.post("/colectores", response_model=ColectorOut, status_code=201)
+async def crear_colector(
+    cuerpo: ColectorIn, alcance: AlcanceDep, session: SessionDep
+) -> ColectorOut:
+    return await _guardar_colector(session, alcance, None, cuerpo)
+
+
+@router.put("/colectores/{id_colector}", response_model=ColectorOut)
+async def cambiar_colector(
+    id_colector: uuid.UUID, cuerpo: ColectorIn, alcance: AlcanceDep, session: SessionDep
+) -> ColectorOut:
+    return await _guardar_colector(session, alcance, id_colector, cuerpo)
+
+
+class RendicionIn(BaseModel):
+    colector_id: str = Field(max_length=40)
+    fecha: date
+    ramo: str = Field(max_length=20)
+    destino: str = Field(max_length=20)
+    cuenta_id: str = Field(default="", max_length=40)
+    importe: str = Field(max_length=40)
+    detalle: str = Field(default="", max_length=600)
+
+
+@router.post("/colectores/rendiciones", response_model=CreadoOut, status_code=201)
+async def registrar_rendicion(
+    cuerpo: RendicionIn, alcance: AlcanceDep, session: SessionDep
+) -> CreadoOut:
+    try:
+        r = await colectores.registrar_rendicion(
+            session,
+            alcance,
+            colector=cuerpo.colector_id,
+            fecha=cuerpo.fecha,
+            ramo=cuerpo.ramo,
+            destino=cuerpo.destino,
+            cuenta=cuerpo.cuenta_id or None,
+            importe=cuerpo.importe,
+            detalle=cuerpo.detalle,
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return CreadoOut(id=r.id)
+
+
+@router.post("/colectores/rendiciones/{id_rendicion}/anular", response_model=CreadoOut)
+async def anular_rendicion(
+    id_rendicion: uuid.UUID, cuerpo: MotivoIn, alcance: AlcanceDep, session: SessionDep
+) -> CreadoOut:
+    try:
+        r = await colectores.anular_rendicion(session, alcance, id_rendicion, motivo=cuerpo.motivo)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return CreadoOut(id=r.id)

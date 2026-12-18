@@ -28,6 +28,7 @@ from municipal.modules.bancos.application.servicio import (
     exigir_ve,
 )
 from municipal.modules.bancos.domain.asientos import Asiento, CuentaContable
+from municipal.modules.bancos.domain.colectores import CLASE_DE_DESTINO, Destino
 from municipal.modules.bancos.domain.reglas import BancoInvalido, Tipo, leer_importe
 from municipal.modules.bancos.domain.tarjetas import (
     ETIQUETA_CLASE,
@@ -50,6 +51,7 @@ from municipal.modules.bancos.infrastructure.models import (
     CobroTarjetaModel,
     LiquidacionTarjetaModel,
     MovimientoModel,
+    RendicionColectorModel,
 )
 from municipal.modules.contabilidad.infrastructure.models import AsientoModel
 from municipal.modules.expedientes.application.servicio import Alcance
@@ -433,6 +435,18 @@ async def _sumas_antes(session: AsyncSession, desde: date) -> dict[ClaseTarjeta,
         )
     ).tuples():
         salida[ClaseTarjeta(clase)] += total or CERO
+    for destino, total in (
+        await session.execute(
+            select(RendicionColectorModel.destino, func.sum(RendicionColectorModel.importe))
+            .where(
+                RendicionColectorModel.anulado.is_(False),
+                RendicionColectorModel.fecha < desde,
+                RendicionColectorModel.destino.in_([d.value for d in CLASE_DE_DESTINO]),
+            )
+            .group_by(RendicionColectorModel.destino)
+        )
+    ).tuples():
+        salida[CLASE_DE_DESTINO[Destino(destino)]] += total or CERO
     for clase, total in (
         await session.execute(
             select(LiquidacionTarjetaModel.clase, func.sum(LiquidacionTarjetaModel.bruto))
@@ -571,8 +585,23 @@ async def tarjetas(session: AsyncSession, alcance: Alcance, desde: date, hasta: 
             )
         ).tuples()
     )
+    de_colectores = (
+        await session.execute(
+            select(
+                RendicionColectorModel.fecha,
+                RendicionColectorModel.destino,
+                RendicionColectorModel.importe,
+            ).where(
+                RendicionColectorModel.anulado.is_(False),
+                RendicionColectorModel.fecha >= desde,
+                RendicionColectorModel.fecha <= hasta,
+                RendicionColectorModel.destino.in_([d.value for d in CLASE_DE_DESTINO]),
+            )
+        )
+    ).tuples()
     puente = resumen_puente(
-        [(c.fecha, ClaseTarjeta(c.clase), c.importe) for c in cobros if not c.anulado],
+        [(c.fecha, ClaseTarjeta(c.clase), c.importe) for c in cobros if not c.anulado]
+        + [(f, CLASE_DE_DESTINO[Destino(d)], imp) for f, d, imp in de_colectores],
         [(f, ClaseTarjeta(c), b) for f, c, b in ops],
     )
     anterior = await _sumas_antes(session, desde)

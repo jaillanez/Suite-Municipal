@@ -33,6 +33,12 @@ from municipal.modules.bancos.domain.asientos import (
     clave_retencion,
     clave_tipo,
 )
+from municipal.modules.bancos.domain.colectores import (
+    CLAVE_EFECTIVO,
+    NOMBRE_EFECTIVO,
+    Destino,
+    asiento_rendicion,
+)
 from municipal.modules.bancos.domain.recaudacion import Acredita
 from municipal.modules.bancos.domain.reglas import ETIQUETA_TIPO, BancoInvalido, Tipo
 from municipal.modules.bancos.domain.tarjetas import (
@@ -51,6 +57,7 @@ from municipal.modules.bancos.infrastructure.models import (
     ExtractoModel,
     LiquidacionTarjetaModel,
     MovimientoModel,
+    RendicionColectorModel,
     VinculoContableModel,
 )
 from municipal.modules.contabilidad.infrastructure.models import (
@@ -71,7 +78,7 @@ GRUPO_BANCOS = "Cuentas bancarias"
 GRUPO_TIPOS = "Movimientos del libro banco"
 GRUPO_RETENCIONES = "Retenciones al pagar"
 GRUPO_CANALES = "Canales de recaudación"
-GRUPO_TARJETAS = "Tarjetas (cuenta puente)"
+GRUPO_TARJETAS = "Tarjetas, colectores y ramos"
 
 
 def nombre_banco(c: CuentaModel) -> str:
@@ -173,6 +180,7 @@ async def _claves(session: AsyncSession) -> list[tuple[str, str, str]]:
         salida.append((clave_puente(clase), GRUPO_TARJETAS, nombre_puente(clase)))
     for ramo in Ramo:
         salida.append((clave_ramo(ramo), GRUPO_TARJETAS, nombre_ramo(ramo)))
+    salida.append((CLAVE_EFECTIVO, GRUPO_TARJETAS, NOMBRE_EFECTIVO))
     return salida
 
 
@@ -396,8 +404,12 @@ async def propuestas(
     liquidaciones = await _liquidaciones_de(
         session, [m.id for m in movs if m.tipo == Tipo.RECAUDACION.value]
     )
+    rendiciones = await _rendiciones_de(
+        session, [m.id for m in movs if m.tipo == Tipo.COLECTOR.value]
+    )
     salida: list[AsientoMovimiento] = []
     sin_asiento: list[MovimientoModel] = []
+    asiento: Asiento | None
     faltan: list[str] = []
     for m in movs:
         tipo = Tipo(m.tipo)
@@ -407,10 +419,24 @@ async def propuestas(
             if b is not None:
                 otro = (b.id, nombre_banco(b))
         pago = pagos.get(m.pago_id) if m.pago_id else None
-        if tipo in (Tipo.RECAUDACION, Tipo.COMISION_RECAUDACION):
+        if tipo == Tipo.COLECTOR:
+            rendicion = rendiciones.get(m.id)
+            if rendicion is None:
+                asiento = Asiento(
+                    [], aviso="El movimiento no tiene la rendición del colector: revisalo."
+                )
+            else:
+                asiento = asiento_rendicion(
+                    vinc,
+                    destino=Destino.BANCO,
+                    ramo=Ramo(rendicion.ramo),
+                    importe=m.importe,
+                    banco=(clave_banco(banco.id), nombre_banco(banco)),
+                )
+        elif tipo in (Tipo.RECAUDACION, Tipo.COMISION_RECAUDACION):
             canal = canales.get(m.canal_id) if m.canal_id else None
             liqs = liquidaciones.get(m.id, [])
-            asiento: Asiento | None = asiento_recaudacion(
+            asiento = asiento_recaudacion(
                 vinc,
                 tipo=tipo,
                 importe=m.importe,
@@ -461,3 +487,22 @@ async def _liquidaciones_de(
                 LiquidacionDeMovimiento(ClaseTarjeta(x.clase), x.bruto, x.neto)
             )
     return salida
+
+
+async def _rendiciones_de(
+    session: AsyncSession, ids_movimiento: list[uuid.UUID]
+) -> dict[uuid.UUID, RendicionColectorModel]:
+    """La rendición de colector de cada movimiento «Recaudación de colector»."""
+    if not ids_movimiento:
+        return {}
+    return {
+        r.movimiento_id: r
+        for r in (
+            await session.execute(
+                select(RendicionColectorModel).where(
+                    RendicionColectorModel.movimiento_id.in_(ids_movimiento)
+                )
+            )
+        ).scalars()
+        if r.movimiento_id is not None
+    }

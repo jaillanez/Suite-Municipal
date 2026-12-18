@@ -61,6 +61,8 @@ class Tipo(StrEnum):
     # Cobros que entran por un canal de recaudación (Plus Pago, Red Link…) y sus comisiones.
     RECAUDACION = "recaudacion"
     COMISION_RECAUDACION = "comision_recaudacion"
+    # Rendición de un colector depositada o transferida a la cuenta (ver `colectores.py`).
+    COLECTOR = "colector"
 
 
 SENTIDO: dict[Tipo, Sentido] = {
@@ -76,6 +78,7 @@ SENTIDO: dict[Tipo, Sentido] = {
     Tipo.EGRESO_ANTERIOR: Sentido.EGRESO,
     Tipo.RECAUDACION: Sentido.INGRESO,
     Tipo.COMISION_RECAUDACION: Sentido.EGRESO,
+    Tipo.COLECTOR: Sentido.INGRESO,
 }
 
 ETIQUETA_TIPO: dict[Tipo, str] = {
@@ -91,6 +94,7 @@ ETIQUETA_TIPO: dict[Tipo, str] = {
     Tipo.EGRESO_ANTERIOR: "Egreso del libro banco anterior",
     Tipo.RECAUDACION: "Recaudación por canal",
     Tipo.COMISION_RECAUDACION: "Comisión de recaudación",
+    Tipo.COLECTOR: "Recaudación de colector",
 }
 
 # Los que Tesorería carga a mano en el libro (los pagos y los depósitos de caja entran solos; la
@@ -111,6 +115,7 @@ class Origen(StrEnum):
     EXTRACTO = "extracto"
     TRANSFERENCIA = "transferencia"
     IMPORTADO = "importado"  # del Excel del libro banco del sistema anterior
+    COLECTOR = "colector"  # rendición de un colector depositada en la cuenta
 
 
 LARGO_CONCEPTO = 200
