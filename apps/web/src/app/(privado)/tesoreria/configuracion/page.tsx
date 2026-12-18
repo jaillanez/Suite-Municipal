@@ -484,8 +484,18 @@ export default async function Configuracion() {
                       </dd>
                     </div>
                     <div>
+                      <dt className="text-suave">Carpetas</dt>
+                      <dd className="break-words">
+                        {correo.datos.carpetas.join(" · ")}
+                      </dd>
+                    </div>
+                    <div className="sm:col-span-4">
                       <dt className="text-suave">Frases</dt>
-                      <dd>{correo.datos.frases.join(" · ")}</dd>
+                      <dd className="break-words">
+                        {correo.datos.frases.length > 0
+                          ? correo.datos.frases.join(" · ")
+                          : "Ninguna: se toman todos los correos de las carpetas"}
+                      </dd>
                     </div>
                     {correo.datos.ultima_lectura_en && (
                       <div className="sm:col-span-4">

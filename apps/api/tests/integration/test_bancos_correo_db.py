@@ -57,9 +57,10 @@ def _correo(n: int, asunto: str, remitente: str = "liquidaciones@prueba.test") -
 
 
 class BuzonFalso:
-    """Simula el servidor IMAP. Registra con qué datos se lo abrió (para ver la contraseña)."""
+    """Simula el servidor IMAP con carpetas. Registra con qué datos se lo abrió (para ver la
+    contraseña)."""
 
-    correos: dict[int, bytes] = {}
+    carpetas: dict[str, dict[int, bytes]] = {}
     uidvalidity = 1
     abierto_con: list[imap.DatosBuzon] = []
     falla: str | None = None
@@ -68,15 +69,22 @@ class BuzonFalso:
         if BuzonFalso.falla:
             raise imap.ErrorDeCorreo(BuzonFalso.falla)
         BuzonFalso.abierto_con.append(datos)
+        self.actual: dict[int, bytes] = {}
+
+    def elegir(self, carpeta: str) -> int:
+        if carpeta not in self.carpetas:
+            raise imap.ErrorDeCorreo(f"No existe la carpeta «{carpeta}» en el correo.")
+        self.actual = self.carpetas[carpeta]
+        return self.uidvalidity
 
     def uids_desde(self, desde_uid: int | None, dias_atras: int) -> list[int]:
-        return sorted(u for u in self.correos if desde_uid is None or u > desde_uid)
+        return sorted(u for u in self.actual if desde_uid is None or u > desde_uid)
 
     def encabezado(self, uid: int) -> bytes:
-        return self.correos[uid].split(b"\n\n", 1)[0]
+        return self.actual[uid].split(b"\n\n", 1)[0]
 
     def traer(self, uid: int) -> bytes:
-        return self.correos[uid]
+        return self.actual[uid]
 
     def cerrar(self) -> None:
         pass
@@ -86,11 +94,12 @@ class BuzonFalso:
 def buzon(monkeypatch: pytest.MonkeyPatch) -> Iterator[type[BuzonFalso]]:
     monkeypatch.setattr(get_settings(), "cifrado_clave", SecretStr(Fernet.generate_key().decode()))
     monkeypatch.setattr(imap, "abrir_buzon", BuzonFalso)
-    BuzonFalso.correos = {}
+    BuzonFalso.carpetas = {}
     BuzonFalso.uidvalidity = 1
     BuzonFalso.abierto_con = []
     BuzonFalso.falla = None
     guardada = _sql([(f"SELECT {COLUMNAS} FROM bancos.correo_config WHERE id = 1", {})])[0][0]
+    carpetas = _sql([("SELECT nombre, uidvalidity, ultimo_uid FROM bancos.correo_carpeta", {})])[0]
     try:
         yield BuzonFalso
     finally:
@@ -99,6 +108,15 @@ def buzon(monkeypatch: pytest.MonkeyPatch) -> Iterator[type[BuzonFalso]]:
         _sql(
             [
                 (f"UPDATE bancos.correo_config SET {sets} WHERE id = 1", valores),
+                ("DELETE FROM bancos.correo_carpeta", {}),
+                *[
+                    (
+                        "INSERT INTO bancos.correo_carpeta (nombre, uidvalidity, ultimo_uid) "
+                        "VALUES (:n, :v, :u)",
+                        {"n": n, "v": v, "u": u},
+                    )
+                    for n, v, u in carpetas
+                ],
                 ("DELETE FROM bancos.correo_mensaje WHERE remitente LIKE '%prueba.test%'", {}),
             ]
         )
@@ -110,7 +128,7 @@ def _config(**cambios: Any) -> dict[str, Any]:
         "puerto": 993,
         "usuario": "rentas@prueba.test",
         "clave": CLAVE,
-        "carpeta": "INBOX",
+        "carpetas": "INBOX.PAGO FACIL\nINBOX.RED LINK",
         "frases": "Pago Fácil\nServicio Electrónico de Pago",
         "hora": "07:00",
         "activo": True,
@@ -154,16 +172,23 @@ def test_configuracion_lectura_y_bandeja(
     assert r.status_code == 200 and r.json()["opera"] is False
 
     # Probar conexión: entra con la contraseña descifrada.
-    buzon.correos = {1: _correo(1, "Liquidación Pago Fácil 26/11")}
+    buzon.carpetas = {"INBOX.PAGO FACIL": {1: _correo(1, "Liquidación Pago Fácil 26/11")}}
     r = c.post(f"{URL}/probar", headers=_de("tesoreria"))
     assert r.status_code == 200 and "Conexión correcta" in r.json()["mensaje"]
+    assert "«INBOX.PAGO FACIL»: 1" in r.json()["mensaje"]
+    assert "«INBOX.RED LINK»: no existe" in r.json()["mensaje"]
     assert buzon.abierto_con[-1].clave == CLAVE
 
     # Leer ahora: solo la oficina de Tesorería; guarda solo lo que coincide con las frases.
-    buzon.correos = {
-        1: _correo(1, "Liquidación Pago Fácil 26/11"),
-        2: _correo(2, "Promoción de fin de año", "ofertas@prueba.test"),
-        3: _correo(3, "Aviso", "Servicio Electrónico de Pago <se@prueba.test>"),
+    buzon.carpetas = {
+        "INBOX.PAGO FACIL": {
+            1: _correo(1, "Liquidación Pago Fácil 26/11"),
+            2: _correo(2, "Promoción de fin de año", "ofertas@prueba.test"),
+        },
+        "INBOX.RED LINK": {
+            # Otra carpeta con sus propios números de correo.
+            1: _correo(3, "Aviso", "Servicio Electrónico de Pago <se@prueba.test>"),
+        },
     }
     assert c.post(f"{URL}/leer", headers=_de("conta")).status_code == 403
     r = c.post(f"{URL}/leer", headers=_de("tesoreria"))
@@ -171,7 +196,7 @@ def test_configuracion_lectura_y_bandeja(
     assert (r.json()["revisados"], r.json()["guardados"]) == (3, 2)
 
     # La segunda lectura sigue desde el último correo; un reenvío del mismo no se repite.
-    buzon.correos[4] = _correo(1, "RE: Liquidación Pago Fácil 26/11")
+    buzon.carpetas["INBOX.PAGO FACIL"][4] = _correo(1, "RE: Liquidación Pago Fácil 26/11")
     r = c.post(f"{URL}/leer", headers=_de("tesoreria"))
     assert r.status_code == 200
     assert (r.json()["revisados"], r.json()["guardados"], r.json()["repetidos"]) == (1, 0, 1)
@@ -182,6 +207,8 @@ def test_configuracion_lectura_y_bandeja(
     propios = [m for m in r.json()["mensajes"] if "prueba.test" in m["remitente"]]
     assert len(propios) == 2
     m = next(x for x in propios if "Pago Fácil" in x["asunto"])
+    assert m["carpeta"] == "INBOX.PAGO FACIL"
+    assert {x["carpeta"] for x in propios} == {"INBOX.PAGO FACIL", "INBOX.RED LINK"}
     assert [a["nombre"] for a in m["adjuntos"]] == ["liq-1.pdf"]
     adj = m["adjuntos"][0]["id"]
     r = c.get(f"{URL}/mensajes/{m['id']}/adjuntos/{adj}", headers=_de("conta"))
@@ -219,8 +246,16 @@ def test_lectura_programada_una_vez_por_dia(
     _integrantes()
     r = c.put(f"{URL}/config", json=_config(hora="07:00"), headers=_de("tesoreria"))
     assert r.status_code == 200, r.text
-    _sql([("UPDATE bancos.correo_config SET ultimo_dia_programado = NULL, ultimo_uid = NULL", {})])
-    buzon.correos = {10: _correo(10, "Liquidación Pago Fácil 27/11")}
+    _sql(
+        [
+            ("UPDATE bancos.correo_config SET ultimo_dia_programado = NULL", {}),
+            ("DELETE FROM bancos.correo_carpeta", {}),
+        ]
+    )
+    buzon.carpetas = {
+        "INBOX.PAGO FACIL": {10: _correo(10, "Liquidación Pago Fácil 27/11")},
+        "INBOX.RED LINK": {},
+    }
     tz = ZoneInfo("America/Argentina/San_Juan")
 
     async def todo() -> tuple[bool, ...]:

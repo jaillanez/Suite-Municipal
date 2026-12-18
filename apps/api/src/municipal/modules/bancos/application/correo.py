@@ -18,7 +18,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
 
-from sqlalchemy import func, select, text
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
@@ -35,6 +35,7 @@ from municipal.modules.bancos.domain.correo import (
     Estado,
     MensajeLeido,
     coincide,
+    leer_carpetas,
     leer_encabezado,
     leer_estado,
     leer_frases,
@@ -42,7 +43,6 @@ from municipal.modules.bancos.domain.correo import (
     leer_mensaje,
     resumen_lectura,
     toca_leer,
-    validar_carpeta,
     validar_nota,
     validar_puerto,
     validar_servidor,
@@ -52,6 +52,7 @@ from municipal.modules.bancos.domain.reglas import BancoInvalido
 from municipal.modules.bancos.infrastructure import imap
 from municipal.modules.bancos.infrastructure.models import (
     CorreoAdjuntoModel,
+    CorreoCarpetaModel,
     CorreoConfigModel,
     CorreoMensajeModel,
 )
@@ -76,7 +77,7 @@ class VistaConfig:
     puerto: int
     usuario: str
     tiene_clave: bool
-    carpeta: str
+    carpetas: list[str]
     frases: list[str]
     hora: time
     activo: bool
@@ -98,14 +99,22 @@ async def _config(session: AsyncSession, *, bloquear: bool = False) -> CorreoCon
     return c
 
 
+def _carpetas(c: CorreoConfigModel) -> list[str]:
+    return [x for x in c.carpeta.splitlines() if x.strip()] or ["INBOX"]
+
+
+def _frases(c: CorreoConfigModel) -> list[str]:
+    return [f for f in c.frases.splitlines() if f.strip()]
+
+
 def _vista(c: CorreoConfigModel, administra: bool, opera: bool) -> VistaConfig:
     return VistaConfig(
         servidor=c.servidor,
         puerto=c.puerto,
         usuario=c.usuario,
         tiene_clave=bool(c.clave_cifrada),
-        carpeta=c.carpeta,
-        frases=[f for f in c.frases.splitlines() if f.strip()],
+        carpetas=_carpetas(c),
+        frases=_frases(c),
         hora=c.hora,
         activo=c.activo,
         ultima_lectura_en=c.ultima_lectura_en,
@@ -145,7 +154,8 @@ async def guardar_config(
     srv = validar_servidor(servidor)
     prt = validar_puerto(puerto)
     usr = validar_usuario(usuario)
-    carp = validar_carpeta(carpeta)
+    carpetas = leer_carpetas(carpeta)
+    carp = "\n".join(carpetas)
     lista = leer_frases(frases)
     hr = leer_hora(hora) if (hora or "").strip() else HORA_POR_DEFECTO
     clave_nueva = clave or ""
@@ -162,10 +172,13 @@ async def guardar_config(
             "Para prender la lectura diaria cargá la contraseña del correo (o dejala apagada y "
             "cargala después)."
         )
-    if (srv, prt, usr, carp) != (c.servidor, c.puerto, c.usuario, c.carpeta):
-        # Otro buzón: se vuelve a empezar desde los últimos días.
-        c.uidvalidity = None
-        c.ultimo_uid = None
+    if (srv, prt, usr) != (c.servidor, c.puerto, c.usuario):
+        # Otro buzón: se vuelve a empezar desde los últimos días en todas las carpetas.
+        await session.execute(delete(CorreoCarpetaModel))
+    else:
+        await session.execute(
+            delete(CorreoCarpetaModel).where(CorreoCarpetaModel.nombre.not_in(carpetas))
+        )
     anterior = {
         "servidor": c.servidor,
         "usuario": c.usuario,
@@ -189,7 +202,7 @@ async def guardar_config(
             "servidor": srv,
             "puerto": prt,
             "usuario": usr,
-            "carpeta": carp,
+            "carpetas": carpetas,
             "frases": lista,
             "hora": hr.strftime("%H:%M"),
             "activo": c.activo,
@@ -210,15 +223,23 @@ def _datos(c: CorreoConfigModel) -> imap.DatosBuzon:
         puerto=c.puerto,
         usuario=c.usuario,
         clave=cifrado.descifrar(c.clave_cifrada),
-        carpeta=c.carpeta,
         timeout=get_settings().correo_imap_timeout_segundos,
     )
 
 
-def _probar(datos: imap.DatosBuzon) -> int:
+def _probar(datos: imap.DatosBuzon, carpetas: list[str]) -> list[tuple[str, int | None]]:
+    """Cuántos correos de los últimos días hay en cada carpeta (None: la carpeta no existe)."""
     buzon = imap.abrir_buzon(datos)
+    salida: list[tuple[str, int | None]] = []
     try:
-        return len(buzon.uids_desde(None, DIAS_PRIMERA_LECTURA))
+        for carpeta in carpetas:
+            try:
+                buzon.elegir(carpeta)
+            except imap.ErrorDeCorreo:
+                salida.append((carpeta, None))
+                continue
+            salida.append((carpeta, len(buzon.uids_desde(None, DIAS_PRIMERA_LECTURA))))
+        return salida
     finally:
         buzon.cerrar()
 
@@ -231,16 +252,21 @@ async def probar(session: AsyncSession, alcance: Alcance) -> str:
     c = await _config(session)
     try:
         datos = _datos(c)
-        n = await asyncio.to_thread(_probar, datos)
+        por_carpeta = await asyncio.to_thread(_probar, datos, _carpetas(c))
     except (imap.ErrorDeCorreo, cifrado.SinClaveDeCifrado) as exc:
         raise BancoInvalido(str(exc)) from exc
     except (OSError, imaplib.IMAP4.error) as exc:
         logger.warning("Prueba del correo: falló la conexión (%s)", type(exc).__name__)
         raise BancoInvalido("Se cortó la conexión con el correo: probá de nuevo.") from exc
-    return (
-        f"Conexión correcta con {c.servidor}. En «{c.carpeta}» hay {n} correo"
-        f"{'s' if n != 1 else ''} de los últimos {DIAS_PRIMERA_LECTURA} días."
+    partes = [f"«{carpeta}»: {'no existe' if n is None else n}" for carpeta, n in por_carpeta]
+    texto = (
+        f"Conexión correcta con {c.servidor}. Correos de los últimos {DIAS_PRIMERA_LECTURA} días: "
+        + "; ".join(partes)
+        + "."
     )
+    if any(n is None for _, n in por_carpeta):
+        texto += " Revisá el nombre de las carpetas que no existen."
+    return texto
 
 
 # --- Lectura -----------------------------------------------------------------------------------
@@ -248,30 +274,50 @@ async def probar(session: AsyncSession, alcance: Alcance) -> str:
 
 @dataclass(slots=True)
 class Lote:
-    uidvalidity: int
-    ultimo_uid: int | None
+    """Lo traído de una carpeta."""
+
+    carpeta: str
+    uidvalidity: int | None = None
+    ultimo_uid: int | None = None
     revisados: int = 0
     quedan: bool = False
+    error: str = ""
     mensajes: list[tuple[int, MensajeLeido]] = field(default_factory=list)
 
 
 def _traer(
-    datos: imap.DatosBuzon, uidvalidity: int | None, ultimo_uid: int | None, frases: list[str]
-) -> Lote:
-    """Bloqueante (corre en un hilo). Trae solo los correos que coinciden con las frases."""
+    datos: imap.DatosBuzon,
+    carpetas: list[str],
+    estados: dict[str, tuple[int | None, int | None]],
+    frases: list[str],
+) -> list[Lote]:
+    """Bloqueante (corre en un hilo). Trae, de cada carpeta, solo los correos que coinciden con
+    las frases. Una carpeta que no existe no corta la lectura de las demás."""
     buzon = imap.abrir_buzon(datos)
+    lotes: list[Lote] = []
+    resto = MAXIMO_POR_LECTURA
     try:
-        desde = ultimo_uid if uidvalidity is not None and buzon.uidvalidity == uidvalidity else None
-        uids = buzon.uids_desde(desde, DIAS_PRIMERA_LECTURA)
-        lote = Lote(uidvalidity=buzon.uidvalidity, ultimo_uid=desde)
-        lote.quedan = len(uids) > MAXIMO_POR_LECTURA
-        for uid in uids[:MAXIMO_POR_LECTURA]:
-            remitente, asunto = leer_encabezado(buzon.encabezado(uid))
-            if coincide(remitente, asunto, frases):
-                lote.mensajes.append((uid, leer_mensaje(buzon.traer(uid), uid)))
-            lote.revisados += 1
-            lote.ultimo_uid = uid
-        return lote
+        for carpeta in carpetas:
+            lote = Lote(carpeta=carpeta)
+            lotes.append(lote)
+            try:
+                validez = buzon.elegir(carpeta)
+            except imap.ErrorDeCorreo as exc:
+                lote.error = str(exc)
+                continue
+            anterior, ultimo = estados.get(carpeta, (None, None))
+            desde = ultimo if anterior is not None and validez == anterior else None
+            lote.uidvalidity, lote.ultimo_uid = validez, desde
+            uids = buzon.uids_desde(desde, DIAS_PRIMERA_LECTURA)
+            lote.quedan = len(uids) > resto
+            for uid in uids[: max(resto, 0)]:
+                remitente, asunto = leer_encabezado(buzon.encabezado(uid))
+                if coincide(remitente, asunto, frases):
+                    lote.mensajes.append((uid, leer_mensaje(buzon.traer(uid), uid)))
+                lote.revisados += 1
+                lote.ultimo_uid = uid
+            resto -= lote.revisados
+        return lotes
     finally:
         buzon.cerrar()
 
@@ -299,12 +345,15 @@ async def _leer(session: AsyncSession, actor: Actor, *, programada: bool) -> Res
     if not libre:
         raise BancoInvalido("Ya se está leyendo el correo: probá de nuevo en un minuto.")
     c = await _config(session)
-    frases = [f for f in c.frases.splitlines() if f.strip()]
-    if not frases:
-        raise BancoInvalido("Cargá en Configuración las frases que reconocen las liquidaciones.")
+    frases = _frases(c)
+    carpetas = _carpetas(c)
+    estados = {
+        e.nombre: (e.uidvalidity, e.ultimo_uid)
+        for e in (await session.scalars(select(CorreoCarpetaModel))).all()
+    }
     try:
         datos = _datos(c)
-        lote = await asyncio.to_thread(_traer, datos, c.uidvalidity, c.ultimo_uid, frases)
+        lotes = await asyncio.to_thread(_traer, datos, carpetas, estados, frases)
     except (imap.ErrorDeCorreo, cifrado.SinClaveDeCifrado) as exc:
         logger.warning("Lectura del correo: %s", exc)
         await session.rollback()
@@ -316,7 +365,13 @@ async def _leer(session: AsyncSession, actor: Actor, *, programada: bool) -> Res
         await session.rollback()
         await _guardar_falla(session, mensaje)
         raise BancoInvalido(mensaje) from exc
-    ids = [m.message_id for _, m in lote.mensajes]
+    if all(lote.error for lote in lotes):
+        mensaje = " ".join(lote.error for lote in lotes)
+        await session.rollback()
+        await _guardar_falla(session, mensaje)
+        raise BancoInvalido(mensaje)
+    traidos = [(lote.carpeta, uid, m) for lote in lotes for uid, m in lote.mensajes]
+    ids = [m.message_id for _, _, m in traidos]
     ya = (
         set(
             (
@@ -332,7 +387,7 @@ async def _leer(session: AsyncSession, actor: Actor, *, programada: bool) -> Res
     )
     ahora = ahora_utc()
     guardados = 0
-    for uid, m in lote.mensajes:
+    for carpeta, uid, m in traidos:
         if m.message_id in ya:
             continue
         ya.add(m.message_id)
@@ -341,6 +396,7 @@ async def _leer(session: AsyncSession, actor: Actor, *, programada: bool) -> Res
             CorreoMensajeModel(
                 id=mid,
                 message_id=m.message_id,
+                carpeta=carpeta,
                 uid=uid,
                 remitente=m.remitente,
                 asunto=m.asunto,
@@ -365,13 +421,26 @@ async def _leer(session: AsyncSession, actor: Actor, *, programada: bool) -> Res
                 )
             )
         guardados += 1
-    repetidos = len(lote.mensajes) - guardados
+    repetidos = len(traidos) - guardados
+    for lote in lotes:
+        if lote.error or lote.uidvalidity is None:
+            continue
+        estado = await session.get(CorreoCarpetaModel, lote.carpeta, with_for_update=True)
+        if estado is None:
+            estado = CorreoCarpetaModel(nombre=lote.carpeta)
+            session.add(estado)
+        estado.uidvalidity = lote.uidvalidity
+        estado.ultimo_uid = lote.ultimo_uid
+    revisados = sum(lote.revisados for lote in lotes)
     c = await _config(session, bloquear=True)
-    c.uidvalidity = lote.uidvalidity
-    c.ultimo_uid = lote.ultimo_uid
     c.ultima_lectura_en = ahora
-    c.ultimo_resultado = resumen_lectura(lote.revisados, guardados, repetidos, lote.quedan)
-    c.ultimo_ok = True
+    c.ultimo_resultado = resumen_lectura(
+        revisados, guardados, repetidos, any(lote.quedan for lote in lotes)
+    )
+    errores = [lote.error for lote in lotes if lote.error]
+    if errores:
+        c.ultimo_resultado += " " + " ".join(errores)
+    c.ultimo_ok = not errores
     _evento(
         session,
         actor,
@@ -380,14 +449,15 @@ async def _leer(session: AsyncSession, actor: Actor, *, programada: bool) -> Res
         "1",
         {
             "programada": programada,
-            "revisados": lote.revisados,
+            "revisados": revisados,
+            "carpetas": {lote.carpeta: lote.revisados for lote in lotes},
             "guardados": guardados,
             "repetidos": repetidos,
         },
     )
     await session.commit()
-    logger.info("Lectura del correo: %s revisados, %s a la bandeja", lote.revisados, guardados)
-    return ResultadoLectura(lote.revisados, guardados, repetidos, c.ultimo_resultado)
+    logger.info("Lectura del correo: %s revisados, %s a la bandeja", revisados, guardados)
+    return ResultadoLectura(revisados, guardados, repetidos, c.ultimo_resultado)
 
 
 async def leer_ahora(session: AsyncSession, alcance: Alcance) -> ResultadoLectura:
@@ -480,6 +550,7 @@ async def bandeja(
     q = select(CorreoMensajeModel).options(
         load_only(
             CorreoMensajeModel.id,
+            CorreoMensajeModel.carpeta,
             CorreoMensajeModel.remitente,
             CorreoMensajeModel.asunto,
             CorreoMensajeModel.recibido_en,

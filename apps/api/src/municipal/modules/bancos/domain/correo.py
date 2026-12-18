@@ -27,6 +27,7 @@ LARGO_USUARIO = 200
 LARGO_CARPETA = 100
 LARGO_FRASE = 100
 MAXIMO_FRASES = 50
+MAXIMO_CARPETAS = 30
 LARGO_TEXTO = 20000
 LARGO_ASUNTO = 500
 LARGO_REMITENTE = 300
@@ -93,8 +94,23 @@ def validar_carpeta(valor: str | None) -> str:
     return limpio
 
 
+def leer_carpetas(texto: str | None) -> list[str]:
+    """Una carpeta por renglón (por ejemplo «INBOX.PAGO FACIL»); vacío: la bandeja de entrada."""
+    salida: list[str] = []
+    for renglon in (texto or "").splitlines():
+        if not renglon.strip():
+            continue
+        carpeta = validar_carpeta(renglon)
+        if carpeta not in salida:
+            salida.append(carpeta)
+    if len(salida) > MAXIMO_CARPETAS:
+        raise BancoInvalido(f"Son hasta {MAXIMO_CARPETAS} carpetas.")
+    return salida or ["INBOX"]
+
+
 def leer_frases(texto: str | None) -> list[str]:
-    """Una frase por renglón; se compara sin distinguir mayúsculas ni acentos."""
+    """Una frase por renglón; se compara sin distinguir mayúsculas ni acentos. Sin frases se
+    toman todos los correos de las carpetas configuradas."""
     salida: list[str] = []
     for renglon in (texto or "").splitlines():
         frase = " ".join(renglon.split())
@@ -106,10 +122,6 @@ def leer_frases(texto: str | None) -> list[str]:
             salida.append(frase)
     if len(salida) > MAXIMO_FRASES:
         raise BancoInvalido(f"Son hasta {MAXIMO_FRASES} frases.")
-    if not salida:
-        raise BancoInvalido(
-            "Cargá al menos una frase para reconocer las liquidaciones (por ejemplo «Pago Fácil»)."
-        )
     return salida
 
 
@@ -140,6 +152,8 @@ def _normal(texto: str) -> str:
 
 
 def coincide(remitente: str, asunto: str, frases: list[str]) -> bool:
+    if not frases:
+        return True
     donde = _normal(f"{remitente} {asunto}")
     return any(_normal(f) in donde for f in frases)
 

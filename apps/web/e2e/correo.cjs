@@ -78,8 +78,9 @@ function limpiar() {
 
 function mensaje(asunto, remitente, conAdjunto) {
   const id = sql(
-    'INSERT INTO bancos.correo_mensaje (id, message_id, uid, remitente, asunto, recibido_en, texto, omitidos, estado, ' +
-      `nota, leido_en) VALUES (gen_random_uuid(), '<${asunto.replace(/\W/g, '')}@prueba.test>', 1, '${remitente}', ` +
+    'INSERT INTO bancos.correo_mensaje (id, message_id, carpeta, uid, remitente, asunto, recibido_en, texto, omitidos, ' +
+      `estado, nota, leido_en) VALUES (gen_random_uuid(), '<${asunto.replace(/\W/g, '')}@prueba.test>', ` +
+      `'INBOX.PAGO FACIL', 1, '${remitente}', ` +
       `'${asunto}', now() - interval '1 hour', 'Texto ficticio de ${asunto}', '', 'pendiente', '', now()) RETURNING id`,
   ).split('\n')[0];
   if (conAdjunto) {
@@ -177,11 +178,13 @@ async function main() {
     assert.equal(await clave.getAttribute('type'), 'text', 'la contraseña se puede mostrar');
     await d.getByRole('button', { name: 'Ocultar' }).click();
     assert.equal(await clave.getAttribute('type'), 'password');
-    await d.getByLabel('Frases que reconocen una liquidación').fill('Pago Fácil\nServicio Electrónico de Pago');
+    await d.getByLabel('Carpetas').fill('INBOX.PAGO FACIL\nINBOX.RED LINK');
+    await d.getByLabel('Frases que reconocen una liquidación').fill('notificaciones@prueba.test');
     await d.getByLabel('Leer el correo todos los días a la hora indicada').check();
     await confirmar(t, d, 'Guardar', 'Se guardó el correo de liquidaciones.');
     await seccion.getByText('Guardada (cifrada)').waitFor();
     await seccion.getByText('Prendida, a las 07:00').waitFor();
+    await seccion.getByText('INBOX.PAGO FACIL · INBOX.RED LINK').waitFor();
     const guardada = sql('SELECT clave_cifrada FROM bancos.correo_config WHERE id = 1');
     assert.ok(guardada.length > 20 && !guardada.includes(CLAVE), 'la contraseña se guarda cifrada');
     assert.ok(!(await t.content()).includes(CLAVE), 'la contraseña no vuelve a la pantalla');
@@ -203,7 +206,8 @@ async function main() {
     ]);
     const ruta = await bajada.path();
     assert.equal(fs.readFileSync(ruta, 'utf8'), '%PDF-1.4 ficticio');
-    ok('la bandeja muestra los dos correos pendientes y baja el adjunto');
+    await t.getByText('PAGO FACIL ·').first().waitFor();
+    ok('la bandeja muestra los dos correos pendientes, su carpeta, y baja el adjunto');
 
     d = await abrir(t, t.getByRole('button', { name: /^Descartar el correo «Promocion PRUEBA»/ }), 'Descartar el correo «Promocion PRUEBA»');
     await d.getByLabel('Por qué se descarta').fill('Es publicidad');

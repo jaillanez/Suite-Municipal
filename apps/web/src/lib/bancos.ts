@@ -625,7 +625,7 @@ export interface CorreoConfigApi {
   puerto: number;
   usuario: string;
   tiene_clave: boolean;
-  carpeta: string;
+  carpetas: string[];
   frases: string[];
   hora: string;
   activo: boolean;
@@ -649,6 +649,7 @@ export interface AdjuntoCorreoApi {
 
 export interface MensajeCorreoApi {
   id: string;
+  carpeta: string;
   remitente: string;
   asunto: string;
   recibido_en: string | null;

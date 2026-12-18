@@ -370,7 +370,7 @@ class CorreoConfigModel(Base):
     puerto: Mapped[int] = mapped_column(Integer)
     usuario: Mapped[str] = mapped_column(String(200))
     clave_cifrada: Mapped[str] = mapped_column(Text)
-    carpeta: Mapped[str] = mapped_column(String(100))
+    carpeta: Mapped[str] = mapped_column(Text)  # una carpeta por renglón
     frases: Mapped[str] = mapped_column(Text)
     hora: Mapped[time] = mapped_column(Time)
     activo: Mapped[bool] = mapped_column(Boolean)
@@ -393,6 +393,7 @@ class CorreoMensajeModel(Base):
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     message_id: Mapped[str] = mapped_column(String(300))
     uid: Mapped[int] = mapped_column(BigInteger)
+    carpeta: Mapped[str] = mapped_column(String(100))
     remitente: Mapped[str] = mapped_column(String(300))
     asunto: Mapped[str] = mapped_column(String(500))
     recibido_en: Mapped[datetime | None] = mapped_column(TS)
@@ -403,6 +404,17 @@ class CorreoMensajeModel(Base):
     leido_en: Mapped[datetime] = mapped_column(TS)
     revisado_por: Mapped[str | None] = mapped_column(String(120))
     revisado_en: Mapped[datetime | None] = mapped_column(TS)
+
+
+class CorreoCarpetaModel(Base):
+    """Hasta dónde se leyó cada carpeta del buzón."""
+
+    __tablename__ = "correo_carpeta"
+    __table_args__ = {"schema": ESQUEMA}
+
+    nombre: Mapped[str] = mapped_column(String(100), primary_key=True)
+    uidvalidity: Mapped[int | None] = mapped_column(BigInteger)
+    ultimo_uid: Mapped[int | None] = mapped_column(BigInteger)
 
 
 class CorreoAdjuntoModel(Base):

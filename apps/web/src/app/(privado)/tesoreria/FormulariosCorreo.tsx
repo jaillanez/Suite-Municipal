@@ -18,7 +18,7 @@ export function ConfigurarCorreo({ config }: { config: CorreoConfigApi }) {
   const [usuario, setUsuario] = useState(config.usuario);
   const [clave, setClave] = useState("");
   const [ver, setVer] = useState(false);
-  const [carpeta, setCarpeta] = useState(config.carpeta || "INBOX");
+  const [carpetas, setCarpetas] = useState(config.carpetas.join("\n") || "INBOX");
   const [frases, setFrases] = useState(config.frases.join("\n"));
   const [hora, setHora] = useState(config.hora || "07:00");
   const [activo, setActivo] = useState(config.activo);
@@ -103,15 +103,25 @@ export function ConfigurarCorreo({ config }: { config: CorreoConfigApi }) {
         </div>
       </div>
       <div className="grid gap-x-4 sm:grid-cols-2">
-        <Texto
-          id="co-carpeta"
-          nombre="carpeta"
-          etiqueta="Carpeta"
-          ayuda="Por lo general «INBOX» (la bandeja de entrada)."
-          maxLength={100}
-          valor={carpeta}
-          cambiar={setCarpeta}
-        />
+        <div>
+          <label htmlFor="co-carpetas" className={ETIQUETA}>
+            Carpetas
+          </label>
+          <textarea
+            id="co-carpetas"
+            name="carpetas"
+            rows={4}
+            maxLength={4000}
+            value={carpetas}
+            onChange={(e) => setCarpetas(e.target.value)}
+            className={CLASE_CAMPO}
+            aria-describedby="co-carpetas-ayuda"
+          />
+          <p id="co-carpetas-ayuda" className="mt-1 text-xs text-suave">
+            Una por renglón, con el nombre exacto del correo. Por ejemplo «INBOX.PAGO FACIL» o «INBOX» (bandeja de
+            entrada).
+          </p>
+        </div>
         <Texto
           id="co-hora"
           nombre="hora"
@@ -127,7 +137,6 @@ export function ConfigurarCorreo({ config }: { config: CorreoConfigApi }) {
       <textarea
         id="co-frases"
         name="frases"
-        required
         rows={4}
         maxLength={6000}
         value={frases}
@@ -137,7 +146,8 @@ export function ConfigurarCorreo({ config }: { config: CorreoConfigApi }) {
       />
       <p id="co-frases-ayuda" className="mt-1 text-xs text-suave">
         Una por renglón. Se toma el correo si el remitente o el asunto contiene alguna, sin importar
-        mayúsculas ni acentos. Por ejemplo: «Pago Fácil» o «Servicio Electrónico de Pago».
+        mayúsculas ni acentos. Por ejemplo, el remitente «notificaciones@sibs.com.ar» o «Envío recaudación
+        diario». Vacío: se toman todos los correos de las carpetas.
       </p>
       <label className="mt-4 flex items-center gap-2 text-sm">
         <input type="checkbox" name="activo" checked={activo} onChange={(e) => setActivo(e.target.checked)} />

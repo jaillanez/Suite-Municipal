@@ -23,6 +23,7 @@ function Mensaje({ m, opera }: { m: MensajeCorreoApi; opera: boolean }) {
         <div className="min-w-0">
           <p className="font-medium break-words">{m.asunto || '(sin asunto)'}</p>
           <p className="text-xs break-words text-suave">
+            {m.carpeta && <span className="font-medium">{m.carpeta.replace(/^INBOX\./, '')} · </span>}
             De {m.remitente} · {m.recibido_en ? `recibido el ${fechaHora(m.recibido_en)}` : `leído el ${fechaHora(m.leido_en)}`}
           </p>
           <p className={`mt-1 text-xs ${m.estado === 'pendiente' ? 'text-amber-900' : ''}`}>
