@@ -33,6 +33,7 @@ export function Accion({
   children,
   accesible,
   ancho,
+  soloAviso = false,
 }: {
   accion: AccionServidor;
   ocultos: Record<string, string>;
@@ -48,6 +49,8 @@ export function Accion({
   accesible?: string;
   /** Ancho de la ventana (por ejemplo, '48rem' para formularios con tablas). */
   ancho?: string;
+  /** No hay nada para enviar (por ejemplo, falta cargar algo antes): solo se muestra el aviso y «Cerrar». */
+  soloAviso?: boolean;
 }) {
   const [abierto, setAbierto] = useState(false);
   const avisar = useAviso();
@@ -114,11 +117,13 @@ export function Accion({
               onClick={() => setAbierto(false)}
               className={`${CLASE_BOTON_SECUNDARIO} max-sm:flex-1 max-sm:py-3`}
             >
-              Cancelar
+              {soloAviso ? 'Cerrar' : 'Cancelar'}
             </button>
-            <button type="submit" disabled={enviando} className={`${CLASE_BOTON_PRINCIPAL} max-sm:flex-1 max-sm:py-3`}>
-              {enviando ? 'Procesando…' : (textoConfirmar ?? texto)}
-            </button>
+            {!soloAviso && (
+              <button type="submit" disabled={enviando} className={`${CLASE_BOTON_PRINCIPAL} max-sm:flex-1 max-sm:py-3`}>
+                {enviando ? 'Procesando…' : (textoConfirmar ?? texto)}
+              </button>
+            )}
           </div>
         </form>
       </Modal>

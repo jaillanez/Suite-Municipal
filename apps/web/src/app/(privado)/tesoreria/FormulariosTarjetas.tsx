@@ -291,6 +291,7 @@ export function VincularLiquidacion({
       descripcion={`Elegí el crédito del libro banco en el que la procesadora acreditó este neto (${pesos(liquidacion.neto)}). Varias liquidaciones pueden ir a la misma acreditación: cuando sus netos suman lo acreditado, el asiento queda completo. Salen las recaudaciones por canal de ${liquidacion.banco} desde el ${fechaCalendario(liquidacion.fecha_operacion)}.`}
       textoConfirmar="Vincular"
       ancho="44rem"
+      soloAviso={posibles.length === 0}
     >
       {posibles.length === 0 ? (
         <p className="mt-3 text-sm text-suave">

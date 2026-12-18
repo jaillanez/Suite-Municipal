@@ -197,6 +197,13 @@ async function main() {
     await tes.getByRole('navigation', { name: 'Secciones de Tesorería' }).getByRole('link', { name: 'Colectores' }).click();
     await tes.getByRole('heading', { name: 'Colectores: rendiciones y comisión' }).waitFor();
 
+    // --- Sin colectores: no se ofrece cargar una rendición, se indica agregar uno ---
+    if (sql('SELECT count(*) FROM bancos.colector WHERE activo') === '0') {
+      await tes.getByText('Para cargar una rendición, primero agregá el colector').waitFor();
+      assert.equal(await tes.getByRole('button', { name: 'Cargar rendición' }).count(), 0, 'sin colectores no hay botón');
+      ok('sin colectores no aparece «Cargar rendición» y se indica agregar uno primero');
+    }
+
     // --- Alta del colector, con el porcentaje de su informe ---
     let d = await abrir(tes, 'Agregar colector', 'Nuevo colector');
     await d.getByLabel('N.º de colector').fill(NUMERO);

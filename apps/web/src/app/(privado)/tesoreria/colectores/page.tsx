@@ -44,6 +44,7 @@ export default async function Colectores({
     `/api/v1/bancos/colectores?desde=${desde}&hasta=${hasta}`,
     'No pudimos cargar los colectores.',
   );
+  const hayActivos = r.ok && r.datos.colectores.some((c) => c.activo);
   return (
     <div className="space-y-5">
       <section className="rounded-lg border border-borde bg-white p-4 print:hidden">
@@ -104,6 +105,33 @@ export default async function Colectores({
               (grupo «Tarjetas, colectores y ramos»).
             </p>
           )}
+
+          <section aria-labelledby="co-lista" className="rounded-lg border border-borde bg-white p-4 text-sm print:hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 id="co-lista" className="font-semibold">
+                Colectores
+              </h3>
+              {r.datos.puede_editar && <EditarColector />}
+            </div>
+            {r.datos.colectores.length === 0 ? (
+              <p className="mt-2 text-amber-900">
+                Todavía no hay colectores cargados. Agregá cada uno con su número, nombre y porcentaje (por ejemplo,
+                n.º 56, 10 %) para poder cargar sus rendiciones.
+              </p>
+            ) : (
+              <ul className="mt-2 divide-y divide-borde">
+                {r.datos.colectores.map((c) => (
+                  <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                    <span className={c.activo ? '' : 'text-suave'}>
+                      n.º {c.numero} {c.nombre} · {porcentaje(c.porcentaje)}
+                      {!c.activo && ' · dado de baja'}
+                    </span>
+                    {r.datos.puede_editar && <EditarColector colector={c} />}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
 
           <section aria-labelledby="co-comision" className="rounded-lg border border-borde bg-white p-4 text-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -167,7 +195,7 @@ export default async function Colectores({
               <h3 id="co-rend" className="font-semibold">
                 Rendiciones del período
               </h3>
-              {r.datos.puede_operar && (
+              {r.datos.puede_operar && hayActivos && (
                 <CargarRendicion
                   hoy={hoy}
                   colectores={r.datos.colectores}
@@ -177,6 +205,12 @@ export default async function Colectores({
                 />
               )}
             </div>
+            {r.datos.puede_operar && !hayActivos && (
+              <p className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-900">
+                Para cargar una rendición, primero agregá el colector arriba, en «Colectores»
+                {r.datos.puede_editar ? '' : ' (lo agregan Tesorería o un administrador)'}.
+              </p>
+            )}
             {r.datos.rendiciones.length === 0 ? (
               <p className="mt-2 text-suave">No hay rendiciones cargadas en el período.</p>
             ) : (
@@ -259,29 +293,6 @@ export default async function Colectores({
             </p>
           </section>
 
-          <section aria-labelledby="co-lista" className="rounded-lg border border-borde bg-white p-4 text-sm print:hidden">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 id="co-lista" className="font-semibold">
-                Colectores
-              </h3>
-              {r.datos.puede_editar && <EditarColector />}
-            </div>
-            {r.datos.colectores.length === 0 ? (
-              <p className="mt-2 text-suave">Todavía no hay colectores cargados.</p>
-            ) : (
-              <ul className="mt-2 divide-y divide-borde">
-                {r.datos.colectores.map((c) => (
-                  <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                    <span className={c.activo ? '' : 'text-suave'}>
-                      n.º {c.numero} {c.nombre} · {porcentaje(c.porcentaje)}
-                      {!c.activo && ' · dado de baja'}
-                    </span>
-                    {r.datos.puede_editar && <EditarColector colector={c} />}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
         </>
       )}
     </div>
