@@ -680,7 +680,11 @@ transferencias entre cuentas del municipio.
    filas y pegalas.
 3. **Conciliar automáticamente**: aparea los renglones con los movimientos del libro del mismo
    importe y fecha cercana, y también los que el banco junta o separa (por ejemplo, un depósito de
-   la caja acreditado en dos renglones). Los que quedan se resuelven con **Elegir del libro**, con
+   la caja acreditado en dos renglones). Si hay varios del mismo importe, desempata el nombre de
+   quién cobra (aunque el banco lo corte: «AHUMAD» es «AHUMADA») y, entre pagos iguales a la misma
+   persona, el de fecha más cercana. Si el banco pagó a una persona y el libro nombra a otra, no
+   los junta aunque el importe sea el mismo. Se puede volver a apretar después de registrar
+   comisiones o elegir a mano: cada pareja nueva aclara otras. Los que quedan se resuelven con **Elegir del libro**, con
    **Conciliar en grupo** (marcando los de cada lado, que tienen que sumar lo mismo) o, si el banco
    registró algo que el libro no tiene (comisión, intereses), con **Registrar en el libro**: el
    sistema propone el tipo según lo que dice el banco. Si el banco dice que es una transferencia

@@ -485,6 +485,7 @@ _GENERICAS = frozenset(
     var db cr tr bee propio propia hon fact transferencia transf trans cta ctas cuenta debin
     pago pagos por de del la las los el sa srl sas sociedad anonima hnos varios debitos
     creditos inm home banking interbanking proveedor municipalidad municipal exp nro con para
+    bsjemp subtotal caja transferen tranfs tarj debi cred
     """.split()  # noqa: SIM905
 )
 
@@ -495,17 +496,48 @@ def _nombres(texto: str) -> frozenset[str]:
     )
 
 
+def _mismo_nombre(a: str, b: str) -> bool:
+    """«ahumad» y «ahumada» son el mismo: el banco corta los nombres largos."""
+    if a == b:
+        return True
+    corto, largo = sorted((a, b), key=len)
+    return len(corto) >= 4 and largo.startswith(corto)
+
+
+def _coinciden(a: frozenset[str], b: frozenset[str]) -> int:
+    """Cuántas palabras de `a` aparecen (enteras o cortadas) en `b`."""
+    return sum(1 for x in a if any(_mismo_nombre(x, y) for y in b))
+
+
+# Cómo pone el Banco San Juan a quién le pagó: «DB TRANS INM BSJEMP · VAR-PAREDES JUAN R 20…».
+_BENEFICIARIO = re.compile(r"·\s*[A-Z]{2,4}-(.+?)(?:\s+\d{11})?\s*$")
+
+
+def _otra_persona(r: Candidato, m: Candidato) -> bool:
+    """El banco dice a quién le pagó, el libro también, y son personas distintas (ninguna palabra
+    en común, con al menos dos de cada lado para no confundir un concepto con un nombre)."""
+    hallado = _BENEFICIARIO.search(r.texto)
+    if hallado is None:
+        return False
+    del_banco, propios = _nombres(hallado.group(1)), _nombres(m.texto)
+    return len(del_banco) >= 2 and len(propios) >= 2 and _coinciden(propios, del_banco) == 0
+
+
+def _nombra_al_mismo(r: Candidato, m: Candidato) -> bool | None:
+    """Si el renglón y el movimiento nombran a la misma persona o empresa: True, False (los dos
+    nombran a alguien y no coincide nada) o None (alguno no nombra a nadie)."""
+    del_banco, propios = _nombres(r.texto), _nombres(m.texto)
+    if not del_banco or not propios:
+        return None
+    iguales = _coinciden(propios, del_banco)
+    if iguales >= min(2, len(propios), len(del_banco)):
+        return True
+    return False if iguales == 0 else None
+
+
 def _por_nombre(r: Candidato, candidatos: list[Candidato]) -> list[Candidato]:
     """Los candidatos cuyo concepto nombra a la misma persona o empresa que el renglón."""
-    del_banco = _nombres(r.texto)
-    if not del_banco:
-        return []
-    salida = []
-    for m in candidatos:
-        propios = _nombres(m.texto)
-        if propios and len(propios & del_banco) >= min(2, len(propios)):
-            salida.append(m)
-    return salida
+    return [m for m in candidatos if _nombra_al_mismo(r, m) is True]
 
 
 def _intercambiables(candidatos: list[Candidato]) -> bool:
@@ -527,6 +559,31 @@ def mismo_comprobante(a: str, b: str) -> bool:
     return bool(da) and da == db
 
 
+def _elegir(r: Candidato, candidatos: list[Candidato]) -> Candidato | None:
+    """El movimiento que corresponde al renglón, si no hay dudas (ver `proponer_pares`)."""
+    por_numero = [m for m in candidatos if mismo_comprobante(m.comprobante, r.comprobante)]
+    if len(por_numero) == 1:
+        return por_numero[0]
+    if por_numero:
+        return None  # el mismo número en más de uno: que elija Tesorería
+    if len(candidatos) == 1:
+        # Uno solo con ese importe, salvo que los dos nombren a personas distintas (por ejemplo,
+        # el banco pagó a «PAREDES JUAN» y el libro dice «VIDELA RODOLFO»).
+        return None if _otra_persona(r, candidatos[0]) else candidatos[0]
+    # Varios con el mismo importe: desempata el nombre de quién cobra (el banco lo pone en el
+    # detalle y el libro en «Proveedor»), si señala uno solo o varios iguales.
+    nombrados = _por_nombre(r, candidatos)
+    if not nombrados:
+        return None
+    if len(nombrados) == 1 or _intercambiables(nombrados):
+        return nombrados[0]
+    # Varios pagos iguales a la misma persona en distintos días: el más cercano, si es uno solo.
+    distancia = [abs((m.fecha - r.fecha).days) for m in nombrados]
+    if distancia.count(min(distancia)) == 1:
+        return nombrados[distancia.index(min(distancia))]
+    return None
+
+
 def proponer_pares(
     renglones: list[Candidato], movimientos: list[Candidato], tolerancia_dias: int
 ) -> list[tuple[object, object]]:
@@ -534,38 +591,40 @@ def proponer_pares(
 
     Para cada renglón, los movimientos libres con el mismo importe (con signo) y fecha a no más de
     `tolerancia_dias`. Si uno solo tiene el mismo número de comprobante, va ese; si no, si hay un
-    único candidato, o uno solo que nombra a la misma persona o empresa que el detalle del banco.
+    único candidato (y no nombra a otra persona), o uno solo que nombra a la misma persona o
+    empresa que el detalle del banco (aunque el banco corte el nombre), o el más cercano en fecha
+    entre varios pagos iguales a la misma persona. Se repite mientras aparezcan pares nuevos:
+    al emparejar uno se aclaran otros. Si dos renglones eligen el mismo movimiento, ninguno va.
     Lo ambiguo queda para que Tesorería elija.
     """
-    usados: set[object] = set()
+    usados_m: set[object] = set()
+    usados_r: set[object] = set()
     pares: list[tuple[object, object]] = []
-    for r in sorted(renglones, key=lambda x: (x.fecha, str(x.id))):
-        candidatos = [
-            m
-            for m in movimientos
-            if m.id not in usados
-            and m.importe == r.importe
-            and abs((m.fecha - r.fecha).days) <= tolerancia_dias
-        ]
-        if not candidatos:
-            continue
-        por_numero = [m for m in candidatos if mismo_comprobante(m.comprobante, r.comprobante)]
-        elegido = None
-        if len(por_numero) == 1:
-            elegido = por_numero[0]
-        elif por_numero:
-            pass  # el mismo número en más de uno: que elija Tesorería
-        elif len(candidatos) == 1:
-            elegido = candidatos[0]
-        else:
-            # Varios con el mismo importe: desempata el nombre de quién cobra (el banco lo pone
-            # en el detalle y el libro en «Proveedor»), si señala uno solo o varios iguales.
-            nombrados = _por_nombre(r, candidatos)
-            if nombrados and (len(nombrados) == 1 or _intercambiables(nombrados)):
-                elegido = nombrados[0]
-        if elegido is not None:
-            usados.add(elegido.id)
-            pares.append((r.id, elegido.id))
+    orden = sorted(renglones, key=lambda x: (x.fecha, str(x.id)))
+    while True:
+        elegidos: dict[object, list[object]] = {}  # movimiento → renglones que lo eligen
+        for r in orden:
+            if r.id in usados_r:
+                continue
+            candidatos = [
+                m
+                for m in movimientos
+                if m.id not in usados_m
+                and m.importe == r.importe
+                and abs((m.fecha - r.fecha).days) <= tolerancia_dias
+            ]
+            if not candidatos:
+                continue
+            elegido = _elegir(r, candidatos)
+            if elegido is not None:
+                elegidos.setdefault(elegido.id, []).append(r.id)
+        nuevos = [(rs[0], m) for m, rs in elegidos.items() if len(rs) == 1]
+        if not nuevos:
+            break
+        for id_r, id_m in nuevos:
+            usados_r.add(id_r)
+            usados_m.add(id_m)
+            pares.append((id_r, id_m))
     return pares
 
 

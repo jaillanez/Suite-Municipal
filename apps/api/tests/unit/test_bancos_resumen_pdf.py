@@ -244,3 +244,38 @@ def test_conciliacion_por_nombre_del_proveedor() -> None:
     # Sin nombres que coincidan, dos candidatos del mismo importe quedan para elegir a mano.
     sin_nombre = [Candidato("r", dia, D("-300"), "", "DB TR BEE PROPIO HON/FACT")]
     assert proponer_pares(sin_nombre, movimientos[2:], 5) == []
+
+
+def test_conciliacion_con_nombres_cortados_y_personas_distintas() -> None:
+    """Como en el extracto real de enero de 2026 (nombres y CUIT ficticios): el banco corta los
+    nombres, a veces paga dos veces lo mismo a otra persona el mismo día, y repite pagos iguales
+    a la misma persona en distintos días."""
+    d6, d8 = date(2026, 1, 6), date(2026, 1, 8)
+    banco = "DB TRANS INM BSJEMP · VAR-"
+    renglones = [
+        # El banco corta «PRUEBAS» y «BELEN»; hay otro pago de 350.000 ese día a otra persona.
+        Candidato("r1", d6, D("-350000"), "1", banco + "ROCIO BELEN PRUEB 27000000001"),
+        Candidato("r2", d6, D("-350000"), "2", banco + "FIRMA EJEMPLO SRL 30000000001"),
+        # Un solo candidato con ese importe, pero el libro nombra a otra persona: a mano.
+        Candidato("r3", d6, D("-69000"), "3", banco + "CELESTE ORANGEL AL 20000000001"),
+        # Dos pagos iguales a la misma persona: va con el más cercano en fecha.
+        Candidato("r4", d8, D("-250000"), "4", banco + "DELGADO RICARDO FA 20000000002"),
+    ]
+    libro = "Transferencia a Cta. · "
+    movimientos = [
+        Candidato("m1", d6, D("-350000"), "71", libro + "PRUEBAS COLOM ROCIO BELE · Exp. 1"),
+        Candidato("m2", d6, D("-350000"), "72", libro + "FIRMA EJEMPLO S.R.L. · Exp. 2"),
+        Candidato("m3", d6, D("-69000"), "73", libro + "GONZALEZ CRISTINA TERESA · Exp. 3"),
+        Candidato("m4", d8, D("-250000"), "74", libro + "DELGADO RICARDO FABIAN · Exp. 4"),
+        Candidato("m5", date(2026, 1, 10), D("-250000"), "75", libro + "DELGADO RICARDO FABIAN"),
+    ]
+    assert sorted(proponer_pares(renglones, movimientos, 5)) == [
+        ("r1", "m1"),
+        ("r2", "m2"),
+        ("r4", "m4"),
+    ]
+    # Sin nombre de persona en el banco (por ejemplo un débito de servicio), un único candidato
+    # del mismo importe se sigue emparejando.
+    servicio = [Candidato("s", d6, D("-59958.77"), "", "PAGOS LINK · 388 000000000008997")]
+    gas = [Candidato("g", d6, D("-59958.77"), "", libro + "DISTRIBUIDORA DE GAS EJEMPLO")]
+    assert proponer_pares(servicio, gas, 5) == [("s", "g")]
