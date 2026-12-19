@@ -256,3 +256,61 @@ def resumen_lectura(revisados: int, guardados: int, repetidos: int, quedan: bool
     if quedan:
         texto += " Quedan más correos: se siguen leyendo en la próxima lectura."
     return texto
+
+
+# --- Liquidaciones subidas a mano -------------------------------------------------------------
+# Algunas liquidaciones no llegan por correo: se bajan de la página del canal (por ejemplo Pago
+# Fácil o Plus Pago) y Tesorería las sube a la misma bandeja.
+
+LARGO_ORIGEN = 60
+MAXIMO_ARCHIVOS_SUBIDA = 5
+PREFIJO_SUBIDA = "subida-"  # message_id de lo subido a mano (no choca con un Message-ID real)
+CARPETA_SUBIDA = "Subida a mano"
+
+_TIPOS = {
+    ".pdf": "application/pdf",
+    ".xls": "application/vnd.ms-excel",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".csv": "text/csv",
+    ".txt": "text/plain",
+    ".zip": "application/zip",
+    ".xml": "application/xml",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+}
+
+
+def validar_origen(valor: str | None) -> str:
+    """De dónde salió la liquidación (por ejemplo «Pago Fácil»)."""
+    limpio = _limpio(valor, LARGO_ORIGEN + 1)
+    if not limpio:
+        raise BancoInvalido("Elegí de qué canal es la liquidación (por ejemplo «Pago Fácil»).")
+    if len(limpio) > LARGO_ORIGEN:
+        raise BancoInvalido(f"El canal no puede tener más de {LARGO_ORIGEN} caracteres.")
+    return limpio
+
+
+def validar_archivos(archivos: list[tuple[str, bytes]]) -> list[Adjunto]:
+    """Revisa los archivos subidos: cantidad, nombre, tipo y tamaño."""
+    if not archivos:
+        raise BancoInvalido("Elegí el archivo de la liquidación.")
+    if len(archivos) > MAXIMO_ARCHIVOS_SUBIDA:
+        raise BancoInvalido(f"Se pueden subir hasta {MAXIMO_ARCHIVOS_SUBIDA} archivos por vez.")
+    salida: list[Adjunto] = []
+    for nombre_crudo, contenido in archivos:
+        nombre = _limpio(nombre_crudo, 255).replace("/", "_").replace("\\", "_")
+        if not nombre:
+            raise BancoInvalido("Hay un archivo sin nombre.")
+        extension = "." + nombre.rsplit(".", 1)[-1].lower() if "." in nombre else ""
+        if extension not in EXTENSIONES:
+            raise BancoInvalido(
+                f"«{nombre}»: ese tipo de archivo no se admite. Se aceptan PDF, Excel, CSV, "
+                "texto, ZIP, XML e imágenes."
+            )
+        if not contenido:
+            raise BancoInvalido(f"«{nombre}» está vacío.")
+        if len(contenido) > MAXIMO_ADJUNTO:
+            raise BancoInvalido(f"«{nombre}» supera los 10 MB.")
+        salida.append(Adjunto(nombre, _TIPOS[extension], contenido))
+    return salida

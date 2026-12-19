@@ -684,6 +684,33 @@ export async function leerCorreo(): Promise<EstadoAccion> {
   );
 }
 
+const EXTENSIONES_LIQUIDACION = ['.pdf', '.xls', '.xlsx', '.csv', '.txt', '.zip', '.xml', '.jpg', '.jpeg', '.png'];
+
+/** Sube a la bandeja una liquidación bajada de la página del canal (Pago Fácil, Plus Pago…). */
+export async function subirLiquidacion(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const origen = texto(datos, 'origen');
+  if (!origen) return { ok: false, mensaje: 'Escribí de qué canal es la liquidación (por ejemplo «Pago Fácil»).' };
+  const elegidos = datos.getAll('archivos').filter((a): a is File => a instanceof File && a.size > 0);
+  if (elegidos.length === 0) return { ok: false, mensaje: 'Elegí el archivo de la liquidación.' };
+  if (elegidos.length > 5) return { ok: false, mensaje: 'Se pueden subir hasta 5 archivos por vez.' };
+  const archivos: { nombre: string; contenido: string }[] = [];
+  for (const a of elegidos) {
+    const nombre = a.name.toLowerCase();
+    if (!EXTENSIONES_LIQUIDACION.some((e) => nombre.endsWith(e))) {
+      return { ok: false, mensaje: `«${a.name}»: ese tipo de archivo no se admite. Se aceptan PDF, Excel, CSV, texto, ZIP, XML e imágenes.` };
+    }
+    if (a.size > 10 * 1024 * 1024) return { ok: false, mensaje: `«${a.name}» supera los 10 MB.` };
+    archivos.push({ nombre: a.name, contenido: Buffer.from(await a.arrayBuffer()).toString('base64') });
+  }
+  return ejecutar(
+    `${BANCOS}/correo/mensajes`,
+    'POST',
+    { origen, detalle: texto(datos, 'detalle'), archivos },
+    'Se subió la liquidación: quedó pendiente en la bandeja.',
+    'No pudimos subir la liquidación.',
+  );
+}
+
 export async function revisarCorreo(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
   const estado = texto(datos, 'estado');
   return ejecutar(

@@ -796,6 +796,13 @@ nada como leído.
 6. Revisá cada uno, cargá la liquidación en 1908 (por ejemplo, en Tarjetas o en la conciliación) y
    **Marcar revisada** (con una nota opcional). Lo que no es una liquidación se **Descarta**
    escribiendo por qué. Con **Volver a pendiente** se deshace. Contaduría y Auditoría consultan.
+7. **Subir liquidación** (oficina de Tesorería): para las liquidaciones que no llegan por correo y
+   se bajan de la página del canal (por ejemplo Pago Fácil o Plus Pago). Bajás el archivo de la
+   página, tocás **Subir liquidación**, escribís el canal (por ejemplo «Plus Pago»), elegís el
+   archivo (PDF, Excel, CSV, texto, ZIP, XML o imagen; hasta 5 de 10 MB cada uno) y, si querés, un
+   detalle. Queda en la bandeja como pendiente, con la marca «Subida a mano» y quién la subió, y se
+   revisa igual que un correo. 1908 no entra solo a esas páginas: la de Plus Pago tiene un control
+   contra robots (captcha) que no se debe saltear.
 
 ### Colectores: rendiciones y comisión
 

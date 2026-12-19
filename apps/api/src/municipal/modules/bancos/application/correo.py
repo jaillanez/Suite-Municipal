@@ -31,7 +31,9 @@ from municipal.modules.bancos.application.servicio import (
     exigir_ve,
 )
 from municipal.modules.bancos.domain.correo import (
+    CARPETA_SUBIDA,
     HORA_POR_DEFECTO,
+    PREFIJO_SUBIDA,
     Estado,
     MensajeLeido,
     coincide,
@@ -43,7 +45,9 @@ from municipal.modules.bancos.domain.correo import (
     leer_mensaje,
     resumen_lectura,
     toca_leer,
+    validar_archivos,
     validar_nota,
+    validar_origen,
     validar_puerto,
     validar_servidor,
     validar_usuario,
@@ -642,3 +646,65 @@ async def revisar(
     )
     await session.commit()
     return MensajeVista(m, (await _adjuntos(session, [m.id]))[m.id])
+
+
+async def subir(
+    session: AsyncSession,
+    alcance: Alcance,
+    *,
+    origen: str,
+    detalle: str | None,
+    archivos: list[tuple[str, bytes]],
+) -> MensajeVista:
+    """Deja en la bandeja una liquidación bajada de la página del canal (no llegó por correo).
+
+    Queda pendiente, como un correo más, con los archivos como adjuntos.
+    """
+    await exigir_opera(session, alcance)
+    canal = validar_origen(origen)
+    texto = validar_nota(detalle)
+    adjuntos = validar_archivos(archivos)
+    firma = _firma(alcance.actor)
+    ahora = ahora_utc()
+    mid = uuid.uuid4()
+    nombres = ", ".join(a.nombre for a in adjuntos)
+    m = CorreoMensajeModel(
+        id=mid,
+        message_id=f"{PREFIJO_SUBIDA}{mid}",
+        carpeta=CARPETA_SUBIDA,
+        uid=0,
+        remitente=f"Subida por {firma}"[:300],
+        asunto=f"Liquidación {canal}: {nombres}"[:500],
+        recibido_en=ahora,
+        texto=texto,
+        omitidos="",
+        estado=Estado.PENDIENTE.value,
+        nota="",
+        leido_en=ahora,
+    )
+    session.add(m)
+    await session.flush()
+    for adj in adjuntos:
+        session.add(
+            CorreoAdjuntoModel(
+                id=uuid.uuid4(),
+                mensaje_id=mid,
+                nombre=adj.nombre,
+                tipo=adj.tipo,
+                tamanio=len(adj.contenido),
+                contenido=adj.contenido,
+            )
+        )
+    _evento(
+        session,
+        alcance.actor,
+        "bancos.correo.subir",
+        "correo_mensaje",
+        str(mid),
+        {
+            "canal": canal,
+            "archivos": [{"nombre": a.nombre, "tamanio": len(a.contenido)} for a in adjuntos],
+        },
+    )
+    await session.commit()
+    return MensajeVista(m, (await _adjuntos(session, [mid]))[mid])

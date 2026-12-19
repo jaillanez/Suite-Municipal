@@ -67,6 +67,7 @@ const COLUMNAS =
 
 function limpiar() {
   sql("DELETE FROM bancos.correo_mensaje WHERE remitente LIKE '%@prueba.test%'");
+  sql("DELETE FROM bancos.correo_mensaje WHERE message_id LIKE 'subida-%' AND asunto LIKE '%PRUEBA-E2E%'");
   if (previo) {
     sql(`UPDATE tesoreria.configuracion SET oficina_tesoreria = ${previo.tesoreria} WHERE id = 1`);
     sql(`UPDATE gasto.configuracion SET oficina_contaduria = ${previo.contaduria} WHERE id = 1`);
@@ -230,12 +231,41 @@ async function main() {
     await t.screenshot({ path: path.join(CAPTURAS, 'correo-bandeja.png'), fullPage: true });
     ok('Tesorería descarta (con motivo) y marca revisada, y queda guardado');
 
+    // --- Subir una liquidación bajada de una página (Pago Fácil, Plus Pago) ---
+    await t.goto(`${WEB}/tesoreria/correo`);
+    d = await abrir(t, 'Subir liquidación', 'Subir una liquidación bajada de la página del canal');
+    await d.getByLabel('Canal').fill('Plus Pago');
+    await d.getByLabel('Archivo de la liquidación').setInputFiles({
+      name: 'liq-PRUEBA-E2E.pdf',
+      mimeType: 'application/pdf',
+      buffer: Buffer.from('%PDF-1.4 subida ficticia'),
+    });
+    await d.getByLabel('Detalle (opcional)').fill('Bajada de la página, ficticia');
+    await confirmar(t, d, 'Subir', 'Se subió la liquidación: quedó pendiente en la bandeja.');
+    await t.getByRole('link', { name: 'Pendientes (1)' }).waitFor();
+    await t.getByText('Liquidación Plus Pago: liq-PRUEBA-E2E.pdf', { exact: true }).waitFor();
+    await t.getByText(/Subida a mano · Subida por /).waitFor();
+    const [subida] = await Promise.all([
+      t.waitForEvent('download'),
+      t.getByRole('link', { name: /liq-PRUEBA-E2E\.pdf/ }).click(),
+    ]);
+    assert.equal(fs.readFileSync(await subida.path(), 'utf8'), '%PDF-1.4 subida ficticia');
+    assert.equal(
+      sql("SELECT carpeta || '|' || estado FROM bancos.correo_mensaje WHERE message_id LIKE 'subida-%' AND asunto LIKE '%PRUEBA-E2E%'"),
+      'Subida a mano|pendiente',
+    );
+    ok('Tesorería sube una liquidación bajada de la página y queda pendiente en la bandeja');
+
     // --- Contaduría consulta ---
     const c = await nueva();
     await ingresar(c, OF.conta[2], OF.conta[3]);
     await c.goto(`${WEB}/tesoreria/correo?estado=todos`);
     await c.getByText('Liquidacion Pago Facil 26-11 PRUEBA', { exact: true }).waitFor();
-    assert.equal(await c.getByRole('button', { name: /Volver a pendiente|Leer ahora/ }).count(), 0, 'Contaduría no opera');
+    assert.equal(
+      await c.getByRole('button', { name: /Volver a pendiente|Leer ahora|Subir liquidación/ }).count(),
+      0,
+      'Contaduría no opera',
+    );
     ok('Contaduría consulta la bandeja sin poder operar');
 
     // --- Celular ---

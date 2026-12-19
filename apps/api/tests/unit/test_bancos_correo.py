@@ -123,3 +123,28 @@ def test_cifrado_ida_y_vuelta(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cfg, "cifrado_clave", SecretStr(Fernet.generate_key().decode()))
     with pytest.raises(cifrado.SinClaveDeCifrado, match="volvé a cargarla"):
         cifrado.descifrar(guardado)
+
+
+def test_subida_a_mano_valida_canal_y_archivos() -> None:
+    assert c.validar_origen("  Pago   Fácil ") == "Pago Fácil"
+    with pytest.raises(BancoInvalido, match="canal"):
+        c.validar_origen("")
+    with pytest.raises(BancoInvalido, match="60"):
+        c.validar_origen("x" * 61)
+    adj = c.validar_archivos([("Liq/18-12.PDF", b"%PDF"), ("detalle.xlsx", b"PK")])
+    assert [(a.nombre, a.tipo) for a in adj] == [
+        ("Liq_18-12.PDF", "application/pdf"),
+        ("detalle.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+    ]
+    with pytest.raises(BancoInvalido, match="Elegí"):
+        c.validar_archivos([])
+    with pytest.raises(BancoInvalido, match="no se admite"):
+        c.validar_archivos([("programa.exe", b"MZ")])
+    with pytest.raises(BancoInvalido, match="no se admite"):
+        c.validar_archivos([("sin-extension", b"x")])
+    with pytest.raises(BancoInvalido, match="vacío"):
+        c.validar_archivos([("a.pdf", b"")])
+    with pytest.raises(BancoInvalido, match="10 MB"):
+        c.validar_archivos([("a.pdf", b"x" * (c.MAXIMO_ADJUNTO + 1))])
+    with pytest.raises(BancoInvalido, match="hasta 5"):
+        c.validar_archivos([(f"{i}.pdf", b"x") for i in range(6)])

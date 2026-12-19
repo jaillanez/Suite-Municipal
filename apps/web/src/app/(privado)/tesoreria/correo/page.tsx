@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { type BandejaCorreoApi, type CorreoConfigApi, type MensajeCorreoApi, tamanio } from '@/lib/bancos';
 import { fechaHora } from '@/lib/fechas';
 
-import { LeerCorreo, RevisarCorreo } from '../FormulariosCorreo';
+import { LeerCorreo, RevisarCorreo, SubirLiquidacion } from '../FormulariosCorreo';
 import { accesoBancos, leer } from '../datos';
 
 export const metadata: Metadata = { title: 'Liquidaciones por correo' };
@@ -24,7 +24,9 @@ function Mensaje({ m, opera }: { m: MensajeCorreoApi; opera: boolean }) {
           <p className="font-medium break-words">{m.asunto || '(sin asunto)'}</p>
           <p className="text-xs break-words text-suave">
             {m.carpeta && <span className="font-medium">{m.carpeta.replace(/^INBOX\./, '')} · </span>}
-            De {m.remitente} · {m.recibido_en ? `recibido el ${fechaHora(m.recibido_en)}` : `leído el ${fechaHora(m.leido_en)}`}
+            {m.carpeta === 'Subida a mano'
+              ? `${m.remitente} el ${fechaHora(m.leido_en)}`
+              : `De ${m.remitente} · ${m.recibido_en ? `recibido el ${fechaHora(m.recibido_en)}` : `leído el ${fechaHora(m.leido_en)}`}`}
           </p>
           <p className={`mt-1 text-xs ${m.estado === 'pendiente' ? 'text-amber-900' : ''}`}>
             {m.estado_etiqueta}
@@ -59,7 +61,9 @@ function Mensaje({ m, opera }: { m: MensajeCorreoApi; opera: boolean }) {
       )}
       {m.texto && (
         <details className="mt-2">
-          <summary className="cursor-pointer text-xs text-suave">Ver el texto del correo</summary>
+          <summary className="cursor-pointer text-xs text-suave">
+            {m.carpeta === 'Subida a mano' ? 'Ver el detalle' : 'Ver el texto del correo'}
+          </summary>
           <p className="mt-1 max-h-64 overflow-y-auto rounded-md bg-fondo p-2 text-xs whitespace-pre-wrap">{m.texto}</p>
         </details>
       )}
@@ -103,10 +107,16 @@ export default async function LiquidacionesPorCorreo({
             <h2 className="font-semibold">Liquidaciones por correo</h2>
             <p className="mt-1 text-sm text-suave">
               Los correos de liquidaciones que llegan al correo configurado (por ejemplo, Pago Fácil) quedan acá con sus
-              adjuntos. Revisá cada uno, cargá la liquidación en 1908 y marcalo como revisado.
+              adjuntos. Las que se bajan de una página (por ejemplo Pago Fácil o Plus Pago) se suben con «Subir liquidación».
+              Revisá cada una, cargá la liquidación en 1908 y marcala como revisada.
             </p>
           </div>
-          {c?.opera && c.servidor && <LeerCorreo />}
+          {bandeja.ok && bandeja.datos.opera && (
+            <div className="flex flex-wrap gap-2">
+              <SubirLiquidacion />
+              {c?.servidor && <LeerCorreo />}
+            </div>
+          )}
         </div>
         {!c ? (
           <p role="alert" className="mt-3 text-sm text-error">
