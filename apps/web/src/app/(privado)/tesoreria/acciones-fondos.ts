@@ -326,6 +326,16 @@ export async function registrarRecaudacion(_a: EstadoAccion | null, datos: FormD
   );
 }
 
+export async function registrarComisiones(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar<{ recaudaciones: number; comisiones: number }>(
+    `${ext(datos)}/comisiones`,
+    'POST',
+    undefined,
+    (r) => `Se registraron ${r.comisiones} comisión(es) e IVA en el libro, ya conciliados.`,
+    'No pudimos registrar las comisiones.',
+  );
+}
+
 export async function fijarBruto(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
   return ejecutar(
     `${BANCOS}/movimientos/${id(datos, 'movimiento')}/bruto`,

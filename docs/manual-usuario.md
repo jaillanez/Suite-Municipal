@@ -708,11 +708,17 @@ asiento siempre **por el bruto**, con la comisión aparte.
    (por ejemplo, «CR BOTON PAGO»), las de la comisión si el banco la debita en un renglón aparte
    (por ejemplo, «COMICION BOTON DE PAGO») y si el banco acredita **el total** o **el neto**. Vienen
    cargados los que aparecen en los extractos del Banco San Juan, cuenta 640, de 2026: revisalos y
-   corregilos. El «I.V.A.» que viene justo después de una comisión se toma como parte de ella.
+   corregilos. El «I.V.A.» de una comisión se toma como parte de ella: el que tiene el mismo número
+   de comprobante ese día (aunque el banco ponga otro renglón en el medio) o, si no trae número, el
+   que viene justo después.
 2. En **Cuentas contables → Vincular cuentas contables** aparecen, por cada canal, «Recaudación …»
    (el recurso) y «Comisión …» (el gasto).
 3. En la conciliación, cada renglón reconocido muestra su canal. **Registrar recaudación** agrega al
-   libro, ya conciliados, todos los cobros y comisiones reconocidos de una vez.
+   libro, ya conciliados, todos los cobros y comisiones reconocidos de una vez. **Registrar
+   comisiones** agrega solo las comisiones y su IVA: es el que va cuando el libro ya trae los
+   cobros, como el libro importado del sistema anterior (que carga el total del día pero no las
+   comisiones del banco), para no duplicarlos. Ninguno de los dos carga renglones con fecha anterior
+   al inicio del libro.
 4. Si el canal acredita el neto (Red Link, Pago Fácil, tarjetas), el asiento queda pendiente hasta
    cargar el **bruto** de la liquidación: botón **Cargar bruto** al lado del cobro. La diferencia
    queda como comisión.

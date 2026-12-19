@@ -175,3 +175,56 @@ def test_recaudacion_por_canal(cliente: TestClient) -> None:  # noqa: F811
     assert r.status_code == 200 and "Total del mes" in r.text
     assert "PRUEBA-Canal neto" in r.text and "22,50" in r.text
     assert c.get(f"{BAN}/comisiones", params=q, headers=_de("pide")).status_code == 403
+
+
+def test_registrar_solo_comisiones(cliente: TestClient) -> None:  # noqa: F811
+    """Cuando el libro ya trae la recaudación (libro del sistema anterior) pero no las comisiones,
+    se registran solo los débitos de comisión e IVA; los créditos se cruzan con el libro."""
+    c = cliente
+    _integrantes()
+    cta = _cuenta(c, "PRUEBA-Banco Solo Comisiones", "999-8")
+    libro = {"fecha_inicio": (HOY - timedelta(days=10)).isoformat(), "saldo_inicial": "0"}
+    assert (
+        c.put(f"{BAN}/cuentas/{cta}/libro", json=libro, headers=_de("tesoreria")).status_code == 204
+    )
+    ext = {
+        "cuenta_id": cta,
+        "desde": (HOY - timedelta(days=10)).isoformat(),
+        "hasta": HOY.isoformat(),
+        "saldo_inicial": "0",
+        "saldo_final": "-15,10",
+    }
+    r = c.post(f"{BAN}/conciliaciones", json=ext, headers=_de("tesoreria"))
+    assert r.status_code == 201, r.text
+    url = f"{BAN}/conciliaciones/{r.json()['id']}"
+    f = AYER.strftime("%d/%m/%Y")
+    # Entre la comisión y su IVA hay otro débito: el IVA se reconoce por el comprobante.
+    texto = "\n".join(
+        [
+            "Fecha;Concepto;Comprobante;Importe;Saldo",
+            f"{f};CR BOTON PAGO DE ASJ A EN;1;1000,00;1000,00",
+            f"{f};DB COMICION BOTON DE PAGO;77;-10,00;990,00",
+            f"{f};DB PRUEBA OTRO DEBITO;88;-1000,00;-10,00",
+            f"{f};I.V.A.;77;-2,10;-12,10",
+            f"{f};I.V.A.;99;-3,00;-15,10",
+        ]
+    )
+    r = c.post(f"{url}/importar", json={"texto": texto}, headers=_de("tesoreria"))
+    assert r.status_code == 200 and r.json()["cantidad"] == 5, r.text
+    d = c.get(url, headers=_de("tesoreria")).json()
+    ivas = {x["comprobante"]: x for x in d["renglones"] if x["concepto"] == "I.V.A."}
+    assert ivas["77"]["canal"] == "Plus Pago (botón de pago)"
+    assert ivas["99"]["canal"] is None
+
+    assert c.post(f"{url}/comisiones", headers=_de("conta")).status_code == 403
+    r = c.post(f"{url}/comisiones", headers=_de("tesoreria"))
+    assert r.status_code == 200 and r.json() == {"recaudaciones": 0, "comisiones": 2}, r.text
+    r = c.post(f"{url}/comisiones", headers=_de("tesoreria"))
+    assert r.status_code == 422 and "comisiones" in r.json()["mensaje"]
+    d = c.get(url, headers=_de("tesoreria")).json()
+    por = {(x["concepto"], x["comprobante"]): x for x in d["renglones"]}
+    assert por[("CR BOTON PAGO DE ASJ A EN", "1")]["grupo_id"] is None  # el crédito no se toca
+    comision = por[("DB COMICION BOTON DE PAGO", "77")]["movimientos"][0]
+    assert comision["tipo"] == "comision_recaudacion" and comision["importe"] == "10.00"
+    assert por[("I.V.A.", "77")]["grupo_id"] is not None
+    assert por[("I.V.A.", "99")]["grupo_id"] is None

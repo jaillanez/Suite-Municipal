@@ -853,17 +853,25 @@ def _clasificar(
     renglones: list[RenglonModel], canales: list[Canal], cuit_municipio: str
 ) -> dict[object, Clasificado]:
     return clasificar(
-        [RenglonBanco(r.id, r.fecha, r.concepto, r.importe) for r in renglones],
+        [RenglonBanco(r.id, r.fecha, r.concepto, r.importe, r.comprobante) for r in renglones],
         canales,
         lambda concepto: transferencia_propia(concepto, cuit_municipio),
     )
 
 
 async def registrar_recaudacion(
-    session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUID
+    session: AsyncSession,
+    alcance: Alcance,
+    id_extracto: uuid.UUID,
+    *,
+    solo_comisiones: bool = False,
 ) -> tuple[int, int]:
     """Registra en el libro, ya conciliados, todos los renglones sueltos en los que se reconoce
     un canal: los créditos como recaudación y los débitos como comisión de ese canal.
+
+    ``solo_comisiones``: solo los débitos (comisión e IVA). Sirve cuando el libro ya trae la
+    recaudación (por ejemplo, el libro del sistema anterior, que carga el total del día) pero no
+    las comisiones: registrar también los créditos la duplicaría.
 
     Devuelve (recaudaciones, comisiones). El bruto de los canales que acreditan el neto se carga
     después en cada movimiento, con la liquidación a la vista.
@@ -882,6 +890,8 @@ async def registrar_recaudacion(
     for r in renglones:
         hallado = clases.get(r.id)
         if hallado is None or r.grupo_id is not None:
+            continue
+        if solo_comisiones and hallado.clase != Clase.COMISION:
             continue
         if r.fecha < lib.fecha_inicio or (cerrada is not None and r.fecha <= cerrada):
             continue
@@ -905,6 +915,12 @@ async def registrar_recaudacion(
         cuentas[hallado.clase] += 1
     total = cuentas[Clase.RECAUDACION] + cuentas[Clase.COMISION]
     if total == 0:
+        if solo_comisiones:
+            raise BancoInvalido(
+                "No quedan comisiones sueltas de un canal reconocido dentro del período del "
+                "libro. Revisá las frases de comisión de los canales en Tesorería → "
+                "Configuración."
+            )
         raise BancoInvalido(
             "No quedan renglones sueltos con un canal de recaudación reconocido. Revisá las "
             "frases de los canales en Tesorería → Configuración."
@@ -915,7 +931,11 @@ async def registrar_recaudacion(
         "bancos.recaudacion.desde_extracto",
         "extracto",
         str(ext.id),
-        {"recaudaciones": cuentas[Clase.RECAUDACION], "comisiones": cuentas[Clase.COMISION]},
+        {
+            "recaudaciones": cuentas[Clase.RECAUDACION],
+            "comisiones": cuentas[Clase.COMISION],
+            "solo_comisiones": solo_comisiones,
+        },
     )
     await session.commit()
     return cuentas[Clase.RECAUDACION], cuentas[Clase.COMISION]

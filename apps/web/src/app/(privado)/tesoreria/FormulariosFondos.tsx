@@ -49,6 +49,7 @@ import {
   importarRenglones,
   quitarRenglon,
   registrarMovimiento,
+  registrarComisiones,
   registrarRecaudacion,
   registrarRenglon,
   transferir,
@@ -1112,6 +1113,27 @@ export function RegistrarRecaudacion({
       texto={`Registrar recaudación (${cantidad})`}
       titulo="Registrar la recaudación del extracto"
       descripcion={`Agrega al libro, ya conciliados, los ${cantidad} renglón(es) sueltos en los que se reconoce un canal de recaudación: los créditos como cobros del canal y los débitos (comisión e IVA) como comisión del canal. El bruto de los canales que acreditan el neto se carga después, en cada cobro. Se puede deshacer renglón por renglón.`}
+      textoConfirmar="Registrar"
+      variante="exito"
+    />
+  );
+}
+
+/** Registra de una vez solo las comisiones (y su IVA) de los canales, sin tocar los créditos. */
+export function RegistrarComisiones({
+  extracto,
+  cantidad,
+}: {
+  extracto: string;
+  cantidad: number;
+}) {
+  return (
+    <Accion
+      accion={registrarComisiones}
+      ocultos={{ extracto }}
+      texto={`Registrar comisiones (${cantidad})`}
+      titulo="Registrar las comisiones del extracto"
+      descripcion={`Agrega al libro, ya conciliados, los ${cantidad} débito(s) sueltos de comisión e IVA de los canales de recaudación (por ejemplo «FV COM CONVENIO RECAUDAC» o «DB COMICION BOTON DE PAGO» y su I.V.A.). No toca los cobros: usalo cuando el libro ya trae la recaudación, como el libro del sistema anterior, para no duplicarla. Los renglones con fecha anterior al inicio del libro no se cargan. Se puede deshacer renglón por renglón.`}
       textoConfirmar="Registrar"
       variante="exito"
     />
