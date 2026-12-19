@@ -2,7 +2,16 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import type { AsientosApi, CanalApi, CanalesApi, ConciliacionApi, MovimientoApi } from '@/lib/bancos';
-import { claseSentido, explicarDiferenciaCanal, filtrarPendientes, filtrarRenglones, leerFiltroConciliacion, sumar } from '@/lib/bancos';
+import {
+  claseSentido,
+  explicarDiferenciaCanal,
+  filtrarPendientes,
+  filtrarRenglones,
+  leerFiltroConciliacion,
+  negar,
+  sumar,
+} from '@/lib/bancos';
+import type { DiaCanalApi } from '@/lib/bancos';
 import { fechaCalendario, fechaHora } from '@/lib/fechas';
 import { datosMunicipio } from '@/lib/municipio';
 import { pesos } from '@/lib/presupuesto';
@@ -12,14 +21,13 @@ import {
   Automatico,
   CargarBruto,
   CerrarConciliacion,
-  ConciliarCanal,
-  ConciliarCasiIguales,
+  ConciliarConAjuste,
+  ConciliarDia,
   ConciliarGrupo,
   Desvincular,
   EditarSaldos,
   ImportarRenglones,
   QuitarRenglon,
-  RegistrarComisiones,
   RegistrarRecaudacion,
   RegistrarRenglon,
   Vincular,
@@ -36,6 +44,17 @@ function Fila({ etiqueta, valor, fuerte = false }: { etiqueta: string; valor: st
       <dt className="text-suave">{etiqueta}</dt>
       <dd className={`text-right whitespace-nowrap ${fuerte ? 'font-semibold' : ''}`}>{valor}</dd>
     </div>
+  );
+}
+
+/** Lo de un canal ese día en el banco y en el libro, para ver dónde está la diferencia. */
+function PistaDia({ dia }: { dia: DiaCanalApi }) {
+  return (
+    <span className="block text-xs">
+      {dia.canal} el {fechaCalendario(dia.fecha)}: banco {pesos(dia.total_banco)} ({dia.renglones} lote(s)), libro{' '}
+      {pesos(dia.total_libro)} ({dia.movimientos} movimiento(s)).{' '}
+      {dia.diferencia === '0.00' ? 'Coinciden.' : `Diferencia ${pesos(dia.diferencia)}: ${explicarDiferenciaCanal(dia.diferencia)}.`}
+    </span>
   );
 }
 
@@ -112,9 +131,12 @@ export default async function Conciliacion({
   const tipos = acceso.ok ? acceso.datos.tipos_desde_renglon : { ingreso: [], egreso: [] };
   const sueltos = d.renglones.filter((x) => x.grupo_id === null).length;
   const conCanal = d.renglones.filter((x) => x.grupo_id === null && x.canal_id !== null).length;
-  const comisiones = d.renglones.filter(
-    (x) => x.grupo_id === null && x.canal_id !== null && Number(x.importe) < 0 && x.fecha >= d.fecha_inicio_libro,
-  ).length;
+  // Resultado: libro contra extracto y qué explica la diferencia.
+  const diferenciaSaldos = sumar([res.saldo_libro, negar(res.saldo_extracto)]);
+  const netoLibro = sumar(d.pendientes.map((m) => m.importe_con_signo));
+  const netoBanco = sumar(d.renglones.filter((x) => x.grupo_id === null).map((x) => x.importe));
+  const sinExplicar = sumar([diferenciaSaldos, negar(netoLibro), netoBanco, negar(res.diferencias_canal)]);
+  const pistasLibro = new Map(d.pistas_libro.map((p) => [p.movimiento_id, p]));
   const canales = listaCanales.ok ? listaCanales.datos.canales : [];
   const activos = canales.filter((c) => c.activo);
   const renglones = filtrarRenglones(d.renglones, filtro);
@@ -132,12 +154,8 @@ export default async function Conciliacion({
             <>
               <ImportarRenglones extracto={d.id} />
               <AgregarRenglon extracto={d.id} desde={d.desde} hasta={d.hasta} />
-              {comisiones > 0 && <RegistrarComisiones extracto={d.id} cantidad={comisiones} />}
-              {conCanal > 0 && !d.libro_importado && <RegistrarRecaudacion extracto={d.id} cantidad={conCanal} />}
               {sueltos > 0 && <Automatico extracto={d.id} dias={d.tolerancia_dias} />}
-              {d.casi_iguales.length > 0 && (
-                <ConciliarCasiIguales extracto={d.id} parejas={d.casi_iguales} tolerancia={d.tolerancia_importe} />
-              )}
+              {conCanal > 0 && !d.libro_importado && <RegistrarRecaudacion extracto={d.id} cantidad={conCanal} />}
               <ConciliarGrupo
                 extracto={d.id}
                 sueltos={d.renglones.filter((x) => x.grupo_id === null)}
@@ -168,153 +186,69 @@ export default async function Conciliacion({
           <div className="text-xs text-suave sm:text-right">
             {d.cerrado ? (
               <p className="font-medium text-exito">
-                Cerrada por {d.cerrado_por}
-                {d.cerrado_en ? `, ${fechaHora(d.cerrado_en)}` : ''}
+                Cerrada{d.cerrado_en ? ` el ${fechaHora(d.cerrado_en)}` : ''}
               </p>
             ) : (
               <p className="font-medium text-amber-900">En curso</p>
             )}
-            <p>Cargada por {d.creado_por}</p>
           </div>
         </header>
 
-        <div className="grid gap-5 md:grid-cols-2">
-          <section aria-labelledby="t-res">
+        <section aria-labelledby="t-res">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 id="t-res" className="font-semibold">
               Resultado al {fechaCalendario(d.hasta)}
             </h3>
-            <dl className="mt-2 divide-y divide-borde">
-              <Fila etiqueta="Saldo según el libro" valor={pesos(res.saldo_libro)} />
-              <Fila etiqueta="− Ingresos que el banco todavía no acreditó" valor={pesos(res.ingresos_pendientes)} />
-              <Fila etiqueta="+ Egresos que el banco todavía no debitó" valor={pesos(res.egresos_pendientes)} />
-              {Number(res.diferencias_canal) !== 0 && (
-                <Fila
-                  etiqueta="− Diferencia de los cobros por canal (libro − banco)"
-                  valor={pesos(res.diferencias_canal)}
-                />
-              )}
-              <Fila etiqueta="Saldo del libro ajustado" valor={pesos(res.saldo_ajustado)} fuerte />
-              <Fila etiqueta="Saldo según el extracto" valor={pesos(res.saldo_extracto)} fuerte />
-            </dl>
-            <h4 className="mt-4 text-xs font-semibold text-suave uppercase">Desde el saldo del banco</h4>
-            <dl className="mt-1 divide-y divide-borde">
-              <Fila etiqueta="Saldo según el extracto" valor={pesos(res.saldo_extracto)} />
-              <Fila etiqueta="+ Depósitos en tránsito" valor={pesos(res.ingresos_pendientes)} />
-              <Fila etiqueta="− Cheques y pagos no debitados" valor={pesos(res.egresos_pendientes)} />
-              {Number(res.diferencias_canal) !== 0 && (
-                <Fila etiqueta="+ Diferencia de los cobros por canal" valor={pesos(res.diferencias_canal)} />
-              )}
-              <Fila
-                etiqueta="Saldo conciliado (tiene que dar el del libro)"
-                valor={pesos(
-                  sumar([
-                    res.saldo_extracto,
-                    res.ingresos_pendientes,
-                    `-${res.egresos_pendientes}`,
-                    res.diferencias_canal,
-                  ]),
-                )}
-                fuerte
-              />
-            </dl>
-            <p
-              role="status"
-              className={`mt-2 rounded-md px-3 py-2 ${
-                res.concilia ? 'bg-green-50 text-exito' : 'bg-amber-50 text-amber-900'
-              }`}
-            >
-              {res.concilia
-                ? 'El libro y el banco coinciden.'
-                : `Diferencia: ${pesos(res.diferencia)}. ${sueltos > 0 ? `Quedan ${sueltos} renglón(es) del extracto sin conciliar.` : ''}`}
-            </p>
-          </section>
-          <section aria-labelledby="t-ext">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 id="t-ext" className="font-semibold">
-                Extracto del banco
-              </h3>
-              {opera && (
-                <span className="print:hidden">
-                  <EditarSaldos extracto={d.id} inicial={d.saldo_inicial} final={d.saldo_final} />
-                </span>
-              )}
-            </div>
-            <dl className="mt-2 divide-y divide-borde">
-              <Fila etiqueta="Saldo inicial" valor={pesos(d.saldo_inicial)} />
-              <Fila etiqueta="Saldo inicial + renglones" valor={pesos(res.renglones_extracto)} />
-              <Fila etiqueta="Saldo final cargado" valor={pesos(d.saldo_final)} fuerte />
-            </dl>
-            {!res.extracto_cuadra && (
-              <p role="alert" className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-amber-900">
-                El extracto no cuadra: revisá los saldos o los renglones cargados (puede faltar alguno).
-              </p>
+            {opera && (
+              <span className="print:hidden">
+                <EditarSaldos extracto={d.id} inicial={d.saldo_inicial} final={d.saldo_final} />
+              </span>
             )}
-          </section>
-        </div>
-
-        {d.canales_mes.length > 0 && (
-          <section aria-labelledby="t-canales" className="print:hidden">
-            <h3 id="t-canales" className="font-semibold">
-              Cobros por canal: conciliar por el total del mes
-            </h3>
-            <p className="mt-1 text-suave">
-              El libro carga lo cobrado cada día y el banco acredita por lote, otro día y a veces neto: renglón por
-              renglón no coinciden. Se pueden conciliar por el total del mes; la diferencia queda en el resultado y pasa
-              al mes siguiente.
+          </div>
+          <dl className="mt-2 max-w-xl divide-y divide-borde">
+            <Fila etiqueta="Saldo según el libro" valor={pesos(res.saldo_libro)} fuerte />
+            <Fila etiqueta="Saldo según el extracto" valor={pesos(res.saldo_extracto)} fuerte />
+            <Fila etiqueta="Diferencia" valor={pesos(diferenciaSaldos)} fuerte />
+          </dl>
+          {diferenciaSaldos !== '0.00' && (
+            <>
+              <h4 className="mt-3 text-xs font-semibold text-suave uppercase">La diferencia se explica por</h4>
+              <dl className="mt-1 max-w-xl divide-y divide-borde">
+                <Fila
+                  etiqueta={`Está en el libro y no en el banco (${d.pendientes.length})`}
+                  valor={pesos(netoLibro)}
+                />
+                <Fila
+                  etiqueta={`Está en el banco y no en el libro (${sueltos})`}
+                  valor={pesos(negar(netoBanco))}
+                />
+                {Number(res.diferencias_canal) !== 0 && (
+                  <Fila etiqueta="Cobros por canal conciliados por día" valor={pesos(res.diferencias_canal)} />
+                )}
+                <Fila etiqueta="Sin explicar" valor={pesos(sinExplicar)} fuerte />
+              </dl>
+            </>
+          )}
+          <p
+            role="status"
+            className={`mt-2 max-w-xl rounded-md px-3 py-2 ${
+              res.concilia && sueltos === 0 ? 'bg-green-50 text-exito' : 'bg-amber-50 text-amber-900'
+            }`}
+          >
+            {res.concilia && sueltos === 0
+              ? 'El libro y el banco coinciden.'
+              : sinExplicar !== '0.00'
+                ? `Hay ${pesos(sinExplicar)} que no aparecen en ninguna de las dos listas: revisá el saldo inicial del libro y del extracto, o si falta cargar algún renglón.`
+                : 'Revisá las dos listas de abajo: es lo que falta conciliar.'}
+          </p>
+          {!res.extracto_cuadra && (
+            <p role="alert" className="mt-2 max-w-xl rounded-md bg-amber-50 px-3 py-2 text-amber-900">
+              El extracto no cuadra: el saldo inicial ({pesos(d.saldo_inicial)}) más los renglones da{' '}
+              {pesos(res.renglones_extracto)}, pero el saldo final cargado es {pesos(d.saldo_final)}. Revisá los saldos
+              o si falta algún renglón.
             </p>
-            <div className="mt-2 overflow-x-auto">
-              <table className="w-full text-left">
-                <thead className="border-b border-borde text-xs text-suave">
-                  <tr>
-                    <th scope="col" className="px-2 py-1.5">
-                      Canal
-                    </th>
-                    <th scope="col" className="px-2 py-1.5 text-right">
-                      Banco
-                    </th>
-                    <th scope="col" className="px-2 py-1.5 text-right">
-                      Libro
-                    </th>
-                    <th scope="col" className="px-2 py-1.5 text-right">
-                      Diferencia del mes
-                    </th>
-                    <th scope="col" className="px-2 py-1.5 text-right">
-                      Meses anteriores
-                    </th>
-                    <th scope="col" className="px-2 py-1.5">
-                      <span className="sr-only">Acciones</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-borde">
-                  {d.canales_mes.map((c) => (
-                    <tr key={c.canal_id}>
-                      <td className="px-2 py-1.5 align-top">{c.nombre}</td>
-                      <td className="px-2 py-1.5 text-right align-top whitespace-nowrap">
-                        {pesos(c.total_banco)}
-                        <span className="block text-xs text-suave">{c.renglones} renglón(es)</span>
-                      </td>
-                      <td className="px-2 py-1.5 text-right align-top whitespace-nowrap">
-                        {pesos(c.total_libro)}
-                        <span className="block text-xs text-suave">{c.movimientos} movimiento(s)</span>
-                      </td>
-                      <td className="px-2 py-1.5 text-right align-top">
-                        <span className="whitespace-nowrap">{pesos(c.diferencia)}</span>
-                        <span className="block text-xs text-suave">{explicarDiferenciaCanal(c.diferencia)}</span>
-                      </td>
-                      <td className="px-2 py-1.5 text-right align-top whitespace-nowrap">
-                        {pesos(c.diferencia_anterior)}
-                      </td>
-                      <td className="px-2 py-1.5 text-right align-top">
-                        {opera && <ConciliarCanal extracto={d.id} canal={c} />}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        )}
+          )}
+        </section>
 
         <form
           aria-label="Filtrar renglones y partidas pendientes"
@@ -383,12 +317,12 @@ export default async function Conciliacion({
 
         <section aria-labelledby="t-renglones">
           <h3 id="t-renglones" className="font-semibold">
-            Renglones del extracto{' '}
+            {filtro.estado === 'sin_conciliar' ? 'Está en el banco y no en el libro' : 'Renglones del extracto'}{' '}
             {renglones.length === d.renglones.length
               ? `(${d.renglones.length})`
               : `(${renglones.length} de ${d.renglones.length}${
                   filtro.estado === 'sin_conciliar'
-                    ? ', solo los sin conciliar'
+                    ? ''
                     : filtro.estado === 'conciliado'
                       ? ', solo los conciliados'
                       : ''
@@ -478,8 +412,24 @@ export default async function Conciliacion({
                                 ? `Sin conciliar: hay ${x.candidatos.length} movimiento(s) del libro con ese importe`
                                 : 'Sin conciliar: no está en el libro'}
                             </span>
+                            {x.parecido && x.diferencia_parecido !== null && (
+                              <span className="block text-xs">
+                                Parecido en el libro: {fechaCalendario(x.parecido.fecha)} · {x.parecido.concepto} ·{' '}
+                                {pesos(x.parecido.importe_con_signo)} (diferencia {pesos(x.diferencia_parecido)})
+                              </span>
+                            )}
+                            {x.dia && x.primero_del_dia && <PistaDia dia={x.dia} />}
+                            {x.dia && !x.primero_del_dia && (
+                              <span className="block text-xs text-suave">
+                                Lo de {x.dia.canal} ese día está en el primer renglón del día.
+                              </span>
+                            )}
                             {opera && (
                               <span className="flex flex-wrap gap-2 print:hidden">
+                                {x.parecido && <ConciliarConAjuste extracto={d.id} renglon={x} />}
+                                {x.dia && x.primero_del_dia && x.dia.movimientos > 0 && (
+                                  <ConciliarDia extracto={d.id} dia={x.dia} />
+                                )}
                                 <Vincular extracto={d.id} renglon={x} />
                                 <RegistrarRenglon
                                   extracto={d.id}
@@ -503,14 +453,14 @@ export default async function Conciliacion({
 
         <section aria-labelledby="t-pend">
           <h3 id="t-pend" className="font-semibold">
-            Partidas pendientes del libro{' '}
+            Está en el libro y no en el banco{' '}
             {pendientes.length === d.pendientes.length
               ? `(${d.pendientes.length})`
               : `(${pendientes.length} de ${d.pendientes.length})`}
           </h3>
           <p className="mt-1 text-xs text-suave">
-            Movimientos del libro hasta el {fechaCalendario(d.hasta)} que el banco todavía no registró: cheques no
-            debitados, depósitos en tránsito.
+            Movimientos del libro hasta el {fechaCalendario(d.hasta)} que el banco no tiene: cheques no debitados y
+            depósitos en tránsito, o un error de carga.
           </p>
           {d.pendientes.length > 0 && pendientes.length === 0 && (
             <p className="mt-2 text-suave">Ninguna partida pendiente coincide con la búsqueda.</p>
@@ -522,9 +472,26 @@ export default async function Conciliacion({
                   <span>
                     {fechaCalendario(m.fecha)} · {m.concepto}
                     <span className="block text-xs text-suave">
-                      {m.sentido === 'ingreso' ? 'Depósito en tránsito' : 'No debitado todavía'} · {m.tipo_etiqueta}
-                      {m.comprobante ? ` · ${m.comprobante}` : ''}
+                      {m.tipo === 'ingreso_anterior' || m.tipo === 'egreso_anterior' ? '' : m.tipo_etiqueta}
+                      {m.comprobante
+                        ? `${m.tipo === 'ingreso_anterior' || m.tipo === 'egreso_anterior' ? '' : ' · '}Comprobante ${m.comprobante}`
+                        : ''}
                     </span>
+                    {(() => {
+                      const pista = pistasLibro.get(m.id);
+                      if (!pista) return null;
+                      return (
+                        <>
+                          {pista.parecido_importe !== null && pista.parecido_fecha && (
+                            <span className="block text-xs">
+                              Parecido en el banco: {fechaCalendario(pista.parecido_fecha)} · {pista.parecido_concepto} ·{' '}
+                              {pesos(pista.parecido_importe)} (diferencia {pesos(pista.diferencia_parecido ?? '0')})
+                            </span>
+                          )}
+                          {pista.dia && <PistaDia dia={pista.dia} />}
+                        </>
+                      );
+                    })()}
                   </span>
                   <span className={`whitespace-nowrap ${claseSentido(m.importe_con_signo)}`}>
                     {pesos(m.importe_con_signo)}

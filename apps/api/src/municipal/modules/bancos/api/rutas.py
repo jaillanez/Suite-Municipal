@@ -562,6 +562,47 @@ class RenglonOut(BaseModel):
     # libro − banco (los movimientos no se repiten en cada renglón).
     canal_del_grupo: str = ""
     diferencia_del_grupo: Decimal | None = None
+    # Pistas (solo si está suelto): lo más parecido del libro y lo del canal ese día.
+    parecido: MovimientoOut | None = None
+    diferencia_parecido: Decimal | None = None  # banco − libro
+    dia: DiaCanalOut | None = None
+    primero_del_dia: bool = False
+
+
+class DiaCanalOut(BaseModel):
+    canal_id: uuid.UUID
+    canal: str
+    fecha: date
+    renglones: int
+    total_banco: Decimal
+    movimientos: int
+    total_libro: Decimal
+    diferencia: Decimal  # libro − banco
+
+
+class PistaLibroOut(BaseModel):
+    movimiento_id: uuid.UUID
+    parecido_renglon_id: uuid.UUID | None = None
+    parecido_fecha: date | None = None
+    parecido_concepto: str = ""
+    parecido_importe: Decimal | None = None
+    diferencia_parecido: Decimal | None = None  # banco − libro
+    dia: DiaCanalOut | None = None
+
+
+def _dia(d: conciliacion.DiaCanal | None) -> DiaCanalOut | None:
+    if d is None:
+        return None
+    return DiaCanalOut(
+        canal_id=d.canal_id,
+        canal=d.nombre,
+        fecha=d.fecha,
+        renglones=d.renglones,
+        total_banco=d.total_banco,
+        movimientos=d.movimientos,
+        total_libro=d.total_libro,
+        diferencia=d.diferencia,
+    )
 
 
 class CasiIgualOut(BaseModel):
@@ -622,6 +663,7 @@ class DetalleOut(BaseModel):
     libro_importado: bool = False  # «Registrar recaudación» duplicaría los cobros
     casi_iguales: list[CasiIgualOut] = []
     canales_mes: list[CanalDelMesOut] = []
+    pistas_libro: list[PistaLibroOut] = []
 
 
 def _sugerido(concepto: str, importe: Decimal, cuit: str) -> str | None:
@@ -679,6 +721,10 @@ async def _detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UU
                 canal=f.canal.canal.nombre if f.canal else None,
                 canal_del_grupo=f.canal_del_grupo,
                 diferencia_del_grupo=(f.grupo.diferencia if f.grupo and f.grupo.canal_id else None),
+                parecido=_movimiento(f.parecido) if f.parecido else None,
+                diferencia_parecido=f.diferencia_parecido,
+                dia=_dia(f.dia),
+                primero_del_dia=f.primero_del_dia,
             )
             for f in d.renglones
         ],
@@ -697,6 +743,18 @@ async def _detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UU
         ),
         tolerancia_importe=d.tolerancia_importe,
         libro_importado=d.libro_importado,
+        pistas_libro=[
+            PistaLibroOut(
+                movimiento_id=id_m,
+                parecido_renglon_id=p.parecido.id if p.parecido else None,
+                parecido_fecha=p.parecido.fecha if p.parecido else None,
+                parecido_concepto=p.parecido.concepto if p.parecido else "",
+                parecido_importe=p.parecido.importe if p.parecido else None,
+                diferencia_parecido=p.diferencia_parecido,
+                dia=_dia(p.dia),
+            )
+            for id_m, p in d.pistas_libro.items()
+        ],
         casi_iguales=[
             CasiIgualOut(
                 renglon_id=c.renglon.id,
@@ -803,7 +861,9 @@ async def quitar_renglon(
 
 
 class AutomaticoOut(BaseModel):
-    pares: int
+    pares: int  # total de renglones conciliados
+    comisiones: int = 0  # de ellos, comisiones e IVA registradas en el libro
+    casi_iguales: int = 0  # de ellos, parejas casi iguales con su ajuste
 
 
 @router.post("/conciliaciones/{id_extracto}/automatico", response_model=AutomaticoOut)
@@ -811,10 +871,10 @@ async def automatico(
     id_extracto: uuid.UUID, alcance: AlcanceDep, session: SessionDep
 ) -> AutomaticoOut:
     try:
-        n = await conciliacion.conciliar_automatico(session, alcance, id_extracto)
+        a = await conciliacion.conciliar_automatico(session, alcance, id_extracto)
     except ERRORES as exc:
         raise _error(exc) from exc
-    return AutomaticoOut(pares=n)
+    return AutomaticoOut(pares=a.total, comisiones=a.comisiones, casi_iguales=a.casi_iguales)
 
 
 class VincularIn(BaseModel):
@@ -1208,13 +1268,36 @@ async def conciliar_casi_iguales(
     return CantidadOut(conciliados=n)
 
 
+class AjusteIn(BaseModel):
+    renglon: uuid.UUID
+    movimiento: uuid.UUID
+
+
+@router.post("/conciliaciones/{id_extracto}/con-ajuste", response_model=DetalleOut)
+async def conciliar_con_ajuste(
+    id_extracto: uuid.UUID, cuerpo: AjusteIn, alcance: AlcanceDep, session: SessionDep
+) -> DetalleOut:
+    """Un renglón con el movimiento de importe parecido, con un ajuste por la diferencia."""
+    try:
+        await conciliacion.conciliar_con_ajuste(
+            session, alcance, id_extracto, cuerpo.renglon, cuerpo.movimiento
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return await _detalle(session, alcance, id_extracto)
+
+
 @router.post("/conciliaciones/{id_extracto}/canales/{id_canal}", response_model=CanalDelMesOut)
 async def conciliar_canal(
-    id_extracto: uuid.UUID, id_canal: uuid.UUID, alcance: AlcanceDep, session: SessionDep
+    id_extracto: uuid.UUID,
+    id_canal: uuid.UUID,
+    alcance: AlcanceDep,
+    session: SessionDep,
+    fecha: date | None = None,
 ) -> CanalDelMesOut:
-    """Los cobros sueltos de un canal, por el total del mes."""
+    """Los cobros sueltos de un canal, por el total del mes o de un día (`?fecha=`)."""
     try:
-        c = await conciliacion.conciliar_canal(session, alcance, id_extracto, id_canal)
+        c = await conciliacion.conciliar_canal(session, alcance, id_extracto, id_canal, fecha)
     except ERRORES as exc:
         raise _error(exc) from exc
     return CanalDelMesOut(

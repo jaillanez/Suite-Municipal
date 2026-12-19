@@ -215,9 +215,9 @@ async function main() {
     await tes.getByText(`Cobro: ${CANAL}`).waitFor();
     ok('la conciliación reconoce el canal de cada renglón (la comisión y su IVA van con Plus Pago)');
 
-    // Primero solo las comisiones (como con el libro del sistema anterior): los cobros quedan sueltos.
-    d = await abrir(tes, 'Registrar comisiones (2)', 'Registrar las comisiones del extracto');
-    await confirmar(tes, d, 'Registrar', 'Se registraron 2 comisión(es) e IVA en el libro, ya conciliados.');
+    // «Conciliar automáticamente» registra solo las comisiones (como con el libro del sistema anterior): los cobros quedan sueltos.
+    d = await abrir(tes, 'Conciliar automáticamente', 'Conciliar automáticamente');
+    await confirmar(tes, d, 'Conciliar', 'entre ellos, 2 comisión(es) e IVA registradas en el libro');
     assert.equal(
       sql(
         "SELECT string_agg(tipo, ',') FROM bancos.movimiento m JOIN tesoreria.cuenta c " +
@@ -225,7 +225,7 @@ async function main() {
       ),
       'comision_recaudacion,comision_recaudacion',
     );
-    ok('«Registrar comisiones» carga solo la comisión y su IVA, sin tocar los cobros');
+    ok('«Conciliar automáticamente» carga solo la comisión y su IVA, sin tocar los cobros');
 
     d = await abrir(tes, 'Registrar recaudación (2)', 'Registrar la recaudación del extracto');
     await confirmar(tes, d, 'Registrar', 'Se registraron 2 cobro(s) y 0 comisión(es) en el libro, ya conciliados.');

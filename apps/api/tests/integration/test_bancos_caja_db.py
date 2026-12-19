@@ -713,13 +713,14 @@ def test_resumen_pdf_y_libro_anterior(cliente: TestClient) -> None:  # noqa: F81
     r = c.post(f"{url}/importar", json=pdf, headers=_de("tesoreria"))
     assert r.status_code == 200 and r.json()["cantidad"] == 5, r.text
 
-    # Automático: el ingreso, los dos pagos al mismo proveedor que el banco debitó juntos y la
-    # comisión; quedan la comisión del 30/09 y la transferencia entre cuentas propias.
+    # Automático: el ingreso, los dos pagos al mismo proveedor que el banco debitó juntos, la
+    # comisión y, como el libro no la tiene, la comisión del 30/09 (se registra en el libro);
+    # queda la transferencia entre cuentas propias.
     r = c.post(f"{url}/automatico", headers=_de("tesoreria"))
-    assert r.json()["pares"] == 3, r.text
+    assert r.json() == {"pares": 4, "comisiones": 1, "casi_iguales": 0}, r.text
     d = c.get(url, headers=_de("tesoreria")).json()
     sueltos = [x for x in d["renglones"] if x["grupo_id"] is None]
-    assert sorted(x["importe"] for x in sueltos) == ["-10.00", "2000.00"]
+    assert sorted(x["importe"] for x in sueltos) == ["2000.00"]
     debito = next(x for x in d["renglones"] if x["importe"] == "-1200.00")
     assert len(debito["movimientos"]) == 2
 

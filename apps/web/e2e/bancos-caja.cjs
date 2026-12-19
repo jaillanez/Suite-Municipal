@@ -413,7 +413,7 @@ async function main() {
     );
     await confirmar(tes, d, 'Cargar', 'Se cargaron 5 renglón(es) del extracto.');
     d = await abrir(tes, 'Conciliar automáticamente', 'Conciliar automáticamente');
-    await confirmar(tes, d, 'Conciliar', 'Se conciliaron 4 renglón(es).');
+    await confirmar(tes, d, 'Conciliar', 'Se conciliaron 4 renglón(es)');
     await tes
       .getByRole('row')
       .filter({ hasText: 'ACREDITACION CHEQUE' })
@@ -445,10 +445,10 @@ async function main() {
     await tes.getByText('El libro y el banco coinciden.').waitFor();
     d = await abrir(tes, 'Cerrar conciliación', 'Cerrar conciliación');
     await confirmar(tes, d, 'Cerrar', 'Se cerró la conciliación.');
-    await tes.getByText(/Cerrada por/).waitFor();
+    await tes.getByText(/Cerrada el/).waitFor();
     await tes.screenshot({ path: path.join(CAPTURAS, 'conciliacion-cerrada.png'), fullPage: true });
     const urlConciliacion = tes.url();
-    await tes.getByText('Saldo conciliado (tiene que dar el del libro)').waitFor();
+    await tes.getByText('Saldo según el extracto').first().waitFor();
     ok(
       'concilia el San Juan: pega el extracto con encabezado y saldos, concilia solo 4 renglones (el depósito en dos ' +
         'partes, agrupado; se deshace y se rearma a mano), registra los intereses con el tipo sugerido y la cierra',

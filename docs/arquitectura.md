@@ -389,11 +389,20 @@ Bancos y Conciliaciones). Migraciones `0012_bancos` y `0013_caja`.
 - Automática: primero pares (mismo importe con signo y fechas a no más de la tolerancia; si hay más
   de un candidato y el comprobante no lo resuelve, no se aparea), después agrupamientos de hasta 4
   partes entre no más de 25 candidatos, solo si hay una única combinación posible.
+- «Conciliar automáticamente» (`conciliar_automatico`) hace en una transacción: pares y grupos,
+  comisiones e IVA de los canales (`_registrar_canales(solo_comisiones=True)`) y parejas casi
+  iguales. La pantalla usa solo ese botón; las rutas `registrar-comisiones` y `casi-iguales`
+  siguen en la API.
 - Parejas casi iguales (migración `0049_conciliacion_canal`, `proponer_casi_iguales`): mismo día y
   signo, diferencia hasta `configuracion.tolerancia_importe`, sin dudas en ningún lado; al
   conciliar se agrega un movimiento `ajuste_ingreso`/`ajuste_egreso` (origen extracto) al grupo, que
   se anula si se desconcilia.
-- Canal por el total del mes: `canal.frases_libro` reconoce los cobros del libro; el grupo lleva
+- Pistas (`_pistas`, en el detalle): para cada renglón suelto, el movimiento libre más parecido
+  (mismo signo, 0 < diferencia ≤ tolerancia de importe, fechas dentro de la tolerancia de días),
+  y lo mismo para cada movimiento pendiente (`pistas_libro`); `POST /con-ajuste` concilia esa
+  pareja con su ajuste. Por canal con `frases_libro`, el total del banco y del libro de cada día
+  (`DiaCanal`); `POST /canales/{id}?fecha=` concilia solo ese día.
+- Canal por el total del mes o del día: `canal.frases_libro` reconoce los cobros del libro; el grupo lleva
   `canal_id` y `diferencia` (libro − banco) y es la única excepción a «nunca varios con varios». El
   resumen resta la suma acumulada de esas diferencias de la cuenta hasta el período
   (`extracto.diferencias_canal` la guarda al cerrar). Si el período tiene movimientos importados

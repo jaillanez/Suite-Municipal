@@ -126,6 +126,9 @@ function preparar() {
     ['PRUEBA TRANSF JUAN PEREZ', '1000.40'],
     ['PRUEBA LIBRO CANAL dia 1', '500.00'],
     ['PRUEBA LIBRO CANAL dia 2', '300.00'],
+    // Dos parecidos al mismo renglón del banco: el automático no elige; la pista sí.
+    ['PRUEBA TRANSF ANA GOMEZ', '600.30'],
+    ['PRUEBA TRANSF ANA GOMEZ BIS', '599.80'],
   ]
     .map(
       ([concepto, importe]) =>
@@ -139,7 +142,7 @@ function preparar() {
   );
   idExtracto = sql(
     'INSERT INTO bancos.extracto (id, cuenta_id, desde, hasta, saldo_inicial, saldo_final, cerrado, creado_por, ' +
-      `creado_en) VALUES (gen_random_uuid(), '${cuenta}', '${INICIO}', '${HOY}', 0, 1770.00, false, ` +
+      `creado_en) VALUES (gen_random_uuid(), '${cuenta}', '${INICIO}', '${HOY}', 0, 2370.00, false, ` +
       "'PRUEBA-E2E', now()) RETURNING id",
   ).split('\n')[0];
 }
@@ -198,7 +201,7 @@ async function main() {
     ok('Configuración muestra la tolerancia de importe y guarda cómo figura el canal en el libro');
 
     // --- Conciliación ---
-    const url = `${WEB}/tesoreria/conciliaciones/${idExtracto}?estado=todos`;
+    const url = `${WEB}/tesoreria/conciliaciones/${idExtracto}`;
     await tes.goto(url);
     d = await abrir(tes, 'Pegar o subir renglones', 'Cargar renglones del extracto');
     await d.locator('textarea[name="texto"]').fill(
@@ -207,21 +210,23 @@ async function main() {
         `${HOY_AR};CR POR DEBIN PRUEBA JUAN;1.000,00;1.000,00`,
         `${HOY_AR};CR PRUEBA CR CANAL LOTE A;450,00;1.450,00`,
         `${HOY_AR};CR PRUEBA CR CANAL LOTE B;320,00;1.770,00`,
+        `${HOY_AR};CR POR DEBIN PRUEBA ANA;600,00;2.370,00`,
       ].join('\n'),
     );
-    await confirmar(tes, d, 'Cargar', 'Se cargaron 3 renglón(es) del extracto.');
+    await confirmar(tes, d, 'Cargar', 'Se cargaron 4 renglón(es) del extracto.');
     assert.equal(
       await tes.getByRole('button', { name: /^Registrar recaudación/ }).count(),
       0,
       'con el libro del sistema anterior no se ofrece registrar la recaudación (la duplicaría)',
     );
-    ok('con el libro del sistema anterior no aparece «Registrar recaudación»');
+    assert.equal(await tes.getByText(/Cargada por/).count(), 0, 'sin la leyenda de quién la cargó');
+    await tes.getByRole('heading', { name: 'Está en el banco y no en el libro (4)' }).waitFor();
+    await tes.getByRole('heading', { name: 'Está en el libro y no en el banco (5)' }).waitFor();
+    ok('pantalla simple: sin leyendas de más, sin «Registrar recaudación» y con las dos listas');
 
-    d = await abrir(tes, 'Casi iguales (1)', 'Conciliar las parejas casi iguales');
-    await d.getByText('PRUEBA TRANSF JUAN PEREZ').waitFor();
-    await d.getByRole('cell', { name: /-\s?\$\s?0,40/ }).waitFor();
-    await tes.screenshot({ path: path.join(CAPTURAS, 'conciliacion-casi-iguales.png'), fullPage: true });
-    await confirmar(tes, d, 'Conciliar 1', 'Se conciliaron 1 pareja(s), cada una con su ajuste en el libro.');
+    // Un solo botón hace todo lo seguro: acá, la pareja casi igual de Juan con su ajuste.
+    d = await abrir(tes, 'Conciliar automáticamente', 'Conciliar automáticamente');
+    await confirmar(tes, d, 'Conciliar', 'Se conciliaron 1 renglón(es) (entre ellos, 1 pareja(s) casi iguales con su ajuste)');
     assert.equal(
       sql(
         "SELECT tipo || ':' || importe FROM bancos.movimiento m JOIN tesoreria.cuenta c ON c.id = m.cuenta_id " +
@@ -229,27 +234,28 @@ async function main() {
       ),
       'ajuste_egreso:0.40',
     );
-    ok('la pareja casi igual se ve, se concilia y deja un ajuste de 40 centavos en el libro');
+    ok('«Conciliar automáticamente» concilia la pareja casi igual y deja el ajuste de 40 centavos');
 
-    const canales = tes.getByRole('region', { name: 'Cobros por canal: conciliar por el total del mes' });
-    await canales.getByRole('cell', { name: CANAL, exact: true }).waitFor();
-    await canales.getByText(/cobrado y todavía no acreditado/).waitFor();
+    // Pistas: lo parecido del libro (Ana) y lo del canal ese día.
+    await tes.getByText(/Parecido en el libro: .* PRUEBA TRANSF ANA GOMEZ BIS .*diferencia\s*\$\s?0,20/).waitFor();
+    await tes.getByText(/PRUEBA-E2E Canal por mes el .*: banco \$\s?770,00 \(2 lote\(s\)\), libro \$\s?800,00/).first().waitFor();
+    await tes.screenshot({ path: path.join(CAPTURAS, 'conciliacion-pistas.png'), fullPage: true });
+    d = await abrir(tes, tes.getByRole('button', { name: 'Conciliar con ajuste CR POR DEBIN PRUEBA ANA' }), 'Conciliar con ajuste');
+    await confirmar(tes, d, 'Conciliar', 'Se concilió con un ajuste por la diferencia.');
     d = await abrir(
       tes,
-      canales.getByRole('button', { name: `Conciliar el mes ${CANAL}` }),
-      `${CANAL}: conciliar por el total del mes`,
+      tes.getByRole('button', { name: `Conciliar el día ${CANAL} del ${HOY_AR}` }),
+      `${CANAL}: conciliar el ${HOY_AR}`,
     );
-    await confirmar(tes, d, 'Conciliar', `Se concilió ${CANAL} por el total del mes (2 renglón(es) del banco).`);
-    await tes.getByText(`por el total del mes de ${CANAL}`).first().waitFor();
-    await tes.getByText('− Diferencia de los cobros por canal (libro − banco)').waitFor();
+    await confirmar(tes, d, 'Conciliar', `Se concilió ${CANAL} del día (2 renglón(es) del banco).`);
     await tes.getByText('El libro y el banco coinciden.').waitFor();
-    ok('el canal se concilia por el total del mes y la diferencia de $ 30 entra en el resultado');
+    ok('desde las pistas se concilia la pareja parecida y el canal del día; el libro y el banco coinciden');
 
     d = await abrir(tes, 'Cerrar conciliación', 'Cerrar conciliación');
     await confirmar(tes, d, 'Cerrar', 'Se cerró la conciliación.');
     assert.equal(sql(`SELECT diferencias_canal FROM bancos.extracto WHERE id = '${idExtracto}'`), '30.00');
     await tes.screenshot({ path: path.join(CAPTURAS, 'conciliacion-canal-cerrada.png'), fullPage: true });
-    ok('la conciliación cierra y guarda la diferencia de los canales');
+    ok('la conciliación cierra (queda en el libro el otro movimiento de Ana como pendiente)');
 
     // --- Celular ---
     const m = await nueva({ ...devices['iPhone 13'], locale: 'es-AR' });

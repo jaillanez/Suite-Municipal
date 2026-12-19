@@ -646,8 +646,11 @@ recuerda). Tocando el concepto de un movimiento se ve su asiento contable: el de
 propuesto si todavía no pasó, o por qué no tiene. **Descargar Excel** y **Descargar PDF** bajan el
 libro con el período y los filtros elegidos.
 
-**Conciliar**: la pantalla de la conciliación muestra por defecto solo los renglones del extracto
-**sin conciliar**; en «Mostrar» se eligen los conciliados o todos. También se filtra por texto o
+**Conciliar**: arriba, tres números: **Saldo según el libro**, **Saldo según el extracto** y la
+**Diferencia**, y debajo de qué se compone esa diferencia. Abajo, dos listas para encontrar la falla
+movimiento por movimiento: **Está en el banco y no en el libro** y **Está en el libro y no en el
+banco**. La primera muestra por defecto solo lo **sin conciliar**; en «Mostrar» se eligen los
+conciliados o todos. También se filtra por texto o
 comprobante, importe y fecha; la búsqueda se aplica además a las partidas pendientes del libro.
 
 **Caja, cada día**
@@ -678,22 +681,25 @@ transferencias entre cuentas del municipio.
    El PDF del BBVA también tiene que coincidir con los saldos de la conciliación. Si el Excel del
    Santander es de otra cuenta, el sistema avisa y no carga nada. PDF de otros bancos: copiá sus
    filas y pegalas.
-3. **Conciliar automáticamente**: aparea los renglones con los movimientos del libro del mismo
+3. **Conciliar automáticamente** hace de una vez todo lo seguro: aparea los renglones con los movimientos del libro del mismo
    importe y fecha cercana, y también los que el banco junta o separa (por ejemplo, un depósito de
    la caja acreditado en dos renglones). Si hay varios del mismo importe, desempata el nombre de
    quién cobra (aunque el banco lo corte: «AHUMAD» es «AHUMADA») y, entre pagos iguales a la misma
    persona, el de fecha más cercana. Si el banco pagó a una persona y el libro nombra a otra, no
-   los junta aunque el importe sea el mismo. Se puede volver a apretar después de registrar
-   comisiones o elegir a mano: cada pareja nueva aclara otras. Los que quedan se resuelven con **Elegir del libro**, con
+   los junta aunque el importe sea el mismo. Además registra en el libro, ya conciliadas, las
+   comisiones del banco y su IVA (ver «Recaudación por canal») y concilia las parejas **casi
+   iguales**: mismo día, importe que difiere en unos centavos o pesos (por ejemplo, el banco
+   $ 22.868,94 y el libro $ 22.868,04, un error de tipeo), cada una con un **ajuste de
+   conciliación** en el libro por la diferencia. Si se deshace la pareja, su ajuste se anula. La
+   diferencia máxima (por defecto $ 1) se cambia en **Tesorería → Configuración → Conciliación
+   bancaria**. Se puede volver a apretar después de elegir a mano: cada pareja nueva aclara otras.
+   **Pistas**: cada renglón que queda muestra lo más parecido del otro lado («Parecido en el libro:
+   … diferencia $ 0,90») con el botón **Conciliar con ajuste**, y, si es un cobro por canal, lo que
+   el banco y el libro tienen de ese canal ese día, con **Conciliar el día**. Los que quedan se resuelven con **Elegir del libro**, con
    **Conciliar en grupo** (marcando los de cada lado, que tienen que sumar lo mismo) o, si el banco
    registró algo que el libro no tiene (comisión, intereses), con **Registrar en el libro**: el
    sistema propone el tipo según lo que dice el banco. Si el banco dice que es una transferencia
    entre cuentas propias, no la registres como ingreso: cargala con «Transferir entre cuentas».
-   **Casi iguales** junta los renglones y movimientos del mismo día cuyo importe difiere en unos
-   centavos o pesos (por ejemplo, el banco $ 22.868,94 y el libro $ 22.868,04, un error de tipeo).
-   Muestra la lista para revisarla y, al conciliar, cada pareja lleva un **ajuste de conciliación**
-   en el libro por la diferencia. Si se deshace la pareja, su ajuste se anula. La diferencia máxima
-   (por defecto $ 1) se cambia en **Tesorería → Configuración → Conciliación bancaria**.
 4. Cuando todo está conciliado y el libro coincide con el banco, **Cerrar conciliación** e imprimir.
    Los cheques no debitados y depósitos en tránsito quedan como partidas pendientes.
 
@@ -722,20 +728,19 @@ asiento siempre **por el bruto**, con la comisión aparte.
    que viene justo después.
 2. En **Cuentas contables → Vincular cuentas contables** aparecen, por cada canal, «Recaudación …»
    (el recurso) y «Comisión …» (el gasto).
-3. En la conciliación, cada renglón reconocido muestra su canal. **Registrar recaudación** agrega al
-   libro, ya conciliados, todos los cobros y comisiones reconocidos de una vez. **Registrar
-   comisiones** agrega solo las comisiones y su IVA: es el que va cuando el libro ya trae los
-   cobros, como el libro importado del sistema anterior (que carga el total del día pero no las
-   comisiones del banco), para no duplicarlos. Si el libro del período viene del sistema anterior,
-   **Registrar recaudación** no aparece y el sistema no lo deja usar. Ninguno de los dos carga
-   renglones con fecha anterior al inicio del libro.
-   **Cobros por canal: conciliar por el total del mes.** Cuando el libro carga lo cobrado cada día
-   (por ejemplo, «PLUS PAGOS») y el banco acredita por lote, otro día y a veces neto, renglón por
-   renglón no coinciden. Si el canal tiene cargado **cómo figura el cobro en el libro banco** (vienen
-   cargados Plus Pago, Rentas, Pago Fácil, Rapipago y Red Link), la conciliación muestra por canal
-   lo suelto del banco y del libro, y **Conciliar el mes** los junta. La diferencia (libro − banco)
-   queda en el resultado como «Diferencia de los cobros por canal» y se arrastra al mes siguiente,
-   donde se compensa cuando el banco acredita lo cobrado a fin de mes. Si es positiva, el libro
+3. En la conciliación, cada renglón reconocido muestra su canal. **Conciliar automáticamente** agrega al
+   libro, ya conciliadas, las comisiones reconocidas y su IVA (el libro del sistema anterior carga
+   el total del día pero no las comisiones del banco). Los cobros no los carga, para no
+   duplicarlos. **Registrar recaudación** agrega además los cobros: es para cuando el libro no los
+   tiene; si el libro del período viene del sistema anterior, no aparece y el sistema no lo deja
+   usar. Ninguno carga renglones con fecha anterior al inicio del libro.
+   **Cobros por canal, por día.** Cuando el libro carga lo cobrado cada día (por ejemplo, «PLUS
+   PAGOS») y el banco acredita por lote, otro día y a veces neto, renglón por renglón no coinciden.
+   Si el canal tiene cargado **cómo figura el cobro en el libro banco** (vienen cargados Plus Pago,
+   Rentas, Pago Fácil, Rapipago y Red Link), el primer renglón de ese canal en cada día muestra lo
+   del banco y lo del libro de ese día y su diferencia, y **Conciliar el día** los junta. La
+   diferencia (libro − banco) queda en el resultado como «Diferencia de los cobros por canal» y se
+   arrastra al mes siguiente, donde se compensa cuando el banco acredita lo cobrado después. Si es positiva, el libro
    tiene más (cobrado y todavía no acreditado, o comisión descontada); si es negativa, el banco
    acreditó cobros de antes (por ejemplo, de diciembre, en el primer mes del libro).
 4. Si el canal acredita el neto (Red Link, Pago Fácil, tarjetas), el asiento queda pendiente hasta
