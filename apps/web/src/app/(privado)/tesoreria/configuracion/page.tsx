@@ -3,6 +3,7 @@ import Link from "next/link";
 
 import { llamarApi } from "@/lib/api";
 import { nombreOficina } from "@/lib/expedientes";
+import { pesos } from "@/lib/presupuesto";
 import {
   porGrupo,
   type CanalesApi,
@@ -319,8 +320,14 @@ export default async function Configuracion() {
                   Al conciliar solo, se aparea un renglón del extracto con un
                   movimiento del libro del mismo importe si sus fechas difieren
                   hasta <strong>{bancos.datos.tolerancia_dias} días</strong>.
+                  Propone además las parejas casi iguales del mismo día con una
+                  diferencia de hasta{" "}
+                  <strong>{pesos(bancos.datos.tolerancia_importe)}</strong>.
                 </p>
-                <Tolerancia dias={bancos.datos.tolerancia_dias} />
+                <Tolerancia
+                  dias={bancos.datos.tolerancia_dias}
+                  importe={bancos.datos.tolerancia_importe}
+                />
               </div>
             ) : (
               <p role="alert" className="mt-2 text-sm text-error">
@@ -368,6 +375,9 @@ export default async function Configuracion() {
                         Comisión en el extracto
                       </th>
                       <th scope="col" className="px-2 py-1.5">
+                        Cobro en el libro
+                      </th>
+                      <th scope="col" className="px-2 py-1.5">
                         El banco acredita
                       </th>
                       <th scope="col" className="px-2 py-1.5">
@@ -389,6 +399,9 @@ export default async function Configuracion() {
                         </td>
                         <td className="px-2 py-1.5 align-top">
                           {c.frases_comision || "—"}
+                        </td>
+                        <td className="px-2 py-1.5 align-top">
+                          {c.frases_libro || "—"}
                         </td>
                         <td className="px-2 py-1.5 align-top">
                           {c.acredita === "neto" ? "El neto" : "El total"}

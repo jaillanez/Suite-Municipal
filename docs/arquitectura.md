@@ -368,7 +368,8 @@ Etapas 10 y 11 del circuito, después del compromiso. Código en `modules/tesore
 Código en `modules/bancos` y `modules/caja`; pantallas en `app/(privado)/tesoreria` (pestañas Caja,
 Bancos y Conciliaciones). Migraciones `0012_bancos` y `0013_caja`.
 
-- Esquema `bancos`: `configuracion` (días de tolerancia), `libro` (una fila por cuenta de
+- Esquema `bancos`: `configuracion` (días de tolerancia y diferencia máxima de las parejas casi
+  iguales), `libro` (una fila por cuenta de
   `tesoreria.cuenta`: fecha de inicio y saldo del banco al comenzar ese día), `movimiento` (importe
   siempre positivo con sentido; origen manual, pago, caja, extracto o transferencia; los de pago y
   caja apuntan a su origen con índice único), `extracto` (período, saldos, foto al cerrar),
@@ -388,6 +389,15 @@ Bancos y Conciliaciones). Migraciones `0012_bancos` y `0013_caja`.
 - Automática: primero pares (mismo importe con signo y fechas a no más de la tolerancia; si hay más
   de un candidato y el comprobante no lo resuelve, no se aparea), después agrupamientos de hasta 4
   partes entre no más de 25 candidatos, solo si hay una única combinación posible.
+- Parejas casi iguales (migración `0049_conciliacion_canal`, `proponer_casi_iguales`): mismo día y
+  signo, diferencia hasta `configuracion.tolerancia_importe`, sin dudas en ningún lado; al
+  conciliar se agrega un movimiento `ajuste_ingreso`/`ajuste_egreso` (origen extracto) al grupo, que
+  se anula si se desconcilia.
+- Canal por el total del mes: `canal.frases_libro` reconoce los cobros del libro; el grupo lleva
+  `canal_id` y `diferencia` (libro − banco) y es la única excepción a «nunca varios con varios». El
+  resumen resta la suma acumulada de esas diferencias de la cuenta hasta el período
+  (`extracto.diferencias_canal` la guarda al cerrar). Si el período tiene movimientos importados
+  del sistema anterior, «Registrar recaudación» se rechaza (duplicaría los cobros).
 - Lectura del extracto (`bancos/domain/reglas.leer_extracto` y `planilla.leer_xlsx`): busca la fila
   de títulos en las primeras 40, saltea saldos y totales sueltos, y si hay columna «Saldo» controla
   que cada saldo sea el anterior más el importe (si no, no carga nada). El Excel se lee con la

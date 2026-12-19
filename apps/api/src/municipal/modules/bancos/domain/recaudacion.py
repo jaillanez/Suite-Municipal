@@ -55,6 +55,9 @@ class Canal:
     frases_credito: tuple[str, ...]
     frases_comision: tuple[str, ...] = ()
     acredita: Acredita = Acredita.BRUTO
+    # Cómo figuran sus cobros en el libro banco (por ejemplo, «PLUS PAGO» o «RECAUD.RED LINK» en
+    # el libro del sistema anterior), para conciliar el canal por el total del mes.
+    frases_libro: tuple[str, ...] = ()
 
 
 class Clase(StrEnum):
@@ -132,6 +135,15 @@ def canal_del_concepto(concepto: str, importe: Decimal, canales: list[Canal]) ->
         frases = c.frases_credito if importe > 0 else c.frases_comision
         if any(_contiene(texto, f) for f in frases):
             return Clasificado(c, Clase.RECAUDACION if importe > 0 else Clase.COMISION)
+    return None
+
+
+def canal_del_libro(concepto: str, canales: list[Canal]) -> Canal | None:
+    """El canal de un cobro del libro banco, según las frases del libro de cada canal."""
+    texto = _normalizar(concepto)
+    for c in canales:
+        if any(_contiene(texto, f) for f in c.frases_libro):
+            return c
     return None
 
 

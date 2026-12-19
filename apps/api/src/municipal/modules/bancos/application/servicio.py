@@ -30,6 +30,7 @@ from municipal.modules.bancos.domain.reglas import (
     leer_saldo,
     leer_tipo_manual,
     leer_tolerancia,
+    leer_tolerancia_importe,
     validar_comprobante,
     validar_concepto,
 )
@@ -108,13 +109,19 @@ async def configuracion(session: AsyncSession) -> ConfiguracionModel:
     return fila
 
 
-async def fijar_tolerancia(session: AsyncSession, alcance: Alcance, dias: int) -> int:
+async def fijar_tolerancia(
+    session: AsyncSession, alcance: Alcance, dias: int, importe: str | None = None
+) -> int:
+    """Días de tolerancia para los pares y, si viene, la diferencia máxima de las parejas casi
+    iguales (por ejemplo, $ 1)."""
     a = await acceso(session, alcance)
     if not a.administra:
         raise SinPermisoBancos("Esto lo cambia Tesorería o un administrador.")
     cfg = await configuracion(session)
-    anterior = cfg.tolerancia_dias
+    anterior = {"dias": cfg.tolerancia_dias, "importe": str(cfg.tolerancia_importe)}
     cfg.tolerancia_dias = leer_tolerancia(dias)
+    if importe is not None and str(importe).strip():
+        cfg.tolerancia_importe = leer_tolerancia_importe(importe)
     cfg.actualizado_en = ahora_utc()
     cfg.actualizado_por = _firma(alcance.actor)
     _evento(
@@ -123,7 +130,11 @@ async def fijar_tolerancia(session: AsyncSession, alcance: Alcance, dias: int) -
         "bancos.configuracion",
         "configuracion",
         "1",
-        {"anterior": anterior, "tolerancia_dias": cfg.tolerancia_dias},
+        {
+            "anterior": anterior,
+            "tolerancia_dias": cfg.tolerancia_dias,
+            "tolerancia_importe": str(cfg.tolerancia_importe),
+        },
     )
     await session.commit()
     return cfg.tolerancia_dias
