@@ -194,3 +194,17 @@ def test_asiento_de_la_comision_debitada() -> None:
         acredita_neto=True,
     )
     assert b.faltan == ["Comisión Pago Fácil"] and not b.completo
+
+
+def test_iva_con_el_comprobante_de_la_comision_aunque_no_este_debajo() -> None:
+    # Como en el extracto real del 02/01: entre la comisión y su IVA el banco puso otro débito.
+    renglones = [
+        RenglonBanco("1", DIA, "DB COMICION BOTON DE PAGO", D("-11690.29"), "2400970026"),
+        RenglonBanco("2", DIA, "DB CTA ALIMENTARIA", D("-15529269.00"), "1103903066"),
+        RenglonBanco("3", DIA, "I.V.A.", D("-2454.96"), "2400970026"),
+        # Un IVA de otro comprobante, sin comisión al lado, no es de ningún canal.
+        RenglonBanco("4", DIA, "I.V.A.", D("-10.00"), "9999999999"),
+    ]
+    hallados = clasificar(renglones, CANALES)
+    assert (hallados["3"].canal, hallados["3"].clase) == (PLUS, Clase.COMISION)
+    assert "2" not in hallados and "4" not in hallados

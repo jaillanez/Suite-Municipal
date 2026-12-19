@@ -141,6 +141,7 @@ class RenglonBanco:
     fecha: date
     concepto: str
     importe: Decimal  # con signo
+    comprobante: str = ""
 
 
 def clasificar(
@@ -154,24 +155,42 @@ def clasificar(
     del municipio (no son recaudación).
     """
     salida: dict[object, Clasificado] = {}
-    anterior: tuple[date, Canal] | None = None  # canal del renglón anterior, para el IVA
+    # Comisiones reconocidas por su texto, por día y comprobante: el IVA de una comisión lleva el
+    # mismo número de comprobante (por ejemplo, «DB COMICION BOTON DE PAGO» e «I.V.A.», ambos
+    # comprobante 2400970026), aunque en el extracto no quede justo debajo.
+    por_comprobante: dict[tuple[date, str], Canal] = {}
+    for r in renglones:
+        comprobante = r.comprobante.strip()
+        if r.importe < 0 and comprobante:
+            h = canal_del_concepto(r.concepto, r.importe, canales)
+            if h is not None and h.clase == Clase.COMISION:
+                por_comprobante.setdefault((r.fecha, comprobante), h.canal)
+    # Canal y comprobante del renglón anterior, para el IVA que viene justo debajo de su comisión.
+    anterior: tuple[date, Canal, str] | None = None
     for r in renglones:
         hallado = None
         if not (r.importe > 0 and es_propia is not None and es_propia(r.concepto)):
             hallado = canal_del_concepto(r.concepto, r.importe, canales)
-        if (
-            hallado is None
-            and r.importe < 0
-            and _es_iva(_normalizar(r.concepto))
-            and anterior is not None
-            and anterior[0] == r.fecha
-        ):
-            hallado = Clasificado(anterior[1], Clase.COMISION)
+        if hallado is None and r.importe < 0 and _es_iva(_normalizar(r.concepto)):
+            del_comprobante = por_comprobante.get((r.fecha, r.comprobante.strip()))
+            if del_comprobante is not None:
+                hallado = Clasificado(del_comprobante, Clase.COMISION)
+            elif (
+                anterior is not None
+                and anterior[0] == r.fecha
+                # Si los dos traen comprobante, tienen que coincidir.
+                and (
+                    not r.comprobante.strip()
+                    or not anterior[2]
+                    or anterior[2] == r.comprobante.strip()
+                )
+            ):
+                hallado = Clasificado(anterior[1], Clase.COMISION)
         if hallado is None:
             anterior = None
             continue
         salida[r.clave] = hallado
-        anterior = (r.fecha, hallado.canal)
+        anterior = (r.fecha, hallado.canal, r.comprobante.strip())
     return salida
 
 

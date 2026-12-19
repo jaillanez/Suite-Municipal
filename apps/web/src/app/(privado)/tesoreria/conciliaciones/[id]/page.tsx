@@ -17,6 +17,7 @@ import {
   EditarSaldos,
   ImportarRenglones,
   QuitarRenglon,
+  RegistrarComisiones,
   RegistrarRecaudacion,
   RegistrarRenglon,
   Vincular,
@@ -109,6 +110,9 @@ export default async function Conciliacion({
   const tipos = acceso.ok ? acceso.datos.tipos_desde_renglon : { ingreso: [], egreso: [] };
   const sueltos = d.renglones.filter((x) => x.grupo_id === null).length;
   const conCanal = d.renglones.filter((x) => x.grupo_id === null && x.canal_id !== null).length;
+  const comisiones = d.renglones.filter(
+    (x) => x.grupo_id === null && x.canal_id !== null && Number(x.importe) < 0 && x.fecha >= d.fecha_inicio_libro,
+  ).length;
   const canales = listaCanales.ok ? listaCanales.datos.canales : [];
   const activos = canales.filter((c) => c.activo);
   const renglones = filtrarRenglones(d.renglones, filtro);
@@ -126,6 +130,7 @@ export default async function Conciliacion({
             <>
               <ImportarRenglones extracto={d.id} />
               <AgregarRenglon extracto={d.id} desde={d.desde} hasta={d.hasta} />
+              {comisiones > 0 && <RegistrarComisiones extracto={d.id} cantidad={comisiones} />}
               {conCanal > 0 && <RegistrarRecaudacion extracto={d.id} cantidad={conCanal} />}
               {sueltos > 0 && <Automatico extracto={d.id} dias={d.tolerancia_dias} />}
               <ConciliarGrupo

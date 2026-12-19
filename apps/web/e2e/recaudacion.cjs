@@ -215,8 +215,20 @@ async function main() {
     await tes.getByText(`Cobro: ${CANAL}`).waitFor();
     ok('la conciliación reconoce el canal de cada renglón (la comisión y su IVA van con Plus Pago)');
 
-    d = await abrir(tes, 'Registrar recaudación (4)', 'Registrar la recaudación del extracto');
-    await confirmar(tes, d, 'Registrar', 'Se registraron 2 cobro(s) y 2 comisión(es) en el libro, ya conciliados.');
+    // Primero solo las comisiones (como con el libro del sistema anterior): los cobros quedan sueltos.
+    d = await abrir(tes, 'Registrar comisiones (2)', 'Registrar las comisiones del extracto');
+    await confirmar(tes, d, 'Registrar', 'Se registraron 2 comisión(es) e IVA en el libro, ya conciliados.');
+    assert.equal(
+      sql(
+        "SELECT string_agg(tipo, ',') FROM bancos.movimiento m JOIN tesoreria.cuenta c " +
+          `ON c.id = m.cuenta_id WHERE c.banco = '${BANCO}' AND m.grupo_id IS NOT NULL`,
+      ),
+      'comision_recaudacion,comision_recaudacion',
+    );
+    ok('«Registrar comisiones» carga solo la comisión y su IVA, sin tocar los cobros');
+
+    d = await abrir(tes, 'Registrar recaudación (2)', 'Registrar la recaudación del extracto');
+    await confirmar(tes, d, 'Registrar', 'Se registraron 2 cobro(s) y 0 comisión(es) en el libro, ya conciliados.');
     assert.equal(
       sql(
         "SELECT string_agg(tipo || ':' || importe, ',' ORDER BY importe) FROM bancos.movimiento m JOIN tesoreria.cuenta c " +

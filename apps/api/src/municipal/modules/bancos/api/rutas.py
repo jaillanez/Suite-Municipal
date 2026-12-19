@@ -1107,6 +1107,20 @@ async def registrar_recaudacion(
     return RecaudacionOut(recaudaciones=n, comisiones=c)
 
 
+@router.post("/conciliaciones/{id_extracto}/comisiones", response_model=RecaudacionOut)
+async def registrar_comisiones(
+    id_extracto: uuid.UUID, alcance: AlcanceDep, session: SessionDep
+) -> RecaudacionOut:
+    """Solo las comisiones (y su IVA) de los canales: no toca los créditos."""
+    try:
+        n, c = await conciliacion.registrar_recaudacion(
+            session, alcance, id_extracto, solo_comisiones=True
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return RecaudacionOut(recaudaciones=n, comisiones=c)
+
+
 class BrutoIn(BaseModel):
     bruto: str = Field(default="", max_length=40)  # vacío = borrar
 
