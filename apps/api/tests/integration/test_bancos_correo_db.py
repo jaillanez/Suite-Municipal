@@ -277,3 +277,72 @@ def test_lectura_programada_una_vez_por_dia(
     assert any("27/11" in m["asunto"] for m in r.json()["mensajes"])
     cfg = c.get(f"{URL}/config", headers=_de("tesoreria")).json()
     assert cfg["ultimo_ok"] is True and cfg["hora"] == time(7, 0).strftime("%H:%M")
+
+
+def test_subir_liquidacion_a_mano(cliente: TestClient) -> None:  # noqa: F811
+    """Las liquidaciones bajadas de una página (Pago Fácil, Plus Pago) se suben a la bandeja."""
+    import base64
+
+    c = cliente
+    _integrantes()
+    pdf = base64.b64encode(b"%PDF-1.4 liquidacion ficticia").decode()
+    cuerpo = {
+        "origen": "Pago Fácil",
+        "detalle": "Liquidación ficticia de prueba del 18/12",
+        "archivos": [{"nombre": "liquidacion-prueba.pdf", "contenido": pdf}],
+    }
+    creados: list[str] = []
+    try:
+        # Solo la oficina de Tesorería sube.
+        assert c.post(f"{URL}/mensajes", json=cuerpo, headers=_de("auditor")).status_code == 403
+        # Validaciones: canal, archivo, tipo, base64.
+        r = c.post(f"{URL}/mensajes", json={**cuerpo, "origen": " "}, headers=_de("tesoreria"))
+        assert r.status_code == 422 and "canal" in r.json()["mensaje"]
+        r = c.post(f"{URL}/mensajes", json={**cuerpo, "archivos": []}, headers=_de("tesoreria"))
+        assert r.status_code == 422 and "archivo" in r.json()["mensaje"]
+        malo = {**cuerpo, "archivos": [{"nombre": "virus.exe", "contenido": pdf}]}
+        r = c.post(f"{URL}/mensajes", json=malo, headers=_de("tesoreria"))
+        assert r.status_code == 422 and "no se admite" in r.json()["mensaje"]
+        roto = {**cuerpo, "archivos": [{"nombre": "a.pdf", "contenido": "no-es-base64!"}]}
+        r = c.post(f"{URL}/mensajes", json=roto, headers=_de("tesoreria"))
+        assert r.status_code == 422 and "No se pudo leer" in r.json()["mensaje"]
+
+        r = c.post(f"{URL}/mensajes", json=cuerpo, headers=_de("tesoreria"))
+        assert r.status_code == 201, r.text
+        m = r.json()
+        creados.append(m["id"])
+        assert m["carpeta"] == "Subida a mano" and m["estado"] == "pendiente"
+        assert m["asunto"] == "Liquidación Pago Fácil: liquidacion-prueba.pdf"
+        assert m["remitente"].startswith("Subida por ")
+        assert m["texto"] == cuerpo["detalle"]
+        assert [(a["nombre"], a["tipo"]) for a in m["adjuntos"]] == [
+            ("liquidacion-prueba.pdf", "application/pdf")
+        ]
+
+        # Queda en la bandeja como pendiente y el archivo se baja igual que un adjunto.
+        r = c.get(f"{URL}/mensajes", params={"estado": "pendiente"}, headers=_de("conta"))
+        assert any(x["id"] == m["id"] for x in r.json()["mensajes"])
+        r = c.get(
+            f"{URL}/mensajes/{m['id']}/adjuntos/{m['adjuntos'][0]['id']}", headers=_de("conta")
+        )
+        assert r.status_code == 200 and r.content == b"%PDF-1.4 liquidacion ficticia"
+
+        # Se revisa como cualquier otro.
+        r = c.put(
+            f"{URL}/mensajes/{m['id']}", json={"estado": "revisado"}, headers=_de("tesoreria")
+        )
+        assert r.status_code == 200 and r.json()["estado"] == "revisado"
+
+        evento = _sql(
+            [
+                (
+                    "SELECT datos::text FROM auditoria.evento WHERE accion = 'bancos.correo.subir' "
+                    "AND entidad_id = :c",
+                    {"c": m["id"]},
+                )
+            ]
+        )[0]
+        assert evento and "liquidacion-prueba.pdf" in evento[0][0]
+    finally:
+        for i in creados:
+            _sql([("DELETE FROM bancos.correo_mensaje WHERE id = CAST(:i AS uuid)", {"i": i})])

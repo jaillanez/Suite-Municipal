@@ -7,9 +7,10 @@ import type { CorreoConfigApi, MensajeCorreoApi } from "@/lib/bancos";
 
 import { Accion } from "../presupuesto/Accion";
 import { Texto } from "./FormulariosTarjetas";
-import { guardarCorreo, leerCorreo, probarCorreo, revisarCorreo } from "./acciones-fondos";
+import { guardarCorreo, leerCorreo, probarCorreo, revisarCorreo, subirLiquidacion } from "./acciones-fondos";
 
 const ETIQUETA = "mt-4 block text-sm font-medium";
+const AYUDA = "mt-1 text-xs text-suave";
 
 /** Buzón donde llegan las liquidaciones. La contraseña se escribe, pero nunca se muestra la guardada. */
 export function ConfigurarCorreo({ config }: { config: CorreoConfigApi }) {
@@ -228,5 +229,67 @@ export function RevisarCorreo({ mensaje }: { mensaje: MensajeCorreoApi }) {
         variante="peligro"
       />
     </>
+  );
+}
+
+/** Canales cuya liquidación se baja de una página web (no llega por correo). */
+const CANALES_WEB = ["Pago Fácil", "Plus Pago"];
+
+/** Sube a la bandeja una liquidación bajada de la página del canal. */
+export function SubirLiquidacion() {
+  return (
+    <Accion
+      accion={subirLiquidacion}
+      ocultos={{}}
+      texto="Subir liquidación"
+      titulo="Subir una liquidación bajada de la página del canal"
+      descripcion="Para las liquidaciones que no llegan por correo (por ejemplo, las que se bajan de la página de Pago Fácil o de Plus Pago). Queda en esta bandeja como pendiente, igual que un correo."
+      textoConfirmar="Subir"
+      ancho="36rem"
+    >
+      <label htmlFor="sl-origen" className={ETIQUETA}>
+        Canal
+      </label>
+      <input
+        id="sl-origen"
+        name="origen"
+        required
+        maxLength={60}
+        list="sl-canales"
+        placeholder="Por ejemplo: Pago Fácil"
+        className={CLASE_CAMPO}
+      />
+      <datalist id="sl-canales">
+        {CANALES_WEB.map((c) => (
+          <option key={c} value={c} />
+        ))}
+      </datalist>
+      <label htmlFor="sl-archivos" className={ETIQUETA}>
+        Archivo de la liquidación
+      </label>
+      <input
+        id="sl-archivos"
+        name="archivos"
+        type="file"
+        required
+        multiple
+        accept=".pdf,.xls,.xlsx,.csv,.txt,.zip,.xml,.jpg,.jpeg,.png"
+        className="mt-1 text-sm"
+      />
+      <p className={AYUDA}>
+        PDF, Excel, CSV, texto, ZIP, XML o imagen. Hasta 5 archivos de 10 MB cada uno.
+      </p>
+      <label htmlFor="sl-detalle" className={ETIQUETA}>
+        Detalle (opcional)
+      </label>
+      <textarea
+        id="sl-detalle"
+        name="detalle"
+        rows={2}
+        maxLength={500}
+        placeholder="Por ejemplo: liquidación del 18/12, bajada de la página de Pago Fácil"
+        className={CLASE_CAMPO}
+      />
+    </Accion>
   );
 }

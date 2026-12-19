@@ -5,6 +5,8 @@ Los permisos se controlan en `application/correo.py`. La contraseña solo entra 
 
 from __future__ import annotations
 
+import base64
+import binascii
 import re
 import uuid
 from datetime import date, datetime
@@ -16,6 +18,7 @@ from pydantic import BaseModel, Field
 from municipal.modules.bancos.api.rutas import ERRORES, AlcanceDep, SessionDep, _error
 from municipal.modules.bancos.application import correo
 from municipal.modules.bancos.domain.correo import ETIQUETA_ESTADO, Estado
+from municipal.modules.bancos.domain.reglas import BancoInvalido
 
 router = APIRouter(prefix="/api/v1/bancos/correo", tags=["bancos"])
 
@@ -237,6 +240,35 @@ async def revisar(
     try:
         v = await correo.revisar(
             session, alcance, id_mensaje, estado=cuerpo.estado, nota=cuerpo.nota
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return _mensaje(v, con_texto=True)
+
+
+class ArchivoIn(BaseModel):
+    nombre: str = Field(max_length=255)
+    contenido: str = Field(max_length=14 * 1024 * 1024)  # base64 de hasta 10 MB
+
+
+class SubirIn(BaseModel):
+    origen: str = Field(max_length=100)
+    detalle: str | None = Field(default=None, max_length=1000)
+    archivos: list[ArchivoIn] = Field(max_length=10)
+
+
+@router.post("/mensajes", response_model=MensajeOut, status_code=201)
+async def subir(cuerpo: SubirIn, alcance: AlcanceDep, session: SessionDep) -> MensajeOut:
+    """Sube a la bandeja una liquidación bajada de la página del canal."""
+    try:
+        archivos = [
+            (a.nombre, base64.b64decode(a.contenido, validate=True)) for a in cuerpo.archivos
+        ]
+    except (binascii.Error, ValueError) as exc:
+        raise _error(BancoInvalido("No se pudo leer el archivo: probá subirlo de nuevo.")) from exc
+    try:
+        v = await correo.subir(
+            session, alcance, origen=cuerpo.origen, detalle=cuerpo.detalle, archivos=archivos
         )
     except ERRORES as exc:
         raise _error(exc) from exc
