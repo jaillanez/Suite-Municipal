@@ -237,9 +237,9 @@ async function main() {
     }
     await tes.getByText(CONCEPTOS[1], { exact: true }).waitFor();
     const seccionConciliacion = tes.getByRole('region', { name: 'Conciliación bancaria' });
-    d = await abrir(tes, 'Cambiar los días de tolerancia', 'Días de tolerancia de la conciliación');
+    d = await abrir(tes, 'Cambiar la tolerancia de la conciliación', 'Tolerancia de la conciliación');
     await d.getByLabel('Días').fill('3');
-    await confirmar(tes, d, 'Guardar', 'Se guardaron los días de tolerancia.');
+    await confirmar(tes, d, 'Guardar', 'Se guardó la tolerancia de la conciliación.');
     await seccionConciliacion.getByText('3 días').waitFor();
     ok('Tesorería carga una caja, dos conceptos de cobro y fija la tolerancia en 3 días');
 

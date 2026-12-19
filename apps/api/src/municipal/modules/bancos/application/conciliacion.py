@@ -10,7 +10,7 @@ from __future__ import annotations
 import base64
 import binascii
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
@@ -38,6 +38,7 @@ from municipal.modules.bancos.domain.recaudacion import (
     Clase,
     Clasificado,
     RenglonBanco,
+    canal_del_libro,
     clasificar,
     leer_bruto,
 )
@@ -57,6 +58,7 @@ from municipal.modules.bancos.domain.reglas import (
     leer_filas,
     leer_importe_firmado,
     leer_saldo,
+    proponer_casi_iguales,
     proponer_grupos,
     proponer_pares,
     resumir,
@@ -69,6 +71,7 @@ from municipal.modules.bancos.domain.reglas import (
 from municipal.modules.bancos.domain.resumen_banco import elegir, leer_resumenes, solo_digitos
 from municipal.modules.bancos.domain.resumen_bbva import es_resumen_bbva, leer_resumen_bbva
 from municipal.modules.bancos.infrastructure.models import (
+    CanalModel,
     ExtractoModel,
     GrupoModel,
     LibroModel,
@@ -94,6 +97,8 @@ TIPOS_DESDE_RENGLON: dict[Sentido, tuple[Tipo, ...]] = {
     Sentido.EGRESO: (Tipo.DEBITO_BANCARIO, Tipo.COMISION_RECAUDACION),
 }
 TIPOS_CON_CANAL = (Tipo.RECAUDACION, Tipo.COMISION_RECAUDACION)
+TIPOS_AJUSTE = (Tipo.AJUSTE_INGRESO.value, Tipo.AJUSTE_EGRESO.value)
+MOTIVO_AJUSTE = "Se deshizo la conciliación de la pareja casi igual."
 
 
 def _signo(m: MovimientoModel) -> Decimal:
@@ -615,10 +620,20 @@ async def desvincular(
         .scalars()
         .all()
     )
+    firma = _firma(alcance.actor)
+    ahora = ahora_utc()
+    ajustes = []
     for x in rs:
         x.grupo_id = None
     for m in ms:
         m.grupo_id = None
+        if m.tipo in TIPOS_AJUSTE and m.origen == Origen.EXTRACTO.value:
+            # La diferencia de una pareja casi igual solo existe por esa pareja.
+            m.anulado = True
+            m.motivo_anulacion = MOTIVO_AJUSTE
+            m.anulado_por = firma
+            m.anulado_en = ahora
+            ajustes.append(str(m.id))
     await session.flush()
     _evento(
         session,
@@ -626,7 +641,12 @@ async def desvincular(
         "bancos.conciliacion.par.quitado",
         "grupo",
         str(grupo.id),
-        {"renglones": [str(x.id) for x in rs], "movimientos": [str(m.id) for m in ms]},
+        {
+            "renglones": [str(x.id) for x in rs],
+            "movimientos": [str(m.id) for m in ms],
+            "ajustes_anulados": ajustes,
+            "canal": str(grupo.canal_id) if grupo.canal_id else None,
+        },
     )
     await session.delete(grupo)
     await session.commit()
@@ -726,6 +746,40 @@ class FilaRenglon:
     renglones_del_grupo: int  # cuántos renglones del extracto forman el grupo
     candidatos: list[MovimientoModel]  # mismo importe, para elegir (solo si está suelto)
     canal: Clasificado | None = None  # canal de recaudación que se reconoce en el concepto
+    canal_del_grupo: str = ""  # nombre del canal si el grupo es un total del mes
+
+
+@dataclass(frozen=True, slots=True)
+class CasiIgual:
+    """Una pareja del mismo día cuyo importe difiere en unos centavos o pesos."""
+
+    renglon: RenglonModel
+    movimiento: MovimientoModel
+    diferencia: Decimal  # banco − libro, con signo
+
+
+@dataclass(frozen=True, slots=True)
+class CanalDelMes:
+    """Los cobros sueltos de un canal en el banco y en el libro, para conciliarlos por total."""
+
+    canal_id: uuid.UUID
+    nombre: str
+    renglones: list[RenglonModel]  # créditos del banco reconocidos como de este canal
+    movimientos: list[MovimientoModel]  # cobros del libro con las frases del libro del canal
+    diferencia_anterior: Decimal  # acumulada de los meses anteriores para este canal
+
+    @property
+    def total_banco(self) -> Decimal:
+        return sum((r.importe for r in self.renglones), CERO)
+
+    @property
+    def total_libro(self) -> Decimal:
+        return sum((m.importe for m in self.movimientos), CERO)
+
+    @property
+    def diferencia(self) -> Decimal:
+        """Libro − banco de este mes."""
+        return self.total_libro - self.total_banco
 
 
 @dataclass(frozen=True, slots=True)
@@ -739,6 +793,10 @@ class Detalle:
     tolerancia_dias: int
     puede_operar: bool
     cuit_municipio: str  # para reconocer transferencias entre sus propias cuentas
+    casi_iguales: list[CasiIgual] = field(default_factory=list)
+    canales_mes: list[CanalDelMes] = field(default_factory=list)
+    tolerancia_importe: Decimal = Decimal("1.00")
+    libro_importado: bool = False  # el libro del período viene del sistema anterior
 
 
 async def _pendientes_guardados(session: AsyncSession, ext: ExtractoModel) -> list[MovimientoModel]:
@@ -752,6 +810,22 @@ async def _pendientes_guardados(session: AsyncSession, ext: ExtractoModel) -> li
             )
         ).scalars()
     )
+
+
+async def _diferencias_canal(session: AsyncSession, ext: ExtractoModel) -> Decimal:
+    """Lo acumulado de los canales conciliados por total del mes en esta cuenta, hasta este
+    período inclusive: lo que el libro tiene de más que el banco (cobrado y todavía no
+    acreditado, o comisión descontada). El mes siguiente, al acreditarse, se compensa solo."""
+    total = await session.scalar(
+        select(func.coalesce(func.sum(GrupoModel.diferencia), 0))
+        .join(ExtractoModel, ExtractoModel.id == GrupoModel.extracto_id)
+        .where(
+            ExtractoModel.cuenta_id == ext.cuenta_id,
+            ExtractoModel.hasta <= ext.hasta,
+            GrupoModel.canal_id.is_not(None),
+        )
+    )
+    return Decimal(total or 0) + CERO
 
 
 async def _resumen(
@@ -770,6 +844,7 @@ async def _resumen(
             saldo_inicial_extracto=ext.saldo_inicial,
             suma_renglones=suma,
             saldo_final_extracto=ext.saldo_final,
+            diferencias_canal=ext.diferencias_canal or CERO,
         )
     return resumir(
         saldo_libro=await saldo_al(session, lib, ext.hasta),
@@ -782,6 +857,7 @@ async def _resumen(
         saldo_inicial_extracto=ext.saldo_inicial,
         suma_renglones=suma,
         saldo_final_extracto=ext.saldo_final,
+        diferencias_canal=await _diferencias_canal(session, ext),
     )
 
 
@@ -819,7 +895,16 @@ async def detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUI
         libres = await _libres(session, ext, lib)
         pendientes = libres
     cuit = await _cuit_municipio(session)
-    clases = _clasificar(renglones, await canales_activos(session), cuit)
+    canales = await canales_activos(session)
+    clases = _clasificar(renglones, canales, cuit)
+    cfg = await configuracion(session)
+    nombres_canal = {c.id: c.nombre for c in (await session.execute(select(CanalModel))).scalars()}
+    casi: list[CasiIgual] = []
+    por_canal: list[CanalDelMes] = []
+    if not ext.cerrado:
+        sueltos = [r for r in renglones if r.grupo_id is None]
+        casi = _casi_iguales(sueltos, libres, cfg.tolerancia_importe)
+        por_canal = await _canales_del_mes(session, ext, sueltos, libres, canales, clases)
     filas = []
     for r in renglones:
         g = grupos.get(r.grupo_id) if r.grupo_id else None
@@ -830,10 +915,11 @@ async def detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUI
             FilaRenglon(
                 r,
                 g,
-                movs_por_grupo.get(g.id, []) if g else [],
+                movs_por_grupo.get(g.id, []) if g and g.canal_id is None else [],
                 renglones_por_grupo.get(g.id, 0) if g else 0,
                 candidatos,
                 clases.get(r.id),
+                nombres_canal.get(g.canal_id, "") if g and g.canal_id else "",
             )
         )
     return Detalle(
@@ -843,9 +929,29 @@ async def detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUI
         filas,
         pendientes,
         await _resumen(session, ext, lib, renglones, pendientes),
-        (await configuracion(session)).tolerancia_dias,
+        cfg.tolerancia_dias,
         a.opera and not ext.cerrado,
         cuit,
+        casi,
+        por_canal,
+        cfg.tolerancia_importe,
+        await _libro_importado(session, ext),
+    )
+
+
+async def _libro_importado(session: AsyncSession, ext: ExtractoModel) -> bool:
+    """El libro del período viene del sistema anterior (ya trae los cobros como total del día):
+    registrar los créditos del banco como recaudación los duplicaría."""
+    return bool(
+        await session.scalar(
+            select(func.count(MovimientoModel.id)).where(
+                MovimientoModel.cuenta_id == ext.cuenta_id,
+                MovimientoModel.origen == Origen.IMPORTADO.value,
+                MovimientoModel.anulado.is_(False),
+                MovimientoModel.fecha >= ext.desde,
+                MovimientoModel.fecha <= ext.hasta,
+            )
+        )
     )
 
 
@@ -877,6 +983,12 @@ async def registrar_recaudacion(
     después en cada movimiento, con la liquidación a la vista.
     """
     ext, lib = await _abierto(session, alcance, id_extracto)
+    if not solo_comisiones and await _libro_importado(session, ext):
+        raise BancoInvalido(
+            "El libro de este período viene del sistema anterior y ya trae los cobros: "
+            "registrarlos de nuevo los duplicaría. Usá «Registrar comisiones» y, para los cobros, "
+            "«Conciliar el mes» de cada canal."
+        )
     cerrada = await session.scalar(
         select(func.max(ExtractoModel.hasta)).where(
             ExtractoModel.cuenta_id == ext.cuenta_id, ExtractoModel.cerrado.is_(True)
@@ -941,6 +1053,190 @@ async def registrar_recaudacion(
     return cuentas[Clase.RECAUDACION], cuentas[Clase.COMISION]
 
 
+# --- Parejas casi iguales ----------------------------------------------------------------------
+
+
+def _casi_iguales(
+    sueltos: list[RenglonModel], libres: list[MovimientoModel], tolerancia: Decimal
+) -> list[CasiIgual]:
+    por_id_r = {r.id: r for r in sueltos}
+    por_id_m = {m.id: m for m in libres}
+    return [
+        CasiIgual(por_id_r[id_r], por_id_m[id_m], dif)  # type: ignore[index]
+        for id_r, id_m, dif in proponer_casi_iguales(
+            [Candidato(r.id, r.fecha, r.importe, r.comprobante, r.concepto) for r in sueltos],
+            [Candidato(m.id, m.fecha, _signo(m), m.comprobante, m.concepto) for m in libres],
+            tolerancia,
+        )
+    ]
+
+
+async def conciliar_casi_iguales(
+    session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUID
+) -> int:
+    """Concilia las parejas casi iguales que propone el sistema: cada una con un movimiento de
+    ajuste en el libro por la diferencia (con la fecha del renglón), para que sumen lo mismo.
+    Devuelve cuántas parejas concilió."""
+    ext, lib = await _abierto(session, alcance, id_extracto)
+    tolerancia = (await configuracion(session)).tolerancia_importe
+    sueltos = [r for r in await _renglones(session, ext) if r.grupo_id is None]
+    parejas = _casi_iguales(sueltos, await _libres(session, ext, lib), tolerancia)
+    if not parejas:
+        raise BancoInvalido(
+            "No hay parejas casi iguales para conciliar: mismo día, mismo signo y una "
+            f"diferencia de hasta {formatear_pesos(tolerancia)}."
+        )
+    firma = _firma(alcance.actor)
+    ahora = ahora_utc()
+    total = CERO
+    for p in parejas:
+        tipo = Tipo.AJUSTE_INGRESO if p.diferencia > 0 else Tipo.AJUSTE_EGRESO
+        ajuste = registro.nuevo(
+            cuenta_id=ext.cuenta_id,
+            fecha=p.renglon.fecha,
+            tipo=tipo,
+            importe=abs(p.diferencia),
+            concepto=f"Ajuste: banco {formatear_pesos(p.renglon.importe)}, libro "
+            f"{formatear_pesos(_signo(p.movimiento))} ({p.movimiento.concepto})",
+            comprobante=p.renglon.comprobante,
+            origen=Origen.EXTRACTO,
+            firma=firma,
+            ahora=ahora,
+        )
+        session.add(ajuste)
+        await session.flush()
+        _agrupar(
+            session,
+            ext,
+            [p.renglon],
+            [p.movimiento, ajuste],
+            automatico=False,
+            firma=firma,
+            ahora=ahora,
+        )
+        total += p.diferencia
+    _evento(
+        session,
+        alcance.actor,
+        "bancos.conciliacion.casi_iguales",
+        "extracto",
+        str(ext.id),
+        {"parejas": len(parejas), "ajuste_neto": str(total), "tolerancia": str(tolerancia)},
+    )
+    await session.commit()
+    return len(parejas)
+
+
+# --- Cobros por canal: total del mes -----------------------------------------------------------
+
+
+async def _canales_del_mes(
+    session: AsyncSession,
+    ext: ExtractoModel,
+    sueltos: list[RenglonModel],
+    libres: list[MovimientoModel],
+    canales: list[Canal],
+    clases: dict[object, Clasificado],
+) -> list[CanalDelMes]:
+    """Por canal: los créditos sueltos del banco que se reconocen como de ese canal y los cobros
+    sueltos del libro con sus frases del libro. Solo los canales que tienen las dos cosas."""
+    salida = []
+    for c in canales:
+        if not c.frases_libro:
+            continue
+        rs = [
+            r
+            for r in sueltos
+            if r.importe > 0
+            and (h := clases.get(r.id)) is not None
+            and h.clase == Clase.RECAUDACION
+            and h.canal.id == c.id
+        ]
+        ms = [
+            m
+            for m in libres
+            if m.sentido == Sentido.INGRESO.value
+            and (hallado := canal_del_libro(m.concepto, canales)) is not None
+            and hallado.id == c.id
+        ]
+        if not rs or not ms:
+            continue
+        assert isinstance(c.id, uuid.UUID)
+        anterior = await session.scalar(
+            select(func.coalesce(func.sum(GrupoModel.diferencia), 0))
+            .join(ExtractoModel, ExtractoModel.id == GrupoModel.extracto_id)
+            .where(
+                ExtractoModel.cuenta_id == ext.cuenta_id,
+                ExtractoModel.id != ext.id,
+                ExtractoModel.hasta <= ext.hasta,
+                GrupoModel.canal_id == c.id,
+            )
+        )
+        salida.append(CanalDelMes(c.id, c.nombre, rs, ms, Decimal(anterior or 0) + CERO))
+    return salida
+
+
+async def conciliar_canal(
+    session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUID, id_canal: uuid.UUID
+) -> CanalDelMes:
+    """Concilia los cobros sueltos de un canal por el total del mes: todos sus créditos del
+    banco con todos sus cobros del libro, aunque no sumen lo mismo. La diferencia (libro −
+    banco) queda en el resumen como cobrado y todavía no acreditado, o comisión descontada, y se
+    arrastra al mes siguiente."""
+    ext, lib = await _abierto(session, alcance, id_extracto)
+    renglones = await _renglones(session, ext)
+    sueltos = [r for r in renglones if r.grupo_id is None]
+    canales = await canales_activos(session)
+    clases = _clasificar(renglones, canales, await _cuit_municipio(session))
+    libres = await _libres(session, ext, lib)
+    hallado = next(
+        (
+            c
+            for c in await _canales_del_mes(session, ext, sueltos, libres, canales, clases)
+            if c.canal_id == id_canal
+        ),
+        None,
+    )
+    if hallado is None:
+        raise BancoInvalido(
+            "Ese canal no tiene cobros sueltos en el banco y en el libro para conciliar. Revisá "
+            "en Tesorería → Configuración cómo figura el canal en el libro."
+        )
+    firma = _firma(alcance.actor)
+    ahora = ahora_utc()
+    grupo = GrupoModel(
+        id=uuid.uuid4(),
+        extracto_id=ext.id,
+        automatico=False,
+        conciliado_por=firma,
+        conciliado_en=ahora,
+        canal_id=hallado.canal_id,
+        diferencia=hallado.diferencia,
+    )
+    session.add(grupo)
+    for r in hallado.renglones:
+        r.grupo_id = grupo.id
+    for m in hallado.movimientos:
+        m.grupo_id = grupo.id
+    _evento(
+        session,
+        alcance.actor,
+        "bancos.conciliacion.canal_mes",
+        "grupo",
+        str(grupo.id),
+        {
+            "canal": str(hallado.canal_id),
+            "renglones": len(hallado.renglones),
+            "movimientos": len(hallado.movimientos),
+            "total_banco": str(hallado.total_banco),
+            "total_libro": str(hallado.total_libro),
+            "diferencia": str(hallado.diferencia),
+        },
+    )
+    await session.commit()
+    return hallado
+
+
 async def _cuit_municipio(session: AsyncSession) -> str:
     cfg = await session.get(TesoreriaConfig, 1)
     return cfg.cuit_agente if cfg else ""
@@ -972,6 +1268,7 @@ async def cerrar(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUID
     ext.saldo_libro = res.saldo_libro
     ext.ingresos_pendientes = res.ingresos_pendientes
     ext.egresos_pendientes = res.egresos_pendientes
+    ext.diferencias_canal = res.diferencias_canal
     ext.cerrado_por = _firma(alcance.actor)
     ext.cerrado_en = ahora_utc()
     for m in pendientes:
@@ -986,6 +1283,7 @@ async def cerrar(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUID
             "saldo_libro": str(res.saldo_libro),
             "saldo_extracto": str(res.saldo_extracto),
             "pendientes": len(pendientes),
+            "diferencias_canal": str(res.diferencias_canal),
         },
     )
     await session.commit()

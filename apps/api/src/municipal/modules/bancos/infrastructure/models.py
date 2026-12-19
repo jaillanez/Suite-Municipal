@@ -35,6 +35,7 @@ class ConfiguracionModel(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     tolerancia_dias: Mapped[int] = mapped_column(Integer)
+    tolerancia_importe: Mapped[Decimal] = mapped_column(Importe)  # parejas casi iguales
     actualizado_en: Mapped[datetime] = mapped_column(TS)
     actualizado_por: Mapped[str] = mapped_column(String(120))
 
@@ -101,6 +102,7 @@ class CanalModel(Base):
     nombre: Mapped[str] = mapped_column(String(80))
     frases_credito: Mapped[str] = mapped_column(String(500))
     frases_comision: Mapped[str] = mapped_column(String(500))
+    frases_libro: Mapped[str] = mapped_column(String(500))
     acredita: Mapped[str] = mapped_column(String(10))
     orden: Mapped[int] = mapped_column(Integer)
     activo: Mapped[bool] = mapped_column(Boolean)
@@ -127,6 +129,7 @@ class ExtractoModel(Base):
     saldo_libro: Mapped[Decimal | None] = mapped_column(Importe)
     ingresos_pendientes: Mapped[Decimal | None] = mapped_column(Importe)
     egresos_pendientes: Mapped[Decimal | None] = mapped_column(Importe)
+    diferencias_canal: Mapped[Decimal | None] = mapped_column(Importe)
     cerrado_por: Mapped[str | None] = mapped_column(String(120))
     cerrado_en: Mapped[datetime | None] = mapped_column(TS)
     creado_por: Mapped[str] = mapped_column(String(120))
@@ -136,7 +139,9 @@ class ExtractoModel(Base):
 class GrupoModel(Base):
     """Una conciliación: renglones del extracto y movimientos del libro que suman lo mismo.
 
-    Uno con uno, uno con varios o varios con uno (nunca varios con varios).
+    Uno con uno, uno con varios o varios con uno (nunca varios con varios). La excepción es un
+    canal de recaudación conciliado por el total del mes (`canal_id`): varios con varios, con la
+    `diferencia` libro − banco.
     """
 
     __tablename__ = "grupo"
@@ -149,6 +154,10 @@ class GrupoModel(Base):
     automatico: Mapped[bool] = mapped_column(Boolean)
     conciliado_por: Mapped[str] = mapped_column(String(120))
     conciliado_en: Mapped[datetime] = mapped_column(TS)
+    canal_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.canal.id")
+    )
+    diferencia: Mapped[Decimal | None] = mapped_column(Importe)
 
 
 class RenglonModel(Base):

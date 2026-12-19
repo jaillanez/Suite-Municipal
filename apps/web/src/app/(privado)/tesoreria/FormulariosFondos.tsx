@@ -14,7 +14,10 @@ import {
   type RenglonApi,
   type VinculosApi,
   type CanalApi,
+  type CanalDelMesApi,
+  type CasiIgualApi,
   TIPOS_CON_CANAL,
+  explicarDiferenciaCanal,
   porGrupo,
 } from "@/lib/bancos";
 import { fechaCalendario } from "@/lib/fechas";
@@ -33,6 +36,8 @@ import {
   cerrarConciliacion,
   cobrar,
   conciliarAutomatico,
+  conciliarCanal,
+  conciliarCasiIguales,
   conciliarGrupo,
   crearConciliacion,
   depositar,
@@ -395,15 +400,15 @@ export function AnularMovimiento({
   );
 }
 
-export function Tolerancia({ dias }: { dias: number }) {
+export function Tolerancia({ dias, importe }: { dias: number; importe: string }) {
   return (
     <Accion
       accion={fijarTolerancia}
       ocultos={{}}
       texto="Cambiar"
-      accesible="los días de tolerancia"
-      titulo="Días de tolerancia de la conciliación"
-      descripcion="Al conciliar, el sistema propone un movimiento del libro para un renglón del extracto si tienen el mismo importe y sus fechas no se separan más que estos días."
+      accesible="la tolerancia de la conciliación"
+      titulo="Tolerancia de la conciliación"
+      descripcion="Al conciliar, el sistema propone un movimiento del libro para un renglón del extracto si tienen el mismo importe y sus fechas no se separan más que estos días. Además propone las parejas «casi iguales»: el mismo día, con una diferencia de importe de hasta el máximo de abajo."
       textoConfirmar="Guardar"
     >
       <Campo
@@ -416,6 +421,16 @@ export function Tolerancia({ dias }: { dias: number }) {
         defaultValue={String(dias)}
         className={`${CLASE_CAMPO} max-w-32`}
       />
+      <Campo
+        id="tol-importe"
+        nombre="tolerancia_importe"
+        etiqueta="Diferencia máxima de una pareja casi igual ($)"
+        inputMode="decimal"
+        maxLength={40}
+        defaultValue={aTexto(importe)}
+        className={`${CLASE_CAMPO} max-w-32`}
+      />
+      <p className={AYUDA}>De 0,01 a 100. Ejemplo: 1.</p>
     </Accion>
   );
 }
@@ -1140,6 +1155,75 @@ export function RegistrarComisiones({
   );
 }
 
+/** Concilia de una vez las parejas casi iguales, cada una con su ajuste. */
+export function ConciliarCasiIguales({
+  extracto,
+  parejas,
+  tolerancia,
+}: {
+  extracto: string;
+  parejas: CasiIgualApi[];
+  tolerancia: string;
+}) {
+  return (
+    <Accion
+      accion={conciliarCasiIguales}
+      ocultos={{ extracto }}
+      texto={`Casi iguales (${parejas.length})`}
+      titulo="Conciliar las parejas casi iguales"
+      descripcion={`Renglones del banco y movimientos del libro del mismo día cuyo importe difiere hasta ${pesos(tolerancia)} (por ejemplo, un error de tipeo). Revisalas: al conciliar, cada pareja lleva un ajuste en el libro por la diferencia. Si deshacés una, su ajuste se anula.`}
+      textoConfirmar={`Conciliar ${parejas.length}`}
+      variante="exito"
+      ancho="48rem"
+    >
+      <div className="max-h-80 overflow-y-auto rounded-md border border-borde">
+        <table className="w-full text-xs">
+          <thead className="bg-gray-50 text-left">
+            <tr>
+              <th className="px-2 py-1">Fecha</th>
+              <th className="px-2 py-1">Banco</th>
+              <th className="px-2 py-1">Libro</th>
+              <th className="px-2 py-1 text-right">Ajuste</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-borde">
+            {parejas.map((p) => (
+              <tr key={p.renglon_id}>
+                <td className="px-2 py-1 align-top whitespace-nowrap">{fechaCalendario(p.fecha)}</td>
+                <td className="px-2 py-1 align-top">
+                  <span className="block whitespace-nowrap">{pesos(p.importe_banco)}</span>
+                  <span className="text-suave">{p.concepto_banco}</span>
+                </td>
+                <td className="px-2 py-1 align-top">
+                  <span className="block whitespace-nowrap">{pesos(p.importe_libro)}</span>
+                  <span className="text-suave">{p.concepto_libro}</span>
+                </td>
+                <td className="px-2 py-1 text-right align-top whitespace-nowrap">{pesos(p.diferencia)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Accion>
+  );
+}
+
+/** Concilia los cobros sueltos de un canal por el total del mes. */
+export function ConciliarCanal({ extracto, canal }: { extracto: string; canal: CanalDelMesApi }) {
+  return (
+    <Accion
+      accion={conciliarCanal}
+      ocultos={{ extracto, canal: canal.canal_id }}
+      texto="Conciliar el mes"
+      accesible={canal.nombre}
+      titulo={`${canal.nombre}: conciliar por el total del mes`}
+      descripcion={`Se concilian juntos los ${canal.renglones} crédito(s) sueltos del banco (${pesos(canal.total_banco)}) con los ${canal.movimientos} cobro(s) sueltos del libro (${pesos(canal.total_libro)}). La diferencia de ${pesos(canal.diferencia)} (${explicarDiferenciaCanal(canal.diferencia)}) queda en el resultado de la conciliación y pasa al mes siguiente, donde se compensa cuando el banco la acredita. Se puede deshacer.`}
+      textoConfirmar="Conciliar"
+      variante="exito"
+    />
+  );
+}
+
 /** Carga, corrige o borra el bruto de la liquidación de un cobro por canal. */
 export function CargarBruto({
   movimiento,
@@ -1785,6 +1869,7 @@ export function FormularioCanal({
   const [nombre, setNombre] = useState(canal?.nombre ?? "");
   const [credito, setCredito] = useState(canal?.frases_credito ?? "");
   const [comision, setComision] = useState(canal?.frases_comision ?? "");
+  const [libro, setLibro] = useState(canal?.frases_libro ?? "");
   const [modo, setModo] = useState<string>(canal?.acredita ?? "");
   return (
     <Accion
@@ -1843,6 +1928,25 @@ export function FormularioCanal({
       <p id={`cn-comision-ayuda-${k}`} className={AYUDA}>
         Solo si el banco debita la comisión en un renglón aparte. El «I.V.A.» que
         viene justo después se toma como parte de la comisión.
+      </p>
+      <label htmlFor={`cn-libro-${k}`} className={ETIQUETA}>
+        Cómo figura el cobro en el libro banco {OPCIONAL}
+      </label>
+      <textarea
+        id={`cn-libro-${k}`}
+        name="frases_libro"
+        rows={2}
+        maxLength={500}
+        value={libro}
+        onChange={(e) => setLibro(e.target.value)}
+        placeholder="PLUS PAGO; PLUS PAGOS"
+        className={CLASE_CAMPO}
+        aria-describedby={`cn-libro-ayuda-${k}`}
+      />
+      <p id={`cn-libro-ayuda-${k}`} className={AYUDA}>
+        Para conciliar el canal por el total del mes cuando el libro carga lo
+        cobrado cada día y el banco acredita por lote. Ejemplo: «RECAUD.RED
+        LINK».
       </p>
       <label htmlFor={`cn-acredita-${k}`} className={ETIQUETA}>
         Qué acredita el banco

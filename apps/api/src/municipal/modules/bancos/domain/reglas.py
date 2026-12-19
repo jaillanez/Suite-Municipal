@@ -63,6 +63,10 @@ class Tipo(StrEnum):
     COMISION_RECAUDACION = "comision_recaudacion"
     # Rendición de un colector depositada o transferida a la cuenta (ver `colectores.py`).
     COLECTOR = "colector"
+    # Diferencia de unos centavos o pesos entre el banco y el libro (por ejemplo, un error de
+    # tipeo), que se registra al conciliar una pareja «casi igual».
+    AJUSTE_INGRESO = "ajuste_ingreso"
+    AJUSTE_EGRESO = "ajuste_egreso"
 
 
 SENTIDO: dict[Tipo, Sentido] = {
@@ -79,6 +83,8 @@ SENTIDO: dict[Tipo, Sentido] = {
     Tipo.RECAUDACION: Sentido.INGRESO,
     Tipo.COMISION_RECAUDACION: Sentido.EGRESO,
     Tipo.COLECTOR: Sentido.INGRESO,
+    Tipo.AJUSTE_INGRESO: Sentido.INGRESO,
+    Tipo.AJUSTE_EGRESO: Sentido.EGRESO,
 }
 
 ETIQUETA_TIPO: dict[Tipo, str] = {
@@ -95,6 +101,8 @@ ETIQUETA_TIPO: dict[Tipo, str] = {
     Tipo.RECAUDACION: "Recaudación por canal",
     Tipo.COMISION_RECAUDACION: "Comisión de recaudación",
     Tipo.COLECTOR: "Recaudación de colector",
+    Tipo.AJUSTE_INGRESO: "Ajuste de conciliación (suma)",
+    Tipo.AJUSTE_EGRESO: "Ajuste de conciliación (resta)",
 }
 
 # Los que Tesorería carga a mano en el libro (los pagos y los depósitos de caja entran solos; la
@@ -628,6 +636,57 @@ def proponer_pares(
     return pares
 
 
+TOLERANCIA_IMPORTE_MAXIMA = Decimal("100")
+
+
+def leer_tolerancia_importe(valor: str | Decimal | None) -> Decimal:
+    """Hasta cuánto pueden diferir una pareja «casi igual» (por ejemplo, $ 1)."""
+    t = leer_importe(valor, "la diferencia máxima") if valor not in (None, "") else None
+    if t is None or t <= 0 or t > TOLERANCIA_IMPORTE_MAXIMA:
+        raise BancoInvalido(
+            "La diferencia máxima para las parejas casi iguales va de $ 0,01 a $ 100. Ejemplo: 1."
+        )
+    return t
+
+
+def proponer_casi_iguales(
+    renglones: list[Candidato], movimientos: list[Candidato], tolerancia: Decimal
+) -> list[tuple[object, object, Decimal]]:
+    """Parejas (renglón, movimiento, diferencia) del mismo día y mismo signo cuyo importe difiere
+    en no más de `tolerancia` (por ejemplo, el banco $ 22.868,94 y el libro $ 22.868,04).
+
+    Solo las que no dejan dudas: el renglón tiene un único movimiento así y el movimiento un
+    único renglón, y ninguno de los dos tiene a alguien del otro lado con el importe exacto. La
+    diferencia es banco − libro (con signo). Va después de los pares exactos.
+    """
+
+    exactos_r = {m.importe for m in movimientos}
+    exactos_m = {r.importe for r in renglones}
+    renglones = [r for r in renglones if r.importe not in exactos_r]
+    movimientos = [m for m in movimientos if m.importe not in exactos_m]
+
+    def cerca(r: Candidato, m: Candidato) -> bool:
+        return (
+            r.fecha == m.fecha
+            and (r.importe > 0) == (m.importe > 0)
+            and r.importe != m.importe
+            and abs(r.importe - m.importe) <= tolerancia
+        )
+
+    por_renglon = {r.id: [m for m in movimientos if cerca(r, m)] for r in renglones}
+    por_movimiento: dict[object, int] = {}
+    for candidatos in por_renglon.values():
+        for m in candidatos:
+            por_movimiento[m.id] = por_movimiento.get(m.id, 0) + 1
+    salida = []
+    for r in sorted(renglones, key=lambda x: (x.fecha, str(x.id))):
+        candidatos = por_renglon[r.id]
+        if len(candidatos) == 1 and por_movimiento[candidatos[0].id] == 1:
+            m = candidatos[0]
+            salida.append((r.id, m.id, importe(r.importe - m.importe)))
+    return salida
+
+
 # --- Sugerencias según el concepto del banco ----------------------------------------------------
 
 _PROPIA = re.compile(r"\b(cta|cuenta|ctas|cuentas) propias?\b|\bentre cuentas\b|\bmismo titular\b")
@@ -786,7 +845,8 @@ def validar_grupo(importes_renglones: list[Decimal], importes_movimientos: list[
 
 @dataclass(frozen=True, slots=True)
 class Resumen:
-    """Saldo del libro − ingresos pendientes + egresos pendientes = saldo del extracto."""
+    """Saldo del libro − ingresos pendientes + egresos pendientes − diferencias de los canales
+    = saldo del extracto."""
 
     saldo_libro: Decimal
     ingresos_pendientes: Decimal  # en el libro, todavía no en el banco (depósitos en tránsito)
@@ -796,6 +856,10 @@ class Resumen:
     diferencia: Decimal
     renglones_extracto: Decimal  # saldo inicial + renglones del extracto
     extracto_cuadra: bool  # saldo inicial del extracto + renglones = saldo final
+    # Cobros por canal conciliados por total del mes: lo que el libro tiene de más que el banco
+    # (cobrado y todavía no acreditado, o comisión descontada), acumulado de este mes y los
+    # anteriores.
+    diferencias_canal: Decimal = Decimal("0.00")
 
     @property
     def concilia(self) -> bool:
@@ -810,8 +874,9 @@ def resumir(
     saldo_inicial_extracto: Decimal,
     suma_renglones: Decimal,
     saldo_final_extracto: Decimal,
+    diferencias_canal: Decimal = Decimal("0"),
 ) -> Resumen:
-    ajustado = importe(saldo_libro - ingresos_pendientes + egresos_pendientes)
+    ajustado = importe(saldo_libro - ingresos_pendientes + egresos_pendientes - diferencias_canal)
     calculado = importe(saldo_inicial_extracto + suma_renglones)
     return Resumen(
         saldo_libro=importe(saldo_libro),
@@ -822,4 +887,5 @@ def resumir(
         diferencia=importe(saldo_final_extracto - ajustado),
         renglones_extracto=calculado,
         extracto_cuadra=calculado == importe(saldo_final_extracto),
+        diferencias_canal=importe(diferencias_canal),
     )

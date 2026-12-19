@@ -14,6 +14,8 @@ export interface AccesoBancosApi {
   /** Vincula cuentas contables: Tesorería, Contaduría o un administrador. */
   vincula: boolean;
   tolerancia_dias: number;
+  /** Diferencia máxima de una pareja casi igual (por ejemplo "1.00"). */
+  tolerancia_importe: string;
   tipos_manuales: OpcionTipoApi[];
   tipos_desde_renglon: Record<"ingreso" | "egreso", OpcionTipoApi[]>;
 }
@@ -107,6 +109,45 @@ export interface RenglonApi {
   /** Canal de recaudación que se reconoce en el concepto del banco. */
   canal_id: string | null;
   canal: string | null;
+  /** Si el grupo es un canal conciliado por el total del mes: su nombre y la diferencia
+   * libro − banco (los movimientos del libro no se repiten en cada renglón). */
+  canal_del_grupo: string;
+  diferencia_del_grupo: string | null;
+}
+
+/** Pareja del mismo día cuyo importe difiere en unos centavos o pesos. */
+export interface CasiIgualApi {
+  renglon_id: string;
+  fecha: string;
+  concepto_banco: string;
+  importe_banco: string;
+  movimiento_id: string;
+  concepto_libro: string;
+  importe_libro: string;
+  /** Banco − libro. */
+  diferencia: string;
+}
+
+/** Cobros sueltos de un canal en el banco y en el libro, para conciliarlos por el total. */
+export interface CanalDelMesApi {
+  canal_id: string;
+  nombre: string;
+  renglones: number;
+  total_banco: string;
+  movimientos: number;
+  total_libro: string;
+  /** Libro − banco de este mes. */
+  diferencia: string;
+  /** Acumulada de los meses anteriores. */
+  diferencia_anterior: string;
+}
+
+/** Texto de la diferencia libro − banco de un canal conciliado por el total del mes. */
+export function explicarDiferenciaCanal(diferencia: string): string {
+  const n = Number(diferencia);
+  if (n > 0) return "el libro tiene más: cobrado y todavía no acreditado, o comisión descontada";
+  if (n < 0) return "el banco acreditó más: cobros de antes (por ejemplo, de diciembre) o del mes anterior";
+  return "coinciden";
 }
 
 export interface ResumenConciliacionApi {
@@ -119,6 +160,8 @@ export interface ResumenConciliacionApi {
   renglones_extracto: string;
   extracto_cuadra: boolean;
   concilia: boolean;
+  /** Canales conciliados por el total del mes: libro − banco acumulado. */
+  diferencias_canal: string;
 }
 
 export interface ConciliacionApi {
@@ -140,6 +183,11 @@ export interface ConciliacionApi {
   renglones: RenglonApi[];
   pendientes: MovimientoApi[];
   resumen: ResumenConciliacionApi;
+  tolerancia_importe: string;
+  /** El libro del período viene del sistema anterior: registrar la recaudación la duplicaría. */
+  libro_importado: boolean;
+  casi_iguales: CasiIgualApi[];
+  canales_mes: CanalDelMesApi[];
 }
 
 // --- Caja ----------------------------------------------------------------------------------------
@@ -376,6 +424,8 @@ export interface CanalApi {
   /** Frases separadas por punto y coma. */
   frases_credito: string;
   frases_comision: string;
+  /** Cómo figuran sus cobros en el libro banco (para conciliar por el total del mes). */
+  frases_libro: string;
   acredita: "bruto" | "neto";
   acredita_etiqueta: string;
   activo: boolean;

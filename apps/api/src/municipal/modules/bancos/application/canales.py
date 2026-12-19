@@ -52,6 +52,7 @@ def a_dominio(c: CanalModel) -> Canal:
         frases_credito=leer_frases(c.frases_credito, obligatorio=False),
         frases_comision=leer_frases(c.frases_comision, obligatorio=False),
         acredita=Acredita(c.acredita),
+        frases_libro=leer_frases(c.frases_libro, obligatorio=False),
     )
 
 
@@ -100,6 +101,7 @@ async def guardar(
     frases_comision: str,
     acredita: str,
     activo: bool,
+    frases_libro: str | None = None,
 ) -> CanalModel:
     """Alta (sin id) o cambio de un canal. Los canales no se borran: se dan de baja."""
     a = await acceso(session, alcance)
@@ -110,6 +112,7 @@ async def guardar(
     limpio = validar_nombre(nombre)
     credito = leer_frases(frases_credito, obligatorio=True)
     comision = leer_frases(frases_comision, obligatorio=False)
+    del_libro = leer_frases(frases_libro, obligatorio=False) if frases_libro is not None else None
     modo = leer_acredita(acredita)
     mismo_nombre = select(CanalModel.id).where(func.lower(CanalModel.nombre) == limpio.lower())
     if id_canal is not None:
@@ -133,12 +136,17 @@ async def guardar(
             "nombre": c.nombre,
             "frases_credito": c.frases_credito,
             "frases_comision": c.frases_comision,
+            "frases_libro": c.frases_libro,
             "acredita": c.acredita,
             "activo": c.activo,
         }
     c.nombre = limpio
     c.frases_credito = unir_frases(credito)
     c.frases_comision = unir_frases(comision)
+    if del_libro is not None:
+        c.frases_libro = unir_frases(del_libro)
+    elif id_canal is None:
+        c.frases_libro = ""
     c.acredita = modo.value
     c.activo = bool(activo)
     c.actualizado_en = ahora
@@ -155,6 +163,7 @@ async def guardar(
             "nombre": c.nombre,
             "frases_credito": c.frases_credito,
             "frases_comision": c.frases_comision,
+            "frases_libro": c.frases_libro,
             "acredita": c.acredita,
             "activo": c.activo,
         },

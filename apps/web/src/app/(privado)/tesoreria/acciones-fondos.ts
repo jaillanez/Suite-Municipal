@@ -123,12 +123,13 @@ export async function anularMovimiento(_a: EstadoAccion | null, datos: FormData)
 export async function fijarTolerancia(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
   const dias = Number(texto(datos, 'tolerancia_dias'));
   if (!Number.isInteger(dias)) return { ok: false, mensaje: 'Escribí la cantidad de días (de 0 a 60).' };
+  const importe = texto(datos, 'tolerancia_importe');
   return ejecutar(
     `${BANCOS}/configuracion`,
     'PUT',
-    { tolerancia_dias: dias },
-    'Se guardaron los días de tolerancia.',
-    'No pudimos guardar los días de tolerancia.',
+    importe ? { tolerancia_dias: dias, tolerancia_importe: importe } : { tolerancia_dias: dias },
+    'Se guardó la tolerancia de la conciliación.',
+    'No pudimos guardar la tolerancia.',
   );
 }
 
@@ -336,6 +337,26 @@ export async function registrarComisiones(_a: EstadoAccion | null, datos: FormDa
   );
 }
 
+export async function conciliarCasiIguales(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar<{ conciliados: number }>(
+    `${ext(datos)}/casi-iguales`,
+    'POST',
+    undefined,
+    (r) => `Se conciliaron ${r.conciliados} pareja(s), cada una con su ajuste en el libro.`,
+    'No pudimos conciliar las parejas casi iguales.',
+  );
+}
+
+export async function conciliarCanal(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar<{ nombre: string; renglones: number }>(
+    `${ext(datos)}/canales/${id(datos, 'canal')}`,
+    'POST',
+    undefined,
+    (r) => `Se concilió ${r.nombre} por el total del mes (${r.renglones} renglón(es) del banco).`,
+    'No pudimos conciliar el canal.',
+  );
+}
+
 export async function fijarBruto(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
   return ejecutar(
     `${BANCOS}/movimientos/${id(datos, 'movimiento')}/bruto`,
@@ -355,6 +376,7 @@ export async function guardarCanal(_a: EstadoAccion | null, datos: FormData): Pr
       nombre: texto(datos, 'nombre'),
       frases_credito: texto(datos, 'frases_credito'),
       frases_comision: texto(datos, 'frases_comision'),
+      frases_libro: texto(datos, 'frases_libro'),
       acredita: texto(datos, 'acredita'),
       activo: texto(datos, 'activa') !== 'no',
     },

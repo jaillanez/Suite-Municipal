@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import type { AsientosApi, CanalApi, CanalesApi, ConciliacionApi, MovimientoApi } from '@/lib/bancos';
-import { claseSentido, filtrarPendientes, filtrarRenglones, leerFiltroConciliacion, sumar } from '@/lib/bancos';
+import { claseSentido, explicarDiferenciaCanal, filtrarPendientes, filtrarRenglones, leerFiltroConciliacion, sumar } from '@/lib/bancos';
 import { fechaCalendario, fechaHora } from '@/lib/fechas';
 import { datosMunicipio } from '@/lib/municipio';
 import { pesos } from '@/lib/presupuesto';
@@ -12,6 +12,8 @@ import {
   Automatico,
   CargarBruto,
   CerrarConciliacion,
+  ConciliarCanal,
+  ConciliarCasiIguales,
   ConciliarGrupo,
   Desvincular,
   EditarSaldos,
@@ -131,8 +133,11 @@ export default async function Conciliacion({
               <ImportarRenglones extracto={d.id} />
               <AgregarRenglon extracto={d.id} desde={d.desde} hasta={d.hasta} />
               {comisiones > 0 && <RegistrarComisiones extracto={d.id} cantidad={comisiones} />}
-              {conCanal > 0 && <RegistrarRecaudacion extracto={d.id} cantidad={conCanal} />}
+              {conCanal > 0 && !d.libro_importado && <RegistrarRecaudacion extracto={d.id} cantidad={conCanal} />}
               {sueltos > 0 && <Automatico extracto={d.id} dias={d.tolerancia_dias} />}
+              {d.casi_iguales.length > 0 && (
+                <ConciliarCasiIguales extracto={d.id} parejas={d.casi_iguales} tolerancia={d.tolerancia_importe} />
+              )}
               <ConciliarGrupo
                 extracto={d.id}
                 sueltos={d.renglones.filter((x) => x.grupo_id === null)}
@@ -182,6 +187,12 @@ export default async function Conciliacion({
               <Fila etiqueta="Saldo según el libro" valor={pesos(res.saldo_libro)} />
               <Fila etiqueta="− Ingresos que el banco todavía no acreditó" valor={pesos(res.ingresos_pendientes)} />
               <Fila etiqueta="+ Egresos que el banco todavía no debitó" valor={pesos(res.egresos_pendientes)} />
+              {Number(res.diferencias_canal) !== 0 && (
+                <Fila
+                  etiqueta="− Diferencia de los cobros por canal (libro − banco)"
+                  valor={pesos(res.diferencias_canal)}
+                />
+              )}
               <Fila etiqueta="Saldo del libro ajustado" valor={pesos(res.saldo_ajustado)} fuerte />
               <Fila etiqueta="Saldo según el extracto" valor={pesos(res.saldo_extracto)} fuerte />
             </dl>
@@ -190,9 +201,19 @@ export default async function Conciliacion({
               <Fila etiqueta="Saldo según el extracto" valor={pesos(res.saldo_extracto)} />
               <Fila etiqueta="+ Depósitos en tránsito" valor={pesos(res.ingresos_pendientes)} />
               <Fila etiqueta="− Cheques y pagos no debitados" valor={pesos(res.egresos_pendientes)} />
+              {Number(res.diferencias_canal) !== 0 && (
+                <Fila etiqueta="+ Diferencia de los cobros por canal" valor={pesos(res.diferencias_canal)} />
+              )}
               <Fila
                 etiqueta="Saldo conciliado (tiene que dar el del libro)"
-                valor={pesos(sumar([res.saldo_extracto, res.ingresos_pendientes, `-${res.egresos_pendientes}`]))}
+                valor={pesos(
+                  sumar([
+                    res.saldo_extracto,
+                    res.ingresos_pendientes,
+                    `-${res.egresos_pendientes}`,
+                    res.diferencias_canal,
+                  ]),
+                )}
                 fuerte
               />
             </dl>
@@ -230,6 +251,70 @@ export default async function Conciliacion({
             )}
           </section>
         </div>
+
+        {d.canales_mes.length > 0 && (
+          <section aria-labelledby="t-canales" className="print:hidden">
+            <h3 id="t-canales" className="font-semibold">
+              Cobros por canal: conciliar por el total del mes
+            </h3>
+            <p className="mt-1 text-suave">
+              El libro carga lo cobrado cada día y el banco acredita por lote, otro día y a veces neto: renglón por
+              renglón no coinciden. Se pueden conciliar por el total del mes; la diferencia queda en el resultado y pasa
+              al mes siguiente.
+            </p>
+            <div className="mt-2 overflow-x-auto">
+              <table className="w-full text-left">
+                <thead className="border-b border-borde text-xs text-suave">
+                  <tr>
+                    <th scope="col" className="px-2 py-1.5">
+                      Canal
+                    </th>
+                    <th scope="col" className="px-2 py-1.5 text-right">
+                      Banco
+                    </th>
+                    <th scope="col" className="px-2 py-1.5 text-right">
+                      Libro
+                    </th>
+                    <th scope="col" className="px-2 py-1.5 text-right">
+                      Diferencia del mes
+                    </th>
+                    <th scope="col" className="px-2 py-1.5 text-right">
+                      Meses anteriores
+                    </th>
+                    <th scope="col" className="px-2 py-1.5">
+                      <span className="sr-only">Acciones</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-borde">
+                  {d.canales_mes.map((c) => (
+                    <tr key={c.canal_id}>
+                      <td className="px-2 py-1.5 align-top">{c.nombre}</td>
+                      <td className="px-2 py-1.5 text-right align-top whitespace-nowrap">
+                        {pesos(c.total_banco)}
+                        <span className="block text-xs text-suave">{c.renglones} renglón(es)</span>
+                      </td>
+                      <td className="px-2 py-1.5 text-right align-top whitespace-nowrap">
+                        {pesos(c.total_libro)}
+                        <span className="block text-xs text-suave">{c.movimientos} movimiento(s)</span>
+                      </td>
+                      <td className="px-2 py-1.5 text-right align-top">
+                        <span className="whitespace-nowrap">{pesos(c.diferencia)}</span>
+                        <span className="block text-xs text-suave">{explicarDiferenciaCanal(c.diferencia)}</span>
+                      </td>
+                      <td className="px-2 py-1.5 text-right align-top whitespace-nowrap">
+                        {pesos(c.diferencia_anterior)}
+                      </td>
+                      <td className="px-2 py-1.5 text-right align-top">
+                        {opera && <ConciliarCanal extracto={d.id} canal={c} />}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
 
         <form
           aria-label="Filtrar renglones y partidas pendientes"
@@ -362,10 +447,20 @@ export default async function Conciliacion({
                             <span>
                               <span className="block text-exito">
                                 Conciliado{x.automatico ? ' (automático)' : ''}
-                                {x.movimientos.length > 1 && ` con ${x.movimientos.length} movimientos`}
-                                {x.renglones_del_grupo > 1 &&
+                                {x.canal_del_grupo
+                                  ? ` por el total del mes de ${x.canal_del_grupo}, junto con otros ${x.renglones_del_grupo - 1} renglón(es)`
+                                  : x.movimientos.length > 1
+                                    ? ` con ${x.movimientos.length} movimientos`
+                                    : ''}
+                                {!x.canal_del_grupo &&
+                                  x.renglones_del_grupo > 1 &&
                                   ` junto con otros ${x.renglones_del_grupo - 1} renglón(es)`}
                               </span>
+                              {x.canal_del_grupo && x.diferencia_del_grupo !== null && (
+                                <span className="block text-xs text-suave">
+                                  Diferencia del mes (libro − banco): {pesos(x.diferencia_del_grupo)}
+                                </span>
+                              )}
                               {x.movimientos.map((m) => (
                                 <Movimiento key={m.id} m={m} canales={canales} opera={opera} />
                               ))}

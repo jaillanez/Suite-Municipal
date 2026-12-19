@@ -102,6 +102,7 @@ class AccesoOut(BaseModel):
     administra: bool
     vincula: bool
     tolerancia_dias: int
+    tolerancia_importe: Decimal
     tipos_manuales: list[OpcionOut]
     tipos_desde_renglon: dict[str, list[OpcionOut]]
 
@@ -120,6 +121,7 @@ async def acceso(alcance: AlcanceDep, session: SessionDep) -> AccesoOut:
         administra=a.administra,
         vincula=a.vincula,
         tolerancia_dias=cfg.tolerancia_dias,
+        tolerancia_importe=cfg.tolerancia_importe,
         tipos_manuales=[_opcion(t) for t in TIPOS_MANUALES],
         tipos_desde_renglon={
             s.value: [_opcion(t) for t in tipos]
@@ -130,12 +132,15 @@ async def acceso(alcance: AlcanceDep, session: SessionDep) -> AccesoOut:
 
 class ToleranciaIn(BaseModel):
     tolerancia_dias: int
+    tolerancia_importe: str | None = Field(default=None, max_length=40)
 
 
 @router.put("/configuracion", response_model=AccesoOut)
 async def configurar(cuerpo: ToleranciaIn, alcance: AlcanceDep, session: SessionDep) -> AccesoOut:
     try:
-        await servicio.fijar_tolerancia(session, alcance, cuerpo.tolerancia_dias)
+        await servicio.fijar_tolerancia(
+            session, alcance, cuerpo.tolerancia_dias, cuerpo.tolerancia_importe
+        )
     except ERRORES as exc:
         raise _error(exc) from exc
     return await acceso(alcance, session)
@@ -553,6 +558,32 @@ class RenglonOut(BaseModel):
     transferencia_propia: bool
     canal_id: uuid.UUID | None = None  # canal de recaudación reconocido en el concepto
     canal: str | None = None
+    # Si el grupo es un canal conciliado por el total del mes: su nombre y la diferencia
+    # libro − banco (los movimientos no se repiten en cada renglón).
+    canal_del_grupo: str = ""
+    diferencia_del_grupo: Decimal | None = None
+
+
+class CasiIgualOut(BaseModel):
+    renglon_id: uuid.UUID
+    fecha: date
+    concepto_banco: str
+    importe_banco: Decimal
+    movimiento_id: uuid.UUID
+    concepto_libro: str
+    importe_libro: Decimal  # con signo, como el banco
+    diferencia: Decimal  # banco − libro
+
+
+class CanalDelMesOut(BaseModel):
+    canal_id: uuid.UUID
+    nombre: str
+    renglones: int
+    total_banco: Decimal
+    movimientos: int
+    total_libro: Decimal
+    diferencia: Decimal  # libro − banco de este mes
+    diferencia_anterior: Decimal  # acumulada de los meses anteriores
 
 
 class ResumenOut(BaseModel):
@@ -565,6 +596,7 @@ class ResumenOut(BaseModel):
     renglones_extracto: Decimal
     extracto_cuadra: bool
     concilia: bool
+    diferencias_canal: Decimal = Decimal("0.00")
 
 
 class DetalleOut(BaseModel):
@@ -586,6 +618,10 @@ class DetalleOut(BaseModel):
     renglones: list[RenglonOut]
     pendientes: list[MovimientoOut]
     resumen: ResumenOut
+    tolerancia_importe: Decimal = Decimal("1.00")
+    libro_importado: bool = False  # «Registrar recaudación» duplicaría los cobros
+    casi_iguales: list[CasiIgualOut] = []
+    canales_mes: list[CanalDelMesOut] = []
 
 
 def _sugerido(concepto: str, importe: Decimal, cuit: str) -> str | None:
@@ -641,6 +677,8 @@ async def _detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UU
                 transferencia_propia=transferencia_propia(f.renglon.concepto, d.cuit_municipio),
                 canal_id=f.canal.canal.id if f.canal else None,  # type: ignore[arg-type]
                 canal=f.canal.canal.nombre if f.canal else None,
+                canal_del_grupo=f.canal_del_grupo,
+                diferencia_del_grupo=(f.grupo.diferencia if f.grupo and f.grupo.canal_id else None),
             )
             for f in d.renglones
         ],
@@ -655,7 +693,36 @@ async def _detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UU
             renglones_extracto=r.renglones_extracto,
             extracto_cuadra=r.extracto_cuadra,
             concilia=r.concilia,
+            diferencias_canal=r.diferencias_canal,
         ),
+        tolerancia_importe=d.tolerancia_importe,
+        libro_importado=d.libro_importado,
+        casi_iguales=[
+            CasiIgualOut(
+                renglon_id=c.renglon.id,
+                fecha=c.renglon.fecha,
+                concepto_banco=c.renglon.concepto,
+                importe_banco=c.renglon.importe,
+                movimiento_id=c.movimiento.id,
+                concepto_libro=c.movimiento.concepto,
+                importe_libro=c.renglon.importe - c.diferencia,
+                diferencia=c.diferencia,
+            )
+            for c in d.casi_iguales
+        ],
+        canales_mes=[
+            CanalDelMesOut(
+                canal_id=c.canal_id,
+                nombre=c.nombre,
+                renglones=len(c.renglones),
+                total_banco=c.total_banco,
+                movimientos=len(c.movimientos),
+                total_libro=c.total_libro,
+                diferencia=c.diferencia,
+                diferencia_anterior=c.diferencia_anterior,
+            )
+            for c in d.canales_mes
+        ],
     )
 
 
@@ -1006,6 +1073,7 @@ class CanalOut(BaseModel):
     nombre: str
     frases_credito: str
     frases_comision: str
+    frases_libro: str
     acredita: str
     acredita_etiqueta: str
     activo: bool
@@ -1028,6 +1096,7 @@ class CanalIn(BaseModel):
     nombre: str = Field(max_length=200)
     frases_credito: str = Field(max_length=1000)
     frases_comision: str = Field(default="", max_length=1000)
+    frases_libro: str | None = Field(default=None, max_length=1000)  # None: no se cambia
     acredita: str = Field(max_length=20)
     activo: bool = True
 
@@ -1039,6 +1108,7 @@ def _canal(c: CanalModel) -> CanalOut:
         nombre=c.nombre,
         frases_credito=c.frases_credito,
         frases_comision=c.frases_comision,
+        frases_libro=c.frases_libro,
         acredita=modo.value,
         acredita_etiqueta=ETIQUETA_ACREDITA[modo],
         activo=c.activo,
@@ -1071,6 +1141,7 @@ async def _guardar_canal(
             nombre=cuerpo.nombre,
             frases_credito=cuerpo.frases_credito,
             frases_comision=cuerpo.frases_comision,
+            frases_libro=cuerpo.frases_libro,
             acredita=cuerpo.acredita,
             activo=cuerpo.activo,
         )
@@ -1119,6 +1190,43 @@ async def registrar_comisiones(
     except ERRORES as exc:
         raise _error(exc) from exc
     return RecaudacionOut(recaudaciones=n, comisiones=c)
+
+
+class CantidadOut(BaseModel):
+    conciliados: int
+
+
+@router.post("/conciliaciones/{id_extracto}/casi-iguales", response_model=CantidadOut)
+async def conciliar_casi_iguales(
+    id_extracto: uuid.UUID, alcance: AlcanceDep, session: SessionDep
+) -> CantidadOut:
+    """Las parejas casi iguales que propone el sistema, cada una con su ajuste."""
+    try:
+        n = await conciliacion.conciliar_casi_iguales(session, alcance, id_extracto)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return CantidadOut(conciliados=n)
+
+
+@router.post("/conciliaciones/{id_extracto}/canales/{id_canal}", response_model=CanalDelMesOut)
+async def conciliar_canal(
+    id_extracto: uuid.UUID, id_canal: uuid.UUID, alcance: AlcanceDep, session: SessionDep
+) -> CanalDelMesOut:
+    """Los cobros sueltos de un canal, por el total del mes."""
+    try:
+        c = await conciliacion.conciliar_canal(session, alcance, id_extracto, id_canal)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return CanalDelMesOut(
+        canal_id=c.canal_id,
+        nombre=c.nombre,
+        renglones=len(c.renglones),
+        total_banco=c.total_banco,
+        movimientos=len(c.movimientos),
+        total_libro=c.total_libro,
+        diferencia=c.diferencia,
+        diferencia_anterior=c.diferencia_anterior,
+    )
 
 
 class BrutoIn(BaseModel):
