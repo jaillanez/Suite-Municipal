@@ -648,8 +648,10 @@ libro con el período y los filtros elegidos.
 
 **Conciliar**: arriba, tres números: **Saldo según el libro**, **Saldo según el extracto** y la
 **Diferencia**, y debajo de qué se compone esa diferencia. Abajo, dos listas para encontrar la falla
-movimiento por movimiento: **Está en el banco y no en el libro** y **Está en el libro y no en el
-banco**. La primera muestra por defecto solo lo **sin conciliar**; en «Mostrar» se eligen los
+movimiento por movimiento, en pestañas: **Está en el banco y no en el libro**, **Está en el libro y
+no en el banco** y **Asientos propuestos**. Cada lista está agrupada por día, como el libro banco:
+la flecha abre el día (con lo que entra y lo que sale) y **Expandir todo** los abre a todos (el
+navegador lo recuerda). Al imprimir salen las tres listas abiertas. La primera muestra por defecto solo lo **sin conciliar**; en «Mostrar» se eligen los
 conciliados o todos. Las fechas arrancan con el período (por ejemplo, 01/01/2026 al 31/01/2026);
 así no esconden las partidas del libro de meses anteriores. También se filtra por texto o
 comprobante, importe y fecha; la búsqueda se aplica además a las partidas pendientes del libro.

@@ -179,6 +179,8 @@ async function main() {
   const erroresConsola = [];
   const nueva = async (opciones = {}) => {
     const ctx = await navegador.newContext({ locale: 'es-AR', ...opciones });
+    // Los días de la conciliación, abiertos («Expandir todo»).
+    await ctx.addInitScript(() => localStorage.setItem('conciliacion-expandir-todo', '1'));
     const p = await ctx.newPage();
     p.on('console', (m) => {
       if (m.type() === 'error') erroresConsola.push(m.text().slice(0, 500));
@@ -221,7 +223,14 @@ async function main() {
     );
     assert.equal(await tes.getByText(/Cargada por/).count(), 0, 'sin la leyenda de quién la cargó');
     await tes.getByRole('heading', { name: 'Está en el banco y no en el libro (4)' }).waitFor();
-    await tes.getByRole('heading', { name: 'Está en el libro y no en el banco (5)' }).waitFor();
+    await tes.getByRole('link', { name: 'Está en el libro y no en el banco (5)' }).waitFor();
+    // Por día: sin «Expandir todo» el día se abre con su flecha.
+    await tes.getByLabel(/Expandir todo/).uncheck();
+    const juan = tes.locator('section[aria-labelledby="t-renglones"]').getByRole('cell', { name: /^CR POR DEBIN PRUEBA JUAN/ });
+    assert.equal(await juan.isVisible(), false, 'el día empieza cerrado');
+    await tes.getByRole('button', { name: new RegExp(`^${HOY_AR.replace(/\//g, '\\/')} \\(4 movimientos\\)`) }).click();
+    await juan.waitFor();
+    await tes.getByLabel(/Expandir todo/).check();
     ok('pantalla simple: sin leyendas de más, sin «Registrar recaudación» y con las dos listas');
 
     // Un solo botón hace todo lo seguro: acá, la pareja casi igual de Juan con su ajuste.
