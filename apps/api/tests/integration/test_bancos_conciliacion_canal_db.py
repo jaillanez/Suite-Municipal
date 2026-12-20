@@ -78,12 +78,21 @@ def test_casi_iguales_y_canal_por_mes(cliente: TestClient) -> None:  # noqa: F81
     )
     r = c.post(f"{url}/importar", json={"texto": texto}, headers=t)
     assert r.status_code == 200 and r.json()["cantidad"] == 4, r.text
-    r = c.post(f"{url}/automatico", headers=t)
-    assert r.status_code == 200, r.text
-
     d = c.get(url, headers=t).json()
     assert d["tolerancia_importe"] == "1.00"
     assert d["libro_importado"] is False  # movimientos cargados a mano
+    # Pistas antes de conciliar: lo parecido del libro y lo del canal ese día.
+    por = {x["comprobante"]: x for x in d["renglones"]}
+    assert por["1"]["parecido"]["concepto"] == "PRUEBA TRANSF JUAN PEREZ"
+    assert por["1"]["diferencia_parecido"] == "-0.40"
+    dia = por["2"]["dia"]
+    assert dia["canal"] == "PRUEBA-Canal por mes" and dia["renglones"] == 2
+    assert dia["total_banco"] == "770.00" and dia["total_libro"] == "800.00"
+    assert dia["diferencia"] == "30.00"
+    assert por["2"]["primero_del_dia"] and not por["3"]["primero_del_dia"]
+    pistas = {p["movimiento_id"]: p for p in d["pistas_libro"]}
+    assert len(pistas) == 3  # Juan (parecido) y los dos del canal (día)
+
     # Con el libro del sistema anterior (importado), registrar la recaudación la duplicaría.
     _sql(
         [
@@ -97,51 +106,51 @@ def test_casi_iguales_y_canal_por_mes(cliente: TestClient) -> None:  # noqa: F81
     assert d["libro_importado"] is True
     r = c.post(f"{url}/recaudacion", headers=t)
     assert r.status_code == 422 and "duplicaría" in r.json()["mensaje"], r.text
-    assert len(d["casi_iguales"]) == 1
-    casi = d["casi_iguales"][0]
-    assert casi["importe_banco"] == "1000.00" and casi["importe_libro"] == "1000.40"
-    assert casi["diferencia"] == "-0.40"
-    mes = [x for x in d["canales_mes"] if x["canal_id"] == id_canal]
-    assert len(mes) == 1
-    assert mes[0]["renglones"] == 2 and mes[0]["total_banco"] == "770.00"
-    assert mes[0]["movimientos"] == 2 and mes[0]["total_libro"] == "800.00"
-    assert mes[0]["diferencia"] == "30.00" and mes[0]["diferencia_anterior"] == "0.00"
-    assert not d["resumen"]["concilia"]
 
-    # Solo Tesorería.
-    assert c.post(f"{url}/casi-iguales", headers=_de("conta")).status_code == 403
-    assert c.post(f"{url}/canales/{id_canal}", headers=_de("conta")).status_code == 403
-
-    r = c.post(f"{url}/casi-iguales", headers=t)
-    assert r.status_code == 200 and r.json() == {"conciliados": 1}, r.text
-    assert c.post(f"{url}/casi-iguales", headers=t).status_code == 422  # ya no quedan
-    r = c.post(f"{url}/canales/{id_canal}", headers=t)
-    assert r.status_code == 200 and r.json()["diferencia"] == "30.00", r.text
-    assert c.post(f"{url}/canales/{id_canal}", headers=t).status_code == 422
-
+    # El automático hace todo lo seguro: el par exacto y la pareja casi igual con su ajuste.
+    assert c.post(f"{url}/automatico", headers=_de("conta")).status_code == 403
+    r = c.post(f"{url}/automatico", headers=t)
+    assert r.json() == {"pares": 2, "comisiones": 0, "casi_iguales": 1}, r.text
     d = c.get(url, headers=t).json()
-    por = {x["comprobante"]: x for x in d["renglones"]}
-    juan = por["1"]
+    assert d["casi_iguales"] == []
+    juan = next(x for x in d["renglones"] if x["comprobante"] == "1")
     assert sorted(m["tipo"] for m in juan["movimientos"]) == [
         "ajuste_egreso",
         "transferencia_recibida",
     ]
     ajuste = next(m for m in juan["movimientos"] if m["tipo"] == "ajuste_egreso")
     assert ajuste["importe"] == "0.40"
+
+    # Deshacer la pareja anula su ajuste; se vuelve a conciliar a mano desde la pista.
+    r = c.post(f"{url}/renglones/{juan['id']}/desvincular", headers=t)
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["resumen"]["saldo_libro"] == "3800.40"
+    juan = next(x for x in d["renglones"] if x["comprobante"] == "1")
+    mov = juan["parecido"]["id"]
+    cuerpo = {"renglon": juan["id"], "movimiento": mov}
+    assert c.post(f"{url}/con-ajuste", json=cuerpo, headers=_de("conta")).status_code == 403
+    r = c.post(f"{url}/con-ajuste", json=cuerpo, headers=t)
+    assert r.status_code == 200, r.text
+    assert c.post(f"{url}/con-ajuste", json=cuerpo, headers=t).status_code == 422
+    assert c.post(f"{url}/casi-iguales", headers=t).status_code == 422  # ya no quedan
+
+    # El canal, por día.
+    assert c.post(f"{url}/canales/{id_canal}", headers=_de("conta")).status_code == 403
+    otro_dia = (AYER - timedelta(days=1)).isoformat()
+    r = c.post(f"{url}/canales/{id_canal}?fecha={otro_dia}", headers=t)
+    assert r.status_code == 422, r.text
+    r = c.post(f"{url}/canales/{id_canal}?fecha={AYER.isoformat()}", headers=t)
+    assert r.status_code == 200 and r.json()["diferencia"] == "30.00", r.text
+
+    d = c.get(url, headers=t).json()
+    por = {x["comprobante"]: x for x in d["renglones"]}
     lote = por["2"]
     assert lote["canal_del_grupo"] == "PRUEBA-Canal por mes"
     assert lote["diferencia_del_grupo"] == "30.00" and lote["movimientos"] == []
     res = d["resumen"]
     assert res["saldo_libro"] == "3800.00" and res["diferencias_canal"] == "30.00"
     assert res["saldo_ajustado"] == "3770.00" and res["concilia"], res
-
-    # Deshacer la pareja anula su ajuste; volver a conciliarla crea otro.
-    r = c.post(f"{url}/renglones/{juan['id']}/desvincular", headers=t)
-    assert r.status_code == 200, r.text
-    d = r.json()
-    assert d["resumen"]["saldo_libro"] == "3800.40"
-    assert len(d["casi_iguales"]) == 1
-    assert c.post(f"{url}/casi-iguales", headers=t).json() == {"conciliados": 1}
 
     r = c.post(f"{url}/cerrar", headers=t)
     assert r.status_code == 200, r.text

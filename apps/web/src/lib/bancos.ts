@@ -113,6 +113,38 @@ export interface RenglonApi {
    * libro − banco (los movimientos del libro no se repiten en cada renglón). */
   canal_del_grupo: string;
   diferencia_del_grupo: string | null;
+  /** Pistas (solo si está suelto): el movimiento del libro de importe casi igual y lo del
+   * canal ese día en el banco y en el libro. */
+  parecido: MovimientoApi | null;
+  /** Banco − libro. */
+  diferencia_parecido: string | null;
+  dia: DiaCanalApi | null;
+  /** El primer renglón de ese canal y día (lleva el botón «Conciliar el día»). */
+  primero_del_dia: boolean;
+}
+
+/** Los cobros sueltos de un canal en un día: lotes del banco y lo que carga el libro. */
+export interface DiaCanalApi {
+  canal_id: string;
+  canal: string;
+  fecha: string;
+  renglones: number;
+  total_banco: string;
+  movimientos: number;
+  total_libro: string;
+  /** Libro − banco. */
+  diferencia: string;
+}
+
+/** Pistas de un movimiento del libro que el banco no tiene. */
+export interface PistaLibroApi {
+  movimiento_id: string;
+  parecido_renglon_id: string | null;
+  parecido_fecha: string | null;
+  parecido_concepto: string;
+  parecido_importe: string | null;
+  diferencia_parecido: string | null;
+  dia: DiaCanalApi | null;
 }
 
 /** Pareja del mismo día cuyo importe difiere en unos centavos o pesos. */
@@ -145,8 +177,8 @@ export interface CanalDelMesApi {
 /** Texto de la diferencia libro − banco de un canal conciliado por el total del mes. */
 export function explicarDiferenciaCanal(diferencia: string): string {
   const n = Number(diferencia);
-  if (n > 0) return "el libro tiene más: cobrado y todavía no acreditado, o comisión descontada";
-  if (n < 0) return "el banco acreditó más: cobros de antes (por ejemplo, de diciembre) o del mes anterior";
+  if (n > 0) return "el libro tiene más: cobrado y todavía no acreditado, o la comisión descontada";
+  if (n < 0) return "el banco acreditó más: cobros de otros días";
   return "coinciden";
 }
 
@@ -188,6 +220,7 @@ export interface ConciliacionApi {
   libro_importado: boolean;
   casi_iguales: CasiIgualApi[];
   canales_mes: CanalDelMesApi[];
+  pistas_libro: PistaLibroApi[];
 }
 
 // --- Caja ----------------------------------------------------------------------------------------
@@ -324,6 +357,17 @@ export function aCentavos(valor: string): bigint {
 /** Suma importes de la API y devuelve el total con punto decimal («1234.50»). */
 export function sumar(valores: string[]): string {
   const total = valores.reduce((acc, v) => acc + aCentavos(v), 0n);
+  const negativo = total < 0n;
+  const abs = negativo ? -total : total;
+  return `${negativo ? "-" : ""}${abs / 100n}.${(abs % 100n).toString().padStart(2, "0")}`;
+}
+
+/** El importe con el signo cambiado («-12.50» ↔ «12.50»). */
+export function negar(valor: string): string {
+  return formatearCentavos(-aCentavos(valor));
+}
+
+function formatearCentavos(total: bigint): string {
   const negativo = total < 0n;
   const abs = negativo ? -total : total;
   return `${negativo ? "-" : ""}${abs / 100n}.${(abs % 100n).toString().padStart(2, "0")}`;

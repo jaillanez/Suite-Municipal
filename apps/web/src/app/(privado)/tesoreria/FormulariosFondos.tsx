@@ -14,8 +14,7 @@ import {
   type RenglonApi,
   type VinculosApi,
   type CanalApi,
-  type CanalDelMesApi,
-  type CasiIgualApi,
+  type DiaCanalApi,
   TIPOS_CON_CANAL,
   explicarDiferenciaCanal,
   porGrupo,
@@ -36,8 +35,8 @@ import {
   cerrarConciliacion,
   cobrar,
   conciliarAutomatico,
-  conciliarCanal,
-  conciliarCasiIguales,
+  conciliarConAjuste,
+  conciliarDia,
   conciliarGrupo,
   crearConciliacion,
   depositar,
@@ -54,7 +53,6 @@ import {
   importarRenglones,
   quitarRenglon,
   registrarMovimiento,
-  registrarComisiones,
   registrarRecaudacion,
   registrarRenglon,
   transferir,
@@ -750,7 +748,7 @@ export function Automatico({
       ocultos={{ extracto }}
       texto="Conciliar automáticamente"
       titulo="Conciliar automáticamente"
-      descripcion={`Empareja cada renglón suelto con un movimiento del libro del mismo importe y fecha a no más de ${dias} día(s), si no hay dudas (o si coincide el número de comprobante). Lo dudoso queda para elegir a mano. Se puede deshacer renglón por renglón.`}
+      descripcion={`Hace todo lo seguro de una vez: empareja cada renglón con el movimiento del libro del mismo importe y fecha a no más de ${dias} día(s) si no hay dudas, registra en el libro las comisiones e IVA de los canales (el libro no las trae) y concilia las parejas del mismo día con unos centavos de diferencia, con un ajuste. Lo dudoso queda en las listas, con pistas. Se puede deshacer renglón por renglón.`}
       textoConfirmar="Conciliar"
       variante="exito"
     />
@@ -1135,89 +1133,34 @@ export function RegistrarRecaudacion({
 }
 
 /** Registra de una vez solo las comisiones (y su IVA) de los canales, sin tocar los créditos. */
-export function RegistrarComisiones({
-  extracto,
-  cantidad,
-}: {
-  extracto: string;
-  cantidad: number;
-}) {
+/** Concilia el renglón con el movimiento de importe casi igual, con un ajuste. */
+export function ConciliarConAjuste({ extracto, renglon }: { extracto: string; renglon: RenglonApi }) {
+  const m = renglon.parecido;
+  if (!m || renglon.diferencia_parecido === null) return null;
   return (
     <Accion
-      accion={registrarComisiones}
-      ocultos={{ extracto }}
-      texto={`Registrar comisiones (${cantidad})`}
-      titulo="Registrar las comisiones del extracto"
-      descripcion={`Agrega al libro, ya conciliados, los ${cantidad} débito(s) sueltos de comisión e IVA de los canales de recaudación (por ejemplo «FV COM CONVENIO RECAUDAC» o «DB COMICION BOTON DE PAGO» y su I.V.A.). No toca los cobros: usalo cuando el libro ya trae la recaudación, como el libro del sistema anterior, para no duplicarla. Los renglones con fecha anterior al inicio del libro no se cargan. Se puede deshacer renglón por renglón.`}
-      textoConfirmar="Registrar"
+      accion={conciliarConAjuste}
+      ocultos={{ extracto, renglon: renglon.id, movimiento: m.id }}
+      texto="Conciliar con ajuste"
+      accesible={renglon.concepto}
+      titulo="Conciliar con ajuste"
+      descripcion={`El banco dice ${pesos(renglon.importe)} el ${fechaCalendario(renglon.fecha)} («${renglon.concepto}») y el libro ${pesos(m.importe_con_signo)} el ${fechaCalendario(m.fecha)} («${m.concepto}»). Se concilian y la diferencia de ${pesos(renglon.diferencia_parecido)} se registra en el libro como ajuste. Si después lo deshacés, el ajuste se anula.`}
+      textoConfirmar="Conciliar"
       variante="exito"
     />
   );
 }
 
-/** Concilia de una vez las parejas casi iguales, cada una con su ajuste. */
-export function ConciliarCasiIguales({
-  extracto,
-  parejas,
-  tolerancia,
-}: {
-  extracto: string;
-  parejas: CasiIgualApi[];
-  tolerancia: string;
-}) {
+/** Concilia los cobros sueltos de un canal en un día: lotes del banco con lo del libro. */
+export function ConciliarDia({ extracto, dia }: { extracto: string; dia: DiaCanalApi }) {
   return (
     <Accion
-      accion={conciliarCasiIguales}
-      ocultos={{ extracto }}
-      texto={`Casi iguales (${parejas.length})`}
-      titulo="Conciliar las parejas casi iguales"
-      descripcion={`Renglones del banco y movimientos del libro del mismo día cuyo importe difiere hasta ${pesos(tolerancia)} (por ejemplo, un error de tipeo). Revisalas: al conciliar, cada pareja lleva un ajuste en el libro por la diferencia. Si deshacés una, su ajuste se anula.`}
-      textoConfirmar={`Conciliar ${parejas.length}`}
-      variante="exito"
-      ancho="48rem"
-    >
-      <div className="max-h-80 overflow-y-auto rounded-md border border-borde">
-        <table className="w-full text-xs">
-          <thead className="bg-gray-50 text-left">
-            <tr>
-              <th className="px-2 py-1">Fecha</th>
-              <th className="px-2 py-1">Banco</th>
-              <th className="px-2 py-1">Libro</th>
-              <th className="px-2 py-1 text-right">Ajuste</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-borde">
-            {parejas.map((p) => (
-              <tr key={p.renglon_id}>
-                <td className="px-2 py-1 align-top whitespace-nowrap">{fechaCalendario(p.fecha)}</td>
-                <td className="px-2 py-1 align-top">
-                  <span className="block whitespace-nowrap">{pesos(p.importe_banco)}</span>
-                  <span className="text-suave">{p.concepto_banco}</span>
-                </td>
-                <td className="px-2 py-1 align-top">
-                  <span className="block whitespace-nowrap">{pesos(p.importe_libro)}</span>
-                  <span className="text-suave">{p.concepto_libro}</span>
-                </td>
-                <td className="px-2 py-1 text-right align-top whitespace-nowrap">{pesos(p.diferencia)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </Accion>
-  );
-}
-
-/** Concilia los cobros sueltos de un canal por el total del mes. */
-export function ConciliarCanal({ extracto, canal }: { extracto: string; canal: CanalDelMesApi }) {
-  return (
-    <Accion
-      accion={conciliarCanal}
-      ocultos={{ extracto, canal: canal.canal_id }}
-      texto="Conciliar el mes"
-      accesible={canal.nombre}
-      titulo={`${canal.nombre}: conciliar por el total del mes`}
-      descripcion={`Se concilian juntos los ${canal.renglones} crédito(s) sueltos del banco (${pesos(canal.total_banco)}) con los ${canal.movimientos} cobro(s) sueltos del libro (${pesos(canal.total_libro)}). La diferencia de ${pesos(canal.diferencia)} (${explicarDiferenciaCanal(canal.diferencia)}) queda en el resultado de la conciliación y pasa al mes siguiente, donde se compensa cuando el banco la acredita. Se puede deshacer.`}
+      accion={conciliarDia}
+      ocultos={{ extracto, canal: dia.canal_id, fecha: dia.fecha }}
+      texto="Conciliar el día"
+      accesible={`${dia.canal} del ${fechaCalendario(dia.fecha)}`}
+      titulo={`${dia.canal}: conciliar el ${fechaCalendario(dia.fecha)}`}
+      descripcion={`Se concilian juntos los ${dia.renglones} lote(s) del banco (${pesos(dia.total_banco)}) con los ${dia.movimientos} movimiento(s) del libro (${pesos(dia.total_libro)}) de ese día. La diferencia de ${pesos(dia.diferencia)} (${explicarDiferenciaCanal(dia.diferencia)}) queda en el resultado y se compensa cuando aparece del otro lado. Se puede deshacer.`}
       textoConfirmar="Conciliar"
       variante="exito"
     />

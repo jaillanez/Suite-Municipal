@@ -245,14 +245,18 @@ export async function importarRenglones(_a: EstadoAccion | null, datos: FormData
 }
 
 export async function conciliarAutomatico(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
-  return ejecutar<{ pares: number }>(
+  return ejecutar<{ pares: number; comisiones: number; casi_iguales: number }>(
     `${ext(datos)}/automatico`,
     'POST',
     undefined,
-    (r) =>
-      r.pares === 0
-        ? 'No se encontraron pares seguros: elegí a mano los que faltan.'
-        : `Se conciliaron ${r.pares} renglón(es). Revisá los que quedan sueltos.`,
+    (r) => {
+      if (r.pares === 0) return 'No se encontraron pares seguros: revisá las listas y las pistas de cada renglón.';
+      const detalle = [
+        r.comisiones > 0 ? `${r.comisiones} comisión(es) e IVA registradas en el libro` : '',
+        r.casi_iguales > 0 ? `${r.casi_iguales} pareja(s) casi iguales con su ajuste` : '',
+      ].filter(Boolean);
+      return `Se conciliaron ${r.pares} renglón(es)${detalle.length ? ` (entre ellos, ${detalle.join(' y ')})` : ''}. Revisá los que quedan.`;
+    },
     'No pudimos conciliar.',
   );
 }
@@ -327,33 +331,23 @@ export async function registrarRecaudacion(_a: EstadoAccion | null, datos: FormD
   );
 }
 
-export async function registrarComisiones(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
-  return ejecutar<{ recaudaciones: number; comisiones: number }>(
-    `${ext(datos)}/comisiones`,
+export async function conciliarConAjuste(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${ext(datos)}/con-ajuste`,
     'POST',
-    undefined,
-    (r) => `Se registraron ${r.comisiones} comisión(es) e IVA en el libro, ya conciliados.`,
-    'No pudimos registrar las comisiones.',
+    { renglon: texto(datos, 'renglon'), movimiento: texto(datos, 'movimiento') },
+    'Se concilió con un ajuste por la diferencia.',
+    'No pudimos conciliar.',
   );
 }
 
-export async function conciliarCasiIguales(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
-  return ejecutar<{ conciliados: number }>(
-    `${ext(datos)}/casi-iguales`,
-    'POST',
-    undefined,
-    (r) => `Se conciliaron ${r.conciliados} pareja(s), cada una con su ajuste en el libro.`,
-    'No pudimos conciliar las parejas casi iguales.',
-  );
-}
-
-export async function conciliarCanal(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+export async function conciliarDia(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
   return ejecutar<{ nombre: string; renglones: number }>(
-    `${ext(datos)}/canales/${id(datos, 'canal')}`,
+    `${ext(datos)}/canales/${id(datos, 'canal')}?fecha=${id(datos, 'fecha')}`,
     'POST',
     undefined,
-    (r) => `Se concilió ${r.nombre} por el total del mes (${r.renglones} renglón(es) del banco).`,
-    'No pudimos conciliar el canal.',
+    (r) => `Se concilió ${r.nombre} del día (${r.renglones} renglón(es) del banco).`,
+    'No pudimos conciliar el día.',
   );
 }
 

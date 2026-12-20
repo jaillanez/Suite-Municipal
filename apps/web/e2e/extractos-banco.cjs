@@ -171,19 +171,19 @@ async function main() {
     ok('sube el resumen en PDF del Banco San Juan (dos quincenas, un renglón del 30/09): 5 renglones');
 
     d = await abrir(p, 'Conciliar automáticamente', 'Conciliar automáticamente');
-    await confirmar(p, d, 'Conciliar', 'Se conciliaron 3 renglón(es).');
+    await confirmar(p, d, 'Conciliar', 'Se conciliaron 4 renglón(es) (entre ellos, 1 comisión(es) e IVA registradas en el libro)');
     await p.screenshot({ path: path.join(CAPTURAS, 'conciliacion-pdf.png'), fullPage: true });
     const conciliados = sql(
       'SELECT count(*) FROM bancos.renglon r JOIN bancos.extracto e ON e.id = r.extracto_id ' +
         `JOIN tesoreria.cuenta c ON c.id = e.cuenta_id WHERE c.banco = '${BANCO}' AND r.grupo_id IS NOT NULL`,
     );
-    assert.equal(conciliados, '3');
+    assert.equal(conciliados, '4');
     const agrupados = sql(
       'SELECT count(*) FROM bancos.movimiento m JOIN bancos.renglon r ON r.grupo_id = m.grupo_id ' +
         `WHERE r.importe = -1200 AND m.origen = 'importado'`,
     );
     assert.equal(agrupados, '2', 'el débito de $ 1.200 se concilia con los dos pagos al mismo proveedor');
-    ok('concilia solo 3 renglones: el débito por dos pagos al mismo proveedor queda en un grupo');
+    ok('concilia solo 4 renglones (con la comisión del banco): el débito por dos pagos al mismo proveedor queda en un grupo');
 
     assert.deepEqual(errores, [], 'sin errores en la consola del navegador');
     ok('sin errores en la consola');
