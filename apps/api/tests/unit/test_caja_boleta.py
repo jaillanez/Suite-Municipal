@@ -84,9 +84,7 @@ def test_importe_segun_el_dia() -> None:
 
 
 def test_un_solo_vencimiento() -> None:
-    b = leer_codigo(
-        armar(importe_centavos=3465000, anio=2026, dia_del_anio=131, boleta=9900003)
-    )
+    b = leer_codigo(armar(importe_centavos=3465000, anio=2026, dia_del_anio=131, boleta=9900003))
     assert b.importe_2 is None and b.vencimiento_2 is None
     assert b.a_cobrar(date(2026, 5, 11))[0] == Decimal("34650.00")
     with pytest.raises(BoletaVencida):
