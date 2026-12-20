@@ -65,6 +65,7 @@ function sql(sentencia) {
 let previo = null;
 
 function limpiar() {
+  sql("DELETE FROM bancos.correo_mensaje WHERE message_id = 'subida:prueba-e2e-liq'");
   const cuentas = "SELECT id FROM tesoreria.cuenta WHERE banco LIKE 'PRUEBA-E2E%'";
   const extractos = `SELECT id FROM bancos.extracto WHERE cuenta_id IN (${cuentas})`;
   sql(`DELETE FROM bancos.renglon WHERE extracto_id IN (${extractos})`);
@@ -94,6 +95,17 @@ function preparar() {
       "(SELECT count(*) FROM bancos.canal WHERE nombre LIKE 'PRUEBA-E2E%')",
   );
   if (ya !== '0') throw new Error('La base ya tiene datos de prueba PRUEBA-E2E: esta prueba no corre.');
+  // Una liquidación del canal subida a mano, con un PDF ficticio, para verla en «Ver el día».
+  sql(
+    'INSERT INTO bancos.correo_mensaje (id, message_id, uid, carpeta, remitente, asunto, recibido_en, texto, ' +
+      "omitidos, estado, nota, leido_en) VALUES (gen_random_uuid(), 'subida:prueba-e2e-liq', 0, 'Subida a mano', " +
+      `'PRUEBA-E2E', 'Liquidación ${CANAL}: liq-e2e.pdf', now(), '', '', 'pendiente', '', now())`,
+  );
+  sql(
+    'INSERT INTO bancos.correo_adjunto (id, mensaje_id, nombre, tipo, tamanio, contenido) SELECT gen_random_uuid(), ' +
+      "id, 'liq-e2e.pdf', 'application/pdf', 8, '%PDF-1.4'::bytea FROM bancos.correo_mensaje " +
+      "WHERE message_id = 'subida:prueba-e2e-liq'",
+  );
   previo = {
     tesoreria: sql("SELECT coalesce(quote_literal(oficina_tesoreria), 'NULL') FROM tesoreria.configuracion WHERE id = 1"),
   };
@@ -253,6 +265,15 @@ async function main() {
     await confirmar(tes, d, 'Conciliar', 'Se concilió con un ajuste por la diferencia.');
     assert.equal(await tes.getByLabel('Fecha desde').inputValue(), INICIO, 'las fechas arrancan con el período');
     d = await abrir(tes, tes.getByRole('button', { name: `Ver el día ${CANAL} del ${HOY_AR}` }), `${CANAL}: ${HOY_AR}`);
+    // La liquidación del canal se ve dentro de la ventana (no en otra pestaña).
+    await d.getByRole('button', { name: 'Ver liq-e2e.pdf' }).click();
+    const marco = d.locator('iframe[title="Liquidación: liq-e2e.pdf"]');
+    await marco.waitFor();
+    const archivo = await tes.request.get(new URL(await marco.getAttribute('src'), WEB).toString());
+    assert.equal(archivo.status(), 200);
+    assert.ok(archivo.headers()['content-disposition'].startsWith('inline;'), 'el PDF se muestra, no se baja');
+    assert.equal(archivo.headers()['x-frame-options'], 'SAMEORIGIN', 'se puede mostrar en un marco del sitio');
+    await d.getByRole('button', { name: 'Cerrar', exact: true }).click();
     // Arranca con lo de ese día marcado: 2 lotes (770) contra 2 cobros (800).
     await d.getByText('Diferencia (libro − banco): $').waitFor();
     await d.getByRole('checkbox', { name: /PRUEBA CR CANAL LOTE B/ }).uncheck();

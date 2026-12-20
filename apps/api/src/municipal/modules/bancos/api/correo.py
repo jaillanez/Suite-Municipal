@@ -275,10 +275,19 @@ async def subir(cuerpo: SubirIn, alcance: AlcanceDep, session: SessionDep) -> Me
     return _mensaje(v, con_texto=True)
 
 
+TIPOS_A_LA_VISTA = {"application/pdf", "image/png", "image/jpeg"}
+
+
 @router.get("/mensajes/{id_mensaje}/adjuntos/{id_adjunto}")
 async def bajar_adjunto(
-    id_mensaje: uuid.UUID, id_adjunto: uuid.UUID, alcance: AlcanceDep, session: SessionDep
+    id_mensaje: uuid.UUID,
+    id_adjunto: uuid.UUID,
+    alcance: AlcanceDep,
+    session: SessionDep,
+    ver: bool = False,
 ) -> Response:
+    """El archivo para bajar, o para verlo dentro de la pantalla (`?ver=true`, solo PDF e
+    imágenes)."""
     try:
         a = await correo.adjunto(session, alcance, id_mensaje, id_adjunto)
     except ERRORES as exc:
@@ -290,7 +299,8 @@ async def bajar_adjunto(
         media_type=tipo,
         headers={
             "Content-Disposition": (
-                f"attachment; filename=\"{simple}\"; filename*=UTF-8''{quote(a.nombre)}"
+                f"{'inline' if ver and tipo in TIPOS_A_LA_VISTA else 'attachment'}; "
+                f"filename=\"{simple}\"; filename*=UTF-8''{quote(a.nombre)}"
             ),
             "X-Content-Type-Options": "nosniff",
         },

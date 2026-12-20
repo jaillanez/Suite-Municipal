@@ -874,10 +874,12 @@ class LiquidacionCanal:
     mensaje_id: uuid.UUID
     asunto: str
     recibido_en: datetime | None
-    adjuntos: list[tuple[uuid.UUID, str]]
+    adjuntos: list[tuple[uuid.UUID, str, str]]  # id, nombre, tipo
+    texto: str = ""  # el cuerpo del correo (los avisos diarios traen el detalle ahí)
 
 
 MAXIMO_LIQUIDACIONES_CANAL = 10
+TEXTO_LIQUIDACION = 20_000
 
 
 def _clave_canal(nombre: str) -> str:
@@ -915,17 +917,24 @@ async def _liquidaciones(
                 break
     if not elegidos:
         return []
-    adjuntos: dict[uuid.UUID, list[tuple[uuid.UUID, str]]] = {}
-    for a_id, mensaje_id, nombre in (
+    adjuntos: dict[uuid.UUID, list[tuple[uuid.UUID, str, str]]] = {}
+    for a_id, mensaje_id, nombre, tipo in (
         await session.execute(
-            select(CorreoAdjuntoModel.id, CorreoAdjuntoModel.mensaje_id, CorreoAdjuntoModel.nombre)
+            select(
+                CorreoAdjuntoModel.id,
+                CorreoAdjuntoModel.mensaje_id,
+                CorreoAdjuntoModel.nombre,
+                CorreoAdjuntoModel.tipo,
+            )
             .where(CorreoAdjuntoModel.mensaje_id.in_([m.id for _, m in elegidos]))
             .order_by(CorreoAdjuntoModel.nombre)
         )
     ).all():
-        adjuntos.setdefault(mensaje_id, []).append((a_id, nombre))
+        adjuntos.setdefault(mensaje_id, []).append((a_id, nombre, tipo))
     return [
-        LiquidacionCanal(c_id, m.id, m.asunto, m.recibido_en, adjuntos.get(m.id, []))
+        LiquidacionCanal(
+            c_id, m.id, m.asunto, m.recibido_en, adjuntos.get(m.id, []), m.texto[:TEXTO_LIQUIDACION]
+        )
         for c_id, m in elegidos
     ]
 

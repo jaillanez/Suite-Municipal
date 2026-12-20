@@ -147,7 +147,14 @@ def test_casi_iguales_y_canal_por_mes(cliente: TestClient) -> None:  # noqa: F81
                 "'Liquidación PRUEBA-Canal por mes: liq-prueba.pdf', now(), '', '', "
                 "'pendiente', '', now())",
                 {},
-            )
+            ),
+            (
+                "INSERT INTO bancos.correo_adjunto (id, mensaje_id, nombre, tipo, tamanio, "
+                "contenido) SELECT gen_random_uuid(), id, 'liq-prueba.pdf', 'application/pdf', "
+                "8, '%PDF-1.4'::bytea FROM bancos.correo_mensaje "
+                "WHERE message_id = 'subida:prueba-liq'",
+                {},
+            ),
         ]
     )
     try:
@@ -157,6 +164,13 @@ def test_casi_iguales_y_canal_por_mes(cliente: TestClient) -> None:  # noqa: F81
         assert d["canal_libro"] == {dia1["id"]: id_canal, dia2["id"]: id_canal}
         liq = [x for x in d["liquidaciones"] if x["canal_id"] == id_canal]
         assert [x["asunto"] for x in liq] == ["Liquidación PRUEBA-Canal por mes: liq-prueba.pdf"]
+        adj = liq[0]["adjuntos"][0]
+        assert adj["nombre"] == "liq-prueba.pdf" and adj["tipo"] == "application/pdf"
+        base = f"{BAN}/correo/mensajes/{liq[0]['mensaje_id']}/adjuntos/{adj['id']}"
+        r = c.get(base, headers=t)
+        assert r.headers["content-disposition"].startswith("attachment;"), r.headers
+        r = c.get(f"{base}?ver=true", headers=t)
+        assert r.status_code == 200 and r.headers["content-disposition"].startswith("inline;")
     finally:
         _sql([(BORRAR_LIQ, {})])
     por = {x["comprobante"]: x for x in d["renglones"]}
