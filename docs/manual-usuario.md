@@ -624,8 +624,12 @@ En **Tesorería** hay tres pestañas más. Operan los integrantes de la oficina 
 Contaduría y Auditoría solo consultan.
 
 **Antes de empezar** (Tesorería → Configuración): cargar las cajas (por ejemplo, «Caja 1»), los
-conceptos que se cobran (por ejemplo, «Tasa por inspección de comercios») y, si hace falta, el
-próximo número de recibo para seguir la numeración actual. En **Bancos**, cada cuenta necesita
+conceptos que se cobran (por ejemplo, «Tasa por inspección de comercios»), los **posnet** para
+cobrar con tarjeta (por ejemplo, «Clover Mini · Fiserv») y, si hace falta, el próximo número de
+recibo para seguir la numeración actual. En el concepto de las boletas de Rentas se escribe el
+**código en la boleta** (en la Contribución sobre Inmuebles, 03): al leer una boleta con ese código
+se propone ese concepto. Para cobrar un concepto con tarjeta, el concepto necesita su **ramo**
+(Inmuebles, Comercio o Varios). En **Bancos**, cada cuenta necesita
 **Abrir libro**: la fecha desde la que se lleva y el saldo que informa el banco ese día. Los cheques
 emitidos antes y todavía no debitados se cargan con **Registrar movimiento** → «Cheque emitido antes
 del sistema».
@@ -659,9 +663,23 @@ comprobante, importe y fecha; la búsqueda se aplica además a las partidas pend
 **Caja, cada día**
 
 1. **Abrir caja** con el efectivo con que arranca (el sistema propone lo que quedó al cerrar).
-2. **Nuevo cobro**: quién paga, uno o más conceptos con su importe, y si es en efectivo o con cheque.
+2. **Nuevo cobro**: con la ventana abierta, pasar el **lector de código de barras** por el talón de
+   la boleta de Rentas («Talón para entidad recaudadora»). Se agrega un renglón con el número de
+   boleta, el vencimiento y el importe que corresponde ese día (hasta el 1.er vencimiento, el
+   importe con descuento; después, el del 2.º). Se pueden leer varias boletas en el mismo recibo.
+   Sin lector, se escriben los 50 números y Enter. Una boleta vencida o ya cobrada en la caja no se
+   agrega (avisa el recibo en que se cobró). Con boletas, «Quién paga» es opcional. Los demás
+   conceptos se cargan a mano con su importe. Después se elige el **medio de pago**:
+   - **Efectivo** (y **Cheque**, con banco y número): suman en el arqueo.
+   - **Tarjeta**: pasar la tarjeta en el posnet por el total y, aprobada, elegir el posnet, débito o
+     crédito, la marca (Visa…) y, si se quiere, el n.º de cupón del ticket. El cobro pasa solo a
+     **Tarjetas** (cuenta puente). Por ahora el posnet no está conectado a 1908.
+   - **Transferencia**: la cuenta del municipio que recibió y el n.º de operación. No entra sola al
+     libro banco: se confirma con el crédito del extracto en la conciliación.
+
    Sale el recibo numerado (por ejemplo, 000125/2026) para imprimir. Un cobro equivocado se
-   **Anula** con motivo.
+   **Anula** con motivo (la boleta queda libre para cobrarse de nuevo y, si fue con tarjeta, se
+   anula también en Tarjetas).
 3. **Depositar en el banco**: la cuenta, la boleta, el efectivo y los cheques. Entra solo al libro
    banco.
 4. **Cerrar caja**: se cuenta el efectivo; si no coincide con lo que tiene que haber, se escribe el

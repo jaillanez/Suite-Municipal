@@ -12,19 +12,29 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from municipal.modules.bancos.application import registro as libro_banco
+from municipal.modules.bancos.application.tarjetas import en_diario_cobros
 from municipal.modules.bancos.domain.reglas import (
     BancoInvalido,
     Origen,
     Tipo,
     validar_comprobante,
 )
-from municipal.modules.bancos.infrastructure.models import ExtractoModel, LibroModel
+from municipal.modules.bancos.domain.tarjetas import (
+    leer_clase,
+    leer_ramo,
+)
+from municipal.modules.bancos.infrastructure.models import (
+    CobroTarjetaModel,
+    ExtractoModel,
+    LibroModel,
+)
+from municipal.modules.caja.domain.boleta import Boleta, BoletaInvalida, leer_codigo
 from municipal.modules.caja.domain.reglas import (
     MAXIMO_LINEAS,
     Arqueo,
@@ -37,19 +47,24 @@ from municipal.modules.caja.domain.reglas import (
     monto_o_cero,
     numero_recibo,
     validar_cheque,
+    validar_codigo_boleta,
     validar_contribuyente,
     validar_detalle,
     validar_documento,
     validar_nombre_caja,
     validar_nombre_concepto,
+    validar_referencia,
+    validar_tarjeta,
 )
 from municipal.modules.caja.infrastructure.models import (
+    BoletaCobradaModel,
     CajaModel,
     CobroModel,
     ConceptoModel,
     DepositoModel,
     LineaCobroModel,
     NumeradorModel,
+    PosnetModel,
     SesionModel,
 )
 from municipal.modules.expedientes.application.servicio import Alcance
@@ -179,9 +194,20 @@ async def guardar_concepto(
     *,
     nombre: str,
     activo: bool,
+    codigo_boleta: str | None = None,
+    ramo: str | None = None,
 ) -> ConceptoModel:
     await _exigir_administra(session, alcance)
-    datos: dict[str, Any] = {"nombre": validar_nombre_concepto(nombre), "activo": activo}
+    try:
+        r = leer_ramo(ramo).value if (ramo or "").strip() else None
+    except BancoInvalido as exc:
+        raise CajaInvalida(str(exc)) from exc
+    datos: dict[str, Any] = {
+        "nombre": validar_nombre_concepto(nombre),
+        "activo": activo,
+        "codigo_boleta": validar_codigo_boleta(codigo_boleta),
+        "ramo": r,
+    }
     if id_concepto is None:
         concepto = ConceptoModel(id=uuid.uuid4(), **datos)
         session.add(concepto)
@@ -191,9 +217,16 @@ async def guardar_concepto(
         if existente is None:
             raise NoExiste("El concepto no existe.")
         concepto = existente
-        anterior = {"nombre": concepto.nombre, "activo": concepto.activo}
+        anterior = {
+            "nombre": concepto.nombre,
+            "activo": concepto.activo,
+            "codigo_boleta": concepto.codigo_boleta,
+            "ramo": concepto.ramo,
+        }
         concepto.nombre = datos["nombre"]
         concepto.activo = activo
+        concepto.codigo_boleta = datos["codigo_boleta"]
+        concepto.ramo = datos["ramo"]
     concepto.actualizado_en = ahora_utc()
     concepto.actualizado_por = _firma(alcance.actor)
     _evento(
@@ -208,8 +241,120 @@ async def guardar_concepto(
         await session.commit()
     except IntegrityError as exc:
         await session.rollback()
-        raise Repetido("Ya existe un concepto con ese nombre.") from exc
+        raise Repetido("Ya existe un concepto con ese nombre o con ese código de boleta.") from exc
     return concepto
+
+
+async def listar_posnets(session: AsyncSession) -> list[PosnetModel]:
+    return list((await session.execute(select(PosnetModel).order_by(PosnetModel.nombre))).scalars())
+
+
+async def guardar_posnet(
+    session: AsyncSession,
+    alcance: Alcance,
+    id_posnet: uuid.UUID | None,
+    *,
+    nombre: str,
+    activo: bool,
+) -> PosnetModel:
+    await _exigir_administra(session, alcance)
+    datos: dict[str, Any] = {
+        "nombre": _texto_posnet(nombre),
+        "activo": activo,
+    }
+    if id_posnet is None:
+        posnet = PosnetModel(id=uuid.uuid4(), **datos)
+        session.add(posnet)
+        anterior: dict[str, Any] = {}
+    else:
+        existente = await session.get(PosnetModel, id_posnet)
+        if existente is None:
+            raise NoExiste("El posnet no existe.")
+        posnet = existente
+        anterior = {"nombre": posnet.nombre, "activo": posnet.activo}
+        posnet.nombre = datos["nombre"]
+        posnet.activo = activo
+    posnet.actualizado_en = ahora_utc()
+    posnet.actualizado_por = _firma(alcance.actor)
+    _evento(
+        session,
+        alcance.actor,
+        "caja.posnet",
+        "posnet",
+        str(posnet.id),
+        {"anterior": anterior, "nuevo": datos},
+    )
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise Repetido("Ya existe un posnet con ese nombre.") from exc
+    return posnet
+
+
+def _texto_posnet(valor: str) -> str:
+    limpio = " ".join((valor or "").split())
+    if len(limpio) < 2:
+        raise CajaInvalida("Escribí el nombre del posnet (por ejemplo, Clover Mini · Fiserv).")
+    if len(limpio) > 120:
+        raise CajaInvalida("El nombre del posnet no puede superar 120 caracteres.")
+    return limpio
+
+
+@dataclass(frozen=True, slots=True)
+class NombresMedios:
+    posnets: dict[uuid.UUID, str]
+    cuentas: dict[uuid.UUID, str]
+
+
+async def nombres_medios(session: AsyncSession) -> NombresMedios:
+    """Para mostrar el posnet y la cuenta de cada cobro."""
+    cuentas = (await session.execute(select(CuentaModel))).scalars()
+    return NombresMedios(
+        {p.id: p.nombre for p in await listar_posnets(session)},
+        {c.id: f"{c.banco} n.º {c.numero}" for c in cuentas},
+    )
+
+
+# --- Boletas de Rentas -------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class BoletaLeida:
+    boleta: Boleta
+    importe: Decimal
+    vencimiento: Any  # date
+    concepto: ConceptoModel | None
+    recibo_anterior: str | None  # si ya se cobró en la caja
+
+
+async def _recibo_de_boleta(session: AsyncSession, numero: str) -> str | None:
+    fila = (
+        await session.execute(
+            select(CobroModel.anio, CobroModel.numero)
+            .join(BoletaCobradaModel, BoletaCobradaModel.cobro_id == CobroModel.id)
+            .where(BoletaCobradaModel.boleta_numero == numero)
+        )
+    ).first()
+    return None if fila is None else numero_recibo(fila[0], fila[1])
+
+
+async def leer_boleta(session: AsyncSession, alcance: Alcance, codigo: str) -> BoletaLeida:
+    """Lo que dice el código de barras y cuánto se cobra hoy. No guarda nada."""
+    await _exigir_opera(session, alcance)
+    try:
+        b = leer_codigo(codigo)
+        importe_hoy, vto = b.a_cobrar(_hoy())
+    except BoletaInvalida as exc:
+        raise CajaInvalida(str(exc)) from exc
+    concepto = (
+        await session.execute(
+            select(ConceptoModel).where(
+                ConceptoModel.codigo_boleta == b.tributo, ConceptoModel.activo.is_(True)
+            )
+        )
+    ).scalar_one_or_none()
+    return BoletaLeida(b, importe_hoy, vto, concepto, await _recibo_de_boleta(session, b.numero))
 
 
 async def proximo_recibo(session: AsyncSession, anio: int) -> int:
@@ -296,6 +441,8 @@ class Jornada:
     depositos: list[FilaDeposito]
     arqueo: Arqueo
     cobrado_cheques: Decimal
+    cobrado_tarjeta: Decimal
+    cobrado_transferencia: Decimal
     por_concepto: list[tuple[str, Decimal]]
     cartera: list[CobroModel]  # cheques de la caja sin depositar (de este u otros días)
     puede_operar: bool
@@ -370,6 +517,13 @@ def _arqueo(sesion: SesionModel, cobros: list[FilaCobro], depositos: list[FilaDe
     )
 
 
+def _por_medio(cobros: list[FilaCobro], medio: Medio) -> Decimal:
+    return sum(
+        (f.cobro.importe for f in cobros if not f.cobro.anulado and f.cobro.medio == medio.value),
+        CERO,
+    )
+
+
 async def jornada(session: AsyncSession, alcance: Alcance, id_sesion: uuid.UUID) -> Jornada:
     a = await _exigir_ve(session, alcance)
     sesion = await session.get(SesionModel, id_sesion)
@@ -391,14 +545,9 @@ async def jornada(session: AsyncSession, alcance: Alcance, id_sesion: uuid.UUID)
         cobros,
         depositos,
         _arqueo(sesion, cobros, depositos),
-        sum(
-            (
-                f.cobro.importe
-                for f in cobros
-                if not f.cobro.anulado and f.cobro.medio == Medio.CHEQUE.value
-            ),
-            CERO,
-        ),
+        _por_medio(cobros, Medio.CHEQUE),
+        _por_medio(cobros, Medio.TARJETA),
+        _por_medio(cobros, Medio.TRANSFERENCIA),
         sorted(conceptos.items()),
         await _cartera(session, caja.id),
         a.opera and not sesion.cerrada,
@@ -562,6 +711,30 @@ class LineaIn:
     concepto_id: uuid.UUID
     detalle: str
     importe: str
+    codigo_barras: str = ""  # si el renglón es una boleta de Rentas leída con el lector
+
+
+@dataclass(frozen=True, slots=True)
+class TarjetaIn:
+    clase: str = ""
+    marca: str = ""
+    cupon: str = ""
+    posnet_id: uuid.UUID | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TransferenciaIn:
+    cuenta_id: uuid.UUID | None = None
+    referencia: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class _Leida:
+    concepto: ConceptoModel
+    detalle: str
+    importe: Decimal
+    boleta: Boleta | None
+    vencimiento: Any  # date | None
 
 
 async def cobrar(
@@ -575,32 +748,90 @@ async def cobrar(
     cheque_banco: str,
     cheque_numero: str,
     lineas: list[LineaIn],
+    tarjeta: TarjetaIn | None = None,
+    transferencia: TransferenciaIn | None = None,
 ) -> CobroModel:
     sesion = await _sesion_abierta(session, alcance, id_sesion)
     if not lineas:
         raise CajaInvalida("Agregá al menos un concepto con su importe.")
     if len(lineas) > MAXIMO_LINEAS:
         raise CajaInvalida(f"Un recibo lleva hasta {MAXIMO_LINEAS} conceptos.")
-    nombre = validar_contribuyente(contribuyente)
-    doc = validar_documento(documento)
-    m = leer_medio(medio)
-    banco, nro = validar_cheque(cheque_banco, cheque_numero) if m == Medio.CHEQUE else ("", "")
+    hoy = _hoy()
     activos = {
         c.id: c
         for c in (
             await session.execute(select(ConceptoModel).where(ConceptoModel.activo.is_(True)))
         ).scalars()
     }
-    leidas: list[tuple[ConceptoModel, str, Decimal]] = []
+    leidas: list[_Leida] = []
+    boletas: set[str] = set()
     for i, x in enumerate(lineas, start=1):
         concepto = activos.get(x.concepto_id)
         if concepto is None:
             raise CajaInvalida(f"Renglón {i}: elegí un concepto de la lista.")
-        leidas.append(
-            (concepto, validar_detalle(x.detalle), monto(x.importe, f"el importe del renglón {i}"))
-        )
-    total = sum((x[2] for x in leidas), CERO)
-    hoy = _hoy()
+        detalle = validar_detalle(x.detalle)
+        if (x.codigo_barras or "").strip():
+            # El importe de una boleta sale del código, no de lo que se escribió.
+            try:
+                b = leer_codigo(x.codigo_barras)
+                importe_hoy, vto = b.a_cobrar(hoy)
+            except BoletaInvalida as exc:
+                raise CajaInvalida(f"Renglón {i}: {exc}") from exc
+            if b.numero in boletas:
+                raise CajaInvalida(f"La boleta n.º {b.numero} está dos veces en el cobro.")
+            boletas.add(b.numero)
+            anterior = await _recibo_de_boleta(session, b.numero)
+            if anterior:
+                raise Repetido(
+                    f"La boleta n.º {b.numero} ya se cobró en la caja (recibo n.º {anterior})."
+                )
+            texto = b.detalle(vto)
+            if detalle:
+                texto = validar_detalle(f"{texto} · {detalle}")
+            leidas.append(_Leida(concepto, texto, importe_hoy, b, vto))
+        else:
+            leidas.append(
+                _Leida(
+                    concepto, detalle, monto(x.importe, f"el importe del renglón {i}"), None, None
+                )
+            )
+    solo_boletas = all(x.boleta is not None for x in leidas)
+    nombre = (
+        ""
+        if solo_boletas and not " ".join((contribuyente or "").split())
+        else validar_contribuyente(contribuyente)
+    )
+    doc = validar_documento(documento)
+    m = leer_medio(medio)
+    banco, nro = validar_cheque(cheque_banco, cheque_numero) if m == Medio.CHEQUE else ("", "")
+    clase = marca = cupon = referencia = ""
+    posnet_id: uuid.UUID | None = None
+    cuenta_id: uuid.UUID | None = None
+    if m == Medio.TARJETA:
+        t = tarjeta or TarjetaIn()
+        try:
+            clase = leer_clase(t.clase).value
+        except BancoInvalido as exc:
+            raise CajaInvalida(str(exc)) from exc
+        marca, cupon = validar_tarjeta(t.marca, t.cupon)
+        posnet = await session.get(PosnetModel, t.posnet_id) if t.posnet_id else None
+        if posnet is None or not posnet.activo:
+            raise CajaInvalida("Elegí el posnet en que se pasó la tarjeta.")
+        posnet_id = posnet.id
+        sin_ramo = sorted({x.concepto.nombre for x in leidas if not x.concepto.ramo})
+        if sin_ramo:
+            raise CajaInvalida(
+                "Para cobrar con tarjeta, el concepto tiene que tener su ramo (Inmuebles, "
+                f"Comercio o Varios) en Tesorería → Configuración. Falta en: {', '.join(sin_ramo)}."
+            )
+    elif m == Medio.TRANSFERENCIA:
+        tr = transferencia or TransferenciaIn()
+        cuenta = await session.get(CuentaModel, tr.cuenta_id) if tr.cuenta_id else None
+        if cuenta is None or not cuenta.activa:
+            raise CajaInvalida("Elegí la cuenta del municipio que recibió la transferencia.")
+        cuenta_id = cuenta.id
+        referencia = validar_referencia(tr.referencia)
+    total = sum((x.importe for x in leidas), CERO)
     numero = await _siguiente_recibo(session, hoy.year)
     cobro = CobroModel(
         id=uuid.uuid4(),
@@ -614,6 +845,12 @@ async def cobrar(
         medio=m.value,
         cheque_banco=banco,
         cheque_numero=nro,
+        tarjeta_clase=clase,
+        tarjeta_marca=marca,
+        tarjeta_cupon=cupon,
+        posnet_id=posnet_id,
+        transferencia_cuenta_id=cuenta_id,
+        transferencia_referencia=referencia,
         importe=total,
         anulado=False,
         motivo_anulacion="",
@@ -622,18 +859,47 @@ async def cobrar(
     )
     session.add(cobro)
     await session.flush()
-    for i, (concepto, detalle, importe) in enumerate(leidas, start=1):
+    recibo = numero_recibo(hoy.year, numero)
+    for i, ln in enumerate(leidas, start=1):
         session.add(
             LineaCobroModel(
                 id=uuid.uuid4(),
                 cobro_id=cobro.id,
                 orden=i,
-                concepto_id=concepto.id,
-                concepto_nombre=concepto.nombre,
-                detalle=detalle,
-                importe=importe,
+                concepto_id=ln.concepto.id,
+                concepto_nombre=ln.concepto.nombre,
+                detalle=ln.detalle,
+                importe=ln.importe,
+                boleta_numero=ln.boleta.numero if ln.boleta else "",
+                codigo_barras=ln.boleta.codigo if ln.boleta else "",
+                boleta_vencimiento=ln.vencimiento,
             )
         )
+        if ln.boleta is not None:
+            session.add(BoletaCobradaModel(boleta_numero=ln.boleta.numero, cobro_id=cobro.id))
+    if m == Medio.TARJETA:
+        # Pasa a Tesorería → Tarjetas (cuenta puente), un cobro por ramo.
+        por_ramo: dict[str, Decimal] = {}
+        for ln in leidas:
+            assert ln.concepto.ramo is not None
+            por_ramo[ln.concepto.ramo] = por_ramo.get(ln.concepto.ramo, CERO) + ln.importe
+        for ramo, suma in sorted(por_ramo.items()):
+            session.add(
+                CobroTarjetaModel(
+                    id=uuid.uuid4(),
+                    fecha=hoy,
+                    clase=clase,
+                    ramo=ramo,
+                    tarjeta=marca,
+                    importe=suma,
+                    detalle=f"Caja: recibo n.º {recibo}" + (f" · cupón {cupon}" if cupon else ""),
+                    caja_cobro_id=cobro.id,
+                    anulado=False,
+                    motivo_anulacion="",
+                    creado_por=_firma(alcance.actor),
+                    creado_en=ahora_utc(),
+                )
+            )
     # El documento de quien paga no va al registro de eventos.
     _evento(
         session,
@@ -641,9 +907,20 @@ async def cobrar(
         "caja.cobro",
         "cobro",
         str(cobro.id),
-        {"recibo": numero_recibo(hoy.year, numero), "importe": str(total), "medio": m.value},
+        {
+            "recibo": recibo,
+            "importe": str(total),
+            "medio": m.value,
+            "boletas": sorted(boletas),
+        },
     )
-    await session.commit()
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise Repetido(
+            "Una de las boletas se acaba de cobrar en otra caja. Revisá los recibos del día."
+        ) from exc
     return cobro
 
 
@@ -663,10 +940,36 @@ async def anular_cobro(
         raise CajaInvalida("El cobro ya está anulado.")
     if cobro.deposito_id is not None:
         raise CajaInvalida("El cheque ya se depositó: primero anulá el depósito.")
+    de_tarjeta = list(
+        (
+            await session.execute(
+                select(CobroTarjetaModel)
+                .where(
+                    CobroTarjetaModel.caja_cobro_id == cobro.id,
+                    CobroTarjetaModel.anulado.is_(False),
+                )
+                .with_for_update()
+            )
+        ).scalars()
+    )
+    if de_tarjeta:
+        ya = await en_diario_cobros(session, [x.id for x in de_tarjeta])
+        if ya:
+            raise CajaInvalida(
+                "El cobro con tarjeta ya está en el libro diario "
+                f"(asiento n.º {next(iter(ya.values())).numero}): Contaduría tiene que anularlo "
+                "primero."
+            )
     cobro.anulado = True
     cobro.motivo_anulacion = _motivo(motivo)
     cobro.anulado_por = _firma(alcance.actor)
     cobro.anulado_en = ahora_utc()
+    for x in de_tarjeta:
+        x.anulado = True
+        x.motivo_anulacion = f"Anulado el recibo de caja: {cobro.motivo_anulacion}"
+        x.anulado_por = cobro.anulado_por
+        x.anulado_en = cobro.anulado_en
+    await session.execute(delete(BoletaCobradaModel).where(BoletaCobradaModel.cobro_id == cobro.id))
     _evento(
         session,
         alcance.actor,

@@ -251,7 +251,34 @@ export interface ItemCajaApi {
   id: string;
   nombre: string;
   activo: boolean;
+  /** Solo conceptos: código de tributo de la boleta de Rentas («03»). */
+  codigo_boleta?: string | null;
+  /** Solo conceptos: ramo para la cuenta puente de tarjetas. */
+  ramo?: string | null;
 }
+
+/** Lo que dice el código de barras de una boleta de Rentas (no guarda nada). */
+export interface BoletaLeidaApi {
+  codigo: string;
+  numero: string;
+  tributo: string;
+  importe_1: string;
+  vencimiento_1: string;
+  importe_2: string | null;
+  vencimiento_2: string | null;
+  importe: string;
+  vencimiento: string;
+  detalle: string;
+  concepto_id: string | null;
+  concepto: string | null;
+  recibo_anterior: string | null;
+}
+
+export const RAMOS_CONCEPTO: { valor: string; etiqueta: string }[] = [
+  { valor: "inmuebles", etiqueta: "Inmuebles" },
+  { valor: "comercio", etiqueta: "Comercio" },
+  { valor: "varios", etiqueta: "Varios" },
+];
 
 export interface DiaBreveApi {
   id: string;
@@ -286,10 +313,12 @@ export interface CobroApi {
   fecha: string;
   contribuyente: string;
   documento: string;
-  medio: "efectivo" | "cheque";
+  medio: "efectivo" | "cheque" | "tarjeta" | "transferencia";
   medio_etiqueta: string;
   cheque_banco: string;
   cheque_numero: string;
+  /** Tarjeta (marca, clase, cupón, posnet) o transferencia (cuenta, operación). */
+  medio_detalle: string;
   importe: string;
   depositado: boolean;
   anulado: boolean;
@@ -301,6 +330,7 @@ export interface CobroApi {
     concepto: string;
     detalle: string;
     importe: string;
+    boleta: string;
   }[];
 }
 
@@ -346,6 +376,8 @@ export interface JornadaApi {
     diferencia: string | null;
   };
   cobrado_cheques: string;
+  cobrado_tarjeta: string;
+  cobrado_transferencia: string;
   cobrado_total: string;
   por_concepto: { concepto: string; importe: string }[];
   cartera: {
@@ -545,6 +577,8 @@ export interface CobroTarjetaApi {
   tarjeta: string;
   importe: string;
   detalle: string;
+  /** Nace de un recibo de la caja: se anula desde la caja. */
+  de_caja?: boolean;
   anulado: boolean;
   motivo_anulacion: string;
   lineas: { que: string; cuenta: string | null; debe: string; haber: string }[];

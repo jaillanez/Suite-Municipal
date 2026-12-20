@@ -30,6 +30,7 @@ import {
   FormularioCaja,
   FormularioCanal,
   FormularioConcepto,
+  FormularioPosnet,
   Tolerancia,
   VincularCuentasContables,
 } from "../FormulariosFondos";
@@ -58,6 +59,7 @@ export default async function Configuracion() {
     caja,
     cajas,
     conceptos,
+    posnets,
     vinculos,
     canales,
     correo,
@@ -79,6 +81,10 @@ export default async function Configuracion() {
     leer<ItemCajaApi[]>(
       "/api/v1/caja/configuracion/conceptos",
       "No pudimos cargar los conceptos de cobro.",
+    ),
+    leer<ItemCajaApi[]>(
+      "/api/v1/caja/configuracion/posnets",
+      "No pudimos cargar los posnet.",
     ),
     leer<VinculosApi>(
       "/api/v1/bancos/vinculos-contables",
@@ -209,10 +215,11 @@ export default async function Configuracion() {
             </h2>
             <p className="mt-1 text-sm text-suave">
               Las cajas donde se cobra y los conceptos que se cobran (por
-              ejemplo, «Tasa de comercio» o «Derecho de cementerio»). Lo que se
-              da de baja deja de ofrecerse, pero sigue en los recibos ya hechos.
+              ejemplo, «Tasa de comercio» o «Derecho de cementerio») y los posnet
+              para cobrar con tarjeta. Lo que se da de baja deja de ofrecerse,
+              pero sigue en los recibos ya hechos.
             </p>
-            <div className="mt-3 grid gap-4 md:grid-cols-3">
+            <div className="mt-3 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
               <div className="rounded-md border border-borde p-3">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-sm font-medium">Cajas</h3>
@@ -269,6 +276,11 @@ export default async function Configuracion() {
                       >
                         <span>
                           {c.nombre}
+                          {c.codigo_boleta && (
+                            <span className="ml-2 text-xs text-suave">
+                              (boleta {c.codigo_boleta})
+                            </span>
+                          )}
                           {!c.activo && (
                             <span className="ml-2 text-xs text-suave">
                               (dado de baja)
@@ -276,6 +288,41 @@ export default async function Configuracion() {
                           )}
                         </span>
                         <FormularioConcepto concepto={c} />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+              <div className="rounded-md border border-borde p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-medium">Posnet</h3>
+                  <FormularioPosnet />
+                </div>
+                {!posnets.ok ? (
+                  <p role="alert" className="mt-2 text-sm text-error">
+                    {posnets.mensaje}
+                  </p>
+                ) : posnets.datos.length === 0 ? (
+                  <p className="mt-2 text-sm text-amber-900">
+                    Todavía no hay posnet: sin uno, no se puede cobrar con
+                    tarjeta.
+                  </p>
+                ) : (
+                  <ul className="mt-2 divide-y divide-borde text-sm">
+                    {posnets.datos.map((p) => (
+                      <li
+                        key={p.id}
+                        className="flex items-center justify-between gap-2 py-1.5"
+                      >
+                        <span>
+                          {p.nombre}
+                          {!p.activo && (
+                            <span className="ml-2 text-xs text-suave">
+                              (dado de baja)
+                            </span>
+                          )}
+                        </span>
+                        <FormularioPosnet posnet={p} />
                       </li>
                     ))}
                   </ul>

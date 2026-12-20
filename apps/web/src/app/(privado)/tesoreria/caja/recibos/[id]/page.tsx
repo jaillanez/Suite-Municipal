@@ -52,10 +52,12 @@ export default async function Recibo({ params }: { params: Promise<{ id: string 
           </p>
         )}
         <dl className="mt-4 grid gap-2 sm:grid-cols-2">
-          <div>
-            <dt className="text-suave">Recibimos de</dt>
-            <dd className="font-medium">{c.contribuyente}</dd>
-          </div>
+          {c.contribuyente && (
+            <div>
+              <dt className="text-suave">Recibimos de</dt>
+              <dd className="font-medium">{c.contribuyente}</dd>
+            </div>
+          )}
           {c.documento && (
             <div>
               <dt className="text-suave">DNI o CUIT</dt>
@@ -96,8 +98,12 @@ export default async function Recibo({ params }: { params: Promise<{ id: string 
           </tfoot>
         </table>
         <p className="mt-4">
-          Pagado en {c.medio_etiqueta.toLowerCase()}
-          {c.medio === 'cheque' && ` (${c.cheque_banco}, n.º ${c.cheque_numero})`}.
+          {c.medio === 'efectivo' || c.medio === 'cheque'
+            ? `Pagado en ${c.medio_etiqueta.toLowerCase()}`
+            : c.medio === 'tarjeta'
+              ? 'Pagado con tarjeta'
+              : 'Pagado por transferencia'}
+          {c.medio_detalle && ` (${c.medio_detalle})`}.
         </p>
         <p className="mt-6 text-xs text-suave">
           Cobró {c.creado_por}, {fechaHora(c.creado_en)}.

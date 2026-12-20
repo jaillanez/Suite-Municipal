@@ -7,7 +7,9 @@ import {
   aCentavos,
   sumar,
   type CuentaBancoApi,
+  type BoletaLeidaApi,
   type ItemCajaApi,
+  RAMOS_CONCEPTO,
   type JornadaApi,
   type MovimientoApi,
   type OpcionTipoApi,
@@ -50,6 +52,8 @@ import {
   importarLibro,
   guardarCaja,
   guardarConcepto,
+  guardarPosnet,
+  leerBoleta,
   guardarCanal,
   importarRenglones,
   quitarRenglon,
@@ -1557,6 +1561,40 @@ export function FormularioConcepto({ concepto }: { concepto?: ItemCajaApi }) {
         defaultValue={concepto?.nombre}
         placeholder="Tasa por inspección de comercios"
       />
+      <Campo
+        id={`co-codigo-${k}`}
+        nombre="codigo_boleta"
+        etiqueta="Código en la boleta de Rentas"
+        opcional
+        maxLength={2}
+        inputMode="numeric"
+        pattern="[0-9]{2}"
+        defaultValue={concepto?.codigo_boleta ?? ""}
+        placeholder="03"
+        className={`${CLASE_CAMPO} max-w-24`}
+        ayuda="Los dos números del código de barras que indican el tributo (en la Contribución sobre Inmuebles, 03). Al leer una boleta con ese código, se propone este concepto."
+      />
+      <label htmlFor={`co-ramo-${k}`} className={ETIQUETA}>
+        Ramo {OPCIONAL}
+      </label>
+      <select
+        id={`co-ramo-${k}`}
+        name="ramo"
+        defaultValue={concepto?.ramo ?? ""}
+        aria-describedby={`co-ramo-${k}-ayuda`}
+        className={`${CLASE_CAMPO} max-w-56`}
+      >
+        <option value="">Sin ramo</option>
+        {RAMOS_CONCEPTO.map((r) => (
+          <option key={r.valor} value={r.valor}>
+            {r.etiqueta}
+          </option>
+        ))}
+      </select>
+      <p id={`co-ramo-${k}-ayuda`} className={AYUDA}>
+        Hace falta para cobrar este concepto con tarjeta: el cobro pasa a la
+        cuenta puente de Tarjetas con este ramo.
+      </p>
       {concepto && (
         <Estado
           id={`co-estado-${k}`}
@@ -1564,6 +1602,32 @@ export function FormularioConcepto({ concepto }: { concepto?: ItemCajaApi }) {
           femenino={false}
         />
       )}
+    </Accion>
+  );
+}
+
+export function FormularioPosnet({ posnet }: { posnet?: ItemCajaApi }) {
+  const k = posnet?.id ?? "nuevo";
+  return (
+    <Accion
+      accion={guardarPosnet}
+      ocultos={posnet ? { id: posnet.id } : {}}
+      texto={posnet ? "Editar" : "Agregar posnet"}
+      accesible={posnet ? `el posnet ${posnet.nombre}` : undefined}
+      titulo={posnet ? `Posnet: ${posnet.nombre}` : "Nuevo posnet"}
+      descripcion="Cada posnet en que la caja cobra con tarjeta. Al cobrar con tarjeta se elige en cuál se pasó."
+      textoConfirmar="Guardar"
+      variante={posnet ? "secundario" : "principal"}
+    >
+      <Campo
+        id={`pn-nombre-${k}`}
+        nombre="nombre"
+        etiqueta="Nombre"
+        maxLength={120}
+        defaultValue={posnet?.nombre}
+        placeholder="Clover Mini · Fiserv"
+      />
+      {posnet && <Estado id={`pn-estado-${k}`} activo={posnet.activo} femenino={false} />}
     </Accion>
   );
 }
@@ -1636,15 +1700,22 @@ export function AbrirCaja({
 
 interface Renglon {
   clave: number;
+  concepto: string;
   importe: string;
+  /** Si el renglón es una boleta de Rentas leída con el lector. */
+  boleta?: BoletaLeidaApi;
 }
 
 export function Cobrar({
   dia,
   conceptos,
+  posnets,
+  cuentas,
 }: {
   dia: string;
   conceptos: ItemCajaApi[];
+  posnets: ItemCajaApi[];
+  cuentas: CuentaBancoApi[];
 }) {
   const activos = conceptos.filter((c) => c.activo);
   if (activos.length === 0) {
@@ -1660,36 +1731,155 @@ export function Cobrar({
       ocultos={{ dia }}
       texto="Nuevo cobro"
       titulo="Nuevo cobro"
-      descripcion="Se emite el recibo con el número que sigue."
+      descripcion="Pasá el lector por la boleta o cargá el concepto a mano. Se emite el recibo con el número que sigue."
       textoConfirmar="Cobrar"
       variante="principal"
       ancho="52rem"
     >
-      <CamposCobro activos={activos} />
+      <CamposCobro
+        activos={activos}
+        posnets={posnets.filter((p) => p.activo)}
+        cuentas={cuentas.filter((c) => c.activa)}
+      />
     </Accion>
   );
 }
 
+const LARGO_CODIGO_BOLETA = 50;
+
 /** Dentro de la ventana: se vuelve a armar vacío cada vez que se abre. */
-function CamposCobro({ activos }: { activos: ItemCajaApi[] }) {
+function CamposCobro({
+  activos,
+  posnets,
+  cuentas,
+}: {
+  activos: ItemCajaApi[];
+  posnets: ItemCajaApi[];
+  cuentas: CuentaBancoApi[];
+}) {
   const [renglones, setRenglones] = useState<Renglon[]>([
-    { clave: 1, importe: "" },
+    { clave: 1, concepto: "", importe: "" },
   ]);
   const [medio, setMedio] = useState("efectivo");
+  const [codigo, setCodigo] = useState("");
+  const [leyendo, setLeyendo] = useState(false);
+  const [aviso, setAviso] = useState<{ ok: boolean; texto: string } | null>(
+    null,
+  );
   const total = renglones.reduce<number | null>((acc, r) => {
     if (acc === null) return null;
     if (!r.importe.trim()) return acc;
     const c = centavos(r.importe);
     return c === null ? null : acc + c;
   }, 0);
+  const soloBoletas = renglones.every((r) => r.boleta);
+  const siguiente = (todos: Renglon[]) =>
+    Math.max(0, ...todos.map((x) => x.clave)) + 1;
+
+  async function leer(valor: string) {
+    const limpio = valor.replace(/\s/g, "");
+    if (!limpio || leyendo) return;
+    setLeyendo(true);
+    setAviso(null);
+    const r = await leerBoleta(limpio);
+    setLeyendo(false);
+    setCodigo("");
+    if (!r.ok) {
+      setAviso({ ok: false, texto: r.mensaje });
+      return;
+    }
+    const b = r.boleta;
+    if (b.recibo_anterior) {
+      setAviso({
+        ok: false,
+        texto: `La boleta n.º ${b.numero} ya se cobró en la caja (recibo n.º ${b.recibo_anterior}).`,
+      });
+      return;
+    }
+    if (renglones.some((x) => x.boleta?.numero === b.numero)) {
+      setAviso({
+        ok: false,
+        texto: `La boleta n.º ${b.numero} ya está en este cobro.`,
+      });
+      return;
+    }
+    setRenglones((todos) => {
+      // El renglón vacío del principio se reemplaza por la boleta.
+      const quedan = todos.filter(
+        (x) => x.boleta || x.concepto || x.importe.trim(),
+      );
+      return [
+        ...quedan,
+        {
+          clave: siguiente(todos),
+          concepto: b.concepto_id ?? "",
+          importe: aTexto(b.importe),
+          boleta: b,
+        },
+      ];
+    });
+    setAviso({
+      ok: true,
+      texto: `Boleta n.º ${b.numero}: ${pesos(b.importe)} (vto. ${fechaCalendario(b.vencimiento)}).${
+        b.concepto_id
+          ? ""
+          : ` Elegí el concepto: ningún concepto tiene el código ${b.tributo} en Configuración.`
+      }`,
+    });
+  }
+
   return (
     <>
-      <div className="grid gap-3 sm:grid-cols-[1fr_14rem]">
+      <div className="rounded-md border border-marca-200 bg-marca-50 p-3">
+        <label htmlFor="cb-codigo" className="block text-sm font-medium">
+          Boleta de Rentas: código de barras
+        </label>
+        <input
+          id="cb-codigo"
+          // Sin name: no viaja con el formulario; cada boleta leída va en su renglón.
+          value={codigo}
+          autoFocus
+          inputMode="numeric"
+          autoComplete="off"
+          maxLength={80}
+          disabled={leyendo}
+          placeholder="Pasá el lector por el código de barras"
+          aria-describedby="cb-codigo-ayuda cb-codigo-aviso"
+          onChange={(e) => {
+            const v = e.target.value;
+            setCodigo(v);
+            if (v.replace(/\s/g, "").length === LARGO_CODIGO_BOLETA) void leer(v);
+          }}
+          onKeyDown={(e) => {
+            // El lector termina con Enter: no tiene que mandar el formulario.
+            if (e.key === "Enter") {
+              e.preventDefault();
+              void leer(codigo);
+            }
+          }}
+          className={`${CLASE_CAMPO} font-mono`}
+        />
+        <p id="cb-codigo-ayuda" className={AYUDA}>
+          El lector escribe los {LARGO_CODIGO_BOLETA} números solo. Sin lector,
+          escribilos y apretá Enter. El importe sale de la boleta según el
+          vencimiento del día.
+        </p>
+        <p
+          id="cb-codigo-aviso"
+          role="status"
+          aria-live="polite"
+          className={`mt-1 text-sm ${aviso ? (aviso.ok ? "text-green-800" : "text-error") : "sr-only"}`}
+        >
+          {leyendo ? "Leyendo la boleta…" : (aviso?.texto ?? "")}
+        </p>
+      </div>
+      <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_14rem]">
         <div>
           <Campo
             id="cb-contrib"
             nombre="contribuyente"
             etiqueta="Quién paga"
+            opcional={soloBoletas}
             maxLength={200}
             placeholder="Nombre y apellido o razón social"
           />
@@ -1713,6 +1903,11 @@ function CamposCobro({ activos }: { activos: ItemCajaApi[] }) {
               key={r.clave}
               className="grid gap-2 rounded-md border border-borde p-2 sm:grid-cols-[1fr_1fr_9rem_auto] sm:items-end"
             >
+              <input
+                type="hidden"
+                name="codigo_barras"
+                value={r.boleta?.codigo ?? ""}
+              />
               <div>
                 <label
                   htmlFor={`cb-con-${r.clave}`}
@@ -1724,7 +1919,16 @@ function CamposCobro({ activos }: { activos: ItemCajaApi[] }) {
                   id={`cb-con-${r.clave}`}
                   name="concepto"
                   required
-                  defaultValue=""
+                  value={r.concepto}
+                  onChange={(e) =>
+                    setRenglones((todos) =>
+                      todos.map((x) =>
+                        x.clave === r.clave
+                          ? { ...x, concepto: e.target.value }
+                          : x,
+                      ),
+                    )
+                  }
                   className={CLASE_CAMPO}
                 >
                   <option value="" disabled>
@@ -1742,13 +1946,15 @@ function CamposCobro({ activos }: { activos: ItemCajaApi[] }) {
                   htmlFor={`cb-det-${r.clave}`}
                   className="block text-xs text-suave"
                 >
-                  Detalle (opcional)
+                  {r.boleta ? r.boleta.detalle : "Detalle (opcional)"}
                 </label>
                 <input
                   id={`cb-det-${r.clave}`}
                   name="detalle"
-                  maxLength={200}
-                  placeholder="Período, padrón, dominio…"
+                  maxLength={r.boleta ? 120 : 200}
+                  placeholder={
+                    r.boleta ? "Agregar un detalle (opcional)" : "Período, padrón, dominio…"
+                  }
                   className={CLASE_CAMPO}
                 />
               </div>
@@ -1765,6 +1971,8 @@ function CamposCobro({ activos }: { activos: ItemCajaApi[] }) {
                   required
                   inputMode="decimal"
                   value={r.importe}
+                  readOnly={Boolean(r.boleta)}
+                  title={r.boleta ? "Sale de la boleta" : undefined}
                   onChange={(e) =>
                     setRenglones((todos) =>
                       todos.map((x) =>
@@ -1774,7 +1982,7 @@ function CamposCobro({ activos }: { activos: ItemCajaApi[] }) {
                       ),
                     )
                   }
-                  className={`${CLASE_CAMPO} text-right`}
+                  className={`${CLASE_CAMPO} text-right ${r.boleta ? "bg-gray-100" : ""}`}
                 />
               </div>
               {renglones.length > 1 ? (
@@ -1801,10 +2009,7 @@ function CamposCobro({ activos }: { activos: ItemCajaApi[] }) {
             onClick={() =>
               setRenglones((todos) => [
                 ...todos,
-                {
-                  clave: Math.max(...todos.map((x) => x.clave)) + 1,
-                  importe: "",
-                },
+                { clave: siguiente(todos), concepto: "", importe: "" },
               ])
             }
             className="rounded-md border border-borde bg-white px-3 py-1.5 text-sm"
@@ -1822,7 +2027,7 @@ function CamposCobro({ activos }: { activos: ItemCajaApi[] }) {
         </div>
       </fieldset>
       <label htmlFor="cb-medio" className={ETIQUETA}>
-        Medio
+        Medio de pago
       </label>
       <select
         id="cb-medio"
@@ -1832,8 +2037,120 @@ function CamposCobro({ activos }: { activos: ItemCajaApi[] }) {
         className={`${CLASE_CAMPO} max-w-56`}
       >
         <option value="efectivo">Efectivo</option>
+        <option value="tarjeta">Tarjeta</option>
+        <option value="transferencia">Transferencia</option>
         <option value="cheque">Cheque</option>
       </select>
+      {medio === "tarjeta" &&
+        (posnets.length === 0 ? (
+          <p className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">
+            Para cobrar con tarjeta, cargá los posnet en Tesorería →
+            Configuración → Caja.
+          </p>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="cb-posnet" className={ETIQUETA}>
+                Posnet
+              </label>
+              <select
+                id="cb-posnet"
+                name="posnet"
+                required
+                defaultValue={posnets.length === 1 ? (posnets[0]?.id ?? "") : ""}
+                className={CLASE_CAMPO}
+              >
+                <option value="" disabled>
+                  Elegí
+                </option>
+                {posnets.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.nombre}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="cb-clase" className={ETIQUETA}>
+                Tarjeta de
+              </label>
+              <select
+                id="cb-clase"
+                name="tarjeta_clase"
+                required
+                defaultValue=""
+                className={CLASE_CAMPO}
+              >
+                <option value="" disabled>
+                  Elegí
+                </option>
+                <option value="debito">Débito</option>
+                <option value="credito">Crédito</option>
+              </select>
+            </div>
+            <div>
+              <Campo
+                id="cb-marca"
+                nombre="tarjeta_marca"
+                etiqueta="Tarjeta"
+                maxLength={40}
+                placeholder="Visa, Mastercard…"
+              />
+            </div>
+            <div>
+              <Campo
+                id="cb-cupon"
+                nombre="tarjeta_cupon"
+                etiqueta="N.º de cupón del ticket"
+                opcional
+                maxLength={30}
+              />
+            </div>
+            <p className={`${AYUDA} sm:col-span-2`}>
+              Pasá la tarjeta en el posnet por el total y cobrá cuando salga
+              aprobada. Por ahora el posnet no está conectado al sistema: el
+              importe se escribe en el posnet.
+            </p>
+          </div>
+        ))}
+      {medio === "transferencia" && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label htmlFor="cb-cuenta" className={ETIQUETA}>
+              Cuenta del municipio que recibió
+            </label>
+            <select
+              id="cb-cuenta"
+              name="transferencia_cuenta"
+              required
+              defaultValue={cuentas.length === 1 ? (cuentas[0]?.id ?? "") : ""}
+              className={CLASE_CAMPO}
+            >
+              <option value="" disabled>
+                Elegí
+              </option>
+              {cuentas.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {nombreCuenta(c)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <Campo
+              id="cb-ref"
+              nombre="transferencia_referencia"
+              etiqueta="N.º de operación"
+              opcional
+              maxLength={40}
+            />
+          </div>
+          <p className={`${AYUDA} sm:col-span-2`}>
+            No entra solo al libro banco: se confirma con el crédito del
+            extracto en la conciliación.
+          </p>
+        </div>
+      )}
       {medio === "cheque" && (
         <div className="grid gap-3 sm:grid-cols-2">
           <div>

@@ -7,8 +7,12 @@ registra en el libro banco). En la caja:
    efectivo con que arranca. Se propone el efectivo contado al cerrar la vez anterior; si es otro
    importe, se explica el motivo.
 2. **Cobros**: cada cobro lleva un recibo con número correlativo por año, el contribuyente, uno o
-   más conceptos (los carga Tesorería en Configuración: no se inventan) y el medio: efectivo o
-   cheque. Un cobro se anula con motivo mientras la caja está abierta.
+   más conceptos (los carga Tesorería en Configuración: no se inventan) y el medio: efectivo,
+   cheque, tarjeta (en un posnet de la caja) o transferencia (a una cuenta del municipio). Las
+   boletas de Rentas se leen con el lector de código de barras (ver `boleta.py`): el importe y el
+   vencimiento salen del código. Un cobro se anula con motivo mientras la caja está abierta.
+   Solo el efectivo cuenta en el arqueo; la tarjeta pasa a Tesorería → Tarjetas (cuenta puente) y
+   la transferencia se confirma con el crédito del extracto en la conciliación.
 3. **Depósitos** en una cuenta del municipio: el efectivo que se deposita y los cheques en cartera
    que se eligen. El depósito entra solo al libro banco de esa cuenta.
 4. **Cierre con arqueo**: se cuenta el efectivo. Lo esperado es el efectivo de apertura + los cobros
@@ -37,9 +41,16 @@ class CajaInvalida(ValueError):
 class Medio(StrEnum):
     EFECTIVO = "efectivo"
     CHEQUE = "cheque"
+    TARJETA = "tarjeta"
+    TRANSFERENCIA = "transferencia"
 
 
-ETIQUETA_MEDIO: dict[Medio, str] = {Medio.EFECTIVO: "Efectivo", Medio.CHEQUE: "Cheque"}
+ETIQUETA_MEDIO: dict[Medio, str] = {
+    Medio.EFECTIVO: "Efectivo",
+    Medio.CHEQUE: "Cheque",
+    Medio.TARJETA: "Tarjeta",
+    Medio.TRANSFERENCIA: "Transferencia",
+}
 
 LARGO_NOMBRE = 120
 LARGO_CONTRIBUYENTE = 200
@@ -92,7 +103,7 @@ def leer_medio(valor: str | None) -> Medio:
     try:
         return Medio((valor or "").strip())
     except ValueError as exc:
-        raise CajaInvalida("Elegí el medio: efectivo o cheque.") from exc
+        raise CajaInvalida("Elegí el medio: efectivo, tarjeta, transferencia o cheque.") from exc
 
 
 def validar_cheque(banco: str | None, numero: str | None) -> tuple[str, str]:
@@ -101,6 +112,41 @@ def validar_cheque(banco: str | None, numero: str | None) -> tuple[str, str]:
     if not _CHEQUE.match(n):
         raise CajaInvalida("El número del cheque va con números, letras y guiones.")
     return b, n
+
+
+LARGO_MARCA = 40
+LARGO_CUPON = 30
+LARGO_REFERENCIA = 40
+_CODIGO_BOLETA = re.compile(r"^[0-9]{2}$")
+
+
+def validar_codigo_boleta(valor: str | None) -> str | None:
+    """Código de tributo de la boleta de Rentas: dos números («03») o nada."""
+    limpio = (valor or "").strip()
+    if not limpio:
+        return None
+    if not _CODIGO_BOLETA.match(limpio):
+        raise CajaInvalida("El código de la boleta son dos números (por ejemplo, 03).")
+    return limpio
+
+
+def validar_tarjeta(marca: str | None, cupon: str | None) -> tuple[str, str]:
+    """Marca (obligatoria, como figura en el ticket del posnet) y n.º de cupón (opcional)."""
+    m = _texto(marca, "la tarjeta (por ejemplo, Visa)", LARGO_MARCA, 2)
+    c = " ".join((cupon or "").split())
+    if len(c) > LARGO_CUPON:
+        raise CajaInvalida(f"El número de cupón no puede superar {LARGO_CUPON} caracteres.")
+    return m, c
+
+
+def validar_referencia(valor: str | None) -> str:
+    """N.º de operación de la transferencia (opcional)."""
+    limpio = " ".join((valor or "").split())
+    if len(limpio) > LARGO_REFERENCIA:
+        raise CajaInvalida(
+            f"El número de operación no puede superar {LARGO_REFERENCIA} caracteres."
+        )
+    return limpio
 
 
 def monto(valor: str | Decimal | int, que: str) -> Decimal:

@@ -229,6 +229,9 @@ class CobroTarjetaModel(Base):
     tarjeta: Mapped[str] = mapped_column(String(40))
     importe: Mapped[Decimal] = mapped_column(Importe)
     detalle: Mapped[str] = mapped_column(String(200))
+    caja_cobro_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("caja.cobro.id")
+    )  # si nace de un recibo de la caja
     anulado: Mapped[bool] = mapped_column(Boolean)
     motivo_anulacion: Mapped[str] = mapped_column(Text)
     anulado_por: Mapped[str | None] = mapped_column(String(120))

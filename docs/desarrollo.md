@@ -312,6 +312,17 @@ registrada y cuentas patrimoniales inventadas: Tesorería carga dos cobros del d
 liquidaciones (una mal sumada primero), ve el saldo del puente y las vincula con la acreditación;
 Contaduría pasa los cobros al diario. Al terminar borra todo y deja la configuración como estaba.
 
+Boletas de Rentas en la caja (necesita `E2E_DB_URL`; sin un concepto con código de boleta 03):
+
+```bash
+E2E_DB_URL=postgresql://postgres@localhost:5433/municipal node apps/web/e2e/caja-boletas.cjs
+```
+
+Con la oficina `PRBJ`: carga en Configuración el concepto con código 03 y un posnet, abre la caja,
+lee dos boletas ficticias con el «lector» (escribe los 50 números y Enter) y las cobra en efectivo,
+comprueba que no se cobran dos veces, cobra otra con tarjeta (pasa a Tarjetas) y un concepto a mano
+por transferencia. Al terminar borra todo.
+
 Colectores (necesita `E2E_DB_URL` o la base en Docker, sin vínculos de `colector:efectivo` ni de los
 ramos):
 
