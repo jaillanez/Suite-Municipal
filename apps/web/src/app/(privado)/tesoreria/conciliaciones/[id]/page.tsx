@@ -22,7 +22,7 @@ import {
   CargarBruto,
   CerrarConciliacion,
   ConciliarConAjuste,
-  ConciliarDia,
+  VerDia,
   ConciliarGrupo,
   Desvincular,
   EditarSaldos,
@@ -102,7 +102,7 @@ export default async function Conciliacion({
 }) {
   const { id } = await params;
   const p = await searchParams;
-  const filtro = leerFiltroConciliacion(
+  const pedido = leerFiltroConciliacion(
     Object.fromEntries(['estado', 'texto', 'importe', 'desde', 'hasta'].map((k) => [k, parametro(p, k, 100)])),
   );
   const [r, acceso, municipio, asientos, listaCanales] = await Promise.all([
@@ -126,6 +126,13 @@ export default async function Conciliacion({
     );
   }
   const d = r.datos;
+  // Las fechas arrancan con el período de la conciliación (por ejemplo, 01/01 al 31/01); si quedan
+  // así no filtran, para que sigan a la vista las partidas del libro de meses anteriores.
+  const filtro = {
+    ...pedido,
+    desde: pedido.desde === d.desde ? '' : pedido.desde,
+    hasta: pedido.hasta === d.hasta ? '' : pedido.hasta,
+  };
   const res = d.resumen;
   const opera = d.puede_operar;
   const tipos = acceso.ok ? acceso.datos.tipos_desde_renglon : { ingreso: [], egreso: [] };
@@ -294,13 +301,13 @@ export default async function Conciliacion({
             <label htmlFor="fc-desde" className="block text-sm font-medium">
               Fecha desde
             </label>
-            <input id="fc-desde" name="desde" type="date" defaultValue={filtro.desde} className={CAMPO} />
+            <input id="fc-desde" name="desde" type="date" defaultValue={filtro.desde || d.desde} className={CAMPO} />
           </div>
           <div>
             <label htmlFor="fc-hasta" className="block text-sm font-medium">
               Fecha hasta
             </label>
-            <input id="fc-hasta" name="hasta" type="date" defaultValue={filtro.hasta} className={CAMPO} />
+            <input id="fc-hasta" name="hasta" type="date" defaultValue={filtro.hasta || d.hasta} className={CAMPO} />
           </div>
           <button type="submit" className="rounded-md bg-marca-600 px-4 py-2 text-sm font-medium text-white">
             Filtrar
@@ -427,8 +434,17 @@ export default async function Conciliacion({
                             {opera && (
                               <span className="flex flex-wrap gap-2 print:hidden">
                                 {x.parecido && <ConciliarConAjuste extracto={d.id} renglon={x} />}
-                                {x.dia && x.primero_del_dia && x.dia.movimientos > 0 && (
-                                  <ConciliarDia extracto={d.id} dia={x.dia} />
+                                {x.dia && x.primero_del_dia && (
+                                  <VerDia
+                                    extracto={d.id}
+                                    dia={x.dia}
+                                    lotes={d.renglones.filter(
+                                      (y) => y.grupo_id === null && y.canal_id === x.dia?.canal_id && Number(y.importe) > 0,
+                                    )}
+                                    cobros={d.pendientes.filter((m) => d.canal_libro[m.id] === x.dia?.canal_id)}
+                                    liquidaciones={d.liquidaciones.filter((l) => l.canal_id === x.dia?.canal_id)}
+                                    toleranciaDias={d.tolerancia_dias}
+                                  />
                                 )}
                                 <Vincular extracto={d.id} renglon={x} />
                                 <RegistrarRenglon

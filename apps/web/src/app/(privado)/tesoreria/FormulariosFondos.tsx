@@ -15,6 +15,7 @@ import {
   type VinculosApi,
   type CanalApi,
   type DiaCanalApi,
+  type LiquidacionCanalApi,
   TIPOS_CON_CANAL,
   explicarDiferenciaCanal,
   porGrupo,
@@ -36,7 +37,7 @@ import {
   cobrar,
   conciliarAutomatico,
   conciliarConAjuste,
-  conciliarDia,
+  conciliarElegidos,
   conciliarGrupo,
   crearConciliacion,
   depositar,
@@ -1152,18 +1153,223 @@ export function ConciliarConAjuste({ extracto, renglon }: { extracto: string; re
 }
 
 /** Concilia los cobros sueltos de un canal en un día: lotes del banco con lo del libro. */
-export function ConciliarDia({ extracto, dia }: { extracto: string; dia: DiaCanalApi }) {
+/** Los lotes del banco que suman justo `objetivo` (en centavos), si hay una sola forma con
+ * hasta 16 candidatos. */
+function combinacionExacta(candidatos: RenglonApi[], objetivo: number): string[] | null {
+  if (candidatos.length === 0 || candidatos.length > 16 || objetivo <= 0) return null;
+  const valores = candidatos.map((r) => Number(aCentavos(r.importe)));
+  let hallada: number | null = null;
+  for (let mascara = 1; mascara < 1 << valores.length; mascara++) {
+    let suma = 0;
+    for (let i = 0; i < valores.length; i++) if (mascara & (1 << i)) suma += valores[i] ?? 0;
+    if (suma === objetivo) {
+      if (hallada !== null) return null; // más de una forma: que elija la persona
+      hallada = mascara;
+    }
+  }
+  if (hallada === null) return null;
+  const elegida = hallada;
+  return candidatos.filter((_, i) => elegida & (1 << i)).map((r) => r.id);
+}
+
+function corrido(iso: string, dias: number): string {
+  const f = new Date(`${iso}T12:00:00Z`);
+  f.setUTCDate(f.getUTCDate() + dias);
+  return f.toISOString().slice(0, 10);
+}
+
+/** «Ver el día»: los lotes del banco y los cobros del libro de un canal alrededor de un día, la
+ * liquidación subida y casillas para elegir qué conciliar junto. */
+export function VerDia({
+  extracto,
+  dia,
+  lotes,
+  cobros,
+  liquidaciones,
+  toleranciaDias,
+}: {
+  extracto: string;
+  dia: DiaCanalApi;
+  lotes: RenglonApi[];
+  cobros: MovimientoApi[];
+  liquidaciones: LiquidacionCanalApi[];
+  toleranciaDias: number;
+}) {
   return (
     <Accion
-      accion={conciliarDia}
-      ocultos={{ extracto, canal: dia.canal_id, fecha: dia.fecha }}
-      texto="Conciliar el día"
+      accion={conciliarElegidos}
+      ocultos={{ extracto, canal: dia.canal_id }}
+      texto="Ver el día"
       accesible={`${dia.canal} del ${fechaCalendario(dia.fecha)}`}
-      titulo={`${dia.canal}: conciliar el ${fechaCalendario(dia.fecha)}`}
-      descripcion={`Se concilian juntos los ${dia.renglones} lote(s) del banco (${pesos(dia.total_banco)}) con los ${dia.movimientos} movimiento(s) del libro (${pesos(dia.total_libro)}) de ese día. La diferencia de ${pesos(dia.diferencia)} (${explicarDiferenciaCanal(dia.diferencia)}) queda en el resultado y se compensa cuando aparece del otro lado. Se puede deshacer.`}
-      textoConfirmar="Conciliar"
+      titulo={`${dia.canal}: ${fechaCalendario(dia.fecha)}`}
+      descripcion="Marcá los lotes del banco y los cobros del libro que van juntos. Si no suman lo mismo, la diferencia queda en el resultado como cobros por canal y se compensa cuando aparece del otro lado. Se puede deshacer."
+      textoConfirmar="Conciliar los marcados"
       variante="exito"
-    />
+      ancho="60rem"
+    >
+      <CamposDia
+        dia={dia}
+        lotes={lotes}
+        cobros={cobros}
+        liquidaciones={liquidaciones}
+        toleranciaDias={toleranciaDias}
+      />
+    </Accion>
+  );
+}
+
+function CamposDia({
+  dia,
+  lotes,
+  cobros,
+  liquidaciones,
+  toleranciaDias,
+}: {
+  dia: DiaCanalApi;
+  lotes: RenglonApi[];
+  cobros: MovimientoApi[];
+  liquidaciones: LiquidacionCanalApi[];
+  toleranciaDias: number;
+}) {
+  const [todoElMes, setTodoElMes] = useState(false);
+  const desde = corrido(dia.fecha, -toleranciaDias);
+  const hasta = corrido(dia.fecha, toleranciaDias);
+  const enRango = (f: string) => todoElMes || (f >= desde && f <= hasta);
+  const lotesVista = lotes.filter((r) => enRango(r.fecha));
+  const cobrosVista = cobros.filter((m) => enRango(m.fecha));
+  const [renglones, setRenglones] = useState<string[]>(
+    lotes.filter((r) => r.fecha === dia.fecha).map((r) => r.id),
+  );
+  const [movimientos, setMovimientos] = useState<string[]>(
+    cobros.filter((m) => m.fecha === dia.fecha).map((m) => m.id),
+  );
+  const alternar = (lista: string[], valor: string) =>
+    lista.includes(valor) ? lista.filter((x) => x !== valor) : [...lista, valor];
+  const banco = sumar(lotes.filter((r) => renglones.includes(r.id)).map((r) => r.importe));
+  const libro = sumar(cobros.filter((m) => movimientos.includes(m.id)).map((m) => m.importe));
+  const diferencia = sumar([libro, banco.startsWith("-") ? banco.slice(1) : `-${banco}`]);
+  const centDif = aCentavos(diferencia);
+  const sugerida =
+    movimientos.length > 0 && centDif !== 0n
+      ? combinacionExacta(lotesVista, Number(aCentavos(libro)))
+      : null;
+  return (
+    <>
+      {liquidaciones.length > 0 ? (
+        <section className="mt-3 rounded-md border border-borde p-3 text-sm">
+          <h4 className="font-medium">Liquidaciones de {dia.canal} en la bandeja</h4>
+          <ul className="mt-1 space-y-1">
+            {liquidaciones.map((l) => (
+              <li key={l.mensaje_id}>
+                <span className="text-suave">
+                  {l.recibido_en ? fechaCalendario(l.recibido_en.slice(0, 10)) : ""}
+                </span>{" "}
+                {l.asunto}
+                {l.adjuntos.map((a) => (
+                  <a
+                    key={a.id}
+                    href={`/tesoreria/correo/adjunto?m=${l.mensaje_id}&a=${a.id}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="ml-2 underline"
+                  >
+                    Abrir {a.nombre}
+                  </a>
+                ))}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : (
+        <p className="mt-3 text-sm text-suave">
+          No hay liquidaciones de {dia.canal} en la bandeja. Se suben en Tesorería → Liquidaciones
+          por correo → Subir liquidación.
+        </p>
+      )}
+      <label className="mt-3 flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={todoElMes} onChange={() => setTodoElMes((x) => !x)} />
+        Ver todo el mes (si no, {toleranciaDias} día(s) antes y después)
+      </label>
+      <div className="mt-3 grid gap-4 md:grid-cols-2">
+        <fieldset>
+          <legend className="text-sm font-medium">Lotes del banco ({lotesVista.length})</legend>
+          <div className="mt-2 max-h-72 space-y-1 overflow-y-auto">
+            {lotesVista.map((r) => (
+              <label
+                key={r.id}
+                className="flex items-start gap-2 rounded-md border border-borde p-2 text-sm"
+              >
+                <input
+                  type="checkbox"
+                  name="renglon_dia"
+                  value={r.id}
+                  checked={renglones.includes(r.id)}
+                  onChange={() => setRenglones((x) => alternar(x, r.id))}
+                  className="mt-1"
+                />
+                <span>
+                  <span className="block">
+                    {fechaCalendario(r.fecha)} · {pesos(r.importe)}
+                  </span>
+                  <span className="block text-xs text-suave">
+                    {r.concepto}
+                    {r.comprobante ? ` · Comprobante ${r.comprobante}` : ""}
+                  </span>
+                </span>
+              </label>
+            ))}
+          </div>
+          <p className="mt-2 text-sm">
+            Marcado del banco: <strong>{pesos(banco)}</strong>
+          </p>
+        </fieldset>
+        <fieldset>
+          <legend className="text-sm font-medium">Cobros del libro ({cobrosVista.length})</legend>
+          <div className="mt-2 max-h-72 space-y-1 overflow-y-auto">
+            {cobrosVista.map((m) => (
+              <label
+                key={m.id}
+                className="flex items-start gap-2 rounded-md border border-borde p-2 text-sm"
+              >
+                <input
+                  type="checkbox"
+                  name="movimiento_dia"
+                  value={m.id}
+                  checked={movimientos.includes(m.id)}
+                  onChange={() => setMovimientos((x) => alternar(x, m.id))}
+                  className="mt-1"
+                />
+                <span>
+                  <span className="block">
+                    {fechaCalendario(m.fecha)} · {pesos(m.importe)}
+                  </span>
+                  <span className="block text-xs text-suave">
+                    {m.concepto}
+                    {m.comprobante ? ` · ${m.comprobante}` : ""}
+                  </span>
+                </span>
+              </label>
+            ))}
+          </div>
+          <p className="mt-2 text-sm">
+            Marcado del libro: <strong>{pesos(libro)}</strong>
+          </p>
+        </fieldset>
+      </div>
+      <p role="status" className={`mt-3 text-sm ${centDif === 0n ? "text-exito" : "text-amber-900"}`}>
+        {centDif === 0n
+          ? "Lo marcado suma lo mismo en el banco y en el libro."
+          : `Diferencia (libro − banco): ${pesos(diferencia)}: ${explicarDiferenciaCanal(diferencia)}.`}
+      </p>
+      {sugerida && (
+        <p className="mt-2 text-sm">
+          Hay {sugerida.length} lote(s) del banco que suman justo lo marcado del libro.{" "}
+          <button type="button" className="underline" onClick={() => setRenglones(sugerida)}>
+            Marcar esos lotes
+          </button>
+        </p>
+      )}
+    </>
   );
 }
 

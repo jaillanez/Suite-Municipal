@@ -242,14 +242,18 @@ async function main() {
     await tes.screenshot({ path: path.join(CAPTURAS, 'conciliacion-pistas.png'), fullPage: true });
     d = await abrir(tes, tes.getByRole('button', { name: 'Conciliar con ajuste CR POR DEBIN PRUEBA ANA' }), 'Conciliar con ajuste');
     await confirmar(tes, d, 'Conciliar', 'Se concilió con un ajuste por la diferencia.');
-    d = await abrir(
-      tes,
-      tes.getByRole('button', { name: `Conciliar el día ${CANAL} del ${HOY_AR}` }),
-      `${CANAL}: conciliar el ${HOY_AR}`,
-    );
-    await confirmar(tes, d, 'Conciliar', `Se concilió ${CANAL} del día (2 renglón(es) del banco).`);
+    assert.equal(await tes.getByLabel('Fecha desde').inputValue(), INICIO, 'las fechas arrancan con el período');
+    d = await abrir(tes, tes.getByRole('button', { name: `Ver el día ${CANAL} del ${HOY_AR}` }), `${CANAL}: ${HOY_AR}`);
+    // Arranca con lo de ese día marcado: 2 lotes (770) contra 2 cobros (800).
+    await d.getByText('Diferencia (libro − banco): $').waitFor();
+    await d.getByRole('checkbox', { name: /PRUEBA CR CANAL LOTE B/ }).uncheck();
+    await d.getByRole('checkbox', { name: /PRUEBA LIBRO CANAL dia 2/ }).uncheck();
+    await d.getByText(/Diferencia \(libro − banco\): \$\s?50,00/).waitFor();
+    await confirmar(tes, d, 'Conciliar los marcados', `Se concilió ${CANAL}: 1 lote(s) del banco con 1 cobro(s) del libro.`);
+    d = await abrir(tes, tes.getByRole('button', { name: `Ver el día ${CANAL} del ${HOY_AR}` }), `${CANAL}: ${HOY_AR}`);
+    await confirmar(tes, d, 'Conciliar los marcados', `Se concilió ${CANAL}: 1 lote(s) del banco con 1 cobro(s) del libro.`);
     await tes.getByText('El libro y el banco coinciden.').waitFor();
-    ok('desde las pistas se concilia la pareja parecida y el canal del día; el libro y el banco coinciden');
+    ok('desde las pistas se concilia la pareja parecida y, en «Ver el día», el canal lote por lote; el libro y el banco coinciden');
 
     d = await abrir(tes, 'Cerrar conciliación', 'Cerrar conciliación');
     await confirmar(tes, d, 'Cerrar', 'Se cerró la conciliación.');

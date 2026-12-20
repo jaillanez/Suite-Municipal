@@ -341,13 +341,18 @@ export async function conciliarConAjuste(_a: EstadoAccion | null, datos: FormDat
   );
 }
 
-export async function conciliarDia(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
-  return ejecutar<{ nombre: string; renglones: number }>(
-    `${ext(datos)}/canales/${id(datos, 'canal')}?fecha=${id(datos, 'fecha')}`,
+export async function conciliarElegidos(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const renglones = datos.getAll('renglon_dia').map(String).filter(Boolean);
+  const movimientos = datos.getAll('movimiento_dia').map(String).filter(Boolean);
+  if (renglones.length === 0 || movimientos.length === 0) {
+    return { ok: false, mensaje: 'Marcá al menos un lote del banco y un cobro del libro.' };
+  }
+  return ejecutar<{ nombre: string; renglones: number; movimientos: number }>(
+    `${ext(datos)}/canales/${id(datos, 'canal')}/elegidos`,
     'POST',
-    undefined,
-    (r) => `Se concilió ${r.nombre} del día (${r.renglones} renglón(es) del banco).`,
-    'No pudimos conciliar el día.',
+    { renglones, movimientos },
+    (r) => `Se concilió ${r.nombre}: ${r.renglones} lote(s) del banco con ${r.movimientos} cobro(s) del libro.`,
+    'No pudimos conciliar los marcados.',
   );
 }
 

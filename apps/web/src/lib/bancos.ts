@@ -221,6 +221,18 @@ export interface ConciliacionApi {
   casi_iguales: CasiIgualApi[];
   canales_mes: CanalDelMesApi[];
   pistas_libro: PistaLibroApi[];
+  /** Canal de cada cobro pendiente del libro (id del movimiento → id del canal). */
+  canal_libro: Record<string, string>;
+  liquidaciones: LiquidacionCanalApi[];
+}
+
+/** Una liquidación de la bandeja (subida a mano o por correo) de un canal. */
+export interface LiquidacionCanalApi {
+  canal_id: string;
+  mensaje_id: string;
+  asunto: string;
+  recibido_en: string | null;
+  adjuntos: { id: string; nombre: string }[];
 }
 
 // --- Caja ----------------------------------------------------------------------------------------

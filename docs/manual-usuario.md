@@ -650,7 +650,8 @@ libro con el período y los filtros elegidos.
 **Diferencia**, y debajo de qué se compone esa diferencia. Abajo, dos listas para encontrar la falla
 movimiento por movimiento: **Está en el banco y no en el libro** y **Está en el libro y no en el
 banco**. La primera muestra por defecto solo lo **sin conciliar**; en «Mostrar» se eligen los
-conciliados o todos. También se filtra por texto o
+conciliados o todos. Las fechas arrancan con el período (por ejemplo, 01/01/2026 al 31/01/2026);
+así no esconden las partidas del libro de meses anteriores. También se filtra por texto o
 comprobante, importe y fecha; la búsqueda se aplica además a las partidas pendientes del libro.
 
 **Caja, cada día**
@@ -695,7 +696,11 @@ transferencias entre cuentas del municipio.
    bancaria**. Se puede volver a apretar después de elegir a mano: cada pareja nueva aclara otras.
    **Pistas**: cada renglón que queda muestra lo más parecido del otro lado («Parecido en el libro:
    … diferencia $ 0,90») con el botón **Conciliar con ajuste**, y, si es un cobro por canal, lo que
-   el banco y el libro tienen de ese canal ese día, con **Conciliar el día**. Los que quedan se resuelven con **Elegir del libro**, con
+   el banco y el libro tienen de ese canal ese día, con **Ver el día**: una ventana con los lotes del
+   banco y los cobros del libro de ese canal (5 días antes y después, o todo el mes), con casillas
+   para marcar cuáles van juntos (por ejemplo, 3 de los 4 lotes), la suma de cada lado y la
+   diferencia, y las liquidaciones de ese canal que están en la bandeja para abrirlas. Si unos
+   lotes suman justo lo marcado del libro, ofrece marcarlos. Los que quedan se resuelven con **Elegir del libro**, con
    **Conciliar en grupo** (marcando los de cada lado, que tienen que sumar lo mismo) o, si el banco
    registró algo que el libro no tiene (comisión, intereses), con **Registrar en el libro**: el
    sistema propone el tipo según lo que dice el banco. Si el banco dice que es una transferencia
@@ -738,7 +743,7 @@ asiento siempre **por el bruto**, con la comisión aparte.
    PAGOS») y el banco acredita por lote, otro día y a veces neto, renglón por renglón no coinciden.
    Si el canal tiene cargado **cómo figura el cobro en el libro banco** (vienen cargados Plus Pago,
    Rentas, Pago Fácil, Rapipago y Red Link), el primer renglón de ese canal en cada día muestra lo
-   del banco y lo del libro de ese día y su diferencia, y **Conciliar el día** los junta. La
+   del banco y lo del libro de ese día y su diferencia, y **Ver el día** deja elegir cuáles juntar. La
    diferencia (libro − banco) queda en el resultado como «Diferencia de los cobros por canal» y se
    arrastra al mes siguiente, donde se compensa cuando el banco acredita lo cobrado después. Si es positiva, el libro
    tiene más (cobrado y todavía no acreditado, o comisión descontada); si es negativa, el banco
