@@ -1172,6 +1172,9 @@ function combinacionExacta(candidatos: RenglonApi[], objetivo: number): string[]
   return candidatos.filter((_, i) => elegida & (1 << i)).map((r) => r.id);
 }
 
+/** Lo que el navegador muestra dentro de la ventana (lo demás se baja). */
+const A_LA_VISTA = new Set(["application/pdf", "image/png", "image/jpeg"]);
+
 function corrido(iso: string, dias: number): string {
   const f = new Date(`${iso}T12:00:00Z`);
   f.setUTCDate(f.getUTCDate() + dias);
@@ -1232,6 +1235,14 @@ function CamposDia({
   toleranciaDias: number;
 }) {
   const [todoElMes, setTodoElMes] = useState(false);
+  const [viendo, setViendo] = useState<{ mensaje: string; adjunto: string | null } | null>(null);
+  const vistaLiq = viendo ? liquidaciones.find((l) => l.mensaje_id === viendo.mensaje) : undefined;
+  const vista = vistaLiq
+    ? {
+        liquidacion: vistaLiq,
+        adjunto: viendo?.adjunto ? (vistaLiq.adjuntos.find((x) => x.id === viendo.adjunto) ?? null) : null,
+      }
+    : null;
   const desde = corrido(dia.fecha, -toleranciaDias);
   const hasta = corrido(dia.fecha, toleranciaDias);
   const enRango = (f: string) => todoElMes || (f >= desde && f <= hasta);
@@ -1265,20 +1276,67 @@ function CamposDia({
                   {l.recibido_en ? fechaCalendario(l.recibido_en.slice(0, 10)) : ""}
                 </span>{" "}
                 {l.asunto}
-                {l.adjuntos.map((a) => (
-                  <a
-                    key={a.id}
-                    href={`/tesoreria/correo/adjunto?m=${l.mensaje_id}&a=${a.id}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                {l.adjuntos.length === 0 && l.texto.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => setViendo({ mensaje: l.mensaje_id, adjunto: null })}
+                    aria-pressed={viendo?.mensaje === l.mensaje_id && viendo.adjunto === null}
                     className="ml-2 underline"
                   >
-                    Abrir {a.nombre}
-                  </a>
+                    Ver el correo
+                  </button>
+                )}
+                {l.adjuntos.map((a) => (
+                  <button
+                    key={a.id}
+                    type="button"
+                    onClick={() => setViendo({ mensaje: l.mensaje_id, adjunto: a.id })}
+                    aria-pressed={viendo?.adjunto === a.id}
+                    className="ml-2 underline"
+                  >
+                    Ver {a.nombre}
+                  </button>
                 ))}
               </li>
             ))}
           </ul>
+          {vista && (
+            <div className="mt-3 rounded-md border border-borde">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-borde bg-fondo px-3 py-2">
+                <span className="font-medium">
+                  {vista.adjunto ? vista.adjunto.nombre : vista.liquidacion.asunto}
+                </span>
+                <span className="flex gap-3">
+                  {vista.adjunto && (
+                    <a
+                      href={`/tesoreria/correo/adjunto?m=${vista.liquidacion.mensaje_id}&a=${vista.adjunto.id}`}
+                      className="underline"
+                    >
+                      Descargar
+                    </a>
+                  )}
+                  <button type="button" onClick={() => setViendo(null)} className="underline">
+                    Cerrar
+                  </button>
+                </span>
+              </div>
+              {vista.adjunto === null ? (
+                <pre className="max-h-[60vh] overflow-auto p-3 text-xs whitespace-pre-wrap">
+                  {vista.liquidacion.texto}
+                </pre>
+              ) : A_LA_VISTA.has(vista.adjunto.tipo) ? (
+                <iframe
+                  title={`Liquidación: ${vista.adjunto.nombre}`}
+                  src={`/tesoreria/correo/adjunto?m=${vista.liquidacion.mensaje_id}&a=${vista.adjunto.id}&ver=1`}
+                  className="h-[60vh] w-full"
+                />
+              ) : (
+                <p className="p-3 text-suave">
+                  Este tipo de archivo no se puede ver acá: bajalo con «Descargar».
+                </p>
+              )}
+            </div>
+          )}
         </section>
       ) : (
         <p className="mt-3 text-sm text-suave">

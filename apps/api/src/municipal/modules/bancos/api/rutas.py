@@ -643,6 +643,7 @@ class ResumenOut(BaseModel):
 class AdjuntoLiquidacionOut(BaseModel):
     id: uuid.UUID
     nombre: str
+    tipo: str
 
 
 class LiquidacionCanalOut(BaseModel):
@@ -651,6 +652,7 @@ class LiquidacionCanalOut(BaseModel):
     asunto: str
     recibido_en: datetime | None
     adjuntos: list[AdjuntoLiquidacionOut]
+    texto: str
 
 
 class DetalleOut(BaseModel):
@@ -777,7 +779,8 @@ async def _detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UU
                 mensaje_id=x.mensaje_id,
                 asunto=x.asunto,
                 recibido_en=x.recibido_en,
-                adjuntos=[AdjuntoLiquidacionOut(id=a, nombre=n) for a, n in x.adjuntos],
+                adjuntos=[AdjuntoLiquidacionOut(id=a, nombre=n, tipo=t) for a, n, t in x.adjuntos],
+                texto=x.texto,
             )
             for x in d.liquidaciones
         ],

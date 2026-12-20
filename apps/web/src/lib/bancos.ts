@@ -232,7 +232,9 @@ export interface LiquidacionCanalApi {
   mensaje_id: string;
   asunto: string;
   recibido_en: string | null;
-  adjuntos: { id: string; nombre: string }[];
+  adjuntos: { id: string; nombre: string; tipo: string }[];
+  /** El cuerpo del correo (los avisos diarios traen el detalle ahí). */
+  texto: string;
 }
 
 // --- Caja ----------------------------------------------------------------------------------------

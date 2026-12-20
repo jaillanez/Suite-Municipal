@@ -15,6 +15,12 @@ const nextConfig: NextConfig = {
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
         ],
       },
+      {
+        // La liquidación (PDF) se ve dentro de la ventana de la conciliación, en un marco del
+        // mismo sitio. Va después: pisa el DENY de arriba solo para esta ruta.
+        source: '/tesoreria/correo/adjunto',
+        headers: [{ key: 'X-Frame-Options', value: 'SAMEORIGIN' }],
+      },
     ];
   },
 };
