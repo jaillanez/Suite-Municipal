@@ -45,3 +45,10 @@ html {
 .texto-nota li p {
   margin: 0;
 }
+
+/* Conciliación: un día cerrado muestra solo su fila (al imprimir sale abierto). */
+@media screen {
+  .dia-cerrado > tr:not(:first-child) {
+    display: none;
+  }
+}

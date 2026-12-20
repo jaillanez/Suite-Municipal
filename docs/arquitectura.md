@@ -401,7 +401,10 @@ Bancos y Conciliaciones). Migraciones `0012_bancos` y `0013_caja`.
   (mismo signo, 0 < diferencia ≤ tolerancia de importe, fechas dentro de la tolerancia de días),
   y lo mismo para cada movimiento pendiente (`pistas_libro`); `POST /con-ajuste` concilia esa
   pareja con su ajuste. Por canal con `frases_libro`, el total del banco y del libro de cada día
-  (`DiaCanal`); `POST /canales/{id}?fecha=` concilia solo ese día.
+  (`DiaCanal`); `POST /canales/{id}?fecha=` concilia solo ese día y `POST /canales/{id}/elegidos`
+  los lotes y cobros marcados en «Ver el día» (grupo de canal con su diferencia). El detalle trae
+  `canal_libro` (canal de cada cobro pendiente) y `liquidaciones` (las últimas 10 de la bandeja
+  por canal, buscando el nombre del canal en la carpeta o el asunto).
 - Canal por el total del mes o del día: `canal.frases_libro` reconoce los cobros del libro; el grupo lleva
   `canal_id` y `diferencia` (libro − banco) y es la única excepción a «nunca varios con varios». El
   resumen resta la suma acumulada de esas diferencias de la cuenta hasta el período

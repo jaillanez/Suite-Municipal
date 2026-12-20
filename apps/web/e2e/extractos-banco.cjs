@@ -124,6 +124,8 @@ async function main() {
   const errores = [];
   try {
     const ctx = await navegador.newContext({ locale: 'es-AR' });
+    // Los días de la conciliación, abiertos («Expandir todo»).
+    await ctx.addInitScript(() => localStorage.setItem('conciliacion-expandir-todo', '1'));
     const p = await ctx.newPage();
     p.on('console', (m) => {
       if (m.type() === 'error') errores.push(m.text().slice(0, 500));

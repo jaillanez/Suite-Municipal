@@ -170,6 +170,8 @@ async function main() {
   const erroresConsola = [];
   const nueva = async (opciones = {}) => {
     const ctx = await navegador.newContext({ locale: 'es-AR', ...opciones });
+    // Los días de la conciliación, abiertos («Expandir todo»).
+    await ctx.addInitScript(() => localStorage.setItem('conciliacion-expandir-todo', '1'));
     const p = await ctx.newPage();
     p.on('console', (m) => {
       if (m.type() === 'error') erroresConsola.push(m.text().slice(0, 500));
@@ -237,7 +239,10 @@ async function main() {
       'comision_recaudacion:2.10,comision_recaudacion:10.00,recaudacion:500.00,recaudacion:1000.00',
     );
     await tes.getByText('· falta el bruto de la liquidación').waitFor();
+    await tes.getByRole('link', { name: 'Asientos propuestos' }).click();
     await tes.getByText(/Falta el bruto de la liquidación de PRUEBA-E2E Canal neto/).waitFor();
+    await tes.getByRole('link', { name: /^Está en el banco y no en el libro/ }).click();
+    await tes.getByRole('link', { name: /^Está en el banco y no en el libro/ }).and(tes.locator('[aria-current="page"]')).waitFor();
     ok('registra de una vez la recaudación y sus comisiones, conciliadas; avisa que falta el bruto');
 
     d = await abrir(tes, tes.getByRole('button', { name: /^Cargar bruto.*PRUEBA LIQ NETO/ }), 'Bruto de la liquidación');

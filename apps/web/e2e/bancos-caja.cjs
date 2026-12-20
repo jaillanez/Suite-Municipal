@@ -211,6 +211,8 @@ async function main() {
   const erroresConsola = [];
   const nueva = async (opciones = {}) => {
     const ctx = await navegador.newContext({ locale: 'es-AR', ...opciones });
+    // Los días de la conciliación, abiertos («Expandir todo»).
+    await ctx.addInitScript(() => localStorage.setItem('conciliacion-expandir-todo', '1'));
     const p = await ctx.newPage();
     p.on('console', (m) => {
       if (m.type() === 'error') erroresConsola.push(m.text().slice(0, 500));
@@ -490,7 +492,7 @@ async function main() {
     ok('Contaduría ve bancos, la conciliación cerrada y la caja, sin botones para operar');
 
     // --- Contaduría vincula las cuentas contables y la conciliación propone los asientos ---
-    await conta.goto(urlConciliacion);
+    await conta.goto(`${urlConciliacion}${urlConciliacion.includes('?') ? '&' : '?'}vista=asientos`);
     const asientos = conta.getByRole('region', { name: 'Asientos propuestos' });
     await asientos.getByText(/^Falta vincular la cuenta contable de:/).waitFor();
     await conta.goto(`${WEB}/tesoreria/configuracion`);
@@ -511,7 +513,7 @@ async function main() {
       .getByText(contable(4), { exact: true })
       .waitFor();
     await conta.getByRole('region', { name: 'Cuentas contables' }).getByText(PARTIDA_RECURSO, { exact: true }).waitFor();
-    await conta.goto(urlConciliacion);
+    await conta.goto(`${urlConciliacion}${urlConciliacion.includes('?') ? '&' : '?'}vista=asientos`);
     await asientos.getByText(contable(4), { exact: true }).waitFor();
     assert.equal(await asientos.getByText(/^Falta vincular/).count(), 0, 'no falta ningún vínculo');
     const debito = asientos.getByRole('rowgroup').filter({ hasText: 'Débito del banco' });

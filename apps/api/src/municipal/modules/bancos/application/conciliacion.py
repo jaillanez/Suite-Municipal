@@ -52,6 +52,7 @@ from municipal.modules.bancos.domain.reglas import (
     Resumen,
     Sentido,
     Tipo,
+    _normalizar,
     con_signo,
     cuenta_del_encabezado,
     leer_extracto,
@@ -72,6 +73,8 @@ from municipal.modules.bancos.domain.resumen_banco import elegir, leer_resumenes
 from municipal.modules.bancos.domain.resumen_bbva import es_resumen_bbva, leer_resumen_bbva
 from municipal.modules.bancos.infrastructure.models import (
     CanalModel,
+    CorreoAdjuntoModel,
+    CorreoMensajeModel,
     ExtractoModel,
     GrupoModel,
     LibroModel,
@@ -858,6 +861,73 @@ class Detalle:
     tolerancia_importe: Decimal = Decimal("1.00")
     libro_importado: bool = False  # el libro del período viene del sistema anterior
     pistas_libro: dict[uuid.UUID, PistaLibro] = field(default_factory=dict)
+    # Canal de cada cobro pendiente del libro (por sus frases del libro), para «Ver el día».
+    canal_libro: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
+    liquidaciones: list[LiquidacionCanal] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class LiquidacionCanal:
+    """Una liquidación de la bandeja (subida a mano o llegada por correo) de un canal."""
+
+    canal_id: uuid.UUID
+    mensaje_id: uuid.UUID
+    asunto: str
+    recibido_en: datetime | None
+    adjuntos: list[tuple[uuid.UUID, str]]
+
+
+MAXIMO_LIQUIDACIONES_CANAL = 10
+
+
+def _clave_canal(nombre: str) -> str:
+    """«Plus Pago (botón de pago)» → «plus pago»: lo que se busca en la carpeta o el asunto."""
+    return _normalizar(nombre.split("(")[0]).strip()
+
+
+async def _liquidaciones(
+    session: AsyncSession, canales: list[Canal], con_cobros: set[object]
+) -> list[LiquidacionCanal]:
+    """Las últimas liquidaciones de la bandeja de cada canal que tiene cobros sueltos."""
+    claves = [(c, _clave_canal(c.nombre)) for c in canales if c.id in con_cobros]
+    claves = [(c, k) for c, k in claves if k]
+    if not claves:
+        return []
+    mensajes = list(
+        (
+            await session.execute(
+                select(CorreoMensajeModel)
+                .where(CorreoMensajeModel.estado != "descartado")
+                .order_by(CorreoMensajeModel.recibido_en.desc().nulls_last())
+                .limit(500)
+            )
+        ).scalars()
+    )
+    elegidos: list[tuple[uuid.UUID, CorreoMensajeModel]] = []
+    cuenta: dict[object, int] = {}
+    for m in mensajes:
+        lugar = _normalizar(f"{m.carpeta} {m.asunto}")
+        for c, k in claves:
+            if k in lugar and cuenta.get(c.id, 0) < MAXIMO_LIQUIDACIONES_CANAL:
+                assert isinstance(c.id, uuid.UUID)
+                cuenta[c.id] = cuenta.get(c.id, 0) + 1
+                elegidos.append((c.id, m))
+                break
+    if not elegidos:
+        return []
+    adjuntos: dict[uuid.UUID, list[tuple[uuid.UUID, str]]] = {}
+    for a_id, mensaje_id, nombre in (
+        await session.execute(
+            select(CorreoAdjuntoModel.id, CorreoAdjuntoModel.mensaje_id, CorreoAdjuntoModel.nombre)
+            .where(CorreoAdjuntoModel.mensaje_id.in_([m.id for _, m in elegidos]))
+            .order_by(CorreoAdjuntoModel.nombre)
+        )
+    ).all():
+        adjuntos.setdefault(mensaje_id, []).append((a_id, nombre))
+    return [
+        LiquidacionCanal(c_id, m.id, m.asunto, m.recibido_en, adjuntos.get(m.id, []))
+        for c_id, m in elegidos
+    ]
 
 
 async def _pendientes_guardados(session: AsyncSession, ext: ExtractoModel) -> list[MovimientoModel]:
@@ -970,6 +1040,11 @@ async def detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUI
         pistas = _pistas(
             sueltos, libres, canales, clases, cfg.tolerancia_importe, cfg.tolerancia_dias
         )
+    canal_libro: dict[uuid.UUID, uuid.UUID] = {}
+    for m in libres:
+        if m.sentido == Sentido.INGRESO.value and (c := canal_del_libro(m.concepto, canales)):
+            assert isinstance(c.id, uuid.UUID)
+            canal_libro[m.id] = c.id
     filas = []
     for r in renglones:
         g = grupos.get(r.grupo_id) if r.grupo_id else None
@@ -993,6 +1068,14 @@ async def detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUI
                 r.id in pistas.primeros,
             )
         )
+    con_cobros: set[object] = {
+        f.canal.canal.id
+        for f in filas
+        if f.renglon.grupo_id is None
+        and f.canal is not None
+        and f.canal.clase == Clase.RECAUDACION
+        and f.renglon.importe > 0
+    }
     return Detalle(
         ext,
         cuenta,
@@ -1016,6 +1099,8 @@ async def detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUI
             for m in libres
             if m.id in pistas.parecido_m or m.id in pistas.dia_m
         },
+        canal_libro,
+        await _liquidaciones(session, canales, con_cobros),
     )
 
 
@@ -1478,6 +1563,71 @@ async def conciliar_canal(
     )
     await session.commit()
     return hallado
+
+
+async def conciliar_canal_elegidos(
+    session: AsyncSession,
+    alcance: Alcance,
+    id_extracto: uuid.UUID,
+    id_canal: uuid.UUID,
+    ids_renglones: list[uuid.UUID],
+    ids_movimientos: list[uuid.UUID],
+) -> CanalDelMes:
+    """Concilia los cobros de un canal que la persona marcó en «Ver el día»: los lotes del
+    banco con los cobros del libro, aunque no sumen lo mismo (la diferencia libro − banco queda
+    en el resumen, como en «Conciliar el día»)."""
+    ext, lib = await _abierto(session, alcance, id_extracto)
+    if not ids_renglones or not ids_movimientos:
+        raise BancoInvalido("Marcá al menos un lote del banco y un cobro del libro.")
+    canales = await canales_activos(session)
+    canal = next((c for c in canales if c.id == id_canal), None)
+    if canal is None:
+        raise NoExiste("El canal no existe o no está activo.")
+    renglones = await _renglones(session, ext)
+    clases = _clasificar(renglones, canales, await _cuit_municipio(session))
+    elegidos_r = await _renglones_sueltos(session, ext, ids_renglones)
+    for r in elegidos_r:
+        h = clases.get(r.id)
+        if r.importe <= 0 or h is None or h.clase != Clase.RECAUDACION or h.canal.id != id_canal:
+            raise BancoInvalido(f"El renglón «{r.concepto}» no es un cobro de {canal.nombre}.")
+    elegidos_m = await _movimientos_libres(session, ext, lib, ids_movimientos)
+    for m in elegidos_m:
+        hallado = canal_del_libro(m.concepto, canales)
+        if m.sentido != Sentido.INGRESO.value or hallado is None or hallado.id != id_canal:
+            raise BancoInvalido(f"El movimiento «{m.concepto}» no es un cobro de {canal.nombre}.")
+    hallado_mes = CanalDelMes(id_canal, canal.nombre, elegidos_r, elegidos_m, CERO)
+    firma = _firma(alcance.actor)
+    grupo = GrupoModel(
+        id=uuid.uuid4(),
+        extracto_id=ext.id,
+        automatico=False,
+        conciliado_por=firma,
+        conciliado_en=ahora_utc(),
+        canal_id=id_canal,
+        diferencia=hallado_mes.diferencia,
+    )
+    session.add(grupo)
+    for r in elegidos_r:
+        r.grupo_id = grupo.id
+    for m in elegidos_m:
+        m.grupo_id = grupo.id
+    _evento(
+        session,
+        alcance.actor,
+        "bancos.conciliacion.canal_elegidos",
+        "grupo",
+        str(grupo.id),
+        {
+            "canal": str(id_canal),
+            "renglones": len(elegidos_r),
+            "movimientos": len(elegidos_m),
+            "total_banco": str(hallado_mes.total_banco),
+            "total_libro": str(hallado_mes.total_libro),
+            "diferencia": str(hallado_mes.diferencia),
+        },
+    )
+    await session.commit()
+    return hallado_mes
 
 
 async def _cuit_municipio(session: AsyncSession) -> str:

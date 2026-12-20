@@ -20,6 +20,7 @@ from tests.integration.test_gasto_db import (
 )
 
 AYER = HOY - timedelta(days=1)
+BORRAR_LIQ = "DELETE FROM bancos.correo_mensaje WHERE message_id = 'subida:prueba-liq'"
 
 
 def test_casi_iguales_y_canal_por_mes(cliente: TestClient) -> None:  # noqa: F811
@@ -135,19 +136,52 @@ def test_casi_iguales_y_canal_por_mes(cliente: TestClient) -> None:  # noqa: F81
     assert c.post(f"{url}/con-ajuste", json=cuerpo, headers=t).status_code == 422
     assert c.post(f"{url}/casi-iguales", headers=t).status_code == 422  # ya no quedan
 
-    # El canal, por día.
+    # «Ver el día»: el canal de cada cobro del libro y la liquidación subida del canal.
+    _sql([(BORRAR_LIQ, {})])
+    _sql(
+        [
+            (
+                "INSERT INTO bancos.correo_mensaje (id, message_id, uid, carpeta, remitente, "
+                "asunto, recibido_en, texto, omitidos, estado, nota, leido_en) VALUES "
+                "(gen_random_uuid(), 'subida:prueba-liq', 0, 'Subida a mano', 'PRUEBA', "
+                "'Liquidación PRUEBA-Canal por mes: liq-prueba.pdf', now(), '', '', "
+                "'pendiente', '', now())",
+                {},
+            )
+        ]
+    )
+    try:
+        d = c.get(url, headers=t).json()
+        dia1 = next(m for m in d["pendientes"] if m["concepto"] == "PRUEBA LIBRO CANAL dia 1")
+        dia2 = next(m for m in d["pendientes"] if m["concepto"] == "PRUEBA LIBRO CANAL dia 2")
+        assert d["canal_libro"] == {dia1["id"]: id_canal, dia2["id"]: id_canal}
+        liq = [x for x in d["liquidaciones"] if x["canal_id"] == id_canal]
+        assert [x["asunto"] for x in liq] == ["Liquidación PRUEBA-Canal por mes: liq-prueba.pdf"]
+    finally:
+        _sql([(BORRAR_LIQ, {})])
+    por = {x["comprobante"]: x for x in d["renglones"]}
+    elegidos = {"renglones": [por["2"]["id"]], "movimientos": [dia1["id"]]}
+    r = c.post(f"{url}/canales/{id_canal}/elegidos", json=elegidos, headers=_de("conta"))
+    assert r.status_code == 403
+    mal = {"renglones": [por["2"]["id"]], "movimientos": [mov]}  # Juan: no es del canal
+    r = c.post(f"{url}/canales/{id_canal}/elegidos", json=mal, headers=t)
+    assert r.status_code == 422, r.text
+    r = c.post(f"{url}/canales/{id_canal}/elegidos", json=elegidos, headers=t)
+    assert r.status_code == 200 and r.json()["diferencia"] == "50.00", r.text
+
+    # Lo que queda del canal, por día (lote B 320 contra el libro 300).
     assert c.post(f"{url}/canales/{id_canal}", headers=_de("conta")).status_code == 403
     otro_dia = (AYER - timedelta(days=1)).isoformat()
     r = c.post(f"{url}/canales/{id_canal}?fecha={otro_dia}", headers=t)
     assert r.status_code == 422, r.text
     r = c.post(f"{url}/canales/{id_canal}?fecha={AYER.isoformat()}", headers=t)
-    assert r.status_code == 200 and r.json()["diferencia"] == "30.00", r.text
+    assert r.status_code == 200 and r.json()["diferencia"] == "-20.00", r.text
 
     d = c.get(url, headers=t).json()
     por = {x["comprobante"]: x for x in d["renglones"]}
     lote = por["2"]
     assert lote["canal_del_grupo"] == "PRUEBA-Canal por mes"
-    assert lote["diferencia_del_grupo"] == "30.00" and lote["movimientos"] == []
+    assert lote["diferencia_del_grupo"] == "50.00" and lote["movimientos"] == []
     res = d["resumen"]
     assert res["saldo_libro"] == "3800.00" and res["diferencias_canal"] == "30.00"
     assert res["saldo_ajustado"] == "3770.00" and res["concilia"], res

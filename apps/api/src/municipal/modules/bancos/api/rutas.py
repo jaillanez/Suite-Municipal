@@ -7,7 +7,7 @@ importes viajan como texto decimal (nunca float).
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated
 
@@ -640,6 +640,19 @@ class ResumenOut(BaseModel):
     diferencias_canal: Decimal = Decimal("0.00")
 
 
+class AdjuntoLiquidacionOut(BaseModel):
+    id: uuid.UUID
+    nombre: str
+
+
+class LiquidacionCanalOut(BaseModel):
+    canal_id: uuid.UUID
+    mensaje_id: uuid.UUID
+    asunto: str
+    recibido_en: datetime | None
+    adjuntos: list[AdjuntoLiquidacionOut]
+
+
 class DetalleOut(BaseModel):
     id: uuid.UUID
     cuenta_id: uuid.UUID
@@ -664,6 +677,8 @@ class DetalleOut(BaseModel):
     casi_iguales: list[CasiIgualOut] = []
     canales_mes: list[CanalDelMesOut] = []
     pistas_libro: list[PistaLibroOut] = []
+    canal_libro: dict[uuid.UUID, uuid.UUID] = {}
+    liquidaciones: list[LiquidacionCanalOut] = []
 
 
 def _sugerido(concepto: str, importe: Decimal, cuit: str) -> str | None:
@@ -754,6 +769,17 @@ async def _detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UU
                 dia=_dia(p.dia),
             )
             for id_m, p in d.pistas_libro.items()
+        ],
+        canal_libro=d.canal_libro,
+        liquidaciones=[
+            LiquidacionCanalOut(
+                canal_id=x.canal_id,
+                mensaje_id=x.mensaje_id,
+                asunto=x.asunto,
+                recibido_en=x.recibido_en,
+                adjuntos=[AdjuntoLiquidacionOut(id=a, nombre=n) for a, n in x.adjuntos],
+            )
+            for x in d.liquidaciones
         ],
         casi_iguales=[
             CasiIgualOut(
@@ -1285,6 +1311,40 @@ async def conciliar_con_ajuste(
     except ERRORES as exc:
         raise _error(exc) from exc
     return await _detalle(session, alcance, id_extracto)
+
+
+class ElegidosIn(BaseModel):
+    renglones: list[uuid.UUID] = Field(max_length=500)
+    movimientos: list[uuid.UUID] = Field(max_length=500)
+
+
+@router.post(
+    "/conciliaciones/{id_extracto}/canales/{id_canal}/elegidos", response_model=CanalDelMesOut
+)
+async def conciliar_canal_elegidos(
+    id_extracto: uuid.UUID,
+    id_canal: uuid.UUID,
+    cuerpo: ElegidosIn,
+    alcance: AlcanceDep,
+    session: SessionDep,
+) -> CanalDelMesOut:
+    """Los lotes del banco y los cobros del libro de un canal que se marcaron en «Ver el día»."""
+    try:
+        c = await conciliacion.conciliar_canal_elegidos(
+            session, alcance, id_extracto, id_canal, cuerpo.renglones, cuerpo.movimientos
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return CanalDelMesOut(
+        canal_id=c.canal_id,
+        nombre=c.nombre,
+        renglones=len(c.renglones),
+        total_banco=c.total_banco,
+        movimientos=len(c.movimientos),
+        total_libro=c.total_libro,
+        diferencia=c.diferencia,
+        diferencia_anterior=c.diferencia_anterior,
+    )
 
 
 @router.post("/conciliaciones/{id_extracto}/canales/{id_canal}", response_model=CanalDelMesOut)
