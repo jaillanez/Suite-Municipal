@@ -7,9 +7,11 @@ import {
   claseEstadoPedido,
   columna,
   precioLegible,
-  type ArticuloApi,
+  type NecesidadBreveApi,
   type PedidoApi,
   type ProveedorBreveApi,
+  type RubroApi,
+  type SeguimientoApi,
 } from '@/lib/compras';
 import { nombreOficina, type DetalleExpedienteApi } from '@/lib/expedientes';
 import { fechaCalendario, fechaHora } from '@/lib/fechas';
@@ -21,10 +23,10 @@ import { Ejecucion } from '../../../gasto/Ejecucion';
 import { Tramite } from '../../../gasto/Tramite';
 import { Circuito } from '../../../tesoreria/Circuito';
 import { accesoCompras, oficinas } from '../../datos';
+import { Seguimiento } from './Seguimiento';
 import {
   Adjudicar,
   AgregarItem,
-  AsignarArticulo,
   CargarPresupuesto,
   ConfirmarPedido,
   CorregirPresupuesto,
@@ -59,7 +61,7 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
           {e instanceof ErrorApi ? e.message : 'No pudimos cargar el pedido.'}
         </p>
         <Link href="/compras" className="text-sm text-marca-700 underline">
-          Volver a los pedidos
+          Volver a Compras
         </Link>
       </div>
     );
@@ -69,7 +71,7 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
   const { acciones } = pedido;
   const cotizando = acciones.cotizar;
 
-  // Datos que solo hacen falta para actuar: la próxima foja, los artículos y los proveedores.
+  // Datos que solo hacen falta para actuar: la próxima foja, los proveedores y las opciones del pedido.
   let proximaFoja = 1;
   if (acciones.confirmar || acciones.adjudicar) {
     try {
@@ -79,14 +81,21 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
       // Si falla, el formulario igual funciona; solo no muestra la foja.
     }
   }
-  let articulos: ArticuloApi[] = [];
   let proveedores: ProveedorBreveApi[] = [];
-  if (cotizando) {
-    [articulos, proveedores] = await Promise.all([
-      llamarApi<ArticuloApi[]>('/api/v1/compras/articulos?activos=true').catch(() => []),
-      llamarApi<ProveedorBreveApi[]>('/api/v1/compras/proveedores').catch(() => []),
+  if (cotizando) proveedores = await llamarApi<ProveedorBreveApi[]>('/api/v1/compras/proveedores').catch(() => []);
+  let rubros: RubroApi[] = [];
+  let partidas: SaldoApi[] = [];
+  let necesidades: NecesidadBreveApi[] = [];
+  if (acciones.editar) {
+    [rubros, partidas, necesidades] = await Promise.all([
+      llamarApi<RubroApi[]>('/api/v1/compras/rubros').catch(() => []),
+      llamarApi<SaldoApi[]>(`/api/v1/gasto/saldos?anio=${pedido.anio}`).catch(() => []),
+      llamarApi<NecesidadBreveApi[]>(`/api/v1/compras/necesidades?anio=${pedido.anio}`).catch(() => []),
     ]);
   }
+  const seguimiento = await llamarApi<SeguimientoApi>(
+    `/api/v1/compras/pedidos/${encodeURIComponent(pedido.id)}/seguimiento`,
+  ).catch(() => null);
   const hoy = hoySanJuan();
 
   // Autorización del gasto (etapa 8): solo con el cuadro adjudicado.
@@ -167,8 +176,33 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
             <dt className="text-suave">El expediente está en</dt>
             <dd className="font-medium">{of(pedido.expediente_en)}</dd>
           </div>
+          <div>
+            <dt className="text-suave">Rubro</dt>
+            <dd>{pedido.rubro ?? 'Sin indicar'}</dd>
+          </div>
+          <div>
+            <dt className="text-suave">Valor estimado</dt>
+            <dd>{pedido.valor_estimado ? pesos(pedido.valor_estimado) : 'Sin indicar'}</dd>
+          </div>
+          <div>
+            <dt className="text-suave">Se necesita para el</dt>
+            <dd>{pedido.fecha_necesaria ? fechaCalendario(pedido.fecha_necesaria) : 'Sin indicar'}</dd>
+          </div>
+          <div>
+            <dt className="text-suave">Lugar de entrega</dt>
+            <dd>{pedido.lugar_entrega || 'Sin indicar'}</dd>
+          </div>
+          <div className="sm:col-span-2 lg:col-span-4">
+            <dt className="text-suave">Para qué se necesita</dt>
+            <dd className="whitespace-pre-line">{pedido.justificacion || 'Sin indicar'}</dd>
+          </div>
+          {pedido.observaciones && (
+            <div className="sm:col-span-2 lg:col-span-4">
+              <dt className="text-suave">Observaciones</dt>
+              <dd className="whitespace-pre-line">{pedido.observaciones}</dd>
+            </div>
+          )}
         </dl>
-        {pedido.observaciones && <p className="mt-3 text-sm whitespace-pre-line">{pedido.observaciones}</p>}
         <p className="mt-3 text-xs text-suave">
           Armado por {pedido.creado_por}.
           {pedido.confirmado_en && ` Confirmado por ${pedido.confirmado_por} el ${fechaHora(pedido.confirmado_en)}.`}
@@ -179,11 +213,24 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
             La cotización la hace Compras cuando el expediente llega a {of(acceso.oficina_compras)}.
           </p>
         )}
+        {acciones.editar && (pedido.faltan.length > 0 || pedido.items.length === 0) && (
+          <p className="mt-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            Para confirmar el pedido falta:{' '}
+            {[...pedido.faltan, ...(pedido.items.length === 0 ? ['al menos un artículo'] : [])].join(', ')}.
+          </p>
+        )}
         <div className="mt-4 flex flex-wrap gap-2">
           {acciones.editar && (
             <>
               <AgregarItem pedido={pedido} />
-              <EditarPedido pedido={pedido} oficinas={todas} />
+              <EditarPedido
+                pedido={pedido}
+                oficinas={todas}
+                rubros={rubros}
+                saldos={partidas}
+                necesidades={necesidades}
+                seguimiento={seguimiento}
+              />
             </>
           )}
           {acciones.confirmar && <ConfirmarPedido pedido={pedido} proximaFoja={proximaFoja} />}
@@ -194,6 +241,14 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
           {acciones.reabrir && <Reabrir pedido={pedido} />}
         </div>
       </section>
+
+      {seguimiento ? (
+        <Seguimiento datos={seguimiento} oficinas={todas} />
+      ) : (
+        <p role="alert" className="rounded-md border border-borde bg-white p-4 text-error">
+          No pudimos cargar el recorrido de la compra. Probá de nuevo en unos minutos.
+        </p>
+      )}
 
       <section aria-labelledby="t-cuadro">
         <h2 id="t-cuadro" className="mb-2 font-semibold">
@@ -229,7 +284,7 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
                       Menor precio
                     </th>
                   )}
-                  {(acciones.editar || cotizando) && (
+                  {acciones.editar && (
                     <th scope="col" className="px-3 py-2">
                       <span className="sr-only">Acciones</span>
                     </th>
@@ -276,16 +331,11 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
                         {i.importe_menor ? pesos(i.importe_menor) : <span className="text-error">Sin cotizar</span>}
                       </td>
                     )}
-                    {(acciones.editar || cotizando) && (
+                    {acciones.editar && (
                       <td className="px-3 py-2">
                         <div className="flex flex-wrap justify-end gap-1">
-                          {acciones.editar && (
-                            <>
-                              <EditarItem pedido={pedido} item={i} />
-                              <QuitarItem pedido={pedido} item={i} />
-                            </>
-                          )}
-                          {cotizando && <AsignarArticulo pedido={pedido} item={i} articulos={articulos} />}
+                          <EditarItem pedido={pedido} item={i} />
+                          <QuitarItem pedido={pedido} item={i} />
                         </div>
                       </td>
                     )}
@@ -304,7 +354,7 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
                       </td>
                     ))}
                     <td className="px-3 py-2 text-right whitespace-nowrap">{pesos(pedido.total_menor_precio)}</td>
-                    {(acciones.editar || cotizando) && <td />}
+                    {acciones.editar && <td />}
                   </tr>
                 </tfoot>
               )}
@@ -391,7 +441,7 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
       )}
 
       <Link href="/compras" className="inline-block text-sm text-marca-700 underline">
-        Volver a los pedidos
+        Volver a Compras
       </Link>
     </div>
   );

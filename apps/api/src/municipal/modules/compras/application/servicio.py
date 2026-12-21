@@ -15,6 +15,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 from typing import Any
 
@@ -27,6 +28,8 @@ from municipal.config import get_settings
 from municipal.modules.auditoria.application.registrar import registrar_evento
 from municipal.modules.auditoria.domain.evento import EventoAuditoria
 from municipal.modules.compras.domain.reglas import (
+    LARGO_JUSTIFICACION,
+    LARGO_LUGAR,
     LARGO_OBSERVACIONES,
     MAX_ITEMS,
     MAX_PRESUPUESTOS,
@@ -34,14 +37,19 @@ from municipal.modules.compras.domain.reglas import (
     Cuadro,
     EstadoPedido,
     armar_cuadro,
+    datos_faltantes,
     exigir_estado,
     importe_linea,
     leer_precio,
+    leer_valor_estimado,
     total_por_proveedor,
     validar_adjudicacion,
     validar_articulo,
+    validar_fecha_necesaria,
     validar_item,
     validar_motivo,
+    validar_obligatorios,
+    validar_texto_opcional,
 )
 from municipal.modules.compras.infrastructure.models import (
     ArticuloModel,
@@ -52,6 +60,8 @@ from municipal.modules.compras.infrastructure.models import (
     PrecioModel,
     PresupuestoModel,
 )
+from municipal.modules.contabilidad.domain.clasificadores import formatear_codigo_partida
+from municipal.modules.contabilidad.infrastructure.models import PartidaModel
 from municipal.modules.expedientes.application import servicio as expedientes
 from municipal.modules.expedientes.application.servicio import Alcance
 from municipal.modules.expedientes.domain.reglas import (
@@ -61,10 +71,16 @@ from municipal.modules.expedientes.domain.reglas import (
 )
 from municipal.modules.expedientes.infrastructure.models import ExpedienteModel, OficinaModel
 from municipal.modules.identidad.domain.actor import Actor, Permiso
+from municipal.modules.presupuesto.application import comun as presupuesto
+from municipal.modules.presupuesto.domain.reglas import EstadoNecesidad
+from municipal.modules.presupuesto.infrastructure.models import NecesidadModel
 from municipal.modules.proveedores.domain.inscripcion import EstadoInscripcion
-from municipal.modules.proveedores.infrastructure.models import ProveedorModel
+from municipal.modules.proveedores.infrastructure.models import ProveedorModel, RubroModel
 from municipal.shared.domain.dinero import formatear_pesos
-from municipal.shared.domain.tiempo import ahora_utc, hoy_local
+from municipal.shared.domain.tiempo import ahora_utc, formatear_fecha, hoy_local
+
+# Largo máximo del pedido como actuación del expediente: entran siempre todos sus datos.
+LARGO_ACTUACION = 8000
 
 
 class NoExiste(LookupError):
@@ -131,6 +147,7 @@ class AccesoCompras:
     es_compras: bool  # integra la oficina de Compras
     configura: bool  # administrador
     max_presupuestos: int
+    datos_obligatorios: list[str]
 
 
 async def acceso(session: AsyncSession, alcance: Alcance) -> AccesoCompras:
@@ -140,11 +157,17 @@ async def acceso(session: AsyncSession, alcance: Alcance) -> AccesoCompras:
         es_compras=cfg.oficina_compras in alcance.oficinas,
         configura=alcance.actor.puede(Permiso.CONFIGURAR),
         max_presupuestos=cfg.max_presupuestos,
+        datos_obligatorios=list(cfg.datos_obligatorios),
     )
 
 
 async def actualizar_configuracion(
-    session: AsyncSession, alcance: Alcance, *, oficina_compras: str, max_presupuestos: int
+    session: AsyncSession,
+    alcance: Alcance,
+    *,
+    oficina_compras: str,
+    max_presupuestos: int,
+    datos_obligatorios: Sequence[str] | None = None,
 ) -> ConfiguracionModel:
     if not alcance.actor.puede(Permiso.CONFIGURAR):
         raise SinPermisoCompras("Solo un administrador cambia la configuración de compras.")
@@ -154,9 +177,19 @@ async def actualizar_configuracion(
     if not 1 <= max_presupuestos <= MAX_PRESUPUESTOS:
         raise CompraInvalida(f"La cantidad de presupuestos va de 1 a {MAX_PRESUPUESTOS}.")
     cfg = await configuracion(session)
-    anterior = {"oficina_compras": cfg.oficina_compras, "max_presupuestos": cfg.max_presupuestos}
+    obligatorios = (
+        list(cfg.datos_obligatorios)
+        if datos_obligatorios is None
+        else validar_obligatorios(datos_obligatorios)
+    )
+    anterior = {
+        "oficina_compras": cfg.oficina_compras,
+        "max_presupuestos": cfg.max_presupuestos,
+        "datos_obligatorios": list(cfg.datos_obligatorios),
+    }
     cfg.oficina_compras = oficina_compras
     cfg.max_presupuestos = max_presupuestos
+    cfg.datos_obligatorios = obligatorios
     cfg.actualizado_en = ahora_utc()
     cfg.actualizado_por = _firma(alcance.actor)
     _evento(
@@ -167,7 +200,11 @@ async def actualizar_configuracion(
         "1",
         {
             "antes": anterior,
-            "despues": {"oficina_compras": oficina_compras, "max_presupuestos": max_presupuestos},
+            "despues": {
+                "oficina_compras": oficina_compras,
+                "max_presupuestos": max_presupuestos,
+                "datos_obligatorios": obligatorios,
+            },
         },
     )
     await session.commit()
@@ -368,38 +405,104 @@ async def _siguiente_numero(session: AsyncSession, anio: int) -> int:
     return fila.ultimo
 
 
+@dataclass(frozen=True, slots=True)
+class DatosPedido:
+    """Lo que completa la oficina que pide, como llega del formulario."""
+
+    oficina_destino: str
+    observaciones: str = ""
+    justificacion: str = ""
+    lugar_entrega: str = ""
+    valor_estimado: str = ""
+    fecha_necesaria: date | None = None
+    rubro_id: uuid.UUID | None = None
+    partida_codigo: str | None = None
+    necesidad_id: uuid.UUID | None = None
+
+
+async def necesidades_disponibles(
+    session: AsyncSession, actor: Actor, anio: int
+) -> list[NecesidadModel]:
+    """Necesidades aprobadas del año que la persona puede ver en Presupuesto (Hacienda, todas;
+    un responsable, las de su sector)."""
+    alcance = await presupuesto.alcance_de(session, actor)
+    if not alcance.participa:
+        return []
+    consulta = select(NecesidadModel).where(
+        NecesidadModel.anio == anio, NecesidadModel.estado == EstadoNecesidad.APROBADA.value
+    )
+    if not alcance.hacienda:
+        consulta = consulta.where(NecesidadModel.sector_codigo.in_(alcance.sectores))
+    consulta = consulta.order_by(NecesidadModel.descripcion).limit(500)
+    return list((await session.execute(consulta)).scalars())
+
+
+async def _aplicar_datos(
+    session: AsyncSession, alcance: Alcance, pedido: PedidoModel, d: DatosPedido
+) -> None:
+    """Valida y copia los datos al pedido. Un rubro, partida o necesidad que ya tenía se conserva
+    aunque después se haya dado de baja."""
+    destino = await session.get(OficinaModel, d.oficina_destino)
+    if destino is None or not destino.activa:
+        raise CompraInvalida("Elegí la oficina de destino de lo que se compra.")
+    estimado = leer_valor_estimado(d.valor_estimado)
+    partida = d.partida_codigo or None
+    if d.necesidad_id is not None and d.necesidad_id != pedido.necesidad_id:
+        disponibles = {
+            n.id: n for n in await necesidades_disponibles(session, alcance.actor, pedido.anio)
+        }
+        nec = disponibles.get(d.necesidad_id)
+        if nec is None:
+            raise CompraInvalida("Elegí una necesidad aprobada de tu sector para este año.")
+        # Lo que la oficina no cargó sale de la necesidad aprobada.
+        partida = partida or nec.partida_codigo
+        if estimado is None and nec.costo_total > 0:
+            estimado = nec.costo_total
+    if d.rubro_id is not None and d.rubro_id != pedido.rubro_id:
+        rubro = await session.get(RubroModel, d.rubro_id)
+        if rubro is None or not rubro.activo:
+            raise CompraInvalida("Elegí un rubro de la lista.")
+    if partida is not None and partida != pedido.partida_codigo:
+        fila = await session.get(PartidaModel, partida)
+        if fila is None or fila.tipo != "gasto" or not fila.activo:
+            raise CompraInvalida("Elegí una partida de gasto de la lista.")
+    pedido.oficina_destino = destino.codigo
+    pedido.observaciones = validar_texto_opcional(
+        d.observaciones, "las observaciones", LARGO_OBSERVACIONES
+    )
+    pedido.justificacion = validar_texto_opcional(
+        d.justificacion, "la justificación", LARGO_JUSTIFICACION
+    )
+    pedido.lugar_entrega = validar_texto_opcional(
+        d.lugar_entrega, "el lugar de entrega", LARGO_LUGAR
+    )
+    pedido.fecha_necesaria = validar_fecha_necesaria(d.fecha_necesaria, pedido.fecha)
+    pedido.valor_estimado = estimado
+    pedido.rubro_id = d.rubro_id
+    pedido.partida_codigo = partida
+    pedido.necesidad_id = d.necesidad_id
+
+
 async def crear_pedido(
     session: AsyncSession,
     alcance: Alcance,
     *,
     id_expediente: uuid.UUID,
-    oficina_destino: str,
-    observaciones: str,
+    datos: DatosPedido,
 ) -> PedidoModel:
     exp = await _tomar_expediente(session, alcance, id_expediente)
     ya = await session.execute(select(PedidoModel.id).where(PedidoModel.expediente_id == exp.id))
     if ya.first() is not None:
         raise Repetido("Este expediente ya tiene su pedido.")
-    destino = await session.get(OficinaModel, oficina_destino)
-    if destino is None or not destino.activa:
-        raise CompraInvalida("Elegí la oficina de destino de lo que se compra.")
-    obs = (observaciones or "").strip()
-    if len(obs) > LARGO_OBSERVACIONES:
-        raise CompraInvalida(
-            f"Las observaciones no pueden superar {LARGO_OBSERVACIONES} caracteres."
-        )
     tz = get_settings().municipio_timezone
     hoy = hoy_local(tz)
     momento = ahora_utc()
     fila = PedidoModel(
         id=uuid.uuid7(),
         anio=hoy.year,
-        numero=await _siguiente_numero(session, hoy.year),
         expediente_id=exp.id,
         oficina_solicitante=exp.oficina_actual,
-        oficina_destino=destino.codigo,
         fecha=hoy,
-        observaciones=obs,
         estado=EstadoPedido.BORRADOR,
         creado_en=momento,
         creado_por=_firma(alcance.actor),
@@ -409,6 +512,8 @@ async def crear_pedido(
         adjudicado_por=None,
         actualizado_en=momento,
     )
+    await _aplicar_datos(session, alcance, fila, datos)
+    fila.numero = await _siguiente_numero(session, hoy.year)
     session.add(fila)
     _evento(
         session,
@@ -435,22 +540,12 @@ async def actualizar_pedido(
     alcance: Alcance,
     id_pedido: uuid.UUID,
     *,
-    oficina_destino: str,
-    observaciones: str,
+    datos: DatosPedido,
 ) -> PedidoModel:
     pedido = await _pedido(session, id_pedido, para_actualizar=True)
     await _tomar_para_solicitante(session, alcance, pedido)
     exigir_estado(pedido.estado, EstadoPedido.BORRADOR, accion="cambiar el pedido")
-    destino = await session.get(OficinaModel, oficina_destino)
-    if destino is None or not destino.activa:
-        raise CompraInvalida("Elegí la oficina de destino de lo que se compra.")
-    obs = (observaciones or "").strip()
-    if len(obs) > LARGO_OBSERVACIONES:
-        raise CompraInvalida(
-            f"Las observaciones no pueden superar {LARGO_OBSERVACIONES} caracteres."
-        )
-    pedido.oficina_destino = destino.codigo
-    pedido.observaciones = obs
+    await _aplicar_datos(session, alcance, pedido, datos)
     pedido.actualizado_en = ahora_utc()
     _evento(
         session,
@@ -458,7 +553,12 @@ async def actualizar_pedido(
         "compras.pedido.cambio",
         "pedido",
         str(pedido.id),
-        {"destino": destino.codigo},
+        {
+            "destino": pedido.oficina_destino,
+            "valor_estimado": str(pedido.valor_estimado) if pedido.valor_estimado else None,
+            "partida": pedido.partida_codigo,
+            "necesidad": str(pedido.necesidad_id) if pedido.necesidad_id else None,
+        },
     )
     await session.commit()
     return pedido
@@ -578,6 +678,68 @@ def _cantidad_legible(c: Decimal) -> str:
     return f"{con_miles},{dec}" if dec else con_miles
 
 
+async def faltan_datos(session: AsyncSession, pedido: PedidoModel) -> list[str]:
+    """Datos obligatorios (según la configuración) que faltan para confirmar."""
+    cfg = await configuracion(session)
+    return datos_faltantes(
+        cfg.datos_obligatorios,
+        {
+            "justificacion": pedido.justificacion,
+            "rubro": pedido.rubro_id,
+            "valor_estimado": pedido.valor_estimado,
+            "fecha_necesaria": pedido.fecha_necesaria,
+            "lugar_entrega": pedido.lugar_entrega,
+            "partida": pedido.partida_codigo,
+        },
+    )
+
+
+async def _texto_pedido(
+    session: AsyncSession, pedido: PedidoModel, items: Sequence[ItemModel]
+) -> str:
+    """El pedido como queda en el expediente. Si es muy largo se recortan los renglones, nunca
+    los datos."""
+    datos: list[str] = []
+    if pedido.justificacion:
+        datos.append(f"Para qué se necesita: {pedido.justificacion}")
+    if pedido.rubro_id is not None:
+        rubro = await session.get(RubroModel, pedido.rubro_id)
+        if rubro is not None:
+            datos.append(f"Rubro: {rubro.nombre}")
+    if pedido.valor_estimado is not None:
+        datos.append(f"Valor estimado: {formatear_pesos(pedido.valor_estimado)}")
+    if pedido.fecha_necesaria is not None:
+        datos.append(f"Se necesita para el {formatear_fecha(pedido.fecha_necesaria)}")
+    if pedido.lugar_entrega:
+        datos.append(f"Lugar de entrega: {pedido.lugar_entrega}")
+    if pedido.partida_codigo is not None:
+        partida = await session.get(PartidaModel, pedido.partida_codigo)
+        if partida is not None:
+            datos.append(
+                f"Partida sugerida: {formatear_codigo_partida(partida.codigo)} "
+                f"{partida.descripcion}"
+            )
+    if pedido.necesidad_id is not None:
+        nec = await session.get(NecesidadModel, pedido.necesidad_id)
+        if nec is not None:
+            datos.append(
+                f"Necesidad aprobada en el presupuesto {nec.anio}: {nec.descripcion[:300]}"
+            )
+    if pedido.observaciones:
+        datos.append(f"Observaciones: {pedido.observaciones}")
+    pie = "\n\n" + "\n".join(datos) if datos else ""
+    cabeza = f"Pedido n.º {pedido.numero}/{pedido.anio}. Se solicita:"
+    lugar = LARGO_ACTUACION - len(cabeza) - len(pie) - 80
+    renglones = ""
+    for n, i in enumerate(items):
+        linea = f"\n{i.orden}. {i.descripcion}: {_cantidad_legible(i.cantidad)} {i.unidad}"
+        if len(renglones) + len(linea) > lugar:
+            renglones += f"\n(y {len(items) - n} renglones más, en el pedido)"
+            break
+        renglones += linea
+    return cabeza + renglones + pie
+
+
 async def confirmar_pedido(
     session: AsyncSession, alcance: Alcance, id_pedido: uuid.UUID, *, fojas: int
 ) -> PedidoModel:
@@ -587,13 +749,12 @@ async def confirmar_pedido(
     items = await _items(session, pedido.id)
     if not items:
         raise CompraInvalida("Agregá al menos un artículo antes de confirmar el pedido.")
-    lineas = "\n".join(
-        f"{i.orden}. {i.descripcion}: {_cantidad_legible(i.cantidad)} {i.unidad}" for i in items
-    )
-    texto = f"Pedido n.º {pedido.numero}/{pedido.anio}. Se solicita:\n{lineas}" + (
-        f"\n\nObservaciones: {pedido.observaciones}" if pedido.observaciones else ""
-    )
-    _anotar(session, alcance, exp, texto[:4000], fojas)
+    faltan = await faltan_datos(session, pedido)
+    if faltan:
+        raise CompraInvalida(
+            f"Antes de confirmar, completá en «Editar datos»: {', '.join(faltan)}."
+        )
+    _anotar(session, alcance, exp, await _texto_pedido(session, pedido, items), fojas)
     momento = ahora_utc()
     pedido.estado = EstadoPedido.CONFIRMADO
     pedido.confirmado_en = momento
@@ -970,6 +1131,8 @@ class DetallePedido:
     adjudicado_por_presupuesto: dict[uuid.UUID, Decimal]
     puede_editar: bool  # la oficina que pide, en borrador, con el expediente
     puede_cotizar: bool  # Compras, confirmado, con el expediente
+    rubro: str | None
+    faltan: list[str]  # datos obligatorios sin cargar, mientras está en preparación
 
 
 async def detalle(session: AsyncSession, alcance: Alcance, id_pedido: uuid.UUID) -> DetallePedido:
@@ -1002,6 +1165,7 @@ async def detalle(session: AsyncSession, alcance: Alcance, id_pedido: uuid.UUID)
                 ) + importe_linea(i.cantidad, precios[clave])
     oficina, actua = await expedientes.donde_esta(session, alcance, exp.id)
     cfg = await configuracion(session)
+    rubro = await session.get(RubroModel, pedido.rubro_id) if pedido.rubro_id else None
     return DetallePedido(
         pedido=pedido,
         expediente=exp,
@@ -1015,6 +1179,10 @@ async def detalle(session: AsyncSession, alcance: Alcance, id_pedido: uuid.UUID)
         and oficina == pedido.oficina_solicitante
         and pedido.estado == EstadoPedido.BORRADOR,
         puede_cotizar=actua and oficina == cfg.oficina_compras,
+        rubro=rubro.nombre if rubro is not None else None,
+        faltan=await faltan_datos(session, pedido)
+        if pedido.estado == EstadoPedido.BORRADOR
+        else [],
     )
 
 

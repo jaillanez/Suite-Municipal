@@ -1,12 +1,24 @@
 /** Tipos de la API de compras y funciones puras (se prueban sin servidor). */
 
+import type { EtapaApi } from './asistente';
+
 export type EstadoPedido = 'borrador' | 'confirmado' | 'adjudicado';
 
-export const ESTADOS_PEDIDO: { valor: EstadoPedido | ''; etiqueta: string }[] = [
-  { valor: '', etiqueta: 'Todos' },
-  { valor: 'borrador', etiqueta: 'En preparación' },
-  { valor: 'confirmado', etiqueta: 'En cotización' },
-  { valor: 'adjudicado', etiqueta: 'Adjudicados' },
+export type DatoPedido =
+  | 'justificacion'
+  | 'rubro'
+  | 'valor_estimado'
+  | 'fecha_necesaria'
+  | 'lugar_entrega'
+  | 'partida';
+
+export const DATOS_PEDIDO: { valor: DatoPedido; etiqueta: string }[] = [
+  { valor: 'justificacion', etiqueta: 'Para qué se necesita' },
+  { valor: 'rubro', etiqueta: 'Rubro' },
+  { valor: 'valor_estimado', etiqueta: 'Valor estimado' },
+  { valor: 'fecha_necesaria', etiqueta: 'Para cuándo se necesita' },
+  { valor: 'lugar_entrega', etiqueta: 'Lugar de entrega' },
+  { valor: 'partida', etiqueta: 'Partida sugerida' },
 ];
 
 export interface AccesoComprasApi {
@@ -15,6 +27,8 @@ export interface AccesoComprasApi {
   es_compras: boolean;
   configura: boolean;
   max_presupuestos: number;
+  /** Datos que hay que completar antes de confirmar un pedido. */
+  datos_obligatorios: DatoPedido[];
 }
 
 export interface ArticuloApi {
@@ -32,22 +46,6 @@ export interface ProveedorBreveApi {
   razon_social: string;
   nombre_fantasia: string;
   cuit: string;
-}
-
-export interface PedidoResumenApi {
-  id: string;
-  numero: number;
-  anio: number;
-  expediente_id: string;
-  expediente: string;
-  asunto: string;
-  oficina_solicitante: string;
-  oficina_destino: string;
-  expediente_en: string;
-  fecha: string;
-  estado: EstadoPedido;
-  estado_etiqueta: string;
-  actualizado_en: string;
 }
 
 export interface ItemPedidoApi {
@@ -89,6 +87,16 @@ export interface PedidoApi {
   oficina_solicitante: string;
   oficina_destino: string;
   observaciones: string;
+  justificacion: string;
+  lugar_entrega: string;
+  valor_estimado: string | null;
+  fecha_necesaria: string | null;
+  rubro_id: string | null;
+  rubro: string | null;
+  partida_codigo: string | null;
+  necesidad_id: string | null;
+  /** Datos obligatorios que faltan para confirmar (solo en preparación). */
+  faltan: string[];
   estado: EstadoPedido;
   estado_etiqueta: string;
   creado_por: string;
@@ -101,6 +109,120 @@ export interface PedidoApi {
   total_menor_precio: string;
   total_adjudicado: string;
   acciones: { editar: boolean; confirmar: boolean; cotizar: boolean; adjudicar: boolean; reabrir: boolean };
+}
+
+export type GrupoCompra =
+  | 'preparacion'
+  | 'en_camino'
+  | 'para_cotizar'
+  | 'cotizando'
+  | 'autorizacion'
+  | 'recepcion'
+  | 'facturas'
+  | 'pago'
+  | 'terminada';
+
+export interface FilaTableroApi {
+  id: string;
+  numero: number;
+  anio: number;
+  fecha: string;
+  expediente_id: string;
+  expediente: string;
+  asunto: string;
+  oficina_solicitante: string;
+  expediente_en: string;
+  en_pase_a: string | null;
+  rubro: string | null;
+  estado: EstadoPedido;
+  estado_etiqueta: string;
+  grupo: GrupoCompra;
+  grupo_etiqueta: string;
+  /** Qué falta y quién lo hace. */
+  paso: string;
+  paso_oficina: string | null;
+  te_toca: boolean;
+  /** Días que el expediente lleva en la oficina donde está (o esperando que lo reciban). */
+  dias: number;
+  demorado: boolean;
+  fecha_necesaria: string | null;
+  valor_estimado: string | null;
+  adjudicado: string | null;
+  pagado: string;
+  proveedores: string[];
+}
+
+export interface TableroApi {
+  grupos: { grupo: GrupoCompra; etiqueta: string; cantidad: number }[];
+  te_toca: number;
+  demorados: number;
+  dias_parado: number | null;
+  total: number;
+  pagina: number;
+  paginas: number;
+  filas: FilaTableroApi[];
+}
+
+export interface RubroApi {
+  id: string;
+  nombre: string;
+}
+
+export interface NecesidadBreveApi {
+  id: string;
+  anio: number;
+  sector: string;
+  descripcion: string;
+  costo_total: string;
+  partida_codigo: string | null;
+}
+
+export interface SeguimientoApi {
+  fila: FilaTableroApi;
+  etapas: EtapaApi[];
+  preventiva: string | null;
+  facturado: string;
+  ordenado: string | null;
+  retenido: string;
+  necesidad: NecesidadBreveApi | null;
+  partida: {
+    codigo: string;
+    codigo_formateado: string;
+    descripcion: string;
+    credito_vigente: string | null;
+    saldo: string | null;
+  } | null;
+}
+
+/** Filtros del buscador, con el nombre que usan la dirección de la página y la API. */
+export const FILTROS_TABLERO = [
+  'q',
+  'oficina',
+  'rubro',
+  'desde',
+  'hasta',
+  'importe_desde',
+  'importe_hasta',
+] as const;
+export type FiltrosTablero = Partial<Record<(typeof FILTROS_TABLERO)[number], string>>;
+
+/** `?ver=…&q=…` con lo que tenga valor; la página 1 no se escribe. */
+export function consultaTablero(ver: string, filtros: FiltrosTablero, pagina = 1): string {
+  const p = new URLSearchParams();
+  if (ver) p.set('ver', ver);
+  for (const f of FILTROS_TABLERO) {
+    const v = filtros[f];
+    if (v) p.set(f, v);
+  }
+  if (pagina > 1) p.set('pagina', String(pagina));
+  const texto = p.toString();
+  return texto ? `?${texto}` : '';
+}
+
+/** Cuánto hace que espera: «desde hoy», «1 día», «12 días». */
+export function espera(dias: number): string {
+  if (dias <= 0) return 'desde hoy';
+  return dias === 1 ? '1 día' : `${dias} días`;
 }
 
 function miles(entero: string): string {

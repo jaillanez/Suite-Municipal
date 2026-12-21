@@ -23,6 +23,7 @@ from tests.integration.test_gasto_db import (
     _forma,
     _pase,
     _pedido_adjudicado,
+    _seguimiento,
     _sql,
     cliente,  # noqa: F401 (fixture)
 )
@@ -553,6 +554,8 @@ def _circuito(c: TestClient) -> None:
     g = c.get(f"{API}/pedidos/{pedido}", headers=_de("auditor")).json()
     assert g["paso"] == "autorizado" and len(g["intervenciones"]) == 1
 
+    assert _seguimiento(c, exp_id, pedido)["fila"]["grupo"] == "pago"
+
     # Tesorería paga: ve las retenciones calculadas para hoy.
     assert c.post(f"{url}/pagos", json={}, headers=_de("auditor")).status_code == 422
     _pase(c, exp_id, "auditor", "tesoreria")
@@ -734,6 +737,12 @@ def _circuito(c: TestClient) -> None:
         headers=_de("tesoreria"),
     )
     assert r.status_code == 422
+
+    # Compras la sigue hasta el final con los mismos importes.
+    s = _seguimiento(c, exp_id, pedido)
+    assert s["fila"]["grupo"] == "terminada" and s["fila"]["pagado"] == "50000.00"
+    assert (s["preventiva"], s["facturado"]) == ("50000.00", "50000.00")
+    assert (s["ordenado"], s["retenido"]) == ("50000.00", "1000.00")
 
     # Listado de órdenes y documento para imprimir.
     filas = c.get(f"{TES}/ordenes?anio={ANIO}", headers=_de("conta")).json()

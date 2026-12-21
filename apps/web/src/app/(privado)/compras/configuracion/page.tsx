@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 
+import { DATOS_PEDIDO } from '@/lib/compras';
 import { nombreOficina } from '@/lib/expedientes';
 
 import { accesoCompras, oficinas } from '../datos';
@@ -36,8 +37,20 @@ export default async function Configuracion() {
           <dt className="text-suave">Presupuestos por cuadro comparativo</dt>
           <dd>{acceso.max_presupuestos}</dd>
         </div>
+        <div className="sm:col-span-2">
+          <dt className="text-suave">Datos obligatorios para confirmar un pedido</dt>
+          <dd>
+            {DATOS_PEDIDO.filter((d) => acceso.datos_obligatorios.includes(d.valor))
+              .map((d) => d.etiqueta)
+              .join(', ') || 'Ninguno'}
+          </dd>
+        </div>
       </dl>
       <p className="mt-3 text-xs text-suave">
+        A partir de cuántos días una compra figura como demorada se fija en Configuración, junto con el asistente de
+        expedientes.
+      </p>
+      <p className="mt-2 text-xs text-suave">
         Arrancan como en el expediente 8192-D-2026: Dirección de Compras y hasta 6 presupuestos. Pendiente: los topes de la
         compra directa y la cantidad mínima de presupuestos, cuando el municipio pase la norma 3322/2022.
       </p>

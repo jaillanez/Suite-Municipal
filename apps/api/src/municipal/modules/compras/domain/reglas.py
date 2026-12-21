@@ -17,11 +17,12 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from enum import StrEnum
 from uuid import UUID
 
-from municipal.shared.domain.dinero import importe
+from municipal.shared.domain.dinero import IMPORTE_MAXIMO, importe
 
 
 class CompraInvalida(ValueError):
@@ -159,6 +160,83 @@ def exigir_estado(actual: str, *permitidos: EstadoPedido, accion: str) -> None:
     if actual not in {p.value for p in permitidos}:
         etiqueta = ETIQUETA_ESTADO[EstadoPedido(actual)].lower()
         raise CompraInvalida(f"No se puede {accion}: el pedido está {etiqueta}.")
+
+
+# --- Datos del pedido --------------------------------------------------------------------------
+
+
+class DatoPedido(StrEnum):
+    """Datos que el municipio puede exigir para confirmar un pedido (Compras → Configuración)."""
+
+    JUSTIFICACION = "justificacion"
+    RUBRO = "rubro"
+    VALOR_ESTIMADO = "valor_estimado"
+    FECHA_NECESARIA = "fecha_necesaria"
+    LUGAR_ENTREGA = "lugar_entrega"
+    PARTIDA = "partida"
+
+
+ETIQUETA_DATO: dict[DatoPedido, str] = {
+    DatoPedido.JUSTIFICACION: "para qué se necesita",
+    DatoPedido.RUBRO: "el rubro",
+    DatoPedido.VALOR_ESTIMADO: "el valor estimado",
+    DatoPedido.FECHA_NECESARIA: "para cuándo se necesita",
+    DatoPedido.LUGAR_ENTREGA: "el lugar de entrega",
+    DatoPedido.PARTIDA: "la partida sugerida",
+}
+
+LARGO_JUSTIFICACION = 2000
+LARGO_LUGAR = 200
+
+
+def validar_texto_opcional(valor: str | None, que: str, maximo: int) -> str:
+    limpio = (valor or "").strip()
+    if len(limpio) > maximo:
+        raise CompraInvalida(f"{que.capitalize()} no puede superar {maximo} caracteres.")
+    return limpio
+
+
+def leer_valor_estimado(valor: str | None) -> Decimal | None:
+    """Importe estimado de toda la compra; vacío = todavía no se sabe."""
+    if valor is None or not valor.strip():
+        return None
+    n = _decimal(valor.replace("$", ""), "el valor estimado")
+    if n <= 0 or n > IMPORTE_MAXIMO:
+        raise CompraInvalida("El valor estimado tiene que ser mayor que cero.")
+    if n != n.quantize(Decimal("0.01")):
+        raise CompraInvalida("El valor estimado va con hasta 2 decimales.")
+    return importe(n)
+
+
+def leer_importe_buscado(valor: str | None) -> Decimal | None:
+    """Extremo de un rango de importes del buscador; vacío = sin límite."""
+    if valor is None or not valor.strip():
+        return None
+    return _decimal(valor.replace("$", ""), "el importe buscado")
+
+
+def validar_fecha_necesaria(valor: date | None, fecha_pedido: date) -> date | None:
+    if valor is not None and valor < fecha_pedido:
+        raise CompraInvalida("La fecha en que se necesita no puede ser anterior al pedido.")
+    return valor
+
+
+def validar_obligatorios(valores: Iterable[str]) -> list[str]:
+    """Lista de datos exigidos, sin repetir y en el orden de la pantalla."""
+    pedidos = set(valores)
+    if pedidos - {d.value for d in DatoPedido}:
+        raise CompraInvalida("Hay un dato obligatorio que no existe.")
+    return [d.value for d in DatoPedido if d.value in pedidos]
+
+
+def datos_faltantes(obligatorios: Iterable[str], cargados: Mapping[str, object]) -> list[str]:
+    """Etiquetas de los datos obligatorios que el pedido todavía no tiene."""
+    exigidos = set(obligatorios)
+    return [
+        ETIQUETA_DATO[d]
+        for d in DatoPedido
+        if d.value in exigidos and cargados.get(d.value) in (None, "")
+    ]
 
 
 # --- Cuadro comparativo ------------------------------------------------------------------------

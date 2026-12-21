@@ -1,7 +1,7 @@
 'use client';
 
 import { CLASE_CAMPO } from '@/components/Modal';
-import type { AccesoComprasApi } from '@/lib/compras';
+import { DATOS_PEDIDO, type AccesoComprasApi } from '@/lib/compras';
 import type { OficinaApi } from '@/lib/expedientes';
 
 import { Accion } from '../../presupuesto/Accion';
@@ -36,6 +36,22 @@ export function EditarConfiguracion({ acceso, oficinas }: { acceso: AccesoCompra
         defaultValue={acceso.max_presupuestos}
         className={`${CLASE_CAMPO} max-w-32`}
       />
+      <fieldset className="mt-4">
+        <legend className="text-sm font-medium">Datos obligatorios para confirmar un pedido</legend>
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          {DATOS_PEDIDO.map((d) => (
+            <label key={d.valor} className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                name="obligatorio"
+                value={d.valor}
+                defaultChecked={acceso.datos_obligatorios.includes(d.valor)}
+              />
+              {d.etiqueta}
+            </label>
+          ))}
+        </div>
+      </fieldset>
     </Accion>
   );
 }

@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { adjudicadosPorPresupuesto, cantidadLegible, precioLegible, precioParaCampo, type PedidoApi } from './compras';
+import {
+  adjudicadosPorPresupuesto,
+  cantidadLegible,
+  consultaTablero,
+  espera,
+  precioLegible,
+  precioParaCampo,
+  type PedidoApi,
+} from './compras';
 
 describe('cantidadLegible', () => {
   it('saca los ceros de más y usa coma decimal y punto de miles', () => {
@@ -34,5 +42,19 @@ describe('adjudicadosPorPresupuesto', () => {
       ['p1', 2],
       ['p3', 1],
     ]);
+  });
+});
+
+describe('bandeja de compras', () => {
+  it('arma la dirección solo con lo que tiene valor', () => {
+    expect(consultaTablero('', {})).toBe('');
+    expect(consultaTablero('para_cotizar', { q: 'azúcar & té', oficina: '' })).toBe(
+      '?ver=para_cotizar&q=az%C3%BAcar+%26+t%C3%A9',
+    );
+    expect(consultaTablero('', { desde: '2026-12-01' }, 2)).toBe('?desde=2026-12-01&pagina=2');
+  });
+
+  it('dice cuánto hace que espera', () => {
+    expect([espera(0), espera(1), espera(12)]).toEqual(['desde hoy', '1 día', '12 días']);
   });
 });

@@ -8,8 +8,8 @@ export default async function LayoutCompras({ children }: { children: React.Reac
     <div className="mx-auto max-w-6xl">
       <h1 className="text-2xl font-semibold">Compras</h1>
       <p className="mt-1 text-suave">
-        La oficina que pide arma el pedido en su expediente; Compras carga los presupuestos en el cuadro comparativo y
-        adjudica cada artículo al menor precio.
+        La oficina que pide arma el pedido en su expediente; Compras cotiza y adjudica. Acá se sigue cada compra hasta el
+        pago.
       </p>
       {!resultado.ok ? (
         <p role="alert" className="mt-5 rounded-md border border-borde bg-white p-4 text-error">

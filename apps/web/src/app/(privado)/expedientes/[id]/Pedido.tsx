@@ -22,7 +22,7 @@ export function ArmarPedido({
       ocultos={{ expediente }}
       texto="Armar pedido"
       titulo="Armar el pedido de compra"
-      descripcion="El pedido recibe su número al crearlo. Después cargás cada artículo con su cantidad y lo confirmás: queda en el expediente como actuación."
+      descripcion="El pedido recibe su número al crearlo. Después completás los datos, cargás cada artículo con su cantidad y lo confirmás: queda en el expediente como actuación."
       textoConfirmar="Crear pedido"
       variante="principal"
     >
@@ -38,10 +38,20 @@ export function ArmarPedido({
             </option>
           ))}
       </select>
-      <label htmlFor="ap-obs" className="mt-4 block text-sm font-medium">
-        Observaciones <span className="font-normal text-suave">(opcional)</span>
+      <label htmlFor="ap-just" className="mt-4 block text-sm font-medium">
+        Para qué se necesita
       </label>
-      <textarea id="ap-obs" name="observaciones" maxLength={2000} rows={3} className={CLASE_CAMPO} />
+      <textarea
+        id="ap-just"
+        name="justificacion"
+        maxLength={2000}
+        rows={3}
+        placeholder="Por ejemplo: insumos para el curso de panadería que empieza en marzo"
+        className={CLASE_CAMPO}
+      />
+      <p className="mt-1 text-xs text-suave">
+        El rubro, el valor estimado, la partida y la entrega se completan en el pedido.
+      </p>
     </Accion>
   );
 }

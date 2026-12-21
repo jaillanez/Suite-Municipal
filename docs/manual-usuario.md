@@ -464,25 +464,46 @@ oficina».
 
 ## Compras
 
-Menú **Compras**. Muestra los pedidos de compra de los expedientes que pasaron por tu oficina.
+Menú **Compras**. Muestra las compras de los expedientes que pasaron por tu oficina, desde que se arma
+el pedido hasta que se paga.
+
+### Encontrar una compra
+
+- Al entrar se ve lo que está **En tu oficina**. Si no hay nada, se ven todas.
+- Los recuadros cuentan las compras de cada etapa: en preparación, camino a Compras, para cotizar,
+  cotizando, en autorización, esperando la entrega, para cargar facturas, en pago y terminadas.
+  Tocá uno para ver su lista, con lo que más espera primero.
+- **Demoradas** aparece solo si un administrador fijó en **Configuración** (asistente de expedientes)
+  a partir de cuántos días avisar.
+- **Buscar** acepta el número de pedido o de expediente, el asunto, un artículo o un proveedor. En
+  **Más filtros**: oficina que pide, rubro, fechas e importe (lo adjudicado o, si todavía no se
+  adjudicó, el valor estimado).
+
+### Seguir una compra
+
+Al abrirla se ven las etapas del circuito, **qué falta** y qué oficina lo hace, hace cuánto que el
+expediente está donde está, y los **importes**: estimado, adjudicado, imputado, facturado, orden de
+pago y pagado. Si el pedido tiene partida sugerida, también el saldo que le queda hoy.
 
 ### La oficina que pide
 
 1. Abrí el expediente (en **Expedientes**) y, en la sección **Pedido de compra**, tocá
-   **Armar pedido**. Elegí el destino (para quién es lo que se compra). El sistema le da un número
-   (por ejemplo, Pedido n.º 12/2026).
-2. **Agregar artículo**: qué se pide, la cantidad (con coma para decimales, por ejemplo 2,5) y la
+   **Armar pedido**. Elegí el destino (para quién es lo que se compra) y escribí para qué se
+   necesita. El sistema le da un número (por ejemplo, Pedido n.º 12/2026).
+2. **Editar datos**: rubro, valor estimado, para cuándo y dónde se entrega. En **Presupuesto** podés
+   elegir la necesidad que Hacienda le aprobó a tu sector este año; si dejás vacíos la partida o el
+   valor estimado, se toman de ella. La partida es una sugerencia y no reserva dinero: la definitiva la
+   pone Contaduría en la imputación preventiva.
+3. **Agregar artículo**: qué se pide, la cantidad (con coma para decimales, por ejemplo 2,5) y la
    unidad de medida. Se pueden editar o quitar mientras el pedido está en preparación.
-3. **Confirmar pedido**: indicá cuántas fojas ocupa. El pedido queda en el expediente como actuación
-   y ya no se puede cambiar.
-4. Dale pase al expediente a quien corresponda (por ejemplo, Intendencia) y que siga hasta Compras.
+4. **Confirmar pedido**: indicá cuántas fojas ocupa. El pedido queda en el expediente como actuación
+   con todos sus datos y ya no se puede cambiar. Si falta un dato obligatorio, la pantalla dice cuál.
+5. Dale pase al expediente a quien corresponda (por ejemplo, Intendencia) y que siga hasta Compras.
 
 ### Compras
 
 Cuando el expediente llega a la oficina de Compras y lo recibe, en el pedido aparecen las acciones:
 
-- **Asignar código**: elegí el artículo del catálogo para cada renglón. El catálogo se arma en la
-  pestaña **Artículos** (código, descripción y unidad).
 - **Cargar presupuesto**: proveedor (solo los inscriptos en el registro de proveedores), fecha y el
   precio unitario de cada artículo. Lo que el proveedor no cotizó se deja vacío. **Corregir** y
   **Quitar** sirven para arreglar un presupuesto ya cargado.
@@ -495,7 +516,8 @@ Cuando el expediente llega a la oficina de Compras y lo recibe, en el pedido apa
 ### Administradores
 
 En **Compras → Configuración** se elige cuál es la oficina de Compras y cuántos presupuestos como
-máximo lleva un cuadro comparativo (de 1 a 12).
+máximo lleva un cuadro comparativo (de 1 a 12). También, qué datos son obligatorios para confirmar un
+pedido (de entrada, solo para qué se necesita).
 
 ## Gasto
 

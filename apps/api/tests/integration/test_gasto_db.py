@@ -377,7 +377,11 @@ def _pedido_adjudicado(c: TestClient, numero: int) -> tuple[str, str]:
     exp_id = r.json()["id"]
     r = c.post(
         f"{COMPRAS}/pedidos",
-        json={"expediente_id": exp_id, "oficina_destino": "PRBA"},
+        json={
+            "expediente_id": exp_id,
+            "oficina_destino": "PRBA",
+            "justificacion": "PRUEBA-Insumos ficticios",
+        },
         headers=_de("pide"),
     )
     assert r.status_code == 201, r.text
@@ -400,6 +404,16 @@ def _pedido_adjudicado(c: TestClient, numero: int) -> tuple[str, str]:
     assert r.status_code == 200 and r.json()["total_adjudicado"] == "50000.00", r.text
     _pase(c, exp_id, "compras", "conta")
     return exp_id, url.rsplit("/", 1)[1]
+
+
+def _seguimiento(c: TestClient, exp_id: str, pedido: str) -> dict[str, Any]:
+    """Seguimiento de la compra; de paso controla que diga lo mismo que el expediente."""
+    r = c.get(f"{COMPRAS}/pedidos/{pedido}/seguimiento", headers=_admin())
+    assert r.status_code == 200, r.text
+    s: dict[str, Any] = r.json()
+    circuito = c.get(f"/api/v1/asistente/expedientes/{exp_id}/circuito", headers=_admin()).json()
+    assert s["etapas"] == circuito["etapas"]
+    return s
 
 
 def _forma(c: TestClient) -> str:
