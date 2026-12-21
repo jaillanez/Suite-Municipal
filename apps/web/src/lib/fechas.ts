@@ -23,3 +23,10 @@ export function fechaCalendario(iso: string | null): string {
   const [a, m, d] = iso.split('-');
   return a && m && d ? `${d}/${m}/${a}` : '';
 }
+
+/** Instante → `aaaa-mm-ddThh:mm` en hora de San Juan, para un campo de fecha y hora. */
+export function paraCampoFechaHora(iso: string): string {
+  const [fecha, hora] = fechaHora(iso).split(' ');
+  const [d, m, a] = (fecha ?? '').split('/');
+  return d && m && a && hora ? `${a}-${m}-${d}T${hora.replace(/^24/, '00')}` : '';
+}

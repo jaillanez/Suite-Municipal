@@ -4,7 +4,17 @@ import uuid
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, Text
+from sqlalchemy import (
+    Boolean,
+    Date,
+    DateTime,
+    ForeignKey,
+    Integer,
+    LargeBinary,
+    Numeric,
+    String,
+    Text,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -27,6 +37,7 @@ class ConfiguracionModel(Base):
     oficina_compras: Mapped[str] = mapped_column(String(12))
     max_presupuestos: Mapped[int] = mapped_column(Integer)
     datos_obligatorios: Mapped[list[str]] = mapped_column(JSONB)  # para confirmar un pedido
+    invitar_por_correo: Mapped[bool] = mapped_column(Boolean, default=False)
     actualizado_en: Mapped[datetime] = mapped_column(TS)
     actualizado_por: Mapped[str] = mapped_column(String(120))
 
@@ -109,6 +120,8 @@ class ItemModel(Base):
         UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.presupuesto.id")
     )
     motivo_adjudicacion: Mapped[str] = mapped_column(Text)
+    # Nadie lo cotizó y Compras lo dejó afuera de la adjudicación.
+    desierto: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class PresupuestoModel(Base):
@@ -128,6 +141,10 @@ class PresupuestoModel(Base):
     proveedor_cuit: Mapped[str] = mapped_column(String(11))
     proveedor_nombre: Mapped[str] = mapped_column(String(200))
     fecha: Mapped[date] = mapped_column(Date)
+    valido_hasta: Mapped[date | None] = mapped_column(Date)
+    plazo_entrega: Mapped[str] = mapped_column(String(200), default="")
+    forma_pago: Mapped[str] = mapped_column(String(200), default="")
+    origen: Mapped[str] = mapped_column(String(10), default="compras")
     cargado_en: Mapped[datetime] = mapped_column(TS)
     cargado_por: Mapped[str] = mapped_column(String(120))
 
@@ -143,3 +160,59 @@ class PrecioModel(Base):
         UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.pedido_item.id"), primary_key=True
     )
     precio_unitario: Mapped[Decimal] = mapped_column(PrecioUnitario)
+
+
+class ArchivoPresupuestoModel(Base):
+    """El presupuesto original, como lo mandó el proveedor (uno por presupuesto)."""
+
+    __tablename__ = "presupuesto_archivo"
+    __table_args__ = {"schema": ESQUEMA}
+
+    presupuesto_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.presupuesto.id"), primary_key=True
+    )
+    nombre: Mapped[str] = mapped_column(String(150))
+    tipo: Mapped[str] = mapped_column(String(40))
+    tamano: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    contenido: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    subido_en: Mapped[datetime] = mapped_column(TS)
+
+
+class SolicitudModel(Base):
+    """El pedido de precios de un pedido de compra: hasta cuándo se recibe y condiciones."""
+
+    __tablename__ = "solicitud"
+    __table_args__ = {"schema": ESQUEMA}
+
+    pedido_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.pedido.id"), primary_key=True
+    )
+    cierre_en: Mapped[datetime] = mapped_column(TS)
+    condiciones: Mapped[str] = mapped_column(Text)
+    creada_en: Mapped[datetime] = mapped_column(TS)
+    creada_por: Mapped[str] = mapped_column(String(120))
+    actualizado_en: Mapped[datetime] = mapped_column(TS)
+
+
+class InvitacionModel(Base):
+    __tablename__ = "invitacion"
+    __table_args__ = {"schema": ESQUEMA}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    pedido_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.solicitud.pedido_id")
+    )
+    proveedor_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("proveedores.proveedor.id")
+    )
+    proveedor_nombre: Mapped[str] = mapped_column(String(200))
+    creada_en: Mapped[datetime] = mapped_column(TS)
+    creada_por: Mapped[str] = mapped_column(String(120))
+    # Enlace personal: se guarda solo el hash SHA-256 del token, nunca el token.
+    enlace_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
+    enlace_en: Mapped[datetime | None] = mapped_column(TS)
+    enviada_en: Mapped[datetime | None] = mapped_column(TS)  # por correo
+    respondida_en: Mapped[datetime | None] = mapped_column(TS)  # mandó precios con el enlace
+    no_cotiza_en: Mapped[datetime | None] = mapped_column(TS)
+    no_cotiza_motivo: Mapped[str] = mapped_column(String(500), default="")

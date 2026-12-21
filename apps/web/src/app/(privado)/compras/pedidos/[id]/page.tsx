@@ -7,6 +7,7 @@ import {
   claseEstadoPedido,
   columna,
   precioLegible,
+  type CotizacionApi,
   type NecesidadBreveApi,
   type PedidoApi,
   type ProveedorBreveApi,
@@ -23,6 +24,7 @@ import { Ejecucion } from '../../../gasto/Ejecucion';
 import { Tramite } from '../../../gasto/Tramite';
 import { Circuito } from '../../../tesoreria/Circuito';
 import { accesoCompras, oficinas } from '../../datos';
+import { PedidoDePrecios } from './Cotizacion';
 import { Seguimiento } from './Seguimiento';
 import {
   Adjudicar,
@@ -97,6 +99,12 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
     `/api/v1/compras/pedidos/${encodeURIComponent(pedido.id)}/seguimiento`,
   ).catch(() => null);
   const hoy = hoySanJuan();
+  const cotizacion =
+    pedido.estado === 'borrador'
+      ? null
+      : await llamarApi<CotizacionApi>(`/api/v1/compras/pedidos/${encodeURIComponent(pedido.id)}/cotizacion`).catch(
+          () => null,
+        );
 
   // Autorización del gasto (etapa 8): solo con el cuadro adjudicado.
   let gasto: { estado: EstadoGastoApi; acceso: AccesoGastoApi } | null = null;
@@ -250,6 +258,13 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
         </p>
       )}
 
+      {cotizacion && <PedidoDePrecios pedido={pedido} cotizacion={cotizacion} />}
+      {!cotizacion && pedido.estado !== 'borrador' && (
+        <p role="alert" className="rounded-md border border-borde bg-white p-4 text-error">
+          No pudimos cargar el pedido de precios. Probá de nuevo en unos minutos.
+        </p>
+      )}
+
       <section aria-labelledby="t-cuadro">
         <h2 id="t-cuadro" className="mb-2 font-semibold">
           {conPresupuestos ? 'Cuadro comparativo' : 'Artículos pedidos'}{' '}
@@ -328,7 +343,13 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
                     })}
                     {conPresupuestos && (
                       <td className="px-3 py-2 text-right whitespace-nowrap">
-                        {i.importe_menor ? pesos(i.importe_menor) : <span className="text-error">Sin cotizar</span>}
+                        {i.importe_menor ? (
+                          pesos(i.importe_menor)
+                        ) : (
+                          <span className={i.desierto ? 'text-suave' : 'text-error'}>
+                            {i.desierto ? 'Desierto' : 'Sin cotizar'}
+                          </span>
+                        )}
                       </td>
                     )}
                     {acciones.editar && (
@@ -377,13 +398,31 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
                   </p>
                   <p className="text-xs text-suave">
                     Presupuesto del {fechaCalendario(p.fecha)} · cargado por {p.cargado_por}
+                    {p.valido_hasta && ` · válido hasta el ${fechaCalendario(p.valido_hasta)}`}
+                    {p.plazo_entrega && ` · entrega: ${p.plazo_entrega}`}
+                    {p.forma_pago && ` · pago: ${p.forma_pago}`}
                   </p>
+                  {p.archivo && (
+                    <a
+                      href={`/compras/pedidos/${pedido.id}/presupuestos/${p.id}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-sm text-marca-700 underline"
+                    >
+                      Ver el original<span className="sr-only"> de {p.proveedor_nombre}</span>
+                    </a>
+                  )}
+                  {p.avisos.map((a) => (
+                    <p key={a} className="mt-1 text-sm text-amber-900">
+                      ⚠ {a}
+                    </p>
+                  ))}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {adjudicado && <span className="font-medium">{pesos(p.total_adjudicado)}</span>}
                   {cotizando && (
                     <>
-                      <CorregirPresupuesto pedido={pedido} presupuesto={p} hoy={hoy} />
+                      {!p.del_proveedor && <CorregirPresupuesto pedido={pedido} presupuesto={p} hoy={hoy} />}
                       <QuitarPresupuesto pedido={pedido} presupuesto={p} />
                     </>
                   )}

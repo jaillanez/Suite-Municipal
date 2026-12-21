@@ -6,6 +6,8 @@ Cantidades, precios e importes viajan como texto decimal (nunca float).
 
 from __future__ import annotations
 
+import base64
+import binascii
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
@@ -17,11 +19,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from municipal.modules.compras.application import servicio
 from municipal.modules.compras.application.servicio import (
+    ArchivoRecibido,
     DatosPedido,
     NoExiste,
     Repetido,
     SinPermisoCompras,
 )
+from municipal.modules.compras.domain.cotizacion import Condiciones, Origen
 from municipal.modules.compras.domain.reglas import (
     ETIQUETA_ESTADO,
     CompraInvalida,
@@ -45,6 +49,8 @@ async def _alcance(actor: ActorDep, session: SessionDep) -> Alcance:
 
 
 AlcanceDep = Annotated[Alcance, Depends(_alcance)]
+# Base64 agranda el archivo un tercio; el tamaño real se controla después de decodificar.
+MAX_BASE64 = 64 * 1024 * 1024
 ERRORES = (NoExiste, SinPermisoCompras, CompraInvalida, Repetido)
 
 
@@ -68,6 +74,7 @@ class AccesoOut(BaseModel):
     configura: bool
     max_presupuestos: int
     datos_obligatorios: list[str]
+    invitar_por_correo: bool
 
 
 @router.get("/acceso", response_model=AccesoOut)
@@ -80,6 +87,7 @@ async def acceso(alcance: AlcanceDep, session: SessionDep) -> AccesoOut:
         configura=a.configura,
         max_presupuestos=a.max_presupuestos,
         datos_obligatorios=a.datos_obligatorios,
+        invitar_por_correo=a.invitar_por_correo,
     )
 
 
@@ -88,6 +96,7 @@ class ConfiguracionIn(BaseModel):
     max_presupuestos: int
     # Datos que se exigen para confirmar un pedido; ausente = no se cambian.
     datos_obligatorios: list[str] | None = Field(default=None, max_length=20)
+    invitar_por_correo: bool | None = None  # ausente = no se cambia
 
 
 @router.put("/configuracion", response_model=AccesoOut)
@@ -101,6 +110,7 @@ async def configurar(
             oficina_compras=cuerpo.oficina_compras,
             max_presupuestos=cuerpo.max_presupuestos,
             datos_obligatorios=cuerpo.datos_obligatorios,
+            invitar_por_correo=cuerpo.invitar_por_correo,
         )
     except ERRORES as exc:
         raise _error(exc) from exc
@@ -286,6 +296,7 @@ class ItemOut(BaseModel):
     adjudicado_a: uuid.UUID | None
     importe_adjudicado: Decimal | None
     motivo_adjudicacion: str
+    desierto: bool
 
 
 class PresupuestoOut(BaseModel):
@@ -294,6 +305,12 @@ class PresupuestoOut(BaseModel):
     proveedor_id: uuid.UUID
     proveedor_nombre: str
     fecha: date
+    valido_hasta: date | None
+    plazo_entrega: str
+    forma_pago: str
+    archivo: str | None  # nombre del presupuesto original
+    del_proveedor: bool  # lo cargó el proveedor con su enlace
+    avisos: list[str]
     cargado_por: str
     precios: dict[uuid.UUID, Decimal]  # por ítem
     total_cotizado: Decimal
@@ -338,6 +355,7 @@ class PedidoOut(BaseModel):
     adjudicado_en: datetime | None
     items: list[ItemOut]
     presupuestos: list[PresupuestoOut]
+    recepcion_hasta: datetime | None  # plazo de presupuestos todavía abierto
     total_menor_precio: Decimal
     total_adjudicado: Decimal
     acciones: AccionesPedidoOut
@@ -367,6 +385,7 @@ def _salida(d: servicio.DetallePedido) -> PedidoOut:
                 if adj is not None and (adj, i.id) in d.precios
                 else None,
                 motivo_adjudicacion=i.motivo_adjudicacion,
+                desierto=i.desierto,
             )
         )
 
@@ -377,6 +396,12 @@ def _salida(d: servicio.DetallePedido) -> PedidoOut:
             proveedor_id=x.proveedor_id,
             proveedor_nombre=x.proveedor_nombre,
             fecha=x.fecha,
+            valido_hasta=x.valido_hasta,
+            plazo_entrega=x.plazo_entrega,
+            forma_pago=x.forma_pago,
+            archivo=d.archivos.get(x.id),
+            del_proveedor=x.origen == Origen.PROVEEDOR,
+            avisos=d.avisos.get(x.id, []),
             cargado_por=x.cargado_por,
             precios={item: v for (pres, item), v in d.precios.items() if pres == x.id},
             total_cotizado=d.cuadro.total_por_presupuesto.get(x.id, Decimal("0.00")),
@@ -414,13 +439,14 @@ def _salida(d: servicio.DetallePedido) -> PedidoOut:
         adjudicado_en=p.adjudicado_en,
         items=items_out,
         presupuestos=[_pres(x) for x in d.presupuestos],
+        recepcion_hasta=d.recepcion_hasta,
         total_menor_precio=d.cuadro.total_menor_precio,
         total_adjudicado=sum(d.adjudicado_por_presupuesto.values(), Decimal("0.00")),
         acciones=AccionesPedidoOut(
             editar=d.puede_editar,
             confirmar=d.puede_editar and bool(d.items) and not d.faltan,
             cotizar=cotizar,
-            adjudicar=cotizar and bool(d.presupuestos),
+            adjudicar=cotizar and bool(d.presupuestos) and d.recepcion_hasta is None,
             reabrir=d.puede_cotizar and estado == EstadoPedido.ADJUDICADO,
         ),
     )
@@ -583,16 +609,34 @@ async def asignar_articulo(
         raise _error(exc) from exc
 
 
-class PresupuestoIn(BaseModel):
-    proveedor_id: uuid.UUID
-    fecha: date
-    # Precio unitario por ítem (texto decimal); vacío o ausente = no lo cotizó.
-    precios: dict[uuid.UUID, str] = Field(max_length=200)
+class ArchivoIn(BaseModel):
+    nombre: str = Field(max_length=300)
+    contenido_base64: str = Field(max_length=MAX_BASE64)
+
+    def recibido(self) -> ArchivoRecibido:
+        try:
+            return ArchivoRecibido(
+                self.nombre, base64.b64decode(self.contenido_base64, validate=True)
+            )
+        except (binascii.Error, ValueError) as exc:
+            raise CompraInvalida("El archivo llegó dañado. Volvé a adjuntarlo.") from exc
 
 
 class PresupuestoCambioIn(BaseModel):
     fecha: date
+    # Precio unitario por ítem (texto decimal); vacío o ausente = no lo cotizó.
     precios: dict[uuid.UUID, str] = Field(max_length=200)
+    valido_hasta: date | None = None
+    plazo_entrega: str = Field(default="", max_length=400)
+    forma_pago: str = Field(default="", max_length=400)
+    archivo: ArchivoIn | None = None  # al corregir, ausente = queda el que estaba
+
+    def condiciones(self) -> Condiciones:
+        return Condiciones(self.valido_hasta, self.plazo_entrega, self.forma_pago)
+
+
+class PresupuestoIn(PresupuestoCambioIn):
+    proveedor_id: uuid.UUID
 
 
 @router.post("/pedidos/{id_pedido}/presupuestos", response_model=PedidoOut, status_code=201)
@@ -607,6 +651,8 @@ async def cargar_presupuesto(
             id_proveedor=cuerpo.proveedor_id,
             fecha=cuerpo.fecha,
             precios={k: v[:30] for k, v in cuerpo.precios.items()},
+            condiciones=cuerpo.condiciones(),
+            archivo=cuerpo.archivo.recibido() if cuerpo.archivo else None,
         )
         return await _respuesta(session, alcance, id_pedido)
     except ERRORES as exc:
@@ -629,6 +675,8 @@ async def corregir_presupuesto(
             id_presupuesto,
             fecha=cuerpo.fecha,
             precios={k: v[:30] for k, v in cuerpo.precios.items()},
+            condiciones=cuerpo.condiciones(),
+            archivo=cuerpo.archivo.recibido() if cuerpo.archivo else None,
         )
         return await _respuesta(session, alcance, id_pedido)
     except ERRORES as exc:
@@ -646,6 +694,27 @@ async def quitar_presupuesto(
     return Response(status_code=204)
 
 
+@router.get("/pedidos/{id_pedido}/presupuestos/{id_presupuesto}/archivo")
+async def archivo_presupuesto(
+    id_pedido: uuid.UUID, id_presupuesto: uuid.UUID, alcance: AlcanceDep, session: SessionDep
+) -> Response:
+    try:
+        a = await servicio.archivo_presupuesto(session, alcance, id_pedido, id_presupuesto)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    # Solo ASCII en el encabezado; el nombre completo se ve en la pantalla.
+    nombre = a.nombre.encode("ascii", "ignore").decode().replace('"', "") or "presupuesto"
+    return Response(
+        content=a.contenido,
+        media_type=a.tipo,
+        headers={
+            "Content-Disposition": f'inline; filename="{nombre}"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        },
+    )
+
+
 class EleccionIn(BaseModel):
     presupuesto_id: uuid.UUID | None = None  # vacío = el de menor precio
     motivo: str = Field(default="", max_length=2000)
@@ -653,6 +722,7 @@ class EleccionIn(BaseModel):
 
 class AdjudicarIn(BaseModel):
     elecciones: dict[uuid.UUID, EleccionIn] = Field(default_factory=dict, max_length=200)
+    desiertos: list[uuid.UUID] = Field(default_factory=list, max_length=200)
     fojas: int = 1
 
 
@@ -666,6 +736,7 @@ async def adjudicar(
             alcance,
             id_pedido,
             elecciones={k: (v.presupuesto_id, v.motivo) for k, v in cuerpo.elecciones.items()},
+            desiertos=set(cuerpo.desiertos),
             fojas=cuerpo.fojas,
         )
         return await _respuesta(session, alcance, id_pedido)

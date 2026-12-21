@@ -52,6 +52,25 @@ export function EditarConfiguracion({ acceso, oficinas }: { acceso: AccesoCompra
           ))}
         </div>
       </fieldset>
+      <fieldset className="mt-4">
+        <legend className="text-sm font-medium">Pedidos de precios</legend>
+        <label className="mt-2 flex items-start gap-2 text-sm">
+          <input
+            type="checkbox"
+            name="invitar_por_correo"
+            value="si"
+            defaultChecked={acceso.invitar_por_correo}
+            className="mt-1"
+          />
+          <span>
+            Permitir que Compras los mande por correo a los proveedores
+            <span className="block text-xs text-suave">
+              Son correos reales a la dirección que cada proveedor tiene en el registro. Apagado, Compras copia el enlace
+              o imprime el pedido.
+            </span>
+          </span>
+        </label>
+      </fieldset>
     </Accion>
   );
 }

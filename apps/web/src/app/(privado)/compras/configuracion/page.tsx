@@ -37,6 +37,10 @@ export default async function Configuracion() {
           <dt className="text-suave">Presupuestos por cuadro comparativo</dt>
           <dd>{acceso.max_presupuestos}</dd>
         </div>
+        <div>
+          <dt className="text-suave">Mandar pedidos de precios por correo</dt>
+          <dd>{acceso.invitar_por_correo ? 'Sí' : 'No'}</dd>
+        </div>
         <div className="sm:col-span-2">
           <dt className="text-suave">Datos obligatorios para confirmar un pedido</dt>
           <dd>

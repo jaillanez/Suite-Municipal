@@ -381,6 +381,69 @@ function CamposPrecios({ pedido, presupuesto }: { pedido: PedidoApi; presupuesto
   );
 }
 
+function CamposCondiciones({ presupuesto, prefijo }: { presupuesto?: PresupuestoApi; prefijo: string }) {
+  return (
+    <fieldset className="mt-5 border-t border-borde pt-1">
+      <legend className="pr-2 text-sm font-semibold">Condiciones (lo que diga el presupuesto)</legend>
+      <div className="grid gap-x-3 sm:grid-cols-3">
+        <div>
+          <label htmlFor={`${prefijo}-val`} className="mt-2 block text-sm font-medium">
+            Válido hasta
+          </label>
+          <input
+            id={`${prefijo}-val`}
+            name="valido_hasta"
+            type="date"
+            defaultValue={presupuesto?.valido_hasta ?? ''}
+            className={CLASE_CAMPO}
+          />
+        </div>
+        <div>
+          <label htmlFor={`${prefijo}-plazo`} className="mt-2 block text-sm font-medium">
+            Plazo de entrega
+          </label>
+          <input
+            id={`${prefijo}-plazo`}
+            name="plazo_entrega"
+            maxLength={200}
+            defaultValue={presupuesto?.plazo_entrega}
+            placeholder="Por ejemplo: 10 días"
+            className={CLASE_CAMPO}
+          />
+        </div>
+        <div>
+          <label htmlFor={`${prefijo}-pago`} className="mt-2 block text-sm font-medium">
+            Forma de pago
+          </label>
+          <input
+            id={`${prefijo}-pago`}
+            name="forma_pago"
+            maxLength={200}
+            defaultValue={presupuesto?.forma_pago}
+            placeholder="Por ejemplo: 30 días"
+            className={CLASE_CAMPO}
+          />
+        </div>
+      </div>
+      <label htmlFor={`${prefijo}-arch`} className={ETIQUETA}>
+        Presupuesto original <span className="font-normal text-suave">(PDF, JPG o PNG)</span>
+      </label>
+      <input
+        id={`${prefijo}-arch`}
+        name="archivo"
+        type="file"
+        accept="application/pdf,image/jpeg,image/png"
+        className={CLASE_CAMPO}
+      />
+      {presupuesto?.archivo && (
+        <p className="mt-1 text-xs text-suave">
+          Ya está adjunto «{presupuesto.archivo}». Si elegís otro, lo reemplaza.
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
 export function CargarPresupuesto({
   pedido,
   proveedores,
@@ -429,6 +492,7 @@ export function CargarPresupuesto({
       </label>
       <input id="pp-fecha" name="fecha" type="date" required max={hoy} defaultValue={hoy} className={`${CLASE_CAMPO} max-w-48`} />
       <CamposPrecios pedido={pedido} />
+      <CamposCondiciones prefijo="pp" />
     </Accion>
   );
 }
@@ -465,6 +529,7 @@ export function CorregirPresupuesto({
         className={`${CLASE_CAMPO} max-w-48`}
       />
       <CamposPrecios pedido={pedido} presupuesto={presupuesto} />
+      <CamposCondiciones prefijo={`pc-${presupuesto.id}`} presupuesto={presupuesto} />
     </Accion>
   );
 }
@@ -486,6 +551,7 @@ export function QuitarPresupuesto({ pedido, presupuesto }: { pedido: PedidoApi; 
 
 export function Adjudicar({ pedido, proximaFoja }: { pedido: PedidoApi; proximaFoja: number }) {
   const porId = new Map(pedido.presupuestos.map((p) => [p.id, p]));
+  const conAvisos = pedido.presupuestos.filter((p) => p.avisos.length > 0);
   return (
     <Accion
       accion={adjudicar}
@@ -497,6 +563,18 @@ export function Adjudicar({ pedido, proximaFoja }: { pedido: PedidoApi; proximaF
       variante="exito"
       ancho="48rem"
     >
+      {conAvisos.length > 0 && (
+        <div className="mt-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          <p className="font-medium">Revisá antes de adjudicar:</p>
+          <ul className="mt-1 list-disc pl-5">
+            {conAvisos.map((p) => (
+              <li key={p.id}>
+                {columna(p.columna)} {p.proveedor_nombre}: {p.avisos.join(' ')}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className="mt-4 space-y-4">
         {pedido.items.map((i) => {
           const ofertas = pedido.presupuestos.filter((p) => i.id in p.precios);
@@ -507,7 +585,13 @@ export function Adjudicar({ pedido, proximaFoja }: { pedido: PedidoApi; proximaF
                 {i.orden}. {i.descripcion} ({cantidadLegible(i.cantidad)} {i.unidad})
               </legend>
               {ofertas.length === 0 ? (
-                <p className="text-sm text-error">Ningún presupuesto cotizó este artículo.</p>
+                <>
+                  <p className="text-sm text-error">Ningún presupuesto cotizó este artículo.</p>
+                  <label className="mt-2 flex items-start gap-2 text-sm">
+                    <input type="checkbox" name="desierto" value={i.id} className="mt-1" />
+                    Declararlo desierto: queda fuera de esta compra y se adjudica el resto
+                  </label>
+                </>
               ) : (
                 <>
                   <label htmlFor={`el-${i.id}`} className="block text-sm">

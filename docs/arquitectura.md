@@ -230,6 +230,19 @@ Etapa 7 del circuito del expediente de compra. Código en `modules/compras`; pan
   por ella; Mesa de Entradas y administradores, todos, el administrador sin actuar). La
   configuración la cambian los administradores; el catálogo de artículos, Compras o un
   administrador.
+- **Pedido de precios** (`application/cotizacion.py`): `solicitud` (plazo y condiciones, una por
+  pedido), `invitacion` (proveedor, hash del enlace, respuesta) y `presupuesto_archivo` (el original).
+  El plazo que se carga en la pantalla es hora local; se guarda como instante.
+- **Precios cerrados**: lo que carga el proveedor con su enlace es un `presupuesto` con
+  `origen = 'proveedor'`. `servicio._presupuestos` lo deja afuera mientras corre el plazo; de ahí leen
+  el pedido, el cuadro, los archivos y la adjudicación. Tampoco va el precio a la auditoría ni lo
+  devuelve el enlace. Quien administra la base puede verlo: no está cifrado.
+- **Enlace personal** `/cotizar/<token>`: solo se guarda el hash; deja de servir al generar otro. La
+  parte pública (`/api/v1/publico/cotizaciones`) no muestra el valor estimado, la justificación ni las
+  observaciones. El registro de accesos de la API tapa los enlaces personales.
+- **Correo**: además de `MUNICIPAL_CORREO_MODO`, hace falta `configuracion.invitar_por_correo`
+  (apagado de entrada; lo prende un administrador).
+- **Renglón desierto** (`pedido_item.desierto`): solo si nadie lo cotizó; reabrir el cuadro lo limpia.
 - Pendiente de la norma 3322/2022: montos por tipo de compra y mínimo de presupuestos.
 
 ## Gasto: preventiva, intervenciones y decreto

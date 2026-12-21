@@ -58,6 +58,9 @@ Actualizado: 01/12/2026 (registro de proveedores, contabilidad, presupuesto, exp
 | Compras: pedido completo (para qué se necesita, rubro, valor estimado, fecha y lugar de entrega), con la necesidad aprobada y la partida sugerida del presupuesto | Implementado y probado contra PostgreSQL. La partida sugerida no reserva dinero |
 | Compras: bandeja por etapa, demoradas, buscador y seguimiento de cada compra hasta el pago con importes | Implementado y probado contra PostgreSQL y de punta a punta |
 | Compras: presupuestos de proveedores inscriptos, cuadro comparativo con el menor precio por artículo | Implementado y probado contra PostgreSQL y de punta a punta |
+| Compras: pedido de precios (invitados, plazo, PDF, respuestas, original adjunto, avisos de vencimiento y renglón desierto) | Implementado y probado contra PostgreSQL y de punta a punta |
+| Compras: el proveedor carga sus precios con un enlace personal y quedan cerrados hasta el plazo | Implementado y probado contra PostgreSQL y de punta a punta |
+| Compras: mandar el pedido de precios por correo | Implementado y probado con un correo simulado. Apagado: lo prende un administrador |
 | Compras: adjudicación por artículo (otro que el menor precio exige motivo), cuadro al expediente, reapertura con motivo | Implementado y probado contra PostgreSQL y de punta a punta |
 | Catálogo de artículos con código | Salió de las pantallas de Compras (21/12/2026): va a ser parte de Patrimonio. Los datos cargados y la API se conservan |
 | Compras: montos de compra directa / concurso / licitación y mínimo de presupuestos (norma 3322/2022) | Pendiente: falta el texto de la norma; hoy no se controla |

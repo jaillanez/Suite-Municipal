@@ -2,13 +2,16 @@ import { describe, expect, it } from 'vitest';
 
 import {
   adjudicadosPorPresupuesto,
+  condicionesDeFormulario,
   cantidadLegible,
   consultaTablero,
   espera,
   precioLegible,
   precioParaCampo,
+  preciosDeFormulario,
   type PedidoApi,
 } from './compras';
+import { paraCampoFechaHora } from './fechas';
 
 describe('cantidadLegible', () => {
   it('saca los ceros de más y usa coma decimal y punto de miles', () => {
@@ -56,5 +59,38 @@ describe('bandeja de compras', () => {
 
   it('dice cuánto hace que espera', () => {
     expect([espera(0), espera(1), espera(12)]).toEqual(['desde hoy', '1 día', '12 días']);
+  });
+});
+
+describe('pedido de precios', () => {
+  it('toma los precios del formulario por artículo', () => {
+    const datos = new FormData();
+    datos.set('precio_a', ' 1.234,50 ');
+    datos.set('precio_b', '');
+    datos.set('fecha', '2026-12-22');
+    expect(preciosDeFormulario(datos)).toEqual({ a: '1.234,50', b: '' });
+  });
+
+  it('manda el archivo solo si se eligió uno', async () => {
+    const datos = new FormData();
+    datos.set('plazo_entrega', ' 10 días ');
+    datos.set('archivo', new File([], ''));
+    expect(await condicionesDeFormulario(datos)).toEqual({
+      valido_hasta: null,
+      plazo_entrega: '10 días',
+      forma_pago: '',
+      archivo: null,
+    });
+    datos.set('archivo', new File(['hola'], 'PRUEBA.pdf'));
+    expect((await condicionesDeFormulario(datos)).archivo).toEqual({
+      nombre: 'PRUEBA.pdf',
+      contenido_base64: 'aG9sYQ==',
+    });
+  });
+
+  it('pasa el plazo a hora de San Juan para el campo', () => {
+    expect(paraCampoFechaHora('2026-12-30T02:30:00Z')).toBe('2026-12-29T23:30');
+    expect(paraCampoFechaHora('2026-12-30T03:05:00Z')).toBe('2026-12-30T00:05');
+    expect(paraCampoFechaHora('')).toBe('');
   });
 });
