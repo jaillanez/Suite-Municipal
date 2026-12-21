@@ -16,7 +16,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from municipal.modules.compras.application import servicio
-from municipal.modules.compras.application.servicio import NoExiste, Repetido, SinPermisoCompras
+from municipal.modules.compras.application.servicio import (
+    DatosPedido,
+    NoExiste,
+    Repetido,
+    SinPermisoCompras,
+)
 from municipal.modules.compras.domain.reglas import (
     ETIQUETA_ESTADO,
     CompraInvalida,
@@ -62,6 +67,7 @@ class AccesoOut(BaseModel):
     es_compras: bool
     configura: bool
     max_presupuestos: int
+    datos_obligatorios: list[str]
 
 
 @router.get("/acceso", response_model=AccesoOut)
@@ -73,12 +79,15 @@ async def acceso(alcance: AlcanceDep, session: SessionDep) -> AccesoOut:
         es_compras=a.es_compras,
         configura=a.configura,
         max_presupuestos=a.max_presupuestos,
+        datos_obligatorios=a.datos_obligatorios,
     )
 
 
 class ConfiguracionIn(BaseModel):
     oficina_compras: str = Field(max_length=12)
     max_presupuestos: int
+    # Datos que se exigen para confirmar un pedido; ausente = no se cambian.
+    datos_obligatorios: list[str] | None = Field(default=None, max_length=20)
 
 
 @router.put("/configuracion", response_model=AccesoOut)
@@ -91,6 +100,7 @@ async def configurar(
             alcance,
             oficina_compras=cuerpo.oficina_compras,
             max_presupuestos=cuerpo.max_presupuestos,
+            datos_obligatorios=cuerpo.datos_obligatorios,
         )
     except ERRORES as exc:
         raise _error(exc) from exc
@@ -310,6 +320,15 @@ class PedidoOut(BaseModel):
     oficina_solicitante: str
     oficina_destino: str
     observaciones: str
+    justificacion: str
+    lugar_entrega: str
+    valor_estimado: Decimal | None
+    fecha_necesaria: date | None
+    rubro_id: uuid.UUID | None
+    rubro: str | None
+    partida_codigo: str | None
+    necesidad_id: uuid.UUID | None
+    faltan: list[str]  # datos obligatorios sin cargar (solo en preparación)
     estado: EstadoPedido
     estado_etiqueta: str
     creado_por: str
@@ -377,6 +396,15 @@ def _salida(d: servicio.DetallePedido) -> PedidoOut:
         oficina_solicitante=p.oficina_solicitante,
         oficina_destino=p.oficina_destino,
         observaciones=p.observaciones,
+        justificacion=p.justificacion,
+        lugar_entrega=p.lugar_entrega,
+        valor_estimado=p.valor_estimado,
+        fecha_necesaria=p.fecha_necesaria,
+        rubro_id=p.rubro_id,
+        rubro=d.rubro,
+        partida_codigo=p.partida_codigo,
+        necesidad_id=p.necesidad_id,
+        faltan=d.faltan,
         estado=estado,
         estado_etiqueta=ETIQUETA_ESTADO[estado],
         creado_por=p.creado_por,
@@ -390,7 +418,7 @@ def _salida(d: servicio.DetallePedido) -> PedidoOut:
         total_adjudicado=sum(d.adjudicado_por_presupuesto.values(), Decimal("0.00")),
         acciones=AccionesPedidoOut(
             editar=d.puede_editar,
-            confirmar=d.puede_editar and bool(d.items),
+            confirmar=d.puede_editar and bool(d.items) and not d.faltan,
             cotizar=cotizar,
             adjudicar=cotizar and bool(d.presupuestos),
             reabrir=d.puede_cotizar and estado == EstadoPedido.ADJUDICADO,
@@ -402,10 +430,23 @@ async def _respuesta(session: AsyncSession, alcance: Alcance, id_pedido: uuid.UU
     return _salida(await servicio.detalle(session, alcance, id_pedido))
 
 
-class PedidoNuevoIn(BaseModel):
-    expediente_id: uuid.UUID
+class DatosPedidoIn(BaseModel):
     oficina_destino: str = Field(max_length=12)
     observaciones: str = Field(default="", max_length=4000)
+    justificacion: str = Field(default="", max_length=4000)
+    lugar_entrega: str = Field(default="", max_length=400)
+    valor_estimado: str = Field(default="", max_length=40)  # texto decimal; vacío = sin dato
+    fecha_necesaria: date | None = None
+    rubro_id: uuid.UUID | None = None
+    partida_codigo: str | None = Field(default=None, max_length=11)
+    necesidad_id: uuid.UUID | None = None
+
+    def datos(self) -> DatosPedido:
+        return DatosPedido(**self.model_dump(include=set(DatosPedidoIn.model_fields)))
+
+
+class PedidoNuevoIn(DatosPedidoIn):
+    expediente_id: uuid.UUID
 
 
 @router.post("/pedidos", response_model=PedidoOut, status_code=201)
@@ -417,8 +458,7 @@ async def crear_pedido(
             session,
             alcance,
             id_expediente=cuerpo.expediente_id,
-            oficina_destino=cuerpo.oficina_destino,
-            observaciones=cuerpo.observaciones,
+            datos=cuerpo.datos(),
         )
         return await _respuesta(session, alcance, p.id)
     except ERRORES as exc:
@@ -433,22 +473,16 @@ async def ver_pedido(id_pedido: uuid.UUID, alcance: AlcanceDep, session: Session
         raise _error(exc) from exc
 
 
-class PedidoCambioIn(BaseModel):
-    oficina_destino: str = Field(max_length=12)
-    observaciones: str = Field(default="", max_length=4000)
-
-
 @router.put("/pedidos/{id_pedido}", response_model=PedidoOut)
 async def actualizar_pedido(
-    id_pedido: uuid.UUID, cuerpo: PedidoCambioIn, alcance: AlcanceDep, session: SessionDep
+    id_pedido: uuid.UUID, cuerpo: DatosPedidoIn, alcance: AlcanceDep, session: SessionDep
 ) -> PedidoOut:
     try:
         await servicio.actualizar_pedido(
             session,
             alcance,
             id_pedido,
-            oficina_destino=cuerpo.oficina_destino,
-            observaciones=cuerpo.observaciones,
+            datos=cuerpo.datos(),
         )
         return await _respuesta(session, alcance, id_pedido)
     except ERRORES as exc:

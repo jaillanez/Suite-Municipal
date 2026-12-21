@@ -267,6 +267,7 @@ async function main() {
 
     await pide.goto(urlExpediente);
     d = await abrir(pide, 'Armar pedido', 'Armar el pedido de compra');
+    await d.getByLabel('Para qué se necesita').fill('Insumos ficticios PRUEBA-E2E');
     await d.getByRole('button', { name: 'Crear pedido', exact: true }).click();
     await pide.waitForURL(`${WEB}/compras/pedidos/**`);
     urlPedido = pide.url().split('?')[0];

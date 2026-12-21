@@ -38,18 +38,28 @@ const cod = (datos: FormData, campo: string) => encodeURIComponent(texto(datos, 
 
 // --- Pedido (la oficina que pide) --------------------------------------------------------------
 
+/** Datos del pedido: los que no están en el formulario viajan vacíos. */
+function datosPedido(datos: FormData) {
+  return {
+    oficina_destino: texto(datos, 'oficina_destino'),
+    observaciones: texto(datos, 'observaciones'),
+    justificacion: texto(datos, 'justificacion'),
+    lugar_entrega: texto(datos, 'lugar_entrega'),
+    valor_estimado: texto(datos, 'valor_estimado'),
+    fecha_necesaria: texto(datos, 'fecha_necesaria') || null,
+    rubro_id: texto(datos, 'rubro') || null,
+    partida_codigo: texto(datos, 'partida') || null,
+    necesidad_id: texto(datos, 'necesidad') || null,
+  };
+}
+
 export async function crearPedido(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
-  const destino = texto(datos, 'oficina_destino');
-  if (!destino) return { ok: false, mensaje: 'Elegí la oficina de destino.' };
+  if (!texto(datos, 'oficina_destino')) return { ok: false, mensaje: 'Elegí la oficina de destino.' };
   let creado: PedidoApi;
   try {
     creado = await llamarApi<PedidoApi>(
       `${API}/pedidos`,
-      enviar('POST', {
-        expediente_id: texto(datos, 'expediente'),
-        oficina_destino: destino,
-        observaciones: texto(datos, 'observaciones'),
-      }),
+      enviar('POST', { expediente_id: texto(datos, 'expediente'), ...datosPedido(datos) }),
     );
   } catch (e) {
     return fallo(e, 'No pudimos crear el pedido.');
@@ -62,7 +72,7 @@ export async function crearPedido(_a: EstadoAccion | null, datos: FormData): Pro
 export async function actualizarPedido(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
   return ejecutar(
     pedido(datos),
-    enviar('PUT', { oficina_destino: texto(datos, 'oficina_destino'), observaciones: texto(datos, 'observaciones') }),
+    enviar('PUT', datosPedido(datos)),
     'Se guardaron los datos del pedido.',
     'No pudimos guardar el pedido.',
   );
@@ -111,16 +121,6 @@ export async function confirmarPedido(_a: EstadoAccion | null, datos: FormData):
 }
 
 // --- Cotización (Compras) ----------------------------------------------------------------------
-
-export async function asignarArticulo(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
-  const articulo = texto(datos, 'articulo');
-  return ejecutar(
-    `${pedido(datos)}/items/${cod(datos, 'item')}/articulo`,
-    enviar('PUT', { articulo_id: articulo || null }),
-    articulo ? 'Se asignó el código del artículo.' : 'Se quitó el código del artículo.',
-    'No pudimos asignar el artículo.',
-  );
-}
 
 /** Precios del formulario: un campo `precio_<id del ítem>` por artículo; vacío = no cotizó. */
 function precios(datos: FormData): Record<string, string> {
@@ -187,26 +187,7 @@ export async function reabrir(_a: EstadoAccion | null, datos: FormData): Promise
   );
 }
 
-// --- Artículos y configuración -----------------------------------------------------------------
-
-export async function crearArticulo(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
-  return ejecutar(
-    `${API}/articulos`,
-    enviar('POST', { codigo: texto(datos, 'codigo'), descripcion: texto(datos, 'descripcion'), unidad: texto(datos, 'unidad') }),
-    'Se agregó el artículo al catálogo.',
-    'No pudimos agregar el artículo.',
-  );
-}
-
-export async function actualizarArticulo(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
-  const activo = texto(datos, 'activo') === 'si';
-  return ejecutar(
-    `${API}/articulos/${cod(datos, 'id')}`,
-    enviar('PUT', { descripcion: texto(datos, 'descripcion'), unidad: texto(datos, 'unidad'), activo }),
-    activo ? 'Se guardó el artículo.' : 'El artículo quedó dado de baja.',
-    'No pudimos guardar el artículo.',
-  );
-}
+// --- Configuración -----------------------------------------------------------------------------
 
 export async function configurar(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
   const max = Number(texto(datos, 'max_presupuestos'));
@@ -215,7 +196,11 @@ export async function configurar(_a: EstadoAccion | null, datos: FormData): Prom
   }
   return ejecutar(
     `${API}/configuracion`,
-    enviar('PUT', { oficina_compras: texto(datos, 'oficina_compras'), max_presupuestos: max }),
+    enviar('PUT', {
+      oficina_compras: texto(datos, 'oficina_compras'),
+      max_presupuestos: max,
+      datos_obligatorios: datos.getAll('obligatorio').map(String),
+    }),
     'Se guardó la configuración de compras.',
     'No pudimos guardar la configuración.',
   );

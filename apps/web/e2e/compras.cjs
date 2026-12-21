@@ -11,10 +11,11 @@
  * proveedores inscriptos ficticios (más uno sin inscribir, que no debe poder cotizar). Después,
  * por la pantalla: el administrador pone «PRUEBA-E2E Compras» como oficina de Compras con 3
  * presupuestos; Mesa de Entradas carátula el expediente 99902-ZZZ; la Secretaría arma el pedido,
- * lo confirma y da el pase; Compras recibe, carga el código del artículo, tres presupuestos (uno
+ * completa sus datos,
+ * lo confirma y da el pase; Compras lo encuentra en su bandeja y con el buscador, carga tres presupuestos (uno
  * corregido), adjudica un ítem que no es el menor precio con motivo, reabre y vuelve a adjudicar.
  *
- * Solo corre si la base no tiene ya esas oficinas, expedientes ZZZ, artículos ZZ-E2E ni
+ * Solo corre si la base no tiene ya esas oficinas, expedientes ZZZ, ni
  * proveedores PRUEBA-E2E. Al terminar los borra y deja la configuración de compras y el número
  * de pedido del año como estaban. Para borrar usa psql: dentro del contenedor de la base (por
  * defecto) o con E2E_DB_URL (conexión del rol dueño del esquema). Nunca apuntar a producción.
@@ -74,7 +75,6 @@ function limpiar() {
   sql(`DELETE FROM compras.presupuesto WHERE pedido_id IN (${ped})`);
   sql(`DELETE FROM compras.pedido_item WHERE pedido_id IN (${ped})`);
   sql(`DELETE FROM compras.pedido WHERE id IN (${ped})`);
-  sql("DELETE FROM compras.articulo WHERE codigo LIKE 'ZZ-E2E%'");
   if (estadoPrevio) {
     const [oficina, maximo, numero] = estadoPrevio;
     sql(`UPDATE compras.configuracion SET oficina_compras = '${oficina}', max_presupuestos = ${maximo} WHERE id = 1`);
@@ -94,7 +94,6 @@ function preparar() {
   const previos = sql(
     "SELECT (SELECT count(*) FROM expedientes.oficina WHERE codigo IN ('PRBA','PRBB')) + " +
       "(SELECT count(*) FROM expedientes.expediente WHERE letra = 'ZZZ') + " +
-      "(SELECT count(*) FROM compras.articulo WHERE codigo LIKE 'ZZ-E2E%') + " +
       "(SELECT count(*) FROM proveedores.proveedor WHERE razon_social LIKE 'PRUEBA-E2E%')",
   );
   if (previos !== '0') {
@@ -219,6 +218,7 @@ async function main() {
     await ingresar(secre, 'contador.prueba', 'Prueba-Contador-2026');
     await secre.goto(urlExpediente);
     d = await abrir(secre, 'Armar pedido', 'Armar el pedido de compra');
+    await d.getByLabel('Para qué se necesita').fill('Insumos ficticios PRUEBA-E2E');
     await d.getByRole('button', { name: 'Crear pedido', exact: true }).click();
     await secre.waitForURL(`${WEB}/compras/pedidos/**`);
     const urlPedido = secre.url().split('?')[0];
@@ -242,6 +242,23 @@ async function main() {
     await confirmar(secre, d, 'Guardar', 'Se guardó el artículo.');
     await celda(secre, 'Café PRUEBA-E2E', 1).filter({ hasText: '2,5 Kilogramo' }).waitFor();
     ok('agrega dos artículos y corrige una cantidad con coma decimal (2,5)');
+
+    assert.equal(await secre.getByRole('button', { name: 'Confirmar pedido' }).count(), 1, 'con lo obligatorio, confirma');
+    d = await abrir(secre, 'Editar datos', `Datos del pedido n.º ${numeroPedido}/${ANIO}`);
+    assert.equal(await d.getByLabel('Para qué se necesita').inputValue(), 'Insumos ficticios PRUEBA-E2E');
+    await d.getByLabel('Para qué se necesita').fill('');
+    await confirmar(secre, d, 'Guardar', 'Se guardaron los datos del pedido.');
+    await secre.getByText('Para confirmar el pedido falta: para qué se necesita.').waitFor();
+    assert.equal(await secre.getByRole('button', { name: 'Confirmar pedido' }).count(), 0, 'sin justificación no confirma');
+    d = await abrir(secre, 'Editar datos', `Datos del pedido n.º ${numeroPedido}/${ANIO}`);
+    await d.getByLabel('Para qué se necesita').fill('Merienda del curso ficticio PRUEBA-E2E');
+    await d.getByLabel('Valor estimado de toda la compra').fill('250.000,50');
+    await d.getByLabel('Para cuándo se necesita').fill(`${Number(ANIO) + 1}-03-01`);
+    await d.getByLabel('Lugar de entrega').fill('Depósito PRUEBA-E2E');
+    await confirmar(secre, d, 'Guardar', 'Se guardaron los datos del pedido.');
+    await secre.getByText('$ 250.000,50').first().waitFor();
+    await secre.getByText(`01/03/${Number(ANIO) + 1}`).waitFor();
+    ok('sin decir para qué se necesita no se puede confirmar; completa valor, fecha y lugar de entrega');
 
     d = await abrir(secre, 'Confirmar pedido', `Confirmar el pedido n.º ${numeroPedido}/${ANIO}`);
     await d.getByText('desde la foja 2').waitFor();
@@ -269,27 +286,33 @@ async function main() {
     d = await abrir(compras, 'Recibir expediente', `Recibir el expediente ${IDENT}`);
     await confirmar(compras, d, 'Confirmar recepción', 'Recibiste el expediente');
     await compras.goto(`${WEB}/compras`);
-    await compras.getByRole('status').filter({ hasText: 'Compras tiene 1 pedido para cotizar.' }).waitFor();
-    ok('Compras recibe el expediente y ve el aviso de 1 pedido para cotizar');
+    const bandejas = compras.getByRole('navigation', { name: 'Compras por etapa' });
+    const filaPedido = compras.getByRole('link', { name: new RegExp(`Pedido n\\.º ${numeroPedido}/${ANIO}`) });
+    // Al entrar se ve lo que está en la oficina de Compras.
+    await compras.getByRole('heading', { name: 'En tu oficina (1)' }).waitFor();
+    await filaPedido.filter({ hasText: 'Para cotizar' }).filter({ hasText: '$ 250.000,50 estimado' }).waitFor();
+    await bandejas.getByRole('link', { name: /Para cotizar/ }).click();
+    await compras.getByRole('heading', { name: 'Para cotizar (1)' }).waitFor();
+    ok('Compras recibe el expediente y lo encuentra en su bandeja, para cotizar');
 
-    await compras.getByRole('navigation', { name: 'Secciones de compras' }).getByRole('link', { name: 'Artículos' }).click();
-    await compras.waitForURL(`${WEB}/compras/articulos`);
-    d = await abrir(compras, 'Agregar artículo', 'Agregar artículo al catálogo');
-    await d.getByLabel('Código').fill('zz-e2e-01');
-    await d.getByLabel('Descripción').fill('Azúcar común PRUEBA-E2E');
-    await d.getByLabel('Unidad de medida').fill('Kilogramo');
-    await confirmar(compras, d, 'Agregar', 'Se agregó el artículo al catálogo.');
-    await compras.getByRole('cell', { name: 'ZZ-E2E-01', exact: true }).waitFor();
-    ok('agrega un artículo al catálogo (el código queda en mayúsculas)');
+    await compras.screenshot({ path: path.join(CAPTURAS, 'compras-bandeja.png'), fullPage: true });
+    await compras.getByLabel('Buscar', { exact: true }).fill('café 99902-zzz');
+    await compras.getByText('Más filtros').click();
+    await compras.getByLabel('Importe desde').fill('250.000');
+    await compras.getByRole('button', { name: 'Buscar', exact: true }).click();
+    await compras.getByRole('heading', { name: 'Todas (1)' }).waitFor();
+    await filaPedido.waitFor();
+    await compras.getByLabel('Importe hasta').fill('250.000,10');
+    await compras.getByRole('button', { name: 'Buscar', exact: true }).click();
+    await compras.getByText('Ninguna compra coincide con la búsqueda.').waitFor();
+    await compras.getByRole('link', { name: 'Limpiar' }).click();
+    await filaPedido.waitFor();
+    assert.equal(await compras.getByRole('link', { name: 'Artículos' }).count(), 0, 'Artículos ya no está en Compras');
+    ok('lo busca por artículo, expediente e importe');
 
-    await compras.goto(urlPedido);
-    await compras.getByRole('button', { name: /Asignar código.*Azúcar PRUEBA-E2E/ }).click();
-    d = compras.getByRole('dialog', { name: 'Código de «Azúcar PRUEBA-E2E»' });
-    await d.getByLabel('Artículo').selectOption({ label: 'ZZ-E2E-01 · Azúcar común PRUEBA-E2E (Kilogramo)' });
-    await confirmar(compras, d, 'Guardar', 'Se asignó el código del artículo.');
-    await compras.getByText('Cód. ZZ-E2E-01 · Azúcar común PRUEBA-E2E').waitFor();
-    ok('asigna el código del catálogo al artículo pedido');
-
+    await filaPedido.click();
+    await compras.waitForURL(urlPedido);
+    await compras.getByRole('heading', { name: 'Qué falta' }).waitFor();
     const cargas = [
       [PROV.a, '1772', '38.532,2596'],
       [PROV.b, '1.800,50', ''],
@@ -401,7 +424,7 @@ main().catch((e) => {
   try {
     limpiar();
   } catch {
-    console.error('No se pudo limpiar: borrar a mano los datos PRUEBA-E2E, ZZZ y ZZ-E2E y revisar la configuración de compras.');
+    console.error('No se pudo limpiar: borrar a mano los datos PRUEBA-E2E y ZZZ y revisar la configuración de compras.');
   }
   process.exit(1);
 });

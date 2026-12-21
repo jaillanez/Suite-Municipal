@@ -193,7 +193,11 @@ def test_circuito_pedido_cotizacion_adjudicacion(cliente: TestClient) -> None:
     p_susp = _proveedor("Suspendido", estado="suspendido")
 
     # La oficina que tiene el expediente arma el pedido; Compras todavía no puede.
-    nuevo = {"expediente_id": exp["id"], "oficina_destino": "PRBA"}
+    nuevo = {
+        "expediente_id": exp["id"],
+        "oficina_destino": "PRBA",
+        "justificacion": "PRUEBA-Hace falta para el curso ficticio",
+    }
     assert cliente.post(f"{API}/pedidos", json=nuevo, headers=_compras()).status_code == 403
     r = cliente.post(f"{API}/pedidos", json=nuevo, headers=_pide())
     assert r.status_code == 201, r.text

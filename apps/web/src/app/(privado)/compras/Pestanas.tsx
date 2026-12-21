@@ -6,8 +6,7 @@ import { usePathname } from 'next/navigation';
 export function Pestanas({ configura }: { configura: boolean }) {
   const ruta = usePathname();
   const pestanas = [
-    { ruta: '/compras', etiqueta: 'Pedidos', activa: ruta === '/compras' || ruta.startsWith('/compras/pedidos') },
-    { ruta: '/compras/articulos', etiqueta: 'Artículos', activa: ruta === '/compras/articulos' },
+    { ruta: '/compras', etiqueta: 'Compras en curso', activa: ruta === '/compras' || ruta.startsWith('/compras/pedidos') },
     ...(configura
       ? [{ ruta: '/compras/configuracion', etiqueta: 'Configuración', activa: ruta === '/compras/configuracion' }]
       : []),

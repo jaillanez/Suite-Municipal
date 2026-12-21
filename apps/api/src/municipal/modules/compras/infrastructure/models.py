@@ -5,10 +5,11 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, Text
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from municipal.shared.infrastructure.database import Base
+from municipal.shared.infrastructure.tipos import Importe
 
 ESQUEMA = "compras"
 TS = DateTime(timezone=True)
@@ -25,6 +26,7 @@ class ConfiguracionModel(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)  # siempre 1
     oficina_compras: Mapped[str] = mapped_column(String(12))
     max_presupuestos: Mapped[int] = mapped_column(Integer)
+    datos_obligatorios: Mapped[list[str]] = mapped_column(JSONB)  # para confirmar un pedido
     actualizado_en: Mapped[datetime] = mapped_column(TS)
     actualizado_por: Mapped[str] = mapped_column(String(120))
 
@@ -64,6 +66,20 @@ class PedidoModel(Base):
     oficina_destino: Mapped[str] = mapped_column(String(12))
     fecha: Mapped[date] = mapped_column(Date)
     observaciones: Mapped[str] = mapped_column(Text)
+    justificacion: Mapped[str] = mapped_column(Text, default="")
+    lugar_entrega: Mapped[str] = mapped_column(String(200), default="")
+    valor_estimado: Mapped[Decimal | None] = mapped_column(Importe)
+    fecha_necesaria: Mapped[date | None] = mapped_column(Date)
+    rubro_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("proveedores.rubro.id")
+    )
+    # Partida que sugiere la oficina: orienta, no reserva. La imputación la hace Contaduría.
+    partida_codigo: Mapped[str | None] = mapped_column(
+        String(11), ForeignKey("contabilidad.partida.codigo")
+    )
+    necesidad_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("presupuesto.necesidad.id")
+    )
     estado: Mapped[str] = mapped_column(String(12))
     creado_en: Mapped[datetime] = mapped_column(TS)
     creado_por: Mapped[str] = mapped_column(String(120))
