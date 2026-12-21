@@ -48,6 +48,22 @@ class ConceptoModel(Base):
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     nombre: Mapped[str] = mapped_column(String(120), unique=True)
     activo: Mapped[bool] = mapped_column(Boolean)
+    # Código de tributo de la boleta de Rentas (posiciones 18-19 del código de barras).
+    codigo_boleta: Mapped[str | None] = mapped_column(String(2), unique=True)
+    ramo: Mapped[str | None] = mapped_column(String(20))  # para la cuenta puente de tarjetas
+    actualizado_en: Mapped[datetime] = mapped_column(TS)
+    actualizado_por: Mapped[str] = mapped_column(String(120))
+
+
+class PosnetModel(Base):
+    """Posnet de la caja (por ejemplo, «Clover Mini · Fiserv»). Lo carga Tesorería."""
+
+    __tablename__ = "posnet"
+    __table_args__ = {"schema": ESQUEMA}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    nombre: Mapped[str] = mapped_column(String(120), unique=True)
+    activo: Mapped[bool] = mapped_column(Boolean)
     actualizado_en: Mapped[datetime] = mapped_column(TS)
     actualizado_por: Mapped[str] = mapped_column(String(120))
 
@@ -119,6 +135,16 @@ class CobroModel(Base):
     medio: Mapped[str] = mapped_column(String(20))
     cheque_banco: Mapped[str] = mapped_column(String(80))
     cheque_numero: Mapped[str] = mapped_column(String(30))
+    tarjeta_clase: Mapped[str] = mapped_column(String(10), default="")
+    tarjeta_marca: Mapped[str] = mapped_column(String(40), default="")
+    tarjeta_cupon: Mapped[str] = mapped_column(String(30), default="")
+    posnet_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.posnet.id")
+    )
+    transferencia_cuenta_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tesoreria.cuenta.id")
+    )
+    transferencia_referencia: Mapped[str] = mapped_column(String(40), default="")
     importe: Mapped[Decimal] = mapped_column(Importe)
     deposito_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.deposito.id")
@@ -146,3 +172,18 @@ class LineaCobroModel(Base):
     concepto_nombre: Mapped[str] = mapped_column(String(120))  # como estaba al cobrar
     detalle: Mapped[str] = mapped_column(String(200))
     importe: Mapped[Decimal] = mapped_column(Importe)
+    boleta_numero: Mapped[str] = mapped_column(String(12), default="")
+    codigo_barras: Mapped[str] = mapped_column(String(50), default="")
+    boleta_vencimiento: Mapped[date | None] = mapped_column(Date)
+
+
+class BoletaCobradaModel(Base):
+    """Una boleta de Rentas se cobra una sola vez en la caja; al anular el cobro se libera."""
+
+    __tablename__ = "boleta_cobrada"
+    __table_args__ = {"schema": ESQUEMA}
+
+    boleta_numero: Mapped[str] = mapped_column(String(12), primary_key=True)
+    cobro_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.cobro.id")
+    )

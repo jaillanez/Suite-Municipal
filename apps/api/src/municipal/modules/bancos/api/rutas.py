@@ -1529,6 +1529,7 @@ class CobroTarjetaOut(BaseModel):
     tarjeta: str
     importe: Decimal
     detalle: str
+    de_caja: bool = False  # nace de un recibo de la caja: se anula desde la caja
     anulado: bool
     motivo_anulacion: str
     lineas: list[LineaAsientoOut]
@@ -1628,6 +1629,7 @@ def _cobro_tarjeta(x: tarjetas.CobroLeido) -> CobroTarjetaOut:
         tarjeta=c.tarjeta,
         importe=c.importe,
         detalle=c.detalle,
+        de_caja=c.caja_cobro_id is not None,
         anulado=c.anulado,
         motivo_anulacion=c.motivo_anulacion,
         lineas=_lineas(x.asiento),

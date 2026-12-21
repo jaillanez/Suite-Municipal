@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 
 import { ErrorApi, llamarApi } from '@/lib/api';
-import type { AsientoMovimientoApi } from '@/lib/bancos';
+import type { AsientoMovimientoApi, BoletaLeidaApi } from '@/lib/bancos';
 import type { EstadoAccion } from '@/lib/presupuesto';
 
 const BANCOS = '/api/v1/bancos';
@@ -406,10 +406,42 @@ export async function guardarConcepto(_a: EstadoAccion | null, datos: FormData):
   return ejecutar(
     clave ? `${CAJA}/configuracion/conceptos/${encodeURIComponent(clave)}` : `${CAJA}/configuracion/conceptos`,
     clave ? 'PUT' : 'POST',
-    { nombre: texto(datos, 'nombre'), activo },
+    {
+      nombre: texto(datos, 'nombre'),
+      activo,
+      codigo_boleta: texto(datos, 'codigo_boleta'),
+      ramo: texto(datos, 'ramo'),
+    },
     clave ? 'Se guardó el concepto.' : 'Se agregó el concepto.',
     'No pudimos guardar el concepto.',
   );
+}
+
+export async function guardarPosnet(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const clave = texto(datos, 'id');
+  const activo = texto(datos, 'activa') !== 'no';
+  return ejecutar(
+    clave ? `${CAJA}/configuracion/posnets/${encodeURIComponent(clave)}` : `${CAJA}/configuracion/posnets`,
+    clave ? 'PUT' : 'POST',
+    { nombre: texto(datos, 'nombre'), activo },
+    clave ? 'Se guardó el posnet.' : 'Se agregó el posnet.',
+    'No pudimos guardar el posnet.',
+  );
+}
+
+/** Lee el código de barras de una boleta de Rentas. No guarda nada. */
+export async function leerBoleta(
+  codigo: string,
+): Promise<{ ok: true; boleta: BoletaLeidaApi } | { ok: false; mensaje: string }> {
+  try {
+    const boleta = await llamarApi<BoletaLeidaApi>(`${CAJA}/boletas/leer`, {
+      method: 'POST',
+      body: JSON.stringify({ codigo }),
+    });
+    return { ok: true, boleta };
+  } catch (e) {
+    return { ok: false, mensaje: e instanceof ErrorApi ? e.message : 'No pudimos leer la boleta.' };
+  }
 }
 
 export async function fijarRecibo(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
@@ -438,9 +470,15 @@ export async function cobrar(_a: EstadoAccion | null, datos: FormData): Promise<
   const conceptos = datos.getAll('concepto').map(String);
   const detalles = datos.getAll('detalle').map(String);
   const importes = datos.getAll('importe').map(String);
+  const codigos = datos.getAll('codigo_barras').map(String);
   const lineas = conceptos
-    .map((c, i) => ({ concepto_id: c, detalle: (detalles[i] ?? '').trim(), importe: (importes[i] ?? '').trim() }))
-    .filter((x) => x.concepto_id || x.importe);
+    .map((c, i) => ({
+      concepto_id: c,
+      detalle: (detalles[i] ?? '').trim(),
+      importe: (importes[i] ?? '').trim(),
+      codigo_barras: (codigos[i] ?? '').trim(),
+    }))
+    .filter((x) => x.concepto_id || x.importe || x.codigo_barras);
   if (lineas.some((x) => !x.concepto_id)) return { ok: false, mensaje: 'Elegí el concepto de cada renglón.' };
   return ejecutar<{ recibo: string }>(
     `${dia(datos)}/cobros`,
@@ -451,6 +489,12 @@ export async function cobrar(_a: EstadoAccion | null, datos: FormData): Promise<
       medio: texto(datos, 'medio'),
       cheque_banco: texto(datos, 'cheque_banco'),
       cheque_numero: texto(datos, 'cheque_numero'),
+      tarjeta_clase: texto(datos, 'tarjeta_clase'),
+      tarjeta_marca: texto(datos, 'tarjeta_marca'),
+      tarjeta_cupon: texto(datos, 'tarjeta_cupon'),
+      posnet_id: texto(datos, 'posnet') || null,
+      transferencia_cuenta_id: texto(datos, 'transferencia_cuenta') || null,
+      transferencia_referencia: texto(datos, 'transferencia_referencia'),
       lineas,
     },
     (r) => `Se registró el cobro con el recibo n.º ${r.recibo}. Podés imprimirlo desde la lista.`,

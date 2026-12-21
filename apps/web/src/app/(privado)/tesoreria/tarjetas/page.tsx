@@ -305,6 +305,8 @@ export default async function Tarjetas({
                               `Asiento n.º ${c.en_diario}`
                             ) : c.anulado ? (
                               ''
+                            ) : c.de_caja ? (
+                              <span className="text-suave">Recibo de caja: se anula en la caja</span>
                             ) : r.datos.puede_operar ? (
                               <AnularCobroTarjeta id={c.id} descripcion={desc} />
                             ) : (

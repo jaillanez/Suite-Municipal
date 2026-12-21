@@ -34,9 +34,12 @@ export default async function DiaDeCaja({ params }: { params: Promise<{ id: stri
     );
   }
   const d = j.datos;
-  const [conceptos, cuentas, municipio] = await Promise.all([
+  const [conceptos, posnets, cuentas, municipio] = await Promise.all([
     d.puede_operar
       ? leer<ItemCajaApi[]>('/api/v1/caja/configuracion/conceptos', '')
+      : Promise.resolve({ ok: true as const, datos: [] }),
+    d.puede_operar
+      ? leer<ItemCajaApi[]>('/api/v1/caja/configuracion/posnets', '')
       : Promise.resolve({ ok: true as const, datos: [] }),
     d.puede_operar
       ? leer<CuentaBancoApi[]>('/api/v1/bancos/cuentas', '')
@@ -53,7 +56,12 @@ export default async function DiaDeCaja({ params }: { params: Promise<{ id: stri
         <div className="flex flex-wrap gap-2">
           {d.puede_operar && (
             <>
-              <Cobrar dia={d.id} conceptos={conceptos.ok ? conceptos.datos : []} />
+              <Cobrar
+                dia={d.id}
+                conceptos={conceptos.ok ? conceptos.datos : []}
+                posnets={posnets.ok ? posnets.datos : []}
+                cuentas={cuentas.ok ? cuentas.datos : []}
+              />
               <Depositar jornada={d} cuentas={cuentas.ok ? cuentas.datos : []} />
               <CerrarCaja jornada={d} />
             </>
@@ -124,6 +132,8 @@ export default async function DiaDeCaja({ params }: { params: Promise<{ id: stri
                 <Dato key={x.concepto} etiqueta={x.concepto} valor={pesos(x.importe)} />
               ))}
               <Dato etiqueta="En efectivo" valor={pesos(d.arqueo.cobrado_efectivo)} />
+              <Dato etiqueta="Con tarjeta" valor={pesos(d.cobrado_tarjeta)} />
+              <Dato etiqueta="Por transferencia" valor={pesos(d.cobrado_transferencia)} />
               <Dato etiqueta="En cheques" valor={pesos(d.cobrado_cheques)} />
               <Dato etiqueta={`Total (${vigentes.length} recibo(s))`} valor={pesos(d.cobrado_total)} fuerte />
             </dl>
@@ -171,7 +181,7 @@ export default async function DiaDeCaja({ params }: { params: Promise<{ id: stri
                         </Link>
                       </td>
                       <td className="px-2 py-1.5">
-                        {c.contribuyente}
+                        {c.contribuyente || <span className="text-suave">—</span>}
                         {c.documento && <span className="block text-xs text-suave">{c.documento}</span>}
                       </td>
                       <td className="px-2 py-1.5">
@@ -184,10 +194,10 @@ export default async function DiaDeCaja({ params }: { params: Promise<{ id: stri
                       </td>
                       <td className="px-2 py-1.5">
                         {c.medio_etiqueta}
-                        {c.medio === 'cheque' && (
+                        {c.medio_detalle && (
                           <span className="block text-xs text-suave">
-                            {c.cheque_banco} n.º {c.cheque_numero}
-                            {c.depositado ? ' · depositado' : ''}
+                            {c.medio_detalle}
+                            {c.medio === 'cheque' && c.depositado ? ' · depositado' : ''}
                           </span>
                         )}
                       </td>

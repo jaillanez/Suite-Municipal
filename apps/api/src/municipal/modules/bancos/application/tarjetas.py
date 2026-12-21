@@ -157,6 +157,10 @@ async def anular_cobro(
         raise NoExiste("El cobro no existe.")
     if c.anulado:
         raise BancoInvalido("El cobro ya está anulado.")
+    if c.caja_cobro_id is not None:
+        raise BancoInvalido(
+            "Este cobro sale de un recibo de la caja: se anula anulando el recibo en la caja."
+        )
     ya = await en_diario_cobros(session, [c.id])
     if ya:
         raise BancoInvalido(
