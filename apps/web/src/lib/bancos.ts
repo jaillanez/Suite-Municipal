@@ -260,6 +260,10 @@ export interface ConciliacionApi {
   conciliados_despues: MovimientoApi[];
   /** Períodos anteriores todavía abiertos: se cierran antes que este. */
   abiertos_antes: PeriodoAbiertoApi[];
+  /** Fechas anteriores del libro que no están en ninguna conciliación. */
+  huecos_antes: { desde: string; hasta: string }[];
+  puede_corregir_libro: boolean;
+  saldo_inicial_libro: string;
 }
 
 /** Una liquidación de la bandeja (subida a mano o por correo) de un canal. */

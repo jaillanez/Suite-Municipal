@@ -26,9 +26,12 @@ from municipal.modules.bancos.application.canales import canal_activo
 from municipal.modules.bancos.application.servicio import (
     CERO,
     NoExiste,
+    SinPermisoBancos,
     _bloquear_cuenta,
     _cuenta,
     _libro,
+    _motivo,
+    acceso,
     configuracion,
     exigir_opera,
     exigir_ve,
@@ -199,6 +202,26 @@ async def _abiertos_antes(session: AsyncSession, ext: ExtractoModel) -> list[Ext
     )
 
 
+async def _huecos_antes(
+    session: AsyncSession, ext: ExtractoModel, lib: LibroModel
+) -> list[tuple[date, date]]:
+    """Fechas del libro anteriores al período que no están en ninguna conciliación."""
+    periodos = (
+        await session.execute(
+            select(ExtractoModel.desde, ExtractoModel.hasta)
+            .where(ExtractoModel.cuenta_id == ext.cuenta_id, ExtractoModel.hasta < ext.desde)
+            .order_by(ExtractoModel.desde)
+        )
+    ).all()
+    huecos = []
+    sigue = lib.fecha_inicio
+    for desde, hasta in [*((d, h) for d, h in periodos), (ext.desde, ext.hasta)]:
+        if desde > sigue:
+            huecos.append((sigue, desde - timedelta(days=1)))
+        sigue = max(sigue, hasta + timedelta(days=1))
+    return huecos
+
+
 # --- Alta y renglones --------------------------------------------------------------------------
 
 
@@ -321,6 +344,67 @@ async def actualizar_saldos(
     )
     await session.commit()
     return ext
+
+
+async def corregir_saldo_libro(
+    session: AsyncSession,
+    alcance: Alcance,
+    id_extracto: uuid.UUID,
+    *,
+    saldo_visto: str,
+    saldo_correcto: str,
+    motivo: str,
+) -> LibroModel:
+    """Corrige el saldo del libro al final del período cambiando el saldo inicial del libro, que es
+    lo único que no sale de los movimientos: se mueven por igual todos los períodos de la cuenta.
+    Por eso no se puede con una conciliación cerrada, que quedaría con otro saldo.
+
+    ``saldo_visto`` es el que tenía la pantalla: si el libro cambió mientras tanto, se avisa."""
+    a = await acceso(session, alcance)
+    if not a.administra:
+        raise SinPermisoBancos("El saldo del libro lo corrige Tesorería o un administrador.")
+    ext = await _extracto(session, id_extracto)
+    await _bloquear_cuenta(session, ext.cuenta_id)
+    lib = await _libro(session, ext.cuenta_id, bloquear=True)
+    cerrada = await _conciliada_hasta(session, ext.cuenta_id)
+    if cerrada is not None:
+        raise BancoInvalido(
+            f"La cuenta ya está conciliada hasta el {formatear_fecha(cerrada)}: cambiar el saldo "
+            "inicial del libro cambiaría esos meses. Si falta un movimiento, registralo en el "
+            "libro banco con una fecha posterior."
+        )
+    texto_motivo = _motivo(motivo)
+    actual = await saldo_al(session, lib, ext.hasta)
+    if leer_saldo(saldo_visto, "el saldo del libro") != actual:
+        raise BancoInvalido(
+            f"El libro cambió mientras tenías abierta la ventana: ahora da "
+            f"{formatear_pesos(actual)}. Actualizá la página y revisalo de nuevo."
+        )
+    diferencia = leer_saldo(saldo_correcto, "el saldo correcto del libro") - actual
+    if diferencia == 0:
+        raise BancoInvalido("El saldo que escribiste es el que ya tiene el libro.")
+    anterior = lib.saldo_inicial
+    lib.saldo_inicial = anterior + diferencia
+    lib.actualizado_en = ahora_utc()
+    lib.actualizado_por = _firma(alcance.actor)
+    _evento(
+        session,
+        alcance.actor,
+        "bancos.libro.saldo_corregido",
+        "libro",
+        str(ext.cuenta_id),
+        {
+            "extracto": str(ext.id),
+            "al": str(ext.hasta),
+            "saldo_anterior": str(actual),
+            "saldo_correcto": str(actual + diferencia),
+            "saldo_inicial_anterior": str(anterior),
+            "saldo_inicial": str(lib.saldo_inicial),
+            "motivo": texto_motivo,
+        },
+    )
+    await session.commit()
+    return lib
 
 
 async def _siguiente_orden(session: AsyncSession, ext: ExtractoModel) -> int:
@@ -982,6 +1066,9 @@ class Detalle:
     conciliados_despues: list[MovimientoModel] = field(default_factory=list)
     # Períodos anteriores todavía abiertos: se cierran antes que este.
     abiertos_antes: list[ExtractoModel] = field(default_factory=list)
+    # Fechas anteriores del libro sin ninguna conciliación.
+    huecos_antes: list[tuple[date, date]] = field(default_factory=list)
+    puede_corregir_libro: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -1233,6 +1320,8 @@ async def detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUI
         await _liquidaciones(session, canales, con_cobros),
         despues,
         [] if ext.cerrado else await _abiertos_antes(session, ext),
+        [] if ext.cerrado else await _huecos_antes(session, ext, lib),
+        a.administra and await _conciliada_hasta(session, ext.cuenta_id) is None,
     )
 
 
