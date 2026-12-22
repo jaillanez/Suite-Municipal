@@ -30,7 +30,10 @@ export function Modal({
   return (
     <dialog
       ref={dialogo}
-      onClose={alCerrar}
+      onClose={(e) => {
+        // React propaga el cierre de una ventana abierta adentro de esta: no es el de esta.
+        if (e.target === e.currentTarget) alCerrar();
+      }}
       aria-labelledby={idTitulo}
       style={{ '--ancho-modal': ancho } as React.CSSProperties}
       className="m-auto w-[min(var(--ancho-modal),calc(100%-2rem))] max-w-none max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain rounded-lg p-0 backdrop:bg-black/30 max-sm:h-dvh max-sm:max-h-dvh max-sm:w-full max-sm:rounded-none"

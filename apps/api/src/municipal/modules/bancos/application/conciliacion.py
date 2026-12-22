@@ -37,6 +37,7 @@ from municipal.modules.bancos.application.servicio import (
     exigir_ve,
     saldo_al,
 )
+from municipal.modules.bancos.domain.correo import INICIO_ADJUNTO, tipo_real
 from municipal.modules.bancos.domain.libro_anterior import es_comision_bancaria
 from municipal.modules.bancos.domain.pdf import texto_pdf
 from municipal.modules.bancos.domain.planilla import leer_planilla
@@ -1221,19 +1222,20 @@ async def _liquidaciones(
     if not elegidos:
         return []
     adjuntos: dict[uuid.UUID, list[tuple[uuid.UUID, str, str]]] = {}
-    for a_id, mensaje_id, nombre, tipo in (
+    for a_id, mensaje_id, nombre, tipo, inicio in (
         await session.execute(
             select(
                 CorreoAdjuntoModel.id,
                 CorreoAdjuntoModel.mensaje_id,
                 CorreoAdjuntoModel.nombre,
                 CorreoAdjuntoModel.tipo,
+                func.substr(CorreoAdjuntoModel.contenido, 1, INICIO_ADJUNTO),
             )
             .where(CorreoAdjuntoModel.mensaje_id.in_([m.id for _, m in elegidos]))
             .order_by(CorreoAdjuntoModel.nombre)
         )
     ).all():
-        adjuntos.setdefault(mensaje_id, []).append((a_id, nombre, tipo))
+        adjuntos.setdefault(mensaje_id, []).append((a_id, nombre, tipo_real(tipo, inicio)))
     return [
         LiquidacionCanal(
             c_id, m.id, m.asunto, m.recibido_en, adjuntos.get(m.id, []), m.texto[:TEXTO_LIQUIDACION]

@@ -86,6 +86,27 @@ function limpiar() {
   sql(`DELETE FROM expedientes.oficina WHERE codigo IN (${CODIGOS})`);
 }
 
+/** Un PDF mínimo válido, de una hoja con un texto. */
+function pdfFicticio(texto) {
+  const dibujo = `BT /F1 20 Tf 60 760 Td (${texto}) Tj ET`;
+  const objetos = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${dibujo.length} >>\nstream\n${dibujo}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  let salida = '%PDF-1.4\n';
+  const lugares = objetos.map((o, i) => {
+    const lugar = salida.length;
+    salida += `${i + 1} 0 obj\n${o}\nendobj\n`;
+    return `${String(lugar).padStart(10, '0')} 00000 n \n`;
+  });
+  const xref = salida.length;
+  salida += `xref\n0 6\n0000000000 65535 f \n${lugares.join('')}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(salida, 'latin1');
+}
+
 let idExtracto = '';
 
 function preparar() {
@@ -95,7 +116,9 @@ function preparar() {
       "(SELECT count(*) FROM bancos.canal WHERE nombre LIKE 'PRUEBA-E2E%')",
   );
   if (ya !== '0') throw new Error('La base ya tiene datos de prueba PRUEBA-E2E: esta prueba no corre.');
-  // Una liquidación del canal subida a mano, con un PDF ficticio, para verla en «Ver el día».
+  // Una liquidación del canal con un PDF ficticio, para verla en «Ver el día». El tipo es genérico,
+  // como lo declaran los correos de algunas empresas.
+  const pdf = pdfFicticio('PRUEBA-E2E Liquidacion ficticia').toString('hex');
   sql(
     'INSERT INTO bancos.correo_mensaje (id, message_id, uid, carpeta, remitente, asunto, recibido_en, texto, ' +
       "omitidos, estado, nota, leido_en) VALUES (gen_random_uuid(), 'subida:prueba-e2e-liq', 0, 'Subida a mano', " +
@@ -103,7 +126,8 @@ function preparar() {
   );
   sql(
     'INSERT INTO bancos.correo_adjunto (id, mensaje_id, nombre, tipo, tamanio, contenido) SELECT gen_random_uuid(), ' +
-      "id, 'liq-e2e.pdf', 'application/pdf', 8, '%PDF-1.4'::bytea FROM bancos.correo_mensaje " +
+      "id, 'liq-e2e.pdf', 'application/octet-stream', " +
+      `${pdf.length / 2}, decode('${pdf}', 'hex') FROM bancos.correo_mensaje ` +
       "WHERE message_id = 'subida:prueba-e2e-liq'",
   );
   previo = {
@@ -265,15 +289,30 @@ async function main() {
     await confirmar(tes, d, 'Conciliar', 'Se concilió con un ajuste por la diferencia.');
     assert.equal(await tes.getByLabel('Fecha desde').inputValue(), INICIO.split('-').reverse().join('/'), 'las fechas arrancan con el período');
     d = await abrir(tes, tes.getByRole('button', { name: `Ver el día ${CANAL} del ${HOY_AR}` }), `${CANAL}: ${HOY_AR}`);
-    // La liquidación del canal se ve dentro de la ventana (no en otra pestaña).
+    // La liquidación se ve en su propia ventana; al cerrarla sigue la conciliación con lo marcado.
+    await d.getByRole('checkbox', { name: /PRUEBA CR CANAL LOTE B/ }).uncheck();
     await d.getByRole('button', { name: 'Ver liq-e2e.pdf' }).click();
-    const marco = d.locator('iframe[title="Liquidación: liq-e2e.pdf"]');
+    const previa = tes.getByRole('dialog', { name: 'liq-e2e.pdf' });
+    const marco = previa.locator('iframe[title="Liquidación: liq-e2e.pdf"]');
     await marco.waitFor();
     const archivo = await tes.request.get(new URL(await marco.getAttribute('src'), WEB).toString());
     assert.equal(archivo.status(), 200);
     assert.ok(archivo.headers()['content-disposition'].startsWith('inline;'), 'el PDF se muestra, no se baja');
     assert.equal(archivo.headers()['x-frame-options'], 'SAMEORIGIN', 'se puede mostrar en un marco del sitio');
-    await d.getByRole('button', { name: 'Cerrar', exact: true }).click();
+    assert.equal(archivo.headers()['content-type'], 'application/pdf');
+    await previa.getByRole('link', { name: 'Abrir en otra pestaña' }).waitFor();
+    await tes.waitForTimeout(1500);
+    await tes.screenshot({ path: path.join(CAPTURAS, 'liquidacion-vista-previa.png') });
+    await previa.getByRole('button', { name: 'Cerrar', exact: true }).click();
+    await previa.waitFor({ state: 'hidden' });
+    // Con Escape se cierra solo la vista previa, no la conciliación.
+    await d.getByRole('button', { name: 'Ver liq-e2e.pdf' }).click();
+    await previa.waitFor();
+    await tes.keyboard.press('Escape');
+    await previa.waitFor({ state: 'hidden' });
+    assert.ok(await d.isVisible(), 'la conciliación sigue abierta');
+    assert.equal(await d.getByRole('checkbox', { name: /PRUEBA CR CANAL LOTE B/ }).isChecked(), false, 'no se pierde lo marcado');
+    await d.getByRole('checkbox', { name: /PRUEBA CR CANAL LOTE B/ }).check();
     // Arranca con lo de ese día marcado: 2 lotes (770) contra 2 cobros (800).
     await d.getByText('Diferencia (libro − banco): $').waitFor();
     await d.getByRole('checkbox', { name: /PRUEBA CR CANAL LOTE B/ }).uncheck();

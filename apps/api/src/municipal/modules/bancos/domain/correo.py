@@ -163,6 +163,24 @@ def toca_leer(ahora: datetime, hora: time, ultimo_dia: date | None) -> bool:
     return ahora.time() >= hora and (ultimo_dia is None or ultimo_dia < ahora.date())
 
 
+INICIO_ADJUNTO = 1024  # bytes que alcanzan para reconocer el archivo
+
+
+def tipo_real(declarado: str, inicio: bytes) -> str:
+    """El tipo del archivo según su contenido.
+
+    Algunos correos mandan el PDF con un tipo genérico («application/octet-stream»): lo que dice
+    el correo solo vale cuando el contenido no se reconoce.
+    """
+    if inicio.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if inicio.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if b"%PDF-" in inicio[:INICIO_ADJUNTO]:
+        return "application/pdf"
+    return declarado
+
+
 @dataclass(frozen=True, slots=True)
 class Adjunto:
     nombre: str
