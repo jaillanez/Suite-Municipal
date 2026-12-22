@@ -460,6 +460,11 @@ Bancos y Conciliaciones). Migraciones `0012_bancos` y `0013_caja`.
   resumen resta la suma acumulada de esas diferencias de la cuenta hasta el período
   (`extracto.diferencias_canal` la guarda al cerrar). Si el período tiene movimientos importados
   del sistema anterior, «Registrar recaudación» se rechaza (duplicaría los cobros).
+- Sumas dentro del canal: después de los pares y grupos de toda la cuenta, `_exactos_por_canal` repite
+  la búsqueda solo entre los cobros de cada canal, con la tolerancia configurada y hasta 10 días. En
+  la cuenta entera hay más de 25 candidatos por fecha y no se prueban sumas. En la pantalla,
+  `proponerCombinacion` elige lo que «Ver el día» deja marcado; la suma aproximada nunca se marca
+  sola: con los datos de 2026, importes al azar encuentran una a menos de $ 1.000 casi siempre.
 - Comisión por empresa (migración `0058_comision_por_canal`): `canal.porcentaje` (con IVA, solo si
   acredita el neto; vacío = varía o no se sabe) y `grupo.es_comision` (la `diferencia` del grupo es
   la comisión). `aparear_por_porcentaje` junta acreditación y cobro uno con uno, sin otro candidato,

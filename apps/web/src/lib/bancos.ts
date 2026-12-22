@@ -232,6 +232,95 @@ export function coincideComision(bruto: bigint, comision: bigint, porcentaje: st
   return absoluto <= 100n || absoluto * 20_000n <= bruto;
 }
 
+/** Un lote del banco o un cobro del libro, para buscar combinaciones. */
+export interface ParaCombinar {
+  id: string;
+  fecha: string;
+  importe: string;
+}
+
+/** Qué lotes del banco van con qué cobros del libro.
+ *
+ * - `exacta`: suman lo mismo (o la diferencia es justo la comisión de la empresa).
+ * - `centavos`: uno con uno, casi iguales y con los mismos centavos: parece el mismo cobro con una
+ *   parte que falta o sobra.
+ * - `cercana`: la menor diferencia entre lo que hay. Con muchos lotes siempre hay alguna cercana por
+ *   casualidad: no prueba que vayan juntos. */
+export interface Combinacion {
+  tipo: "exacta" | "centavos" | "cercana";
+  lotes: string[];
+  cobros: string[];
+  /** Libro − banco, en centavos. */
+  diferencia: bigint;
+}
+
+const COMBINACION_MAXIMA = 4;
+const CANDIDATOS_COMBINACION = 25;
+
+interface Suma {
+  ids: string[];
+  total: number;
+  delDia: boolean;
+}
+
+function sumas(items: ParaCombinar[], dia: string): Suma[] {
+  const cerca = (f: string) => Math.abs(Date.parse(f) - Date.parse(dia));
+  const elegidos = [...items]
+    .sort((a, b) => cerca(a.fecha) - cerca(b.fecha))
+    .slice(0, CANDIDATOS_COMBINACION)
+    .map((x) => ({ id: x.id, centavos: Number(aCentavos(x.importe)), delDia: x.fecha === dia }));
+  const salida: Suma[] = [];
+  const agregar = (desde: number, ids: string[], total: number, delDia: boolean) => {
+    elegidos.slice(desde).forEach((x, i) => {
+      const suma = { ids: [...ids, x.id], total: total + x.centavos, delDia: delDia || x.delDia };
+      salida.push(suma);
+      if (suma.ids.length < COMBINACION_MAXIMA) agregar(desde + i + 1, suma.ids, suma.total, suma.delDia);
+    });
+  };
+  agregar(0, [], 0, false);
+  return salida;
+}
+
+/** La mejor combinación que incluya algo de ese día: un cobro con hasta 4 lotes, o un lote con hasta
+ * 4 cobros. `descuenta`: la empresa acredita menos de lo cobrado; ahí solo vale lo exacto o lo que
+ * explica su porcentaje, porque una diferencia chica no quiere decir nada. */
+export function proponerCombinacion(
+  lotes: ParaCombinar[],
+  cobros: ParaCombinar[],
+  dia: string,
+  descuenta = false,
+  porcentaje: string | null = null,
+): Combinacion | null {
+  const deLotes = sumas(lotes, dia);
+  const deCobros = sumas(cobros, dia);
+  const unLote = deLotes.filter((s) => s.ids.length === 1);
+  const unCobro = deCobros.filter((s) => s.ids.length === 1);
+  const mejor: Partial<Record<Combinacion["tipo"], { c: Combinacion; orden: number }>> = {};
+  const probar = (l: Suma, c: Suma) => {
+    if (!l.delDia && !c.delDia) return;
+    const diferencia = c.total - l.total;
+    const partes = l.ids.length + c.ids.length;
+    const unoAUno = partes === 2;
+    let tipo: Combinacion["tipo"];
+    if (
+      diferencia === 0 ||
+      (descuenta && unoAUno && coincideComision(BigInt(c.total), BigInt(diferencia), porcentaje))
+    )
+      tipo = "exacta";
+    else if (descuenta) return;
+    else if (unoAUno && diferencia % 100 === 0 && Math.abs(diferencia) * 100 <= c.total) tipo = "centavos";
+    else tipo = "cercana";
+    // Lo exacto, con la menor cantidad de partes; lo demás, con la menor diferencia.
+    const orden = tipo === "exacta" ? partes : Math.abs(diferencia) + partes / 100;
+    const actual = mejor[tipo];
+    if (!actual || orden < actual.orden)
+      mejor[tipo] = { orden, c: { tipo, lotes: l.ids, cobros: c.ids, diferencia: BigInt(diferencia) } };
+  };
+  for (const c of unCobro) for (const l of deLotes) probar(l, c);
+  for (const l of unLote) for (const c of deCobros) if (c.ids.length > 1) probar(l, c);
+  return (mejor.exacta ?? mejor.centavos ?? mejor.cercana)?.c ?? null;
+}
+
 export function explicarDiferenciaCanal(diferencia: string): string {
   const n = Number(diferencia);
   if (n > 0) return "el libro tiene más: cobrado y todavía no acreditado, o la comisión descontada";

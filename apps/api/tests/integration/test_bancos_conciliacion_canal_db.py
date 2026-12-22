@@ -447,3 +447,68 @@ def test_comision_por_empresa(cliente: TestClient) -> None:  # noqa: F811
     assert r.json()["resumen"]["saldo_libro"] == "16225.60"  # 17000 − 774,40
     mes = c.get(f"{BAN}/comisiones?anio={fin.year}&mes={fin.month}", headers=t).json()
     assert "PRUEBA-Empresa con porcentaje" not in {x["canal"] for x in mes["canales"]}
+
+
+def test_automatico_suma_lotes_dentro_del_canal(cliente: TestClient) -> None:  # noqa: F811
+    """Con muchos créditos cerca, en la cuenta entera no se prueban sumas; dentro del canal sí: un
+    cobro del libro con los lotes que suman exacto. Lo que no suma queda suelto."""
+    c = cliente
+    _integrantes()
+    t = _de("tesoreria")
+    canal = {
+        "nombre": "PRUEBA-Canal en lotes",
+        "frases_credito": "PRUEBA CR LOTES",
+        "frases_libro": "PRUEBA LIBRO LOTES",
+        "acredita": "bruto",
+    }
+    assert c.post(f"{BAN}/canales", json=canal, headers=t).status_code == 201
+    cta = _cuenta(c, "PRUEBA-Banco Lotes", "999-4")
+    inicio = HOY - timedelta(days=20)
+    libro = {"fecha_inicio": inicio.isoformat(), "saldo_inicial": "0"}
+    assert c.put(f"{BAN}/cuentas/{cta}/libro", json=libro, headers=t).status_code == 204
+    dia = HOY - timedelta(days=9)
+    for corrido, importe, concepto in (
+        (0, "600,60", "PRUEBA LIBRO LOTES uno"),  # 100,10 + 200,20 + 300,30
+        (0, "777,77", "PRUEBA LIBRO LOTES dos"),  # un lote, 8 días después
+        (0, "5000", "PRUEBA LIBRO LOTES tres"),  # nada suma esto
+    ):
+        mov = {
+            "tipo": "transferencia_recibida",
+            "fecha": (dia + timedelta(days=corrido)).isoformat(),
+            "importe": importe,
+            "concepto": concepto,
+        }
+        r = c.post(f"{BAN}/cuentas/{cta}/movimientos", json=mov, headers=t)
+        assert r.status_code == 201, r.text
+    f, tarde = dia.strftime("%d/%m/%Y"), (dia + timedelta(days=8)).strftime("%d/%m/%Y")
+    filas = ["Fecha;Concepto;Comprobante;Importe"]
+    filas += [
+        f"{f};PRUEBA CR LOTES;{i};{x}" for i, x in enumerate(("100,10", "200,20", "300,30"), 1)
+    ]
+    # 30 créditos ajenos al canal: pasan el máximo de candidatos de la cuenta entera.
+    filas += [f"{f};PRUEBA OTRO CREDITO;{100 + i};{10 + i},01" for i in range(30)]
+    filas.append(f"{tarde};PRUEBA CR LOTES;4;777,77")
+    total = sum(10 + i for i in range(30)) + 0.30 + 600.60 + 777.77
+    ext = {
+        "cuenta_id": cta,
+        "desde": inicio.isoformat(),
+        "hasta": HOY.isoformat(),
+        "saldo_inicial": "0",
+        "saldo_final": f"{total:.2f}".replace(".", ","),
+    }
+    r = c.post(f"{BAN}/conciliaciones", json=ext, headers=t)
+    assert r.status_code == 201, r.text
+    url = f"{BAN}/conciliaciones/{r.json()['id']}"
+    r = c.post(f"{url}/importar", json={"texto": "\n".join(filas)}, headers=t)
+    assert r.status_code == 200, r.text
+
+    r = c.post(f"{url}/automatico", headers=t)
+    assert r.json()["pares"] == 4, r.text
+    d = c.get(url, headers=t).json()
+    por = {x["comprobante"]: x for x in d["renglones"]}
+    assert len({por[i]["grupo_id"] for i in "123"}) == 1 and por["1"]["grupo_id"]
+    assert [m["importe"] for m in por["1"]["movimientos"]] == ["600.60"]
+    assert [m["importe"] for m in por["4"]["movimientos"]] == ["777.77"]
+    assert por["1"]["diferencia_del_grupo"] is None  # suma exacto: no deja diferencia
+    assert por["100"]["grupo_id"] is None
+    assert [m["importe"] for m in d["pendientes"]] == ["5000.00"]
