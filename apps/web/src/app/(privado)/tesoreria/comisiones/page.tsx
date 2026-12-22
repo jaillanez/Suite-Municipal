@@ -110,8 +110,11 @@ export default async function Comisiones({ searchParams }: { searchParams: Promi
           {r.datos.sin_registrar > 0 && (
             <p role="status" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
               Hay {r.datos.sin_registrar} conciliación(es) de empresas que descuentan, con una diferencia que no se
-              registró como comisión: no están en este listado. Si era la comisión, deshacé esa conciliación y volvé a
-              hacerla en «Ver el día» marcando que es la comisión.
+              registró como comisión: no están en este listado. Si era la comisión, marcala en{' '}
+              <Link href="/tesoreria/diferencias" className="underline">
+                Diferencias
+              </Link>{' '}
+              con «Cambiar destino».
             </p>
           )}
           {r.datos.canales.length === 0 ? (

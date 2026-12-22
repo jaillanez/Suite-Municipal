@@ -1379,6 +1379,7 @@ class ElegidosIn(BaseModel):
     renglones: list[uuid.UUID] = Field(max_length=500)
     movimientos: list[uuid.UUID] = Field(max_length=500)
     es_comision: bool = False  # la diferencia es la comisión de la empresa
+    nota: str = Field(default="", max_length=400)
 
 
 @router.post(
@@ -1401,6 +1402,7 @@ async def conciliar_canal_elegidos(
             cuerpo.renglones,
             cuerpo.movimientos,
             cuerpo.es_comision,
+            cuerpo.nota,
         )
     except ERRORES as exc:
         raise _error(exc) from exc

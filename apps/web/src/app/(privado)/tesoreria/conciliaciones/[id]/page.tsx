@@ -69,7 +69,7 @@ function Fila({
   valor,
   fuerte = false,
 }: {
-  etiqueta: string;
+  etiqueta: React.ReactNode;
   valor: string;
   fuerte?: boolean;
 }) {
@@ -86,7 +86,8 @@ function Fila({
 }
 
 /** Lo de un canal ese día en el banco y en el libro, para ver dónde está la diferencia. */
-function PistaDia({ dia }: { dia: DiaCanalApi }) {
+function PistaDia({ dia, canales }: { dia: DiaCanalApi; canales: CanalApi[] }) {
+  const descuenta = canales.find((c) => c.id === dia.canal_id)?.acredita === "neto";
   return (
     <span className="block text-xs">
       {dia.canal} el {fechaCalendario(dia.fecha)}: banco{" "}
@@ -96,7 +97,7 @@ function PistaDia({ dia }: { dia: DiaCanalApi }) {
         ? "Buscá el cobro del libro en «Ver el día»."
         : dia.diferencia === "0.00"
         ? "Coinciden."
-        : `Diferencia ${pesos(dia.diferencia)}: ${explicarDiferenciaCanal(dia.diferencia)}.`}
+        : `Diferencia ${pesos(dia.diferencia)}: ${explicarDiferenciaCanal(dia.diferencia, descuenta)}.`}
     </span>
   );
 }
@@ -409,7 +410,11 @@ export default async function Conciliacion({
                 />
                 {Number(res.diferencias_canal) !== 0 && (
                   <Fila
-                    etiqueta="Cobros por canal y comisiones conciliados por total"
+                    etiqueta={
+                      <Link href={`/tesoreria/diferencias?cuenta=${d.cuenta_id}`} className="underline">
+                        Diferencias al conciliar por empresa (ver la lista)
+                      </Link>
+                    }
                     valor={pesos(res.diferencias_canal)}
                   />
                 )}
@@ -676,7 +681,7 @@ export default async function Conciliacion({
                                   Conciliado
                                   {x.automatico ? " (automático)" : ""}
                                   {x.canal_del_grupo
-                                    ? `${x.es_comision ? ` con lo cobrado por ${x.canal_del_grupo}` : ` por el total del mes de ${x.canal_del_grupo}`}${x.renglones_del_grupo > 1 ? `, junto con otros ${x.renglones_del_grupo - 1} renglón(es)` : ""}`
+                                    ? `${x.es_comision ? ` con lo cobrado por ${x.canal_del_grupo}` : ` por total: ${x.canal_del_grupo}`}${x.renglones_del_grupo > 1 ? `, junto con otros ${x.renglones_del_grupo - 1} renglón(es)` : ""}`
                                     : x.movimientos.length > 1
                                       ? ` con ${x.movimientos.length} movimientos`
                                       : ""}
@@ -689,7 +694,7 @@ export default async function Conciliacion({
                                     <span className="block text-xs text-suave">
                                       {x.es_comision
                                         ? `Comisión de ${x.canal_del_grupo}:`
-                                        : "Diferencia del mes (libro − banco):"}{" "}
+                                        : "Diferencia (libro − banco):"}{" "}
                                       {pesos(x.diferencia_del_grupo)}
                                     </span>
                                   )}
@@ -725,7 +730,7 @@ export default async function Conciliacion({
                                 </span>
                               )}
                               {x.dia && x.primero_del_dia && (
-                                <PistaDia dia={x.dia} />
+                                <PistaDia dia={x.dia} canales={activos} />
                               )}
                               {x.dia && !x.primero_del_dia && (
                                 <span className="block text-xs text-suave">
@@ -871,7 +876,7 @@ export default async function Conciliacion({
                                         )
                                       </span>
                                     )}
-                                  {pista.dia && <PistaDia dia={pista.dia} />}
+                                  {pista.dia && <PistaDia dia={pista.dia} canales={activos} />}
                                 </>
                               );
                             })()}

@@ -321,9 +321,11 @@ export function proponerCombinacion(
   return (mejor.exacta ?? mejor.centavos ?? mejor.cercana)?.c ?? null;
 }
 
-export function explicarDiferenciaCanal(diferencia: string): string {
+/** `descuenta`: la empresa deposita menos de lo cobrado; si deposita el total, no hay comisión ahí. */
+export function explicarDiferenciaCanal(diferencia: string, descuenta: boolean): string {
   const n = Number(diferencia);
-  if (n > 0) return "el libro tiene más: cobrado y todavía no acreditado, o la comisión descontada";
+  if (n > 0)
+    return `el libro tiene más: cobrado y todavía no acreditado${descuenta ? ", o la comisión descontada" : ""}`;
   if (n < 0) return "el banco acreditó más: cobros de otros días";
   return "coinciden";
 }
@@ -1153,4 +1155,84 @@ export function filtrarRenglones<T extends { fecha: string; concepto: string; co
 /** Partidas pendientes del libro (todas sin cruzar) que cumplen la búsqueda (texto, importe, fecha). */
 export function filtrarPendientes(movimientos: MovimientoApi[], f: FiltroConciliacion): MovimientoApi[] {
   return movimientos.filter((m) => cumpleBusqueda(m, f));
+}
+
+// --- Diferencias para revisar ---
+
+export interface ItemDiferenciaApi {
+  id: string;
+  fecha: string;
+  concepto: string;
+  comprobante: string;
+  /** Con signo. */
+  importe: string;
+}
+
+/** Lo que quedó sin explicar al conciliar los cobros de una empresa (libro − banco). */
+export interface DiferenciaApi {
+  id: string;
+  cuenta_id: string;
+  cuenta: string;
+  conciliacion_id: string;
+  desde: string;
+  hasta: string;
+  periodo_cerrado: boolean;
+  fecha: string;
+  canal: string;
+  clase: "revisar" | "comision" | "comisiones_banco" | "resto";
+  clase_etiqueta: string;
+  importe: string;
+  puede_ser_comision: boolean;
+  nota: string;
+  conciliado_por: string;
+  conciliado_en: string;
+  automatico: boolean;
+  banco: ItemDiferenciaApi[];
+  libro: ItemDiferenciaApi[];
+}
+
+export interface RevisionDiferenciaApi {
+  id: string;
+  cuenta: string;
+  como: "conciliada" | "cruzada" | "libro";
+  como_etiqueta: string;
+  total: string;
+  resto: string;
+  nota: string;
+  revisado_por: string;
+  revisado_en: string;
+  deshacible: boolean;
+  diferencias: DiferenciaApi[];
+  banco: ItemDiferenciaApi[];
+  libro: ItemDiferenciaApi[];
+}
+
+export interface DiferenciasApi {
+  pendientes: DiferenciaApi[];
+  revisadas: RevisionDiferenciaApi[];
+  total: string;
+  cuentas: { valor: string; etiqueta: string }[];
+  canales: string[];
+  clases: { valor: string; etiqueta: string }[];
+  opera: boolean;
+}
+
+export interface OpcionesDiferenciaApi {
+  total: string;
+  candidatos: (ItemDiferenciaApi & { es_banco: boolean; resto: string })[];
+  /** El libro de esos meses viene del sistema anterior: puede traerlo ya cargado. */
+  libro_anterior: boolean;
+  comisiones_cargadas: ItemDiferenciaApi[];
+}
+
+/** Las diferencias juntas por cuenta y período, en el orden en que vienen. */
+export function porPeriodo(lista: DiferenciaApi[]): { clave: string; items: DiferenciaApi[]; total: string }[] {
+  const grupos = new Map<string, DiferenciaApi[]>();
+  for (const x of lista) grupos.set(x.conciliacion_id, [...(grupos.get(x.conciliacion_id) ?? []), x]);
+  return [...grupos].map(([clave, items]) => ({ clave, items, total: sumar(items.map((x) => x.importe)) }));
+}
+
+/** Lo que queda de `total` si se elige eso del banco (resta) y del libro (suma). */
+export function restoDiferencia(total: string, elegidos: { importe: string; es_banco: boolean }[]): string {
+  return sumar([total, ...elegidos.map((x) => (x.es_banco ? negar(x.importe) : x.importe))]);
 }

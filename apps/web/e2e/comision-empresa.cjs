@@ -221,7 +221,7 @@ async function main() {
 
     // Arranca con el cobro que corresponde; si se marca todo lo del día, avisa y ofrece volver.
     d = await abrir(tes, tes.getByRole('button', { name: `Ver el día ${EMPRESA} del ${HOY_AR}` }), `${EMPRESA}: ${HOY_AR}`);
-    const casilla = tes.getByRole('dialog').getByRole('checkbox', { name: /como comisión de/ });
+    const casilla = tes.getByRole('dialog').getByRole('radio', { name: /como comisión de/ });
     await d.getByText(/Encontré un cobro que, menos la comisión de la empresa, da justo/).waitFor();
     assert.equal(await casilla.isChecked(), true, 'arranca con la propuesta y su comisión');
     await d.getByRole('button', { name: 'Marcar todo lo del día' }).click();

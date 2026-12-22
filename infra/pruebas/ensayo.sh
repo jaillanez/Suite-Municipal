@@ -13,7 +13,7 @@ DEST=/opt/municipal-pruebas
 docker network create --subnet 172.30.0.0/24 tarjeta_default
 mkdir -p /opt/Suite-Tarjeta/infra /opt/Suite-Tarjeta/.deploy
 printf '{\n\tlocal_certs\n\tadmin off\n}\n\nriva.ensayo.invalid {\n\trespond "tarjeta" 200\n}\n' > /opt/Suite-Tarjeta/infra/Caddyfile
-docker run -d --name tarjeta-caddy-1 --network tarjeta_default --ip 172.30.0.10 -p 443:443 \
+docker run -d --name tarjeta-caddy-1 --network tarjeta_default --ip 172.30.0.10 \
   --label com.docker.compose.project=tarjeta --label com.docker.compose.service=caddy \
   -v /opt/Suite-Tarjeta/infra/Caddyfile:/etc/caddy/Caddyfile:ro caddy:2-alpine
 # Señuelos con los nombres genéricos que tarjeta tiene en su red (db, web, api, keycloak,
@@ -37,7 +37,8 @@ SIN_PULL=1 COMPOSE_EXTRA="$DEST/compose.ensayo.yml" bash instalar.sh "$ETIQUETA"
 grep -q "Textos del ingreso actualizados" /tmp/instalar.log || { echo "FALLA textos del ingreso"; exit 1; }
 
 # 3) Recorrido por HTTPS a través de Caddy, como un navegador.
-CURL=(curl -sS --cacert ensayo-ca/ca.crt --resolve "$HOST:443:127.0.0.1" -b /tmp/c -c /tmp/c)
+# Va directo a la dirección de Caddy: el puerto 443 de la máquina a veces ya está ocupado.
+CURL=(curl -sS --cacert ensayo-ca/ca.crt --resolve "$HOST:443:172.30.0.10" -b /tmp/c -c /tmp/c)
 B="https://$HOST"
 codigo() { "${CURL[@]}" -o /dev/null -w '%{http_code}' "$1"; }
 [[ "$(codigo "$B/")" == 200 ]] || { echo "FALLA portal"; exit 1; }

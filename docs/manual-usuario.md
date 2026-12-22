@@ -911,9 +911,9 @@ asiento siempre **por el bruto**, con la comisión aparte.
    Si el canal tiene cargado **cómo figura el cobro en el libro banco** (vienen cargados Plus Pago,
    Rentas, Pago Fácil, Rapipago y Red Link), el primer renglón de ese canal en cada día muestra lo
    del banco y lo del libro de ese día y su diferencia, y **Ver el día** deja elegir cuáles juntar. La
-   diferencia (libro − banco) queda en el resultado como «Diferencia de los cobros por canal» y se
+   diferencia (libro − banco) queda en **Tesorería → Diferencias** (ver el punto 7) y se
    arrastra al mes siguiente, donde se compensa cuando el banco acredita lo cobrado después. Si es positiva, el libro
-   tiene más (cobrado y todavía no acreditado, o comisión descontada); si es negativa, el banco
+   tiene más (cobrado y todavía no acreditado, o comisión descontada, en las empresas que la descuentan); si es negativa, el banco
    acreditó cobros de antes (por ejemplo, de diciembre, en el primer mes del libro).
 4. Si el canal acredita el neto (Red Link, Pago Fácil, tarjetas), el asiento queda pendiente hasta
    cargar el **bruto** de la liquidación: botón **Cargar bruto** al lado del cobro. La diferencia
@@ -927,17 +927,32 @@ asiento siempre **por el bruto**, con la comisión aparte.
    - **Conciliar automáticamente** junta cada depósito con el cobro del libro del que se descontó
      justo ese porcentaje, hasta 10 días antes o después, si no hay otro candidato.
    - En **Ver el día**, si la diferencia coincide con el porcentaje, «Registrar … como comisión»
-     aparece marcado. Si no coincide, avisa cuánto tendría que ser y, si encuentra el cobro que
+     aparece elegido. Si no coincide, avisa cuánto tendría que ser y, si encuentra el cobro que
      corresponde, ofrece marcarlo. Ejemplo: se depositaron $ 9.516 y marcaste cobros por $ 16.000;
      el que corresponde es el de $ 10.000, con $ 484 de comisión.
-   - Si la empresa no tiene porcentaje, marcá la casilla solo si la liquidación dice que esa es la
-     comisión. Si el libro no dice de qué empresa es el cobro, tildá «Ver también los cobros del
+   - Si la empresa no tiene porcentaje, elegí comisión solo si la liquidación dice que lo es. Si el libro no dice de qué empresa es el cobro, tildá «Ver también los cobros del
      libro que no dicen de qué empresa son».
 6. **Tesorería → Comisiones**: el total del mes por empresa (lo debitado y lo descontado), para armar
    el expediente de gasto. **Descargar para Excel** baja el mismo listado. Lo descontado va en el mes
    del cobro en el libro. Si el libro viene del sistema anterior, abajo aparece el **control**: lo que
    tendría que dar cada empresa, lo registrado al conciliar y lo que cargó ese sistema. No agrega
    ningún movimiento, porque ese libro ya trae las comisiones.
+7. **Tesorería → Diferencias**: todo lo que quedó sin coincidir al conciliar, por cuenta, período y
+   fecha. «De dónde sale» muestra los renglones del banco y los movimientos del libro. También están
+   las diferencias conciliadas antes de que existiera la lista.
+   - **A dónde va**: al conciliar en **Ver el día** con diferencia, se elige dejarla para revisar o,
+     si la empresa descuenta, registrarla como comisión; se puede agregar una nota. Después se
+     corrige con **Cambiar destino**.
+   - **Conciliar**: marcá una o varias y elegí con qué movimiento suelto del banco o del libro se
+     explican. Si hay de más y de menos, se pueden compensar entre sí. Lo que no se explica sigue en
+     la lista. Ejemplo: una de $ 15.300 con un depósito de $ 15.000 deja $ 300.
+   - **Pasar al libro**: agrega un egreso (o un ingreso, si el banco tiene de más) ya conciliado:
+     uno solo por todas las marcadas o uno por cada una. La fecha tiene que caer en una conciliación
+     abierta. Si el libro viene del sistema anterior, muestra las comisiones que ese sistema ya cargó
+     y pide confirmar que no está repetida.
+   - **Ya revisadas**: lo hecho, con **Deshacer** mientras la conciliación esté abierta. Se deshace de
+     la última a la primera. Para desconciliar algo cuya diferencia ya se revisó, primero se deshace
+     la revisión.
 
 ### Tarjetas: cobros, liquidaciones y cuenta puente
 
