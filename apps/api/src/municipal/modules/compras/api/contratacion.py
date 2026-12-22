@@ -27,6 +27,7 @@ from municipal.modules.compras.domain.contratacion import (
     Regla,
     Tipo,
     leer_importe,
+    leer_norma,
     leer_porcentaje,
 )
 
@@ -47,6 +48,8 @@ class ReglaOut(BaseModel):
     garantia_oferta_pct: Decimal | None
     garantia_cumplimiento: bool
     garantia_cumplimiento_pct: Decimal | None
+    norma: str
+    impide_adjudicar: bool
 
 
 class TipoCargadoOut(BaseModel):
@@ -84,6 +87,8 @@ class ReglaIn(BaseModel):
     garantia_oferta_pct: str = Field(default="", max_length=10)
     garantia_cumplimiento: bool = False
     garantia_cumplimiento_pct: str = Field(default="", max_length=10)
+    norma: str = Field(default="", max_length=400)
+    impide_adjudicar: bool = False
 
 
 @router.put("/tipos/{id_forma}/valores/{desde}", response_model=list[TipoCargadoOut])
@@ -110,6 +115,8 @@ async def guardar_valores(
                     cuerpo.garantia_cumplimiento_pct,
                     "el porcentaje de la garantía de cumplimiento",
                 ),
+                norma=leer_norma(cuerpo.norma),
+                impide_adjudicar=cuerpo.impide_adjudicar,
             ),
         )
     except ERRORES as exc:

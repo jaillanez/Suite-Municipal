@@ -339,6 +339,8 @@ export async function guardarValores(_a: EstadoAccion | null, datos: FormData): 
       garantia_oferta_pct: oferta ? texto(datos, 'garantia_oferta_pct') : '',
       garantia_cumplimiento: cumplimiento,
       garantia_cumplimiento_pct: cumplimiento ? texto(datos, 'garantia_cumplimiento_pct') : '',
+      norma: texto(datos, 'norma'),
+      impide_adjudicar: datos.get('impide_adjudicar') === 'si',
     }),
     'Se guardaron los valores del tipo de contratación.',
     'No pudimos guardar los valores.',

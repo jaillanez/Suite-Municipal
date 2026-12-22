@@ -388,6 +388,10 @@ export interface ReglaTipoApi {
   garantia_oferta_pct: string | null;
   garantia_cumplimiento: boolean;
   garantia_cumplimiento_pct: string | null;
+  /** De dónde salen los valores. */
+  norma: string;
+  /** Si no se cumple algo no deja adjudicar; si es falso, pide un motivo. */
+  impide_adjudicar: boolean;
 }
 
 export interface TipoCargadoApi {
@@ -480,6 +484,8 @@ export function resumenRegla(r: ReglaTipoApi): string[] {
   const garantia = (que: string, pct: string | null) => `Garantía de ${que}${pct ? ` del ${porcentajeLegible(pct)}` : ''}`;
   if (r.garantia_oferta) salida.push(garantia('oferta', r.garantia_oferta_pct));
   if (r.garantia_cumplimiento) salida.push(garantia('cumplimiento', r.garantia_cumplimiento_pct));
+  if (r.impide_adjudicar) salida.push('Si falta algo, no deja adjudicar');
+  if (r.norma) salida.push(r.norma);
   return salida;
 }
 

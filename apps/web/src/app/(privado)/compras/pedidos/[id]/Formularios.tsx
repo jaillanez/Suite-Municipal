@@ -662,10 +662,17 @@ export function Adjudicar({
               ))}
             </ul>
           )}
-          <label htmlFor="ad-tipo" className="mt-2 block text-sm">
-            Motivo para adjudicar igual <span className="text-suave">(solo si no se cumple algo de lo que pide)</span>
-          </label>
-          <input id="ad-tipo" name="motivo_tipo" maxLength={1000} className={CLASE_CAMPO} />
+          {contratacion.elegida.regla.impide_adjudicar ? (
+            <p className="mt-2 text-sm text-suave">Si falta algo de lo que pide este tipo, no se puede adjudicar.</p>
+          ) : (
+            <>
+              <label htmlFor="ad-tipo" className="mt-2 block text-sm">
+                Motivo para adjudicar igual{' '}
+                <span className="text-suave">(solo si no se cumple algo de lo que pide)</span>
+              </label>
+              <input id="ad-tipo" name="motivo_tipo" maxLength={1000} className={CLASE_CAMPO} />
+            </>
+          )}
         </fieldset>
       )}
       <label htmlFor="ad-fojas" className={ETIQUETA}>

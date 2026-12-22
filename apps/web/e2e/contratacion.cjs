@@ -292,6 +292,29 @@ async function main() {
     await compras.getByText('Todavía no cumple lo que pide este tipo:').waitFor();
     ok('si elige otro tipo pide el motivo; con el sugerido, no');
 
+    // --- Las reglas cambian: no dejar adjudicar, la norma y los valores del año que viene ---
+    d = await abrir(admin, `Cargar valores de ${DIRECTA}`, `Valores de ${DIRECTA}`);
+    await d.getByLabel('Si la compra no cumple algo').selectOption({ label: 'No deja adjudicar' });
+    await d.getByLabel(/^Norma/).fill('Norma PRUEBA-E2E');
+    await confirmar(admin, d, 'Guardar', 'Se guardaron los valores');
+    await admin.getByText(/Si falta algo, no deja adjudicar · Norma PRUEBA-E2E/).first().waitFor();
+    d = await abrir(admin, `Cargar valores de ${DIRECTA}`, `Valores de ${DIRECTA}`);
+    await d.getByLabel('Rigen desde').fill(`${Number(ANIO) + 1}-01-01`);
+    await d.getByLabel('Tope en pesos').fill('800.000');
+    await d.getByLabel(/^Norma/).fill(`Norma ${Number(ANIO) + 1} PRUEBA-E2E`);
+    await d.screenshot({ path: path.join(CAPTURAS, 'contratacion-valores.png') });
+    await confirmar(admin, d, 'Guardar', 'Se guardaron los valores');
+    await admin.getByText('Valores por fecha (2)').click();
+    await admin.getByText(/todavía no rige/).waitFor();
+    await admin.screenshot({ path: path.join(CAPTURAS, 'contratacion-por-fecha.png'), fullPage: true });
+    d = await abrir(compras, 'Cambiar tipo', titulo);
+    await d.getByLabel('Tipo', { exact: true }).selectOption({ label: DIRECTA });
+    await d.getByLabel('Motivo').fill('Motivo PRUEBA-E2E');
+    await d.getByRole('button', { name: 'Guardar', exact: true }).click();
+    await d.getByText(/pasa el tope de .*Elegí otro tipo\./).waitFor();
+    await d.getByRole('button', { name: 'Cancelar' }).click();
+    ok('un tipo puede no dejar pasar el tope, y se cargan los valores del año que viene sin tocar los de hoy');
+
     // --- Pliego ---
     const { dia } = plazo(3);
     const pedir = `Pedir precios para el pedido n.º 99904/${ANIO}`;

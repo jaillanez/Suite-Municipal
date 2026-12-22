@@ -2,8 +2,8 @@
 
 - Los valores de cada tipo los carga un administrador; sin topes vigentes no se controla nada.
 - El tipo lo elige Compras mientras cotiza. Con topes cargados hace falta para adjudicar.
-- Lo que la compra no cumple (tope, mínimo de presupuestos, pliego, garantía de oferta) no impide
-  adjudicar: exige un motivo, que queda en el expediente.
+- Lo que la compra no cumple (tope, mínimo de presupuestos, pliego, garantía de oferta) exige un
+  motivo, que queda en el expediente, o impide adjudicar: lo dice la regla de cada tipo.
 - Las garantías las registra Compras aunque el expediente esté en otra oficina: se reciben y se
   devuelven cuando la compra ya siguió su camino.
 """
@@ -99,6 +99,8 @@ def _regla(f: TipoReglaModel) -> Regla:
         garantia_oferta_pct=f.garantia_oferta_pct,
         garantia_cumplimiento=f.garantia_cumplimiento,
         garantia_cumplimiento_pct=f.garantia_cumplimiento_pct,
+        norma=f.norma,
+        impide_adjudicar=f.impide_adjudicar,
     )
 
 
@@ -117,6 +119,8 @@ def _datos(r: Regla | None) -> dict[str, object] | None:
         "garantia_cumplimiento_pct": str(r.garantia_cumplimiento_pct)
         if r.garantia_cumplimiento_pct
         else None,
+        "norma": r.norma,
+        "impide_adjudicar": r.impide_adjudicar,
     }
 
 
@@ -174,6 +178,7 @@ async def guardar_regla(
     fila.garantia_oferta, fila.garantia_oferta_pct = r.garantia_oferta, r.garantia_oferta_pct
     fila.garantia_cumplimiento = r.garantia_cumplimiento
     fila.garantia_cumplimiento_pct = r.garantia_cumplimiento_pct
+    fila.norma, fila.impide_adjudicar = r.norma, r.impide_adjudicar
     fila.actualizado_en = ahora_utc()
     fila.actualizado_por = servicio._firma(alcance.actor)
     servicio._evento(
@@ -356,7 +361,10 @@ async def _tipo_elegido(
 
 
 def _justificado(elegida: ContratacionModel, tipo: Tipo) -> bool:
-    """Al elegir el tipo ya se sabía que pasaba el tope y se escribió el motivo."""
+    """Al elegir el tipo ya se sabía que pasaba el tope y se escribió el motivo. Si la regla impide
+    adjudicar sin cumplir, el motivo no alcanza."""
+    if tipo.regla is not None and tipo.regla.impide_adjudicar:
+        return False
     return bool(elegida.motivo) and pasa_el_tope(tipo.regla, elegida.importe)
 
 
@@ -517,6 +525,12 @@ async def elegir_tipo(
     distinto = (sugerido is not None and sugerido.id != tipo.id) or pasa_el_tope(
         tipo.regla, importe
     )
+    if tipo.regla is not None and tipo.regla.impide_adjudicar and pasa_el_tope(tipo.regla, importe):
+        assert importe is not None and tipo.regla.tope is not None  # lo controla pasa_el_tope
+        raise CompraInvalida(
+            f"{formatear_pesos(importe)} pasa el tope de «{tipo.nombre}» "
+            f"({formatear_pesos(tipo.regla.tope)}). Elegí otro tipo."
+        )
     if distinto:
         assert importe is not None  # sin importe no se sugiere ni se controla
         que = (
@@ -595,10 +609,16 @@ async def controlar_adjudicacion(
             garantias=faltan,
         )
         lineas.append(f"Tipo de contratación: {tipo.nombre}.")
+        if regla is not None and regla.norma:
+            lineas.append(f"Norma: {regla.norma}.")
         if elegida.motivo:
             lineas.append(f"Motivo del tipo elegido: {elegida.motivo}")
         elegida.motivo_adjudicacion = ""
         if pendientes:
+            if regla is not None and regla.impide_adjudicar:
+                raise CompraInvalida(
+                    f"{' '.join(pendientes)} Este tipo no deja adjudicar hasta que se cumpla."
+                )
             if not motivo.strip():
                 raise CompraInvalida(
                     f"{' '.join(pendientes)} Para adjudicar igual, escribí el motivo."

@@ -1,8 +1,8 @@
 """Tipos de contratación: topes, mínimo de presupuestos, pliegos, garantías y pedidos repetidos.
 
 Los valores los carga el municipio, cada uno con la fecha desde la que rige. Sin valores cargados no
-se controla nada: el sistema no trae montos ni plazos de fábrica, porque salen de la norma
-3322/2022, que todavía no está cargada.
+se controla nada: el sistema no trae montos ni plazos de fábrica, porque salen de la norma vigente.
+La norma se escribe con cada valor.
 
 Una compra se rige por los valores vigentes el día en que Compras eligió el tipo.
 
@@ -19,7 +19,12 @@ from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 from uuid import UUID
 
-from municipal.modules.compras.domain.reglas import MAX_PRESUPUESTOS, CompraInvalida, _decimal
+from municipal.modules.compras.domain.reglas import (
+    MAX_PRESUPUESTOS,
+    CompraInvalida,
+    _decimal,
+    texto,
+)
 from municipal.shared.domain.dinero import IMPORTE_MAXIMO, formatear_pesos, importe
 from municipal.shared.domain.tiempo import formatear_fecha
 
@@ -27,6 +32,7 @@ MAX_DIAS_REPETIDOS = 365
 MAX_PLIEGOS = 10  # tope técnico: el pliego y sus aclaraciones
 LARGO_DESCRIPCION_PLIEGO = 120
 LARGO_INSTRUMENTO = 200
+LARGO_NORMA = 120
 
 
 class ClaseGarantia(StrEnum):
@@ -54,6 +60,8 @@ class Regla:
     garantia_oferta_pct: Decimal | None = None
     garantia_cumplimiento: bool = False
     garantia_cumplimiento_pct: Decimal | None = None
+    norma: str = ""  # de dónde salen los valores
+    impide_adjudicar: bool = False  # si no se cumple algo; si no, alcanza con un motivo
 
     @property
     def controla_importe(self) -> bool:
@@ -90,6 +98,13 @@ def leer_porcentaje(valor: str | None, que: str) -> Decimal | None:
     if not 0 < n <= 100 or n != n.quantize(Decimal("0.01")):
         raise CompraInvalida(f"{que.capitalize()} va de 0,01 a 100, con hasta 2 decimales.")
     return n.quantize(Decimal("0.01"))
+
+
+def leer_norma(valor: str) -> str:
+    norma = texto(valor)
+    if len(norma) > LARGO_NORMA:
+        raise CompraInvalida(f"El nombre de la norma va con hasta {LARGO_NORMA} caracteres.")
+    return norma
 
 
 def validar_regla(r: Regla) -> Regla:
@@ -217,7 +232,7 @@ def observaciones(
     pliegos: int,
     garantias: Sequence[str],
 ) -> list[str]:
-    """Lo que no cumple la compra según su tipo. No impide adjudicar: exige escribir el motivo.
+    """Lo que no cumple la compra según su tipo. Según la regla, impide adjudicar o pide un motivo.
 
     `justificado`: el importe ya pasaba el tope al elegir el tipo y se escribió por qué."""
     regla = tipo.regla
