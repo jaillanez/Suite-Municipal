@@ -1,3 +1,5 @@
+import { fechaCalendario } from "./fechas";
+
 /** Tipos de la API de Bancos (libro banco y conciliación) y de Caja, y funciones puras (se prueban
  *  sin servidor). */
 
@@ -20,6 +22,12 @@ export interface AccesoBancosApi {
   tipos_desde_renglon: Record<"ingreso" | "egreso", OpcionTipoApi[]>;
 }
 
+export interface PeriodoAbiertoApi {
+  id: string;
+  desde: string;
+  hasta: string;
+}
+
 export interface CuentaBancoApi {
   id: string;
   banco: string;
@@ -32,7 +40,8 @@ export interface CuentaBancoApi {
   saldo: string | null;
   cheques_sin_debitar: number;
   importe_cheques_sin_debitar: string;
-  conciliacion_abierta: string | null;
+  /** Períodos en curso, del más viejo al más nuevo. */
+  conciliaciones_abiertas: PeriodoAbiertoApi[];
   conciliada_hasta: string | null;
 }
 
@@ -88,6 +97,29 @@ export interface ExtractoBreveApi {
   renglones: number;
   sueltos: number;
   cerrado_por: string | null;
+}
+
+/** Período de una conciliación: «enero de 2026» si es un mes entero; si no, las dos fechas. */
+export function nombrePeriodo(desde: string, hasta: string): string {
+  if (mesCompleto(desde, hasta)) {
+    return new Intl.DateTimeFormat("es-AR", {
+      month: "long",
+      year: "numeric",
+      timeZone: "UTC",
+    }).format(new Date(`${desde}T00:00:00Z`));
+  }
+  return `${fechaCalendario(desde)} al ${fechaCalendario(hasta)}`;
+}
+
+/** Lo que conviene saber de la cuenta al empezar una conciliación: qué tiene conciliado y en curso. */
+export function situacionConciliacion(c: CuentaBancoApi): string {
+  if (!c.libro_abierto) return "falta cargar el saldo inicial de su libro";
+  const partes = [];
+  if (c.conciliada_hasta) partes.push(`conciliada hasta el ${fechaCalendario(c.conciliada_hasta)}`);
+  if (c.conciliaciones_abiertas.length > 0) {
+    partes.push(`en curso: ${c.conciliaciones_abiertas.map((p) => nombrePeriodo(p.desde, p.hasta)).join(", ")}`);
+  }
+  return partes.join("; ");
 }
 
 export interface RenglonApi {
@@ -224,6 +256,10 @@ export interface ConciliacionApi {
   /** Canal de cada cobro pendiente del libro (id del movimiento → id del canal). */
   canal_libro: Record<string, string>;
   liquidaciones: LiquidacionCanalApi[];
+  /** En el libro hasta este período; el banco los registró en uno posterior, ya conciliados ahí. */
+  conciliados_despues: MovimientoApi[];
+  /** Períodos anteriores todavía abiertos: se cierran antes que este. */
+  abiertos_antes: PeriodoAbiertoApi[];
 }
 
 /** Una liquidación de la bandeja (subida a mano o por correo) de un canal. */

@@ -15,6 +15,7 @@ import {
   filtrarRenglones,
   leerFiltroConciliacion,
   negar,
+  nombrePeriodo,
   sumar,
 } from "@/lib/bancos";
 import type { DiaCanalApi } from "@/lib/bancos";
@@ -213,12 +214,16 @@ export default async function Conciliacion({
   // Resultado: libro contra extracto y qué explica la diferencia.
   const diferenciaSaldos = sumar([res.saldo_libro, negar(res.saldo_extracto)]);
   const netoLibro = sumar(d.pendientes.map((m) => m.importe_con_signo));
+  const netoDespues = sumar(
+    d.conciliados_despues.map((m) => m.importe_con_signo),
+  );
   const netoBanco = sumar(
     d.renglones.filter((x) => x.grupo_id === null).map((x) => x.importe),
   );
   const sinExplicar = sumar([
     diferenciaSaldos,
     negar(netoLibro),
+    negar(netoDespues),
     netoBanco,
     negar(res.diferencias_canal),
   ]);
@@ -264,9 +269,12 @@ export default async function Conciliacion({
                 sueltos={d.renglones.filter((x) => x.grupo_id === null)}
                 libres={d.pendientes}
               />
-              {sueltos === 0 && res.concilia && d.renglones.length > 0 && (
-                <CerrarConciliacion extracto={d.id} />
-              )}
+              {sueltos === 0 &&
+                res.concilia &&
+                d.renglones.length > 0 &&
+                d.abiertos_antes.length === 0 && (
+                  <CerrarConciliacion extracto={d.id} />
+                )}
             </>
           )}
           <Imprimir />
@@ -299,6 +307,25 @@ export default async function Conciliacion({
             )}
           </div>
         </header>
+
+        {opera && d.abiertos_antes.length > 0 && (
+          <p className="rounded-md bg-amber-50 px-3 py-2 text-amber-900 print:hidden">
+            Podés ir conciliando este período, pero se cierra después de{" "}
+            {d.abiertos_antes.map((x, i) => (
+              <span key={x.id}>
+                {i > 0 && ", "}
+                <Link
+                  href={`/tesoreria/conciliaciones/${x.id}`}
+                  className="underline"
+                >
+                  {nombrePeriodo(x.desde, x.hasta)}
+                </Link>
+              </span>
+            ))}
+            . Mientras tanto, el sistema no propone acá los movimientos del
+            libro de esas fechas; a mano sí se pueden elegir.
+          </p>
+        )}
 
         <section aria-labelledby="t-res">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -342,6 +369,12 @@ export default async function Conciliacion({
                   etiqueta={`Está en el libro y no en el banco (${d.pendientes.length})`}
                   valor={pesos(netoLibro)}
                 />
+                {d.conciliados_despues.length > 0 && (
+                  <Fila
+                    etiqueta={`Está en el libro y el banco lo registró en un período posterior (${d.conciliados_despues.length})`}
+                    valor={pesos(netoDespues)}
+                  />
+                )}
                 <Fila
                   etiqueta={`Está en el banco y no en el libro (${sueltos})`}
                   valor={pesos(negar(netoBanco))}

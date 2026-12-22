@@ -51,6 +51,7 @@ from municipal.modules.bancos.domain.tarjetas import (
 from municipal.modules.bancos.infrastructure.models import (
     CanalModel,
     ColectorModel,
+    ExtractoModel,
     MovimientoModel,
 )
 from municipal.modules.contabilidad.application import diario
@@ -149,6 +150,16 @@ async def configurar(cuerpo: ToleranciaIn, alcance: AlcanceDep, session: Session
 # --- Cuentas y libro ---------------------------------------------------------------------------
 
 
+class PeriodoAbiertoOut(BaseModel):
+    id: uuid.UUID
+    desde: date
+    hasta: date
+
+
+def _periodos(extractos: list[ExtractoModel]) -> list[PeriodoAbiertoOut]:
+    return [PeriodoAbiertoOut(id=e.id, desde=e.desde, hasta=e.hasta) for e in extractos]
+
+
 class CuentaOut(BaseModel):
     id: uuid.UUID
     banco: str
@@ -161,7 +172,7 @@ class CuentaOut(BaseModel):
     saldo: Decimal | None
     cheques_sin_debitar: int
     importe_cheques_sin_debitar: Decimal
-    conciliacion_abierta: uuid.UUID | None
+    conciliaciones_abiertas: list[PeriodoAbiertoOut]
     conciliada_hasta: date | None
 
 
@@ -184,7 +195,7 @@ async def cuentas(alcance: AlcanceDep, session: SessionDep) -> list[CuentaOut]:
             saldo=f.saldo,
             cheques_sin_debitar=f.cheques_sin_debitar,
             importe_cheques_sin_debitar=f.importe_cheques_sin_debitar,
-            conciliacion_abierta=f.extracto_abierto.id if f.extracto_abierto else None,
+            conciliaciones_abiertas=_periodos(f.extractos_abiertos),
             conciliada_hasta=f.conciliada_hasta,
         )
         for f in filas
@@ -681,6 +692,8 @@ class DetalleOut(BaseModel):
     pistas_libro: list[PistaLibroOut] = []
     canal_libro: dict[uuid.UUID, uuid.UUID] = {}
     liquidaciones: list[LiquidacionCanalOut] = []
+    conciliados_despues: list[MovimientoOut] = []
+    abiertos_antes: list[PeriodoAbiertoOut] = []
 
 
 def _sugerido(concepto: str, importe: Decimal, cuit: str) -> str | None:
@@ -773,6 +786,8 @@ async def _detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UU
             for id_m, p in d.pistas_libro.items()
         ],
         canal_libro=d.canal_libro,
+        conciliados_despues=[_movimiento(m, conciliado=True) for m in d.conciliados_despues],
+        abiertos_antes=_periodos(d.abiertos_antes),
         liquidaciones=[
             LiquidacionCanalOut(
                 canal_id=x.canal_id,

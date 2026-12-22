@@ -391,6 +391,15 @@ async function main() {
     await d.getByLabel('Saldo inicial del extracto').fill('100.000');
     await d.getByLabel('Saldo final del extracto').fill('98.750');
     await confirmar(tes, d, 'Crear', 'Se creó la conciliación.');
+    // La cuenta sigue en la lista, se puede elegir y dice qué tiene en curso.
+    await tes.getByRole('link', { name: CUENTA_A, exact: true }).waitFor();
+    d = await abrir(tes, 'Nueva conciliación', 'Nueva conciliación');
+    const opcion = d.getByLabel('Cuenta').locator('option').filter({ hasText: CUENTA_A });
+    assert.equal(await opcion.isDisabled(), false);
+    assert.match(await opcion.textContent(), /\(en curso: .+\)$/);
+    assert.equal(await d.getByLabel('Cuenta').locator('option').filter({ hasText: CUENTA_B }).count(), 1);
+    await d.getByRole('button', { name: 'Cancelar' }).click();
+    ok('la cuenta con una conciliación en curso sigue en la lista y dice qué período tiene');
     await tes.getByRole('link', { name: CUENTA_A }).first().click();
     await tes.getByRole('heading', { name: 'Conciliación bancaria', exact: true }).waitFor();
     // Por defecto se ven solo los renglones sin conciliar: esta prueba revisa también los conciliados.
