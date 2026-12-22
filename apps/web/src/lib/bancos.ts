@@ -321,9 +321,11 @@ export function proponerCombinacion(
   return (mejor.exacta ?? mejor.centavos ?? mejor.cercana)?.c ?? null;
 }
 
-export function explicarDiferenciaCanal(diferencia: string): string {
+/** `descuenta`: la empresa deposita menos de lo cobrado; si deposita el total, no hay comisión ahí. */
+export function explicarDiferenciaCanal(diferencia: string, descuenta: boolean): string {
   const n = Number(diferencia);
-  if (n > 0) return "el libro tiene más: cobrado y todavía no acreditado, o la comisión descontada";
+  if (n > 0)
+    return `el libro tiene más: cobrado y todavía no acreditado${descuenta ? ", o la comisión descontada" : ""}`;
   if (n < 0) return "el banco acreditó más: cobros de otros días";
   return "coinciden";
 }

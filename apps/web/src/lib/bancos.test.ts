@@ -7,6 +7,7 @@ import {
   aCentavos,
   coincideComision,
   comisionEsperada,
+  explicarDiferenciaCanal,
   porcentajeTexto,
   proponerCombinacion,
   claseSentido,
@@ -332,5 +333,13 @@ describe('combinaciones de «Ver el día»', () => {
     const otro = '2026-05-04';
     expect(proponerCombinacion([x('a', otro, '10.00')], [x('m', otro, '10.00')], D)).toBeNull();
     expect(proponerCombinacion([], [x('m', D, '10.00')], D)).toBeNull();
+  });
+});
+
+describe('explicarDiferenciaCanal', () => {
+  it('solo nombra la comisión si la empresa la descuenta de lo que deposita', () => {
+    expect(explicarDiferenciaCanal('15300.00', true)).toContain('comisión');
+    expect(explicarDiferenciaCanal('15300.00', false)).toBe('el libro tiene más: cobrado y todavía no acreditado');
+    expect(explicarDiferenciaCanal('-10.00', false)).toBe('el banco acreditó más: cobros de otros días');
   });
 });

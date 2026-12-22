@@ -1292,7 +1292,7 @@ export function VerDia({
       texto="Ver el día"
       accesible={`${dia.canal} del ${fechaCalendario(dia.fecha)}`}
       titulo={`${dia.canal}: ${fechaCalendario(dia.fecha)}`}
-      descripcion="Marcá los lotes del banco y los cobros del libro que van juntos. Si no suman lo mismo, la diferencia puede ser la comisión de la empresa o cobros de otros días. Se puede deshacer."
+      descripcion={`Marcá los lotes del banco y los cobros del libro que van juntos. Si no suman lo mismo, la diferencia puede ser ${canal?.acredita === "neto" ? "la comisión de la empresa o " : ""}cobros de otros días. Se puede deshacer.`}
       textoConfirmar="Conciliar los marcados"
       variante="exito"
       ancho="60rem"
@@ -1640,7 +1640,7 @@ function CamposDia({
           : `Diferencia (libro − banco): ${pesos(diferencia)}: ${
               coincide && canal && porcentaje
                 ? `es la comisión de ${canal.nombre} (${porcentajeTexto(porcentaje)} %)`
-                : explicarDiferenciaCanal(diferencia)
+                : explicarDiferenciaCanal(diferencia, descuenta)
             }.`}
       </p>
       {descuenta && centDif > 0n && movimientos.length > 0 && renglones.length > 0 && (

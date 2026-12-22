@@ -913,7 +913,7 @@ asiento siempre **por el bruto**, con la comisión aparte.
    del banco y lo del libro de ese día y su diferencia, y **Ver el día** deja elegir cuáles juntar. La
    diferencia (libro − banco) queda en el resultado como «Diferencia de los cobros por canal» y se
    arrastra al mes siguiente, donde se compensa cuando el banco acredita lo cobrado después. Si es positiva, el libro
-   tiene más (cobrado y todavía no acreditado, o comisión descontada); si es negativa, el banco
+   tiene más (cobrado y todavía no acreditado, o comisión descontada, en las empresas que la descuentan); si es negativa, el banco
    acreditó cobros de antes (por ejemplo, de diciembre, en el primer mes del libro).
 4. Si el canal acredita el neto (Red Link, Pago Fácil, tarjetas), el asiento queda pendiente hasta
    cargar el **bruto** de la liquidación: botón **Cargar bruto** al lado del cobro. La diferencia

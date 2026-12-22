@@ -86,7 +86,8 @@ function Fila({
 }
 
 /** Lo de un canal ese día en el banco y en el libro, para ver dónde está la diferencia. */
-function PistaDia({ dia }: { dia: DiaCanalApi }) {
+function PistaDia({ dia, canales }: { dia: DiaCanalApi; canales: CanalApi[] }) {
+  const descuenta = canales.find((c) => c.id === dia.canal_id)?.acredita === "neto";
   return (
     <span className="block text-xs">
       {dia.canal} el {fechaCalendario(dia.fecha)}: banco{" "}
@@ -96,7 +97,7 @@ function PistaDia({ dia }: { dia: DiaCanalApi }) {
         ? "Buscá el cobro del libro en «Ver el día»."
         : dia.diferencia === "0.00"
         ? "Coinciden."
-        : `Diferencia ${pesos(dia.diferencia)}: ${explicarDiferenciaCanal(dia.diferencia)}.`}
+        : `Diferencia ${pesos(dia.diferencia)}: ${explicarDiferenciaCanal(dia.diferencia, descuenta)}.`}
     </span>
   );
 }
@@ -725,7 +726,7 @@ export default async function Conciliacion({
                                 </span>
                               )}
                               {x.dia && x.primero_del_dia && (
-                                <PistaDia dia={x.dia} />
+                                <PistaDia dia={x.dia} canales={activos} />
                               )}
                               {x.dia && !x.primero_del_dia && (
                                 <span className="block text-xs text-suave">
@@ -871,7 +872,7 @@ export default async function Conciliacion({
                                         )
                                       </span>
                                     )}
-                                  {pista.dia && <PistaDia dia={pista.dia} />}
+                                  {pista.dia && <PistaDia dia={pista.dia} canales={activos} />}
                                 </>
                               );
                             })()}
