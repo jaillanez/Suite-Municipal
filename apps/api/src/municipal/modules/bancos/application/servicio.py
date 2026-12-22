@@ -274,7 +274,8 @@ async def abrir_libro(
     )
     if cerradas or abiertas:
         raise BancoInvalido(
-            "La cuenta ya tiene conciliaciones: el saldo inicial no se puede cambiar."
+            "La cuenta ya tiene conciliaciones: el saldo del libro se corrige desde la "
+            "conciliación, mientras no haya ninguna cerrada."
         )
     libro = await session.get(LibroModel, id_cuenta, with_for_update=True)
     anterior: dict[str, str] = {}

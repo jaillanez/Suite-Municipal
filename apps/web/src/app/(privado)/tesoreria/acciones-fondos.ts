@@ -173,6 +173,20 @@ export async function crearConciliacion(_a: EstadoAccion | null, datos: FormData
   );
 }
 
+export async function corregirSaldoLibro(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${ext(datos)}/saldo-libro`,
+    'PUT',
+    {
+      saldo_visto: texto(datos, 'saldo_visto'),
+      saldo_correcto: texto(datos, 'saldo_correcto'),
+      motivo: texto(datos, 'observacion'),
+    },
+    'Se corrigió el saldo del libro.',
+    'No pudimos corregir el saldo del libro.',
+  );
+}
+
 export async function editarSaldos(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
   return ejecutar(
     `${ext(datos)}/saldos`,

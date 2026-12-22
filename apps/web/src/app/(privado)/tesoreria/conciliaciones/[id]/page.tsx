@@ -31,6 +31,7 @@ import {
   ConciliarConAjuste,
   VerDia,
   ConciliarGrupo,
+  CorregirSaldoLibro,
   Desvincular,
   EditarSaldos,
   ImportarRenglones,
@@ -227,6 +228,16 @@ export default async function Conciliacion({
     netoBanco,
     negar(res.diferencias_canal),
   ]);
+  // Con el extracto vacío o meses anteriores sin conciliar, lo «sin explicar» no es un error.
+  const faltaExtracto = d.renglones.length === 0 && !res.extracto_cuadra;
+  const antes = [
+    ...d.abiertos_antes.map(
+      (x) => `${nombrePeriodo(x.desde, x.hasta)} (en curso)`,
+    ),
+    ...d.huecos_antes.map(
+      (x) => `${nombrePeriodo(x.desde, x.hasta)} (sin conciliación creada)`,
+    ),
+  ].join("; ");
   const pistasLibro = new Map(d.pistas_libro.map((p) => [p.movimiento_id, p]));
   const canales = listaCanales.ok ? listaCanales.datos.canales : [];
   const activos = canales.filter((c) => c.activo);
@@ -332,15 +343,25 @@ export default async function Conciliacion({
             <h3 id="t-res" className="font-semibold">
               Resultado al {fechaCalendario(d.hasta)}
             </h3>
-            {opera && (
-              <span className="print:hidden">
+            <div className="flex flex-wrap gap-2 print:hidden">
+              {opera && (
                 <EditarSaldos
                   extracto={d.id}
                   inicial={d.saldo_inicial}
                   final={d.saldo_final}
                 />
-              </span>
-            )}
+              )}
+              {d.puede_corregir_libro && (
+                <CorregirSaldoLibro
+                  key={res.saldo_libro}
+                  extracto={d.id}
+                  hasta={d.hasta}
+                  saldo={res.saldo_libro}
+                  inicio={d.fecha_inicio_libro}
+                  saldoInicial={d.saldo_inicial_libro}
+                />
+              )}
+            </div>
           </div>
           <dl className="mt-2 max-w-xl divide-y divide-borde">
             <Fila
@@ -403,11 +424,21 @@ export default async function Conciliacion({
           >
             {res.concilia && sueltos === 0
               ? "El libro y el banco coinciden."
-              : sinExplicar !== "0.00"
-                ? `Hay ${pesos(sinExplicar)} que no aparecen en ninguna de las dos listas: revisá el saldo inicial del libro y del extracto, o si falta cargar algún renglón.`
+              : faltaExtracto
+                ? "Falta subir el extracto de este período: usá «Pegar o subir renglones». Hasta entonces, la diferencia no indica un error."
+                : sinExplicar !== "0.00" && antes
+                  ? `«Sin explicar» incluye lo que falta conciliar de antes: ${antes}. Cuando esté conciliado, tiene que quedar en $ 0,00.`
+                  : sinExplicar !== "0.00"
+                    ? `Hay ${pesos(sinExplicar)} que no aparecen en ninguna de las dos listas: revisá el saldo inicial del libro y del extracto, o si falta cargar algún renglón.`
                 : "Revisá las dos listas de abajo: es lo que falta conciliar."}
           </p>
-          {!res.extracto_cuadra && (
+          {faltaExtracto && antes && (
+            <p className="mt-2 max-w-xl rounded-md bg-amber-50 px-3 py-2 text-amber-900">
+              Aunque lo subas, va a quedar una diferencia hasta conciliar lo de
+              antes: {antes}.
+            </p>
+          )}
+          {!res.extracto_cuadra && !faltaExtracto && (
             <p
               role="alert"
               className="mt-2 max-w-xl rounded-md bg-amber-50 px-3 py-2 text-amber-900"

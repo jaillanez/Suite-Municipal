@@ -657,6 +657,66 @@ def test_no_cierra_si_falta_un_periodo_del_medio(cliente: TestClient) -> None:  
     assert r.status_code == 422 and "período del medio" in r.json()["mensaje"], r.text
 
 
+def test_corregir_saldo_del_libro(cliente: TestClient) -> None:  # noqa: F811
+    """Desde la conciliación se corrige el saldo inicial del libro: se mueven todos los períodos,
+    con motivo, y ya no se puede si hay una conciliación cerrada."""
+    c = cliente
+    _integrantes()
+    cta = _cuenta(c, "PRUEBA-Banco Saldo", "999-10")
+    h = _de("tesoreria")
+    libro = {"fecha_inicio": INICIO.isoformat(), "saldo_inicial": "1.000"}
+    assert c.put(f"{BAN}/cuentas/{cta}/libro", json=libro, headers=h).status_code == 204
+    mov = {"tipo": "debito_bancario", "fecha": _dia(12), "importe": "100", "concepto": "PRUEBA-S"}
+    r = c.post(f"{BAN}/cuentas/{cta}/movimientos", json=mov, headers=h)
+    assert r.status_code == 201, r.text
+    urls = []
+    for desde, hasta in ((18, 16), (8, 1)):
+        r = c.post(
+            f"{BAN}/conciliaciones",
+            json={
+                "cuenta_id": cta,
+                "desde": _dia(desde),
+                "hasta": _dia(hasta),
+                "saldo_inicial": "1.500",
+                "saldo_final": "1.500",
+            },
+            headers=h,
+        )
+        assert r.status_code == 201, r.text
+        urls.append(f"{BAN}/conciliaciones/{r.json()['id']}")
+    uno, dos = urls
+    d = c.get(dos, headers=h).json()
+    assert d["resumen"]["saldo_libro"] == "900.00" and d["puede_corregir_libro"] is True
+    assert d["huecos_antes"] == [
+        {"desde": _dia(20), "hasta": _dia(19)},
+        {"desde": _dia(15), "hasta": _dia(9)},
+    ]
+
+    bien = {"saldo_visto": "900.00", "saldo_correcto": "1.400", "motivo": "PRUEBA-Saldo mal"}
+    url = f"{dos}/saldo-libro"
+    assert c.put(url, json=bien, headers=_de("conta")).status_code == 403
+    for malo in (
+        {**bien, "motivo": ""},
+        {**bien, "saldo_visto": "901.00"},
+        {**bien, "saldo_correcto": "900"},
+        {**bien, "saldo_correcto": "mil"},
+    ):
+        assert c.put(url, json=malo, headers=h).status_code == 422, malo
+    assert c.get(dos, headers=h).json()["resumen"]["saldo_libro"] == "900.00"
+
+    r = c.put(url, json=bien, headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["resumen"]["saldo_libro"] == "1400.00"
+    assert r.json()["saldo_inicial_libro"] == "1500.00"
+    d = c.get(uno, headers=h).json()
+    assert d["resumen"]["saldo_libro"] == "1500.00" and d["resumen"]["concilia"] is True
+
+    assert c.post(f"{uno}/cerrar", headers=h).status_code == 200
+    r = c.put(url, json={**bien, "saldo_visto": "1400.00", "saldo_correcto": "1.300"}, headers=h)
+    assert r.status_code == 422 and "conciliada hasta" in r.json()["mensaje"], r.text
+    assert c.get(dos, headers=h).json()["puede_corregir_libro"] is False
+
+
 def test_vinculos_contables_y_asientos(cliente: TestClient) -> None:  # noqa: F811
     """Cada cuenta bancaria y tipo de movimiento con su cuenta contable (cuentas «PRUEBA-…»), y
     los asientos que propone la conciliación con esos vínculos."""

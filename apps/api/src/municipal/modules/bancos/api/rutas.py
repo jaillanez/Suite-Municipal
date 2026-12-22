@@ -666,6 +666,11 @@ class LiquidacionCanalOut(BaseModel):
     texto: str
 
 
+class HuecoOut(BaseModel):
+    desde: date
+    hasta: date
+
+
 class DetalleOut(BaseModel):
     id: uuid.UUID
     cuenta_id: uuid.UUID
@@ -694,6 +699,9 @@ class DetalleOut(BaseModel):
     liquidaciones: list[LiquidacionCanalOut] = []
     conciliados_despues: list[MovimientoOut] = []
     abiertos_antes: list[PeriodoAbiertoOut] = []
+    huecos_antes: list[HuecoOut] = []
+    puede_corregir_libro: bool = False
+    saldo_inicial_libro: Decimal
 
 
 def _sugerido(concepto: str, importe: Decimal, cuit: str) -> str | None:
@@ -788,6 +796,9 @@ async def _detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UU
         canal_libro=d.canal_libro,
         conciliados_despues=[_movimiento(m, conciliado=True) for m in d.conciliados_despues],
         abiertos_antes=_periodos(d.abiertos_antes),
+        huecos_antes=[HuecoOut(desde=x, hasta=y) for x, y in d.huecos_antes],
+        puede_corregir_libro=d.puede_corregir_libro,
+        saldo_inicial_libro=d.libro.saldo_inicial,
         liquidaciones=[
             LiquidacionCanalOut(
                 canal_id=x.canal_id,
@@ -844,6 +855,25 @@ async def saldos(
 ) -> DetalleOut:
     try:
         await conciliacion.actualizar_saldos(session, alcance, id_extracto, **cuerpo.model_dump())
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return await _detalle(session, alcance, id_extracto)
+
+
+class SaldoLibroIn(BaseModel):
+    saldo_visto: str = Field(max_length=40)
+    saldo_correcto: str = Field(max_length=40)
+    motivo: str = Field(max_length=1000)
+
+
+@router.put("/conciliaciones/{id_extracto}/saldo-libro", response_model=DetalleOut)
+async def saldo_libro(
+    id_extracto: uuid.UUID, cuerpo: SaldoLibroIn, alcance: AlcanceDep, session: SessionDep
+) -> DetalleOut:
+    try:
+        await conciliacion.corregir_saldo_libro(
+            session, alcance, id_extracto, **cuerpo.model_dump()
+        )
     except ERRORES as exc:
         raise _error(exc) from exc
     return await _detalle(session, alcance, id_extracto)

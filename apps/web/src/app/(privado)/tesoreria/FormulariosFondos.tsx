@@ -5,6 +5,9 @@ import { useState } from "react";
 import { CLASE_CAMPO } from "@/components/Modal";
 import {
   aCentavos,
+  deCentavos,
+  leerCentavos,
+  negar,
   sumar,
   type CuentaBancoApi,
   type BoletaLeidaApi,
@@ -42,6 +45,7 @@ import {
   conciliarConAjuste,
   conciliarElegidos,
   conciliarGrupo,
+  corregirSaldoLibro,
   crearConciliacion,
   depositar,
   desvincular,
@@ -597,7 +601,7 @@ export function EditarSaldos({
     <Accion
       accion={editarSaldos}
       ocultos={{ extracto }}
-      texto="Corregir saldos"
+      texto="Corregir saldos del extracto"
       titulo="Saldos del extracto"
       textoConfirmar="Guardar"
     >
@@ -613,6 +617,70 @@ export function EditarSaldos({
         etiqueta="Saldo final"
         defaultValue={aTexto(final)}
       />
+    </Accion>
+  );
+}
+
+/** Corrige el saldo del libro al final del período: se cambia el saldo inicial del libro. */
+export function CorregirSaldoLibro({
+  extracto,
+  hasta,
+  saldo,
+  inicio,
+  saldoInicial,
+}: {
+  extracto: string;
+  hasta: string;
+  saldo: string;
+  inicio: string;
+  saldoInicial: string;
+}) {
+  const [texto, setTexto] = useState(aTexto(saldo));
+  const negativo = texto.trim().startsWith("-");
+  const leido = leerCentavos(texto.trim().replace(/^-/, ""));
+  const correcto =
+    leido === null || texto.trim() === ""
+      ? null
+      : deCentavos(negativo ? -leido : leido);
+  const diferencia = correcto === null ? null : sumar([correcto, negar(saldo)]);
+  return (
+    <Accion
+      accion={corregirSaldoLibro}
+      ocultos={{ extracto, saldo_visto: saldo }}
+      texto="Corregir saldo del libro"
+      titulo="Corregir el saldo del libro banco"
+      descripcion="Es para cuando el libro arrancó con un saldo inicial equivocado. Si lo que falta es un movimiento, registralo en el libro banco: el saldo se corrige solo."
+      textoConfirmar="Corregir"
+      observacion="obligatoria"
+      etiquetaObservacion="Motivo"
+      ancho="36rem"
+    >
+      <p className="mt-3 text-sm">
+        El libro da hoy <strong>{pesos(saldo)}</strong> al{" "}
+        {fechaCalendario(hasta)}.
+      </p>
+      <label htmlFor="sl-correcto" className={ETIQUETA}>
+        Saldo correcto del libro al {fechaCalendario(hasta)}
+      </label>
+      <input
+        id="sl-correcto"
+        name="saldo_correcto"
+        required
+        inputMode="decimal"
+        value={texto}
+        onChange={(e) => setTexto(e.target.value)}
+        className={`${CLASE_CAMPO} max-w-56 text-right`}
+      />
+      <p
+        aria-live="polite"
+        className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900"
+      >
+        {diferencia === null
+          ? "Escribí el saldo como 1.234,56."
+          : diferencia === "0.00"
+            ? "Todavía no cambiaste el saldo."
+            : `El saldo inicial del libro (${fechaCalendario(inicio)}) pasa de ${pesos(saldoInicial)} a ${pesos(sumar([saldoInicial, diferencia]))}. El libro de todos los meses de esta cuenta cambia en ${pesos(diferencia)}.`}
+      </p>
     </Accion>
   );
 }
