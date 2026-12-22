@@ -1,8 +1,11 @@
 """Conciliación bancaria (etapa 14). Ver `domain/reglas.py`.
 
-La hace la oficina de Tesorería, una cuenta y un período por vez: carga el extracto (saldos y
-renglones), el sistema propone los pares con el libro, Tesorería confirma o elige a mano, registra
-en el libro lo que solo está en el banco y cierra. Una conciliación cerrada no se modifica.
+La hace la oficina de Tesorería, por cuenta y período: carga el extracto (saldos y renglones), el
+sistema propone los pares con el libro, Tesorería confirma o elige a mano, registra en el libro lo
+que solo está en el banco y cierra. Una conciliación cerrada no se modifica.
+
+Una cuenta puede tener varios períodos abiertos a la vez, sin superponerse. Se cierran en orden,
+del más viejo al más nuevo, porque cada uno parte del saldo final del anterior.
 """
 
 from __future__ import annotations
@@ -14,7 +17,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from municipal.modules.bancos.application import registro
@@ -131,6 +134,71 @@ async def _abierto(
     return ext, await _libro(session, ext.cuenta_id)
 
 
+# --- Varios períodos de la misma cuenta --------------------------------------------------------
+
+
+def _periodo(ext: ExtractoModel) -> str:
+    return f"del {formatear_fecha(ext.desde)} al {formatear_fecha(ext.hasta)}"
+
+
+async def _conciliada_hasta(session: AsyncSession, id_cuenta: uuid.UUID) -> date | None:
+    ultima: date | None = await session.scalar(
+        select(func.max(ExtractoModel.hasta)).where(
+            ExtractoModel.cuenta_id == id_cuenta, ExtractoModel.cerrado.is_(True)
+        )
+    )
+    return ultima
+
+
+async def _pegado_antes(
+    session: AsyncSession, id_cuenta: uuid.UUID, desde: date
+) -> ExtractoModel | None:
+    """El período que termina justo el día anterior, abierto o cerrado."""
+    ext: ExtractoModel | None = await session.scalar(
+        select(ExtractoModel).where(
+            ExtractoModel.cuenta_id == id_cuenta, ExtractoModel.hasta == desde - timedelta(days=1)
+        )
+    )
+    return ext
+
+
+async def _pegado_despues(
+    session: AsyncSession, id_cuenta: uuid.UUID, hasta: date
+) -> ExtractoModel | None:
+    """El período que empieza justo el día siguiente."""
+    ext: ExtractoModel | None = await session.scalar(
+        select(ExtractoModel).where(
+            ExtractoModel.cuenta_id == id_cuenta, ExtractoModel.desde == hasta + timedelta(days=1)
+        )
+    )
+    return ext
+
+
+def _exigir_saldo_inicial(anterior: ExtractoModel | None, saldo_inicial: Decimal) -> None:
+    if anterior is not None and saldo_inicial != anterior.saldo_final:
+        raise BancoInvalido(
+            f"El saldo inicial tiene que ser el saldo final del extracto anterior, "
+            f"{_periodo(anterior)} ({formatear_pesos(anterior.saldo_final)})."
+        )
+
+
+async def _abiertos_antes(session: AsyncSession, ext: ExtractoModel) -> list[ExtractoModel]:
+    """Los períodos anteriores de la cuenta que siguen abiertos, del más viejo al más nuevo."""
+    return list(
+        (
+            await session.execute(
+                select(ExtractoModel)
+                .where(
+                    ExtractoModel.cuenta_id == ext.cuenta_id,
+                    ExtractoModel.cerrado.is_(False),
+                    ExtractoModel.hasta < ext.desde,
+                )
+                .order_by(ExtractoModel.desde)
+            )
+        ).scalars()
+    )
+
+
 # --- Alta y renglones --------------------------------------------------------------------------
 
 
@@ -154,34 +222,36 @@ async def crear(
             f"El libro de la cuenta empieza el {formatear_fecha(lib.fecha_inicio)}: el extracto "
             "no puede empezar antes."
         )
-    abierto = await session.scalar(
-        select(func.count()).where(
-            ExtractoModel.cuenta_id == cuenta.id, ExtractoModel.cerrado.is_(False)
+    cerrada = await _conciliada_hasta(session, cuenta.id)
+    if cerrada is not None and desde <= cerrada:
+        raise BancoInvalido(
+            f"La cuenta ya está conciliada hasta el {formatear_fecha(cerrada)}: el extracto tiene "
+            "que empezar después."
         )
+    superpuesto = await session.scalar(
+        select(ExtractoModel)
+        .where(
+            ExtractoModel.cuenta_id == cuenta.id,
+            ExtractoModel.desde <= hasta,
+            ExtractoModel.hasta >= desde,
+        )
+        .order_by(ExtractoModel.desde)
+        .limit(1)
     )
-    if abierto:
-        raise BancoInvalido("La cuenta ya tiene una conciliación abierta: cerrala primero.")
-    anterior = (
-        await session.execute(
-            select(ExtractoModel)
-            .where(ExtractoModel.cuenta_id == cuenta.id, ExtractoModel.cerrado.is_(True))
-            .order_by(ExtractoModel.hasta.desc())
-            .limit(1)
+    if superpuesto is not None:
+        raise BancoInvalido(
+            f"La cuenta ya tiene en curso la conciliación {_periodo(superpuesto)}: elegí un "
+            "período que no se superponga."
         )
-    ).scalar_one_or_none()
     s_inicial = leer_saldo(saldo_inicial, "el saldo inicial del extracto")
     s_final = leer_saldo(saldo_final, "el saldo final del extracto")
-    if anterior is not None:
-        if desde <= anterior.hasta:
-            raise BancoInvalido(
-                f"La cuenta ya está conciliada hasta el {formatear_fecha(anterior.hasta)}: el "
-                "extracto tiene que empezar después."
-            )
-        if s_inicial != anterior.saldo_final:
-            raise BancoInvalido(
-                f"El saldo inicial tiene que ser el saldo final del extracto anterior "
-                f"({formatear_pesos(anterior.saldo_final)})."
-            )
+    _exigir_saldo_inicial(await _pegado_antes(session, cuenta.id, desde), s_inicial)
+    siguiente = await _pegado_despues(session, cuenta.id, hasta)
+    if siguiente is not None and s_final != siguiente.saldo_inicial:
+        raise BancoInvalido(
+            f"El saldo final tiene que ser el saldo inicial de la conciliación "
+            f"{_periodo(siguiente)} ({formatear_pesos(siguiente.saldo_inicial)})."
+        )
     ext = ExtractoModel(
         id=uuid.uuid4(),
         cuenta_id=cuenta.id,
@@ -217,20 +287,26 @@ async def actualizar_saldos(
     """Por si se cargó mal un saldo del extracto (mientras está abierta)."""
     ext, _ = await _abierto(session, alcance, id_extracto)
     s_inicial = leer_saldo(saldo_inicial, "el saldo inicial del extracto")
-    anterior = await session.scalar(
-        select(ExtractoModel.saldo_final)
-        .where(ExtractoModel.cuenta_id == ext.cuenta_id, ExtractoModel.cerrado.is_(True))
-        .order_by(ExtractoModel.hasta.desc())
-        .limit(1)
-    )
-    if anterior is not None and s_inicial != anterior:
-        raise BancoInvalido(
-            f"El saldo inicial tiene que ser el saldo final del extracto anterior "
-            f"({formatear_pesos(anterior)})."
-        )
+    _exigir_saldo_inicial(await _pegado_antes(session, ext.cuenta_id, ext.desde), s_inicial)
     previo = {"saldo_inicial": str(ext.saldo_inicial), "saldo_final": str(ext.saldo_final)}
     ext.saldo_inicial = s_inicial
     ext.saldo_final = leer_saldo(saldo_final, "el saldo final del extracto")
+    # Si el período siguiente ya está abierto, arranca con este saldo: se corrige junto.
+    siguiente = await _pegado_despues(session, ext.cuenta_id, ext.hasta)
+    if siguiente is not None and siguiente.saldo_inicial != ext.saldo_final:
+        _evento(
+            session,
+            alcance.actor,
+            "bancos.conciliacion.saldos",
+            "extracto",
+            str(siguiente.id),
+            {
+                "anterior": {"saldo_inicial": str(siguiente.saldo_inicial)},
+                "saldo_inicial": str(ext.saldo_final),
+                "por_extracto_anterior": str(ext.id),
+            },
+        )
+        siguiente.saldo_inicial = ext.saldo_final
     _evento(
         session,
         alcance.actor,
@@ -455,6 +531,42 @@ async def _libres(
     )
 
 
+async def _del_periodo(
+    session: AsyncSession, ext: ExtractoModel, libres: list[MovimientoModel]
+) -> list[MovimientoModel]:
+    """De los movimientos libres, los que el sistema puede proponer en este período: los de un
+    período anterior todavía abierto se dejan para ese (a mano sí se pueden elegir)."""
+    antes = await _abiertos_antes(session, ext)
+    if not antes:
+        return libres
+    return [m for m in libres if m.fecha > antes[-1].hasta]
+
+
+async def _conciliados_despues(
+    session: AsyncSession, ext: ExtractoModel, lib: LibroModel
+) -> list[MovimientoModel]:
+    """Movimientos del libro hasta el fin del período que el banco registró en un período
+    posterior, ya conciliados ahí (un cheque de enero que se debitó en febrero). Para este
+    período son partidas pendientes, aunque no estén libres."""
+    return list(
+        (
+            await session.execute(
+                select(MovimientoModel)
+                .join(GrupoModel, GrupoModel.id == MovimientoModel.grupo_id)
+                .join(ExtractoModel, ExtractoModel.id == GrupoModel.extracto_id)
+                .where(
+                    MovimientoModel.cuenta_id == ext.cuenta_id,
+                    MovimientoModel.anulado.is_(False),
+                    MovimientoModel.fecha >= lib.fecha_inicio,
+                    MovimientoModel.fecha <= ext.hasta,
+                    ExtractoModel.desde > ext.hasta,
+                )
+                .order_by(MovimientoModel.fecha, MovimientoModel.creado_en)
+            )
+        ).scalars()
+    )
+
+
 async def _renglones(session: AsyncSession, ext: ExtractoModel) -> list[RenglonModel]:
     return list(
         (
@@ -546,7 +658,8 @@ async def conciliar_automatico(
     ext, lib = await _abierto(session, alcance, id_extracto)
     tolerancia = (await configuracion(session)).tolerancia_dias
     todos_r = {r.id: r for r in await _renglones(session, ext) if r.grupo_id is None}
-    todos_m = {m.id: m for m in await _libres(session, ext, lib)}
+    propios = await _del_periodo(session, ext, await _libres(session, ext, lib))
+    todos_m = {m.id: m for m in propios}
     sueltos, libres = dict(todos_r), dict(todos_m)
     firma = _firma(alcance.actor)
     ahora = ahora_utc()
@@ -587,7 +700,8 @@ async def conciliar_automatico(
     cuentas = await _registrar_canales(session, alcance, ext, lib, solo_comisiones=True)
     cfg = await configuracion(session)
     sueltos_r = [r for r in await _renglones(session, ext) if r.grupo_id is None]
-    parejas = _casi_iguales(sueltos_r, await _libres(session, ext, lib), cfg.tolerancia_importe)
+    propios = await _del_periodo(session, ext, await _libres(session, ext, lib))
+    parejas = _casi_iguales(sueltos_r, propios, cfg.tolerancia_importe)
     for p in parejas:
         await _con_ajuste(session, ext, p, firma=firma, ahora=ahora, automatico=True)
     if parejas:
@@ -864,6 +978,10 @@ class Detalle:
     # Canal de cada cobro pendiente del libro (por sus frases del libro), para «Ver el día».
     canal_libro: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
     liquidaciones: list[LiquidacionCanal] = field(default_factory=list)
+    # En el libro hasta este período, y en el banco en uno posterior que ya los concilió.
+    conciliados_despues: list[MovimientoModel] = field(default_factory=list)
+    # Períodos anteriores todavía abiertos: se cierran antes que este.
+    abiertos_antes: list[ExtractoModel] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1031,9 +1149,11 @@ async def detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUI
     if ext.cerrado:
         pendientes = await _pendientes_guardados(session, ext)
         libres: list[MovimientoModel] = []
+        despues: list[MovimientoModel] = []
     else:
         libres = await _libres(session, ext, lib)
         pendientes = libres
+        despues = await _conciliados_despues(session, ext, lib)
     cuit = await _cuit_municipio(session)
     canales = await canales_activos(session)
     clases = _clasificar(renglones, canales, cuit)
@@ -1044,10 +1164,11 @@ async def detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUI
     pistas = _Pistas()
     if not ext.cerrado:
         sueltos = [r for r in renglones if r.grupo_id is None]
-        casi = _casi_iguales(sueltos, libres, cfg.tolerancia_importe)
-        por_canal = await _canales_del_mes(session, ext, sueltos, libres, canales, clases)
+        propios = await _del_periodo(session, ext, libres)
+        casi = _casi_iguales(sueltos, propios, cfg.tolerancia_importe)
+        por_canal = await _canales_del_mes(session, ext, sueltos, propios, canales, clases)
         pistas = _pistas(
-            sueltos, libres, canales, clases, cfg.tolerancia_importe, cfg.tolerancia_dias
+            sueltos, propios, canales, clases, cfg.tolerancia_importe, cfg.tolerancia_dias
         )
     canal_libro: dict[uuid.UUID, uuid.UUID] = {}
     for m in libres:
@@ -1091,7 +1212,7 @@ async def detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUI
         lib,
         filas,
         pendientes,
-        await _resumen(session, ext, lib, renglones, pendientes),
+        await _resumen(session, ext, lib, renglones, pendientes + despues),
         cfg.tolerancia_dias,
         a.opera and not ext.cerrado,
         cuit,
@@ -1110,6 +1231,8 @@ async def detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUI
         },
         canal_libro,
         await _liquidaciones(session, canales, con_cobros),
+        despues,
+        [] if ext.cerrado else await _abiertos_antes(session, ext),
     )
 
 
@@ -1429,7 +1552,8 @@ async def conciliar_casi_iguales(
     ext, lib = await _abierto(session, alcance, id_extracto)
     tolerancia = (await configuracion(session)).tolerancia_importe
     sueltos = [r for r in await _renglones(session, ext) if r.grupo_id is None]
-    parejas = _casi_iguales(sueltos, await _libres(session, ext, lib), tolerancia)
+    propios = await _del_periodo(session, ext, await _libres(session, ext, lib))
+    parejas = _casi_iguales(sueltos, propios, tolerancia)
     if not parejas:
         raise BancoInvalido(
             "No hay parejas casi iguales para conciliar: mismo día, mismo signo y una "
@@ -1523,7 +1647,7 @@ async def conciliar_canal(
     sueltos = [r for r in renglones if r.grupo_id is None]
     canales = await canales_activos(session)
     clases = _clasificar(renglones, canales, await _cuit_municipio(session))
-    libres = await _libres(session, ext, lib)
+    libres = await _del_periodo(session, ext, await _libres(session, ext, lib))
     hallado = next(
         (
             c
@@ -1646,6 +1770,25 @@ async def _cuit_municipio(session: AsyncSession) -> str:
 
 async def cerrar(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUID) -> ExtractoModel:
     ext, lib = await _abierto(session, alcance, id_extracto)
+    antes = await _abiertos_antes(session, ext)
+    if antes:
+        raise BancoInvalido(
+            f"Primero hay que cerrar la conciliación {_periodo(antes[0])}: los períodos de una "
+            "cuenta se cierran en orden."
+        )
+    ultima = await session.scalar(
+        select(ExtractoModel)
+        .where(ExtractoModel.cuenta_id == ext.cuenta_id, ExtractoModel.cerrado.is_(True))
+        .order_by(ExtractoModel.hasta.desc())
+        .limit(1)
+    )
+    if ultima is not None and ext.saldo_inicial != ultima.saldo_final:
+        raise BancoInvalido(
+            f"La cuenta está conciliada hasta el {formatear_fecha(ultima.hasta)} con "
+            f"{formatear_pesos(ultima.saldo_final)} y este extracto empieza el "
+            f"{formatear_fecha(ext.desde)} con {formatear_pesos(ext.saldo_inicial)}: falta "
+            "conciliar el período del medio."
+        )
     renglones = await _renglones(session, ext)
     sueltos = [r for r in renglones if r.grupo_id is None]
     if sueltos:
@@ -1653,7 +1796,7 @@ async def cerrar(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUID
             f"Faltan conciliar {len(sueltos)} renglón(es) del extracto: emparejalos con el libro "
             "o registralos en el libro."
         )
-    pendientes = await _libres(session, ext, lib)
+    pendientes = await _libres(session, ext, lib) + await _conciliados_despues(session, ext, lib)
     res = await _resumen(session, ext, lib, renglones, pendientes)
     if not res.extracto_cuadra:
         raise BancoInvalido(
@@ -1710,7 +1853,12 @@ async def listar(
         .join(CuentaModel, CuentaModel.id == ExtractoModel.cuenta_id)
         .outerjoin(RenglonModel, RenglonModel.extracto_id == ExtractoModel.id)
         .group_by(ExtractoModel.id, CuentaModel.id)
-        .order_by(ExtractoModel.cerrado, ExtractoModel.hasta.desc())
+        # Las abiertas primero, en el orden en que se cierran; después las cerradas.
+        .order_by(
+            ExtractoModel.cerrado,
+            case((ExtractoModel.cerrado.is_(False), ExtractoModel.hasta)),
+            ExtractoModel.hasta.desc(),
+        )
         .limit(300)
     )
     if id_cuenta is not None:

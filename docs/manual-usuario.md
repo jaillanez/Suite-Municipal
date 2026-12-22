@@ -751,7 +751,15 @@ transferencias entre cuentas del municipio.
 
 **Conciliaciones**: con el extracto que manda el banco.
 
-1. **Nueva conciliación**: la cuenta, el período y los saldos inicial y final del extracto.
+1. **Nueva conciliación**: la cuenta, el período y los saldos inicial y final del extracto. Se
+   pueden tener **varios meses en curso** de la misma cuenta (por ejemplo, enero, febrero y marzo),
+   sin que se superpongan. El saldo inicial de cada mes es el final del anterior: si se corrige el
+   final de enero y febrero ya está abierto, el inicial de febrero se corrige solo. Los meses **se
+   cierran en orden**, del más viejo al más nuevo. Mientras enero siga abierto, en febrero el
+   sistema no propone los movimientos del libro de enero (son de los renglones de enero); a mano sí
+   se pueden elegir, por ejemplo un cheque de enero que se debitó en febrero, y en enero queda como
+   registrado por el banco en un período posterior. Después de cerrar enero, conviene volver a
+   apretar «Conciliar automáticamente» en febrero.
 2. **Pegar o subir renglones**: subir el archivo del banco (PDF del Banco San Juan o del BBVA, el
    Excel «Últimos movimientos» del Santander o del Banco Nación, otro Excel o CSV)
    tal como llega, o copiar sus filas. Del PDF del San Juan se toman los resúmenes del período (por

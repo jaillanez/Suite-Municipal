@@ -401,7 +401,11 @@ Bancos y Conciliaciones). Migraciones `0012_bancos` y `0013_caja`.
   «cheque emitido antes del sistema». Así la primera conciliación cierra.
 - Conciliación: saldo del libro − ingresos pendientes + egresos pendientes = saldo del extracto, y
   saldo inicial + renglones = saldo final. Cierra solo con todo conciliado y diferencia cero. Las
-  conciliaciones se encadenan: la nueva empieza después de la anterior y con su saldo final. No se
+  conciliaciones se encadenan: la nueva empieza con el saldo final de la anterior. Una cuenta puede
+  tener varias abiertas (migración `0054_conciliaciones_abiertas`), sin superponerse, y se cierran
+  en orden. Con un período anterior abierto, lo automático de este no toma movimientos de esas
+  fechas (`_del_periodo`); lo elegido a mano queda pendiente en el anterior
+  (`_conciliados_despues`). No se
   cargan ni anulan movimientos con fecha dentro de un período ya conciliado.
 - La conciliación es un **grupo** (`bancos.grupo`, migración `0014_conciliacion_grupos`): uno o
   más renglones con uno o más movimientos (nunca varios con varios) que suman exactamente lo mismo.

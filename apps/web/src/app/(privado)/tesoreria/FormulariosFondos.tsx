@@ -21,6 +21,7 @@ import {
   TIPOS_CON_CANAL,
   explicarDiferenciaCanal,
   porGrupo,
+  situacionConciliacion,
 } from "@/lib/bancos";
 import { fechaCalendario } from "@/lib/fechas";
 import { centavos } from "@/lib/gasto";
@@ -505,23 +506,18 @@ export function VincularCuentasContables({
 export function NuevaConciliacion({
   cuentas,
   hoy,
-  cuenta,
 }: {
   cuentas: CuentaBancoApi[];
   hoy: string;
-  cuenta?: string;
 }) {
-  const disponibles = cuentas.filter(
-    (c) => c.libro_abierto && !c.conciliacion_abierta,
-  );
-  if (disponibles.length === 0) return null;
+  if (!cuentas.some((c) => c.libro_abierto)) return null;
   return (
     <Accion
       accion={crearConciliacion}
       ocultos={{}}
       texto="Nueva conciliación"
       titulo="Nueva conciliación"
-      descripcion="Con los datos del extracto del banco: el período y sus saldos. Los renglones se cargan después."
+      descripcion="Con los datos del extracto del banco: el período y sus saldos. Los renglones se cargan después. Se pueden tener varios meses en curso de la misma cuenta."
       textoConfirmar="Crear"
       variante="principal"
       ancho="40rem"
@@ -533,20 +529,21 @@ export function NuevaConciliacion({
         id="cn-cuenta"
         name="cuenta"
         required
-        defaultValue={cuenta ?? ""}
+        defaultValue=""
         className={CLASE_CAMPO}
       >
         <option value="" disabled>
           Elegí la cuenta
         </option>
-        {disponibles.map((c) => (
-          <option key={c.id} value={c.id}>
-            {nombreCuenta(c)}
-            {c.conciliada_hasta
-              ? ` (conciliada hasta el ${fechaCalendario(c.conciliada_hasta)})`
-              : ""}
-          </option>
-        ))}
+        {cuentas.map((c) => {
+          const situacion = situacionConciliacion(c);
+          return (
+            <option key={c.id} value={c.id} disabled={!c.libro_abierto}>
+              {nombreCuenta(c)}
+              {situacion && ` (${situacion})`}
+            </option>
+          );
+        })}
       </select>
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
@@ -572,7 +569,7 @@ export function NuevaConciliacion({
             id="cn-si"
             nombre="saldo_inicial"
             etiqueta="Saldo inicial del extracto"
-            ayuda="Si ya hay una conciliación anterior, es su saldo final."
+            ayuda="Si ya está el mes anterior, es su saldo final."
           />
         </div>
         <div>

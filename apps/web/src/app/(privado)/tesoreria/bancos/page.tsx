@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import type { CuentaBancoApi } from '@/lib/bancos';
-import { claseSentido } from '@/lib/bancos';
+import { claseSentido, nombrePeriodo } from '@/lib/bancos';
 import { fechaCalendario } from '@/lib/fechas';
 import { pesos } from '@/lib/presupuesto';
 
@@ -86,7 +86,8 @@ export default async function Bancos() {
                       {c.conciliada_hasta
                         ? `Conciliada hasta el ${fechaCalendario(c.conciliada_hasta)}.`
                         : 'Todavía sin conciliar.'}
-                      {c.conciliacion_abierta && ' Hay una conciliación en curso.'}
+                      {c.conciliaciones_abiertas.length > 0 &&
+                        ` En curso: ${c.conciliaciones_abiertas.map((x) => nombrePeriodo(x.desde, x.hasta)).join(', ')}.`}
                     </li>
                     {c.cheques_sin_debitar > 0 && (
                       <li>
@@ -108,15 +109,18 @@ export default async function Bancos() {
                       Ver libro banco
                     </Link>
                   )}
-                  {c.conciliacion_abierta && (
+                  {c.conciliaciones_abiertas.map((x) => (
                     <Link
-                      href={`/tesoreria/conciliaciones/${c.conciliacion_abierta}`}
+                      key={x.id}
+                      href={`/tesoreria/conciliaciones/${x.id}`}
                       className="rounded-md border border-borde bg-white px-3 py-1.5 text-sm"
                     >
-                      Seguir conciliando
+                      Seguir conciliando {nombrePeriodo(x.desde, x.hasta)}
                     </Link>
+                  ))}
+                  {administra && !c.conciliada_hasta && c.conciliaciones_abiertas.length === 0 && (
+                    <AbrirLibro cuenta={c} hoy={hoy} />
                   )}
-                  {administra && !c.conciliada_hasta && !c.conciliacion_abierta && <AbrirLibro cuenta={c} hoy={hoy} />}
                 </div>
               </li>
             ))}

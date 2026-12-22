@@ -191,7 +191,7 @@ class ResumenCuenta:
     saldo: Decimal | None  # hoy
     cheques_sin_debitar: int
     importe_cheques_sin_debitar: Decimal
-    extracto_abierto: ExtractoModel | None
+    extractos_abiertos: list[ExtractoModel]  # del más viejo al más nuevo
     conciliada_hasta: date | None
 
 
@@ -221,24 +221,26 @@ async def cuentas(session: AsyncSession, alcance: Alcance) -> list[ResumenCuenta
     ).scalars()
     for c in todas:
         libro = await session.get(LibroModel, c.id)
-        abierto = (
-            await session.execute(
-                select(ExtractoModel).where(
-                    ExtractoModel.cuenta_id == c.id, ExtractoModel.cerrado.is_(False)
+        abiertos = list(
+            (
+                await session.execute(
+                    select(ExtractoModel)
+                    .where(ExtractoModel.cuenta_id == c.id, ExtractoModel.cerrado.is_(False))
+                    .order_by(ExtractoModel.desde)
                 )
-            )
-        ).scalar_one_or_none()
+            ).scalars()
+        )
         hasta = await session.scalar(
             select(func.max(ExtractoModel.hasta)).where(
                 ExtractoModel.cuenta_id == c.id, ExtractoModel.cerrado.is_(True)
             )
         )
         if libro is None:
-            salida.append(ResumenCuenta(c, None, None, 0, CERO, abierto, hasta))
+            salida.append(ResumenCuenta(c, None, None, 0, CERO, abiertos, hasta))
             continue
         n, total = await _cheques_sin_debitar(session, libro)
         salida.append(
-            ResumenCuenta(c, libro, await saldo_al(session, libro, hoy), n, total, abierto, hasta)
+            ResumenCuenta(c, libro, await saldo_al(session, libro, hoy), n, total, abiertos, hasta)
         )
     return salida
 
