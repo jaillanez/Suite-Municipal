@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from municipal.config import Settings, get_settings
 from municipal.modules.auditoria.application.registrar import registrar_evento
 from municipal.modules.auditoria.domain.evento import EventoAuditoria
-from municipal.modules.compras.application import servicio
+from municipal.modules.compras.application import contratacion, servicio
 from municipal.modules.compras.application.servicio import (
     ArchivoRecibido,
     NoExiste,
@@ -54,6 +54,7 @@ from municipal.modules.compras.infrastructure.models import (
     InvitacionModel,
     ItemModel,
     PedidoModel,
+    PliegoModel,
     PresupuestoModel,
     SolicitudModel,
 )
@@ -214,6 +215,8 @@ async def pedir_precios(
     )
     texto = validar_texto_opcional(condiciones, "las condiciones", LARGO_CONDICIONES)
     nuevos = list(dict.fromkeys(proveedores))
+    if solicitud is None:
+        await contratacion.exigir_pliego(session, pedido.id)
     if solicitud is None and not nuevos:
         raise CompraInvalida("Elegí al menos un proveedor para pedirle precio.")
     antes = (
@@ -470,6 +473,7 @@ async def pdf(
             lugar_entrega=pedido.lugar_entrega,
             fecha_necesaria=pedido.fecha_necesaria,
             condiciones=solicitud.condiciones if solicitud else "",
+            pliegos=tuple(p.descripcion for p in await contratacion._pliegos(session, pedido.id)),
             renglones=tuple(
                 RenglonPdf(i.orden, i.descripcion, servicio._cantidad_legible(i.cantidad), i.unidad)
                 for i in await servicio._items(session, pedido.id)
@@ -491,6 +495,7 @@ class VistaProveedor:
     abierta: bool
     presentado_en: datetime | None  # nunca los precios: se abren al cierre
     cargado_por_compras: bool
+    pliegos: list[PliegoModel]
 
 
 async def _por_enlace(session: AsyncSession, token: str) -> InvitacionModel:
@@ -516,7 +521,16 @@ async def ver_por_enlace(session: AsyncSession, token: str) -> VistaProveedor:
         abierta=solicitud.cierre_en > ahora_utc() and pedido.estado == EstadoPedido.CONFIRMADO,
         presentado_en=previo.cargado_en if previo is not None else None,
         cargado_por_compras=previo is not None and previo.origen == Origen.COMPRAS,
+        pliegos=await contratacion._pliegos(session, pedido.id),
     )
+
+
+async def pliego_por_enlace(session: AsyncSession, token: str, id_pliego: uuid.UUID) -> PliegoModel:
+    """El pliego lo baja cualquiera que tenga un enlace vigente de ese pedido."""
+    fila = await _por_enlace(session, token)
+    pliego = await contratacion._pliego(session, fila.pedido_id, id_pliego)
+    await session.refresh(pliego, ["contenido"])
+    return pliego
 
 
 async def _tomar_por_enlace(

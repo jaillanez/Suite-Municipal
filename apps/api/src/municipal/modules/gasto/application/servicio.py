@@ -25,8 +25,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from municipal.config import get_settings
 from municipal.modules.auditoria.application.registrar import registrar_evento
 from municipal.modules.auditoria.domain.evento import EventoAuditoria
+from municipal.modules.compras.application import contratacion
 from municipal.modules.compras.application import servicio as compras
-from municipal.modules.compras.domain.reglas import EstadoPedido
+from municipal.modules.compras.domain.reglas import CompraInvalida, EstadoPedido
 from municipal.modules.compras.infrastructure.models import PedidoModel
 from municipal.modules.contabilidad.infrastructure.models import PartidaModel
 from municipal.modules.expedientes.application import servicio as expedientes
@@ -689,8 +690,13 @@ async def emitir_preventiva(
     cfg = await configuracion(session)
     ctx = await _tomar(session, alcance, id_pedido, cfg.oficina_contaduria, "Contaduría")
     exigir_paso(ctx.paso, Paso.PREVENTIVA)
+    # La que eligió Compras vale aunque después se haya dado de baja.
+    try:
+        elegida = await contratacion.exigir_misma_forma(session, ctx.pedido.id, id_forma)
+    except CompraInvalida as exc:
+        raise GastoInvalido(str(exc)) from exc
     forma = await session.get(FormaContratacionModel, id_forma)
-    if forma is None or not forma.activa:
+    if forma is None or not (forma.activa or elegida):
         raise GastoInvalido("Elegí la forma de contratación.")
     total = ctx.adjudicacion.total
     if total <= 0:

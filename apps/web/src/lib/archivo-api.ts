@@ -12,10 +12,19 @@ export async function archivoDeApi(ruta: string): Promise<Response> {
   const almacen = await cookies();
   const sesion = await abrirSesion(almacen.get(COOKIE_SESION)?.value, config.sessionSecret);
   if (!sesion) return texto('Tu sesión venció. Ingresá de nuevo.', 401);
+  return traer(ruta, { Authorization: `Bearer ${sesion.accessToken}` });
+}
+
+/** Igual, sin sesión: la API controla el enlace que viene en la ruta. */
+export async function archivoPublicoDeApi(ruta: string): Promise<Response> {
+  return traer(ruta, {});
+}
+
+async function traer(ruta: string, autorizacion: Record<string, string>): Promise<Response> {
   let respuesta: Response;
   try {
     respuesta = await fetch(`${config.apiUrl}${ruta}`, {
-      headers: { Authorization: `Bearer ${sesion.accessToken}` },
+      headers: autorizacion,
       cache: 'no-store',
     });
   } catch {

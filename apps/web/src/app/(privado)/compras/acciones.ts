@@ -172,7 +172,12 @@ export async function adjudicar(_a: EstadoAccion | null, datos: FormData): Promi
   }
   return ejecutar(
     `${pedido(datos)}/adjudicar`,
-    enviar('POST', { elecciones, desiertos: datos.getAll('desierto').map(String), fojas }),
+    enviar('POST', {
+      elecciones,
+      desiertos: datos.getAll('desierto').map(String),
+      motivo_tipo: texto(datos, 'motivo_tipo'),
+      fojas,
+    }),
     'Se adjudicó y el cuadro comparativo quedó en el expediente.',
     'No pudimos adjudicar.',
   );
@@ -244,6 +249,106 @@ export async function generarEnlace(
   }
 }
 
+// --- Tipo de contratación, pliego y garantías ---------------------------------------------------
+
+const contratacion = (datos: FormData) => `${pedido(datos)}/contratacion`;
+
+export async function elegirTipo(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const forma = texto(datos, 'tipo');
+  if (!forma) return { ok: false, mensaje: 'Elegí el tipo de contratación.' };
+  return ejecutar(
+    contratacion(datos),
+    enviar('PUT', { forma_id: forma, motivo: texto(datos, 'motivo') }),
+    'Se guardó el tipo de contratación.',
+    'No pudimos guardar el tipo de contratación.',
+  );
+}
+
+export async function agregarPliego(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const { archivo } = await condicionesDeFormulario(datos);
+  if (!archivo) return { ok: false, mensaje: 'Elegí el archivo del pliego.' };
+  return ejecutar(
+    `${contratacion(datos)}/pliegos`,
+    enviar('POST', { descripcion: texto(datos, 'descripcion'), archivo }),
+    'Se agregó el archivo al pliego y quedó constancia en el expediente.',
+    'No pudimos agregar el archivo.',
+  );
+}
+
+export async function quitarPliego(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${contratacion(datos)}/pliegos/${cod(datos, 'pliego')}`,
+    enviar('DELETE'),
+    'Se quitó el archivo del pliego.',
+    'No pudimos quitar el archivo.',
+  );
+}
+
+export async function recibirGarantia(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const [clase = '', proveedor = ''] = texto(datos, 'de').split('|');
+  if (!proveedor) return { ok: false, mensaje: 'Elegí de quién es la garantía.' };
+  return ejecutar(
+    `${contratacion(datos)}/garantias`,
+    enviar('POST', {
+      clase,
+      proveedor_id: proveedor,
+      instrumento: texto(datos, 'instrumento'),
+      importe: texto(datos, 'importe'),
+      recibida_el: texto(datos, 'recibida_el'),
+      vence_el: texto(datos, 'vence_el') || null,
+    }),
+    'Se registró la garantía.',
+    'No pudimos registrar la garantía.',
+  );
+}
+
+const garantia = (datos: FormData) => `${contratacion(datos)}/garantias/${cod(datos, 'garantia')}`;
+
+export async function devolverGarantia(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${garantia(datos)}/devolver`,
+    enviar('POST', { fecha: texto(datos, 'fecha') }),
+    'Se anotó la devolución de la garantía.',
+    'No pudimos anotar la devolución.',
+  );
+}
+
+export async function quitarGarantia(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(garantia(datos), enviar('DELETE'), 'Se quitó la garantía.', 'No pudimos quitar la garantía.');
+}
+
+const valores = (datos: FormData) => `${API}/tipos/${cod(datos, 'tipo')}/valores/${cod(datos, 'desde')}`;
+
+export async function guardarValores(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  if (!texto(datos, 'desde')) return { ok: false, mensaje: 'Indicá desde qué día rigen los valores.' };
+  const minimo = texto(datos, 'minimo_presupuestos');
+  if (minimo && !/^\d{1,2}$/.test(minimo)) return { ok: false, mensaje: 'El mínimo de presupuestos va de 1 a 12.' };
+  const modo = texto(datos, 'modo');
+  const tope = texto(datos, 'tope');
+  if (modo === 'tope' && !tope) return { ok: false, mensaje: 'Escribí el importe del tope.' };
+  const oferta = datos.get('garantia_oferta') === 'si';
+  const cumplimiento = datos.get('garantia_cumplimiento') === 'si';
+  return ejecutar(
+    valores(datos),
+    enviar('PUT', {
+      tope: modo === 'tope' ? tope : '',
+      sin_tope: modo === 'cualquiera',
+      minimo_presupuestos: minimo ? Number(minimo) : null,
+      lleva_pliego: datos.get('lleva_pliego') === 'si',
+      garantia_oferta: oferta,
+      garantia_oferta_pct: oferta ? texto(datos, 'garantia_oferta_pct') : '',
+      garantia_cumplimiento: cumplimiento,
+      garantia_cumplimiento_pct: cumplimiento ? texto(datos, 'garantia_cumplimiento_pct') : '',
+    }),
+    'Se guardaron los valores del tipo de contratación.',
+    'No pudimos guardar los valores.',
+  );
+}
+
+export async function quitarValores(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(valores(datos), enviar('DELETE'), 'Se quitaron los valores.', 'No pudimos quitar los valores.');
+}
+
 // --- Configuración -----------------------------------------------------------------------------
 
 export async function configurar(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
@@ -251,6 +356,8 @@ export async function configurar(_a: EstadoAccion | null, datos: FormData): Prom
   if (!Number.isInteger(max) || max < 1 || max > 12) {
     return { ok: false, mensaje: 'La cantidad de presupuestos va de 1 a 12.' };
   }
+  const dias = texto(datos, 'dias_repetidos');
+  if (dias && !/^\d{1,3}$/.test(dias)) return { ok: false, mensaje: 'Los días del aviso van de 1 a 365.' };
   return ejecutar(
     `${API}/configuracion`,
     enviar('PUT', {
@@ -258,6 +365,7 @@ export async function configurar(_a: EstadoAccion | null, datos: FormData): Prom
       max_presupuestos: max,
       datos_obligatorios: datos.getAll('obligatorio').map(String),
       invitar_por_correo: datos.get('invitar_por_correo') === 'si',
+      dias_repetidos: dias ? Number(dias) : null,
     }),
     'Se guardó la configuración de compras.',
     'No pudimos guardar la configuración.',

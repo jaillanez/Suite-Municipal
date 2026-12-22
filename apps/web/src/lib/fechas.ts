@@ -30,3 +30,8 @@ export function paraCampoFechaHora(iso: string): string {
   const [d, m, a] = (fecha ?? '').split('/');
   return d && m && a && hora ? `${a}-${m}-${d}T${hora.replace(/^24/, '00')}` : '';
 }
+
+/** Hoy en San Juan, como `AAAA-MM-DD`. */
+export function hoySanJuan(): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/San_Juan' }).format(new Date());
+}

@@ -241,6 +241,12 @@ El pedido de precios, con los mismos cuidados (no manda correos):
 node apps/web/e2e/cotizacion.cjs
 ```
 
+Los tipos de contratación, con topes ficticios, pliego y garantías:
+
+```bash
+node apps/web/e2e/contratacion.cjs
+```
+
 Y la autorización del gasto:
 
 ```bash

@@ -2,11 +2,11 @@
 
 import { CLASE_CAMPO } from '@/components/Modal';
 import type { OficinaApi } from '@/lib/expedientes';
-import { importeParaCampo, PASOS_OFICINA, type AccesoGastoApi, type FormaApi, type SaldoApi } from '@/lib/gasto';
+import { importeParaCampo, PASOS_OFICINA, type AccesoGastoApi, type SaldoApi } from '@/lib/gasto';
 import { pesos } from '@/lib/presupuesto';
 
 import { Accion } from '../presupuesto/Accion';
-import { actualizarForma, configurar, crearForma, fijarAfectado, fijarNumeracion } from './acciones';
+import { configurar, fijarAfectado, fijarNumeracion } from './acciones';
 
 const ETIQUETA = 'mt-4 block text-sm font-medium';
 
@@ -103,65 +103,6 @@ export function EditarOficinas({ acceso, oficinas }: { acceso: AccesoGastoApi; o
           </select>
         </div>
       ))}
-    </Accion>
-  );
-}
-
-export function AgregarForma() {
-  return (
-    <Accion
-      accion={crearForma}
-      ocultos={{}}
-      texto="Agregar forma"
-      titulo="Agregar forma de contratación"
-      textoConfirmar="Agregar"
-      variante="principal"
-    >
-      <label htmlFor="fo-nombre" className={ETIQUETA}>
-        Nombre
-      </label>
-      <input
-        id="fo-nombre"
-        name="nombre"
-        required
-        minLength={3}
-        maxLength={120}
-        placeholder="Por ejemplo: Concurso de precios"
-        className={CLASE_CAMPO}
-      />
-    </Accion>
-  );
-}
-
-export function EditarForma({ forma }: { forma: FormaApi }) {
-  return (
-    <Accion
-      accion={actualizarForma}
-      ocultos={{ id: forma.id }}
-      texto="Editar"
-      accesible={forma.nombre}
-      titulo={`Editar «${forma.nombre}»`}
-      textoConfirmar="Guardar"
-    >
-      <label htmlFor={`fe-${forma.id}`} className={ETIQUETA}>
-        Nombre
-      </label>
-      <input
-        id={`fe-${forma.id}`}
-        name="nombre"
-        required
-        minLength={3}
-        maxLength={120}
-        defaultValue={forma.nombre}
-        className={CLASE_CAMPO}
-      />
-      <label htmlFor={`fa-${forma.id}`} className={ETIQUETA}>
-        Estado
-      </label>
-      <select id={`fa-${forma.id}`} name="activa" defaultValue={forma.activa ? 'si' : 'no'} className={CLASE_CAMPO}>
-        <option value="si">Activa</option>
-        <option value="no">Dada de baja</option>
-      </select>
     </Accion>
   );
 }

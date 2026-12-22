@@ -22,6 +22,7 @@ from municipal.modules.compras.api.rutas import (
     ArchivoIn,
     SessionDep,
     _error,
+    responder_archivo,
 )
 from municipal.modules.compras.application import cotizacion as servicio
 from municipal.modules.compras.domain.cotizacion import (
@@ -272,6 +273,11 @@ class RenglonOut(BaseModel):
     unidad: str
 
 
+class PliegoPublicoOut(BaseModel):
+    id: uuid.UUID
+    descripcion: str
+
+
 class PedidoPublicoOut(BaseModel):
     numero: str
     proveedor: str
@@ -284,6 +290,7 @@ class PedidoPublicoOut(BaseModel):
     presentado_en: datetime | None
     cargado_por_compras: bool
     no_cotiza: bool
+    pliegos: list[PliegoPublicoOut]
     archivo_max_mb: int
 
 
@@ -318,8 +325,20 @@ async def ver(
         presentado_en=v.presentado_en,
         cargado_por_compras=v.cargado_por_compras,
         no_cotiza=v.invitacion.no_cotiza_en is not None,
+        pliegos=[PliegoPublicoOut(id=x.id, descripcion=x.descripcion) for x in v.pliegos],
         archivo_max_mb=cfg.proveedores_archivo_max_mb,
     )
+
+
+@router_publico.get("/{token}/pliegos/{id_pliego}")
+async def pliego(token: str, id_pliego: uuid.UUID, session: SessionDep) -> Response:
+    try:
+        a = await servicio.pliego_por_enlace(session, token, id_pliego)
+    except servicio.EnlaceInvalido as exc:
+        raise HTTPException(404, ENLACE_INVALIDO) from exc
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return responder_archivo(a.nombre, a.tipo, a.contenido)
 
 
 class PresentarIn(BaseModel):

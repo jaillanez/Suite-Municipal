@@ -80,6 +80,25 @@ export default async function Cotizar({ params }: { params: Promise<{ token: str
                   </div>
                 )}
               </dl>
+              {pedido.pliegos.length > 0 && (
+                <div className="mt-3 text-sm">
+                  <h2 className="font-semibold">Pliego: leelo antes de cotizar</h2>
+                  <ul className="mt-1 space-y-1">
+                    {pedido.pliegos.map((p) => (
+                      <li key={p.id}>
+                        <a
+                          href={`/cotizar/${encodeURIComponent(token)}/pliegos/${p.id}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-marca-700 underline"
+                        >
+                          {p.descripcion}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               <h2 className="mt-4 text-sm font-semibold">Qué se pide</h2>
               <ol className="mt-1 divide-y divide-borde text-sm">
                 {pedido.items.map((i) => (

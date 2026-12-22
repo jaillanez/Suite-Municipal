@@ -7,6 +7,7 @@ import {
   claseEstadoPedido,
   columna,
   precioLegible,
+  type ContratacionApi,
   type CotizacionApi,
   type NecesidadBreveApi,
   type PedidoApi,
@@ -15,7 +16,7 @@ import {
   type SeguimientoApi,
 } from '@/lib/compras';
 import { nombreOficina, type DetalleExpedienteApi } from '@/lib/expedientes';
-import { fechaCalendario, fechaHora } from '@/lib/fechas';
+import { fechaCalendario, fechaHora, hoySanJuan } from '@/lib/fechas';
 import type { AccesoGastoApi, EstadoGastoApi, FormaApi, NumeracionApi, SaldoApi } from '@/lib/gasto';
 import { pesos } from '@/lib/presupuesto';
 import type { AccesoTesoreriaApi, CircuitoApi, NumeracionTesoreriaApi } from '@/lib/tesoreria';
@@ -24,6 +25,7 @@ import { Ejecucion } from '../../../gasto/Ejecucion';
 import { Tramite } from '../../../gasto/Tramite';
 import { Circuito } from '../../../tesoreria/Circuito';
 import { accesoCompras, oficinas } from '../../datos';
+import { Contratacion } from './Contratacion';
 import { PedidoDePrecios } from './Cotizacion';
 import { Seguimiento } from './Seguimiento';
 import {
@@ -40,12 +42,6 @@ import {
 } from './Formularios';
 
 export const metadata: Metadata = { title: 'Pedido de compra' };
-
-function hoySanJuan(): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Argentina/San_Juan',
-  }).format(new Date());
-}
 
 export default async function Pedido({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -106,6 +102,10 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
           () => null,
         );
 
+  const contratacion = await llamarApi<ContratacionApi>(
+    `/api/v1/compras/pedidos/${encodeURIComponent(pedido.id)}/contratacion`,
+  ).catch(() => null);
+
   // Autorización del gasto (etapa 8): solo con el cuadro adjudicado.
   let gasto: { estado: EstadoGastoApi; acceso: AccesoGastoApi } | null = null;
   let formas: FormaApi[] = [];
@@ -131,6 +131,9 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
       gasto = null; // si falla, el cuadro se sigue viendo; la sección avisa abajo
     }
   }
+  // La preventiva lleva el tipo que eligió Compras, aunque después se haya dado de baja.
+  const elegida = contratacion?.elegida;
+  if (elegida) formas = [{ id: elegida.id, nombre: elegida.nombre, activa: true }];
   // Orden de pago y pago: uno por cada compromiso de gastos (una compra en partes tiene varios).
   let pago: { circuitos: CircuitoApi[]; acceso: AccesoTesoreriaApi; numeroOrden: number } | null = null;
   let errorPago = false;
@@ -251,7 +254,7 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
           {cotizando && (
             <CargarPresupuesto pedido={pedido} proveedores={proveedores} hoy={hoy} maximo={acceso.max_presupuestos} />
           )}
-          {acciones.adjudicar && <Adjudicar pedido={pedido} proximaFoja={proximaFoja} />}
+          {acciones.adjudicar && <Adjudicar pedido={pedido} contratacion={contratacion} proximaFoja={proximaFoja} />}
           {acciones.reabrir && <Reabrir pedido={pedido} />}
         </div>
       </section>
@@ -261,6 +264,14 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
       ) : (
         <p role="alert" className="rounded-md border border-borde bg-white p-4 text-error">
           No pudimos cargar el recorrido de la compra. Probá de nuevo en unos minutos.
+        </p>
+      )}
+
+      {contratacion ? (
+        <Contratacion pedido={pedido} datos={contratacion} hoy={hoy} />
+      ) : (
+        <p role="alert" className="rounded-md border border-borde bg-white p-4 text-error">
+          No pudimos cargar el tipo de contratación. Probá de nuevo en unos minutos.
         </p>
       )}
 

@@ -31,6 +31,8 @@ export interface AccesoComprasApi {
   datos_obligatorios: DatoPedido[];
   /** Compras puede mandar el pedido de precios por correo (lo prende un administrador). */
   invitar_por_correo: boolean;
+  /** Días en los que se avisa si la oficina pidió lo mismo; null = no se avisa. */
+  dias_repetidos: number | null;
 }
 
 export interface ArticuloApi {
@@ -169,6 +171,7 @@ export interface CotizacionPublicaApi {
   presentado_en: string | null;
   cargado_por_compras: boolean;
   no_cotiza: boolean;
+  pliegos: { id: string; descripcion: string }[];
   archivo_max_mb: number;
 }
 
@@ -367,4 +370,113 @@ const COLOR_ESTADO: Record<EstadoPedido, string> = {
 
 export function claseEstadoPedido(estado: EstadoPedido): string {
   return `rounded px-2 py-0.5 text-xs font-medium ${COLOR_ESTADO[estado] ?? 'bg-fondo'}`;
+}
+
+// --- Tipos de contratación, pliego y garantías ---------------------------------------------------
+
+/** Lo que exige un tipo de contratación desde una fecha. */
+export interface ReglaTipoApi {
+  vigente_desde: string;
+  tope: string | null;
+  /** Vale para cualquier importe: es el que se sugiere cuando se pasan todos los topes. */
+  sin_tope: boolean;
+  minimo_presupuestos: number | null;
+  lleva_pliego: boolean;
+  garantia_oferta: boolean;
+  garantia_oferta_pct: string | null;
+  garantia_cumplimiento: boolean;
+  garantia_cumplimiento_pct: string | null;
+}
+
+export interface TipoCargadoApi {
+  id: string;
+  nombre: string;
+  activa: boolean;
+  /** Lo que rige hoy. */
+  vigente: ReglaTipoApi | null;
+  /** De la más nueva a la más vieja. */
+  reglas: ReglaTipoApi[];
+}
+
+export interface TipoContratacionApi {
+  id: string;
+  nombre: string;
+  regla: ReglaTipoApi | null;
+}
+
+export type ClaseGarantia = 'oferta' | 'cumplimiento';
+
+export interface GarantiaApi {
+  id: string;
+  clase: ClaseGarantia;
+  clase_etiqueta: string;
+  proveedor_nombre: string;
+  instrumento: string;
+  importe: string;
+  recibida_el: string;
+  vence_el: string | null;
+  devuelta_el: string | null;
+}
+
+export interface PliegoApi {
+  id: string;
+  descripcion: string;
+  nombre: string;
+  subido_en: string;
+  subido_por: string;
+}
+
+export interface ContratacionApi {
+  elegida:
+    | (TipoContratacionApi & { motivo: string; motivo_adjudicacion: string; fecha: string; elegida_por: string })
+    | null;
+  /** Con el que se sugiere el tipo: adjudicado, estimado o suma de los menores precios. */
+  importe: string | null;
+  sugerido: TipoContratacionApi | null;
+  /** Hay topes vigentes: el tipo hace falta para adjudicar. */
+  control: boolean;
+  opciones: TipoContratacionApi[];
+  /** Lo que la compra todavía no cumple; para adjudicar igual se pide un motivo. */
+  observaciones: string[];
+  avisos: string[];
+  repetidos: {
+    id: string;
+    numero: string;
+    fecha: string;
+    asunto: string;
+    mismo_rubro: boolean;
+    articulos: string[];
+    importe: string | null;
+  }[];
+  dias_repetidos: number | null;
+  total_repetidos: string | null;
+  /** Juntos pasan el tope y este pedido solo, no. */
+  pasan_juntos: boolean;
+  pliegos: PliegoApi[];
+  garantias: GarantiaApi[];
+  /** Quiénes pueden dejar cada garantía. */
+  proveedores: { clase: ClaseGarantia; proveedor_id: string; nombre: string }[];
+  puede_elegir: boolean;
+  puede_quitar_pliego: boolean;
+  puede_garantias: boolean;
+}
+
+/** `"5.00"` → `5 %`; `"2.50"` → `2,5 %`. */
+export function porcentajeLegible(valor: string): string {
+  return `${cantidadLegible(valor)} %`;
+}
+
+/** Lo que pide un tipo, en frases cortas para mostrar en una lista. */
+export function resumenRegla(r: ReglaTipoApi): string[] {
+  const salida: string[] = [];
+  if (r.tope) salida.push(`Hasta ${precioLegible(r.tope)}`);
+  if (r.sin_tope) salida.push('Para cualquier importe');
+  if (r.minimo_presupuestos !== null) {
+    salida.push(r.minimo_presupuestos === 1 ? 'Al menos 1 presupuesto' : `Al menos ${r.minimo_presupuestos} presupuestos`);
+  }
+  if (r.lleva_pliego) salida.push('Lleva pliego');
+  const garantia = (que: string, pct: string | null) => `Garantía de ${que}${pct ? ` del ${porcentajeLegible(pct)}` : ''}`;
+  if (r.garantia_oferta) salida.push(garantia('oferta', r.garantia_oferta_pct));
+  if (r.garantia_cumplimiento) salida.push(garantia('cumplimiento', r.garantia_cumplimiento_pct));
+  return salida;
 }

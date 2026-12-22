@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from municipal.config import get_settings
 from municipal.modules.auditoria.application.registrar import registrar_evento
 from municipal.modules.auditoria.domain.evento import EventoAuditoria
+from municipal.modules.compras.domain.contratacion import validar_dias_repetidos
 from municipal.modules.compras.domain.cotizacion import (
     Condiciones,
     Origen,
@@ -171,6 +172,7 @@ class AccesoCompras:
     max_presupuestos: int
     datos_obligatorios: list[str]
     invitar_por_correo: bool
+    dias_repetidos: int | None
 
 
 async def acceso(session: AsyncSession, alcance: Alcance) -> AccesoCompras:
@@ -182,6 +184,7 @@ async def acceso(session: AsyncSession, alcance: Alcance) -> AccesoCompras:
         max_presupuestos=cfg.max_presupuestos,
         datos_obligatorios=list(cfg.datos_obligatorios),
         invitar_por_correo=cfg.invitar_por_correo,
+        dias_repetidos=cfg.dias_repetidos,
     )
 
 
@@ -193,6 +196,8 @@ async def actualizar_configuracion(
     max_presupuestos: int,
     datos_obligatorios: Sequence[str] | None = None,
     invitar_por_correo: bool | None = None,
+    dias_repetidos: int | None = None,
+    cambia_repetidos: bool = False,
 ) -> ConfiguracionModel:
     if not alcance.actor.puede(Permiso.CONFIGURAR):
         raise SinPermisoCompras("Solo un administrador cambia la configuración de compras.")
@@ -212,12 +217,15 @@ async def actualizar_configuracion(
         "max_presupuestos": cfg.max_presupuestos,
         "datos_obligatorios": list(cfg.datos_obligatorios),
         "invitar_por_correo": cfg.invitar_por_correo,
+        "dias_repetidos": cfg.dias_repetidos,
     }
     cfg.oficina_compras = oficina_compras
     cfg.max_presupuestos = max_presupuestos
     cfg.datos_obligatorios = obligatorios
     if invitar_por_correo is not None:
         cfg.invitar_por_correo = invitar_por_correo
+    if cambia_repetidos:
+        cfg.dias_repetidos = validar_dias_repetidos(dias_repetidos)
     cfg.actualizado_en = ahora_utc()
     cfg.actualizado_por = _firma(alcance.actor)
     _evento(
@@ -233,6 +241,7 @@ async def actualizar_configuracion(
                 "max_presupuestos": max_presupuestos,
                 "datos_obligatorios": obligatorios,
                 "invitar_por_correo": cfg.invitar_por_correo,
+                "dias_repetidos": cfg.dias_repetidos,
             },
         },
     )
@@ -889,14 +898,16 @@ class ArchivoRecibido:
     contenido: bytes
 
 
-def _leer_archivo(archivo: ArchivoRecibido | None) -> Adjunto | None:
+def _leer_archivo(
+    archivo: ArchivoRecibido | None, que: str = "Presupuesto original"
+) -> Adjunto | None:
     if archivo is None:
         return None
     cfg = get_settings()
     try:
         return validar_adjunto(
             documento_id="presupuesto",
-            nombre_documento="Presupuesto original",
+            nombre_documento=que,
             exige_vencimiento=False,
             nombre_archivo=archivo.nombre,
             contenido=archivo.contenido,
@@ -1234,6 +1245,7 @@ async def adjudicar(
     *,
     elecciones: dict[uuid.UUID, tuple[uuid.UUID | None, str | None]],
     desiertos: Collection[uuid.UUID] = (),
+    motivo_tipo: str = "",
     fojas: int,
 ) -> PedidoModel:
     pedido = await _pedido(session, id_pedido, para_actualizar=True)
@@ -1276,11 +1288,24 @@ async def adjudicar(
     )
     total = sum(totales.values(), Decimal("0.00"))
     excepciones = [e for e in validas if e.motivo]
+    # Se importa acá porque ese caso de uso se apoya en este módulo.
+    from municipal.modules.compras.application.contratacion import controlar_adjudicacion
+
+    contratacion = await controlar_adjudicacion(
+        session,
+        alcance,
+        pedido,
+        total=total,
+        ganadores={por_id[pid].proveedor_id for pid in totales},
+        motivo=motivo_tipo,
+    )
     texto = (
         f"Cuadro comparativo del pedido n.º {pedido.numero}/{pedido.anio}: "
         f"{len(presupuestos)} presupuesto(s), adjudicación por artículo.\n{resumen}\n"
         f"Total adjudicado: {formatear_pesos(total)}."
     )
+    if contratacion:
+        texto += f"\n{contratacion}"
     if excepciones:
         por_item = {i.id: i for i in items}
         texto += "\nNo se eligió el menor precio en: " + "; ".join(
@@ -1289,7 +1314,7 @@ async def adjudicar(
     sin_oferta = [i for i in items if i.desierto]
     if sin_oferta:
         texto += "\nDesiertos (nadie los cotizó): " + "; ".join(i.descripcion for i in sin_oferta)
-    _anotar(session, alcance, exp, texto[:4000], fojas)
+    _anotar(session, alcance, exp, texto[:LARGO_ACTUACION], fojas)
     momento = ahora_utc()
     pedido.estado = EstadoPedido.ADJUDICADO
     pedido.adjudicado_en = momento

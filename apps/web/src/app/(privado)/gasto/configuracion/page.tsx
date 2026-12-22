@@ -1,11 +1,12 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 
 import { llamarApi } from '@/lib/api';
 import { nombreOficina } from '@/lib/expedientes';
 import { PASOS_OFICINA, type FormaApi, type NumeracionApi } from '@/lib/gasto';
 
 import { oficinas } from '../../compras/datos';
-import { AgregarForma, EditarForma, EditarNumero, EditarOficinas } from '../Ajustes';
+import { EditarNumero, EditarOficinas } from '../Ajustes';
 import { accesoGasto } from '../datos';
 
 export const metadata: Metadata = { title: 'Configuración del gasto' };
@@ -100,27 +101,26 @@ export default async function Configuracion() {
       </section>
 
       <section aria-labelledby="t-formas" className="rounded-lg border border-borde bg-white p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="t-formas" className="font-semibold">
-            Formas de contratación
-          </h2>
-          {acceso.configura && <AgregarForma />}
-        </div>
+        <h2 id="t-formas" className="font-semibold">
+          Formas de contratación
+        </h2>
         <p className="mt-1 text-sm text-suave">
-          Arranca con «Compra Directa General», la del expediente 8192-D-2026. Las demás las agrega un administrador
-          según la normativa del municipio.
+          Son los tipos de contratación de Compras, con sus topes.{' '}
+          {acceso.configura ? (
+            <Link href="/compras/configuracion" className="text-marca-700 underline">
+              Se cargan en Compras, Configuración
+            </Link>
+          ) : (
+            'Los carga un administrador en Compras, Configuración'
+          )}
+          .
         </p>
-        <ul className="mt-3 divide-y divide-borde rounded-md border border-borde">
-          {formas.map((f) => (
-            <li key={f.id} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
-              <span>
-                {f.nombre}
-                {!f.activa && <span className="ml-2 text-xs text-suave">(dada de baja)</span>}
-              </span>
-              {acceso.configura && <EditarForma forma={f} />}
-            </li>
-          ))}
-        </ul>
+        <p className="mt-3 text-sm">
+          {formas
+            .filter((f) => f.activa)
+            .map((f) => f.nombre)
+            .join(', ') || 'No hay ninguna activa.'}
+        </p>
       </section>
     </div>
   );

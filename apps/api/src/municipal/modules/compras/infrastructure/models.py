@@ -27,6 +27,7 @@ TS = DateTime(timezone=True)
 # cuadro comparativo real). Los importes (cantidad × precio) se calculan en pesos con 2 decimales.
 Cantidad = Numeric(14, 3, asdecimal=True)
 PrecioUnitario = Numeric(18, 4, asdecimal=True)
+Porcentaje = Numeric(5, 2, asdecimal=True)
 
 
 class ConfiguracionModel(Base):
@@ -38,6 +39,8 @@ class ConfiguracionModel(Base):
     max_presupuestos: Mapped[int] = mapped_column(Integer)
     datos_obligatorios: Mapped[list[str]] = mapped_column(JSONB)  # para confirmar un pedido
     invitar_por_correo: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Avisar si la misma oficina pidió lo mismo dentro de estos días; vacío = no se avisa.
+    dias_repetidos: Mapped[int | None] = mapped_column(Integer)
     actualizado_en: Mapped[datetime] = mapped_column(TS)
     actualizado_por: Mapped[str] = mapped_column(String(120))
 
@@ -216,3 +219,92 @@ class InvitacionModel(Base):
     respondida_en: Mapped[datetime | None] = mapped_column(TS)  # mandó precios con el enlace
     no_cotiza_en: Mapped[datetime | None] = mapped_column(TS)
     no_cotiza_motivo: Mapped[str] = mapped_column(String(500), default="")
+
+
+class TipoReglaModel(Base):
+    """Lo que exige un tipo de contratación desde una fecha. El tipo es la «forma de contratación»
+    que figura en la imputación preventiva: hay una sola lista."""
+
+    __tablename__ = "tipo_regla"
+    __table_args__ = {"schema": ESQUEMA}
+
+    forma_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("gasto.forma_contratacion.id"), primary_key=True
+    )
+    vigente_desde: Mapped[date] = mapped_column(Date, primary_key=True)
+    tope: Mapped[Decimal | None] = mapped_column(Importe)
+    sin_tope: Mapped[bool] = mapped_column(Boolean)
+    minimo_presupuestos: Mapped[int | None] = mapped_column(Integer)
+    lleva_pliego: Mapped[bool] = mapped_column(Boolean)
+    garantia_oferta: Mapped[bool] = mapped_column(Boolean)
+    garantia_oferta_pct: Mapped[Decimal | None] = mapped_column(Porcentaje)
+    garantia_cumplimiento: Mapped[bool] = mapped_column(Boolean)
+    garantia_cumplimiento_pct: Mapped[Decimal | None] = mapped_column(Porcentaje)
+    actualizado_en: Mapped[datetime] = mapped_column(TS)
+    actualizado_por: Mapped[str] = mapped_column(String(120))
+
+
+class ContratacionModel(Base):
+    """El tipo de contratación que eligió Compras para un pedido, y por qué."""
+
+    __tablename__ = "contratacion"
+    __table_args__ = {"schema": ESQUEMA}
+
+    pedido_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.pedido.id"), primary_key=True
+    )
+    forma_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("gasto.forma_contratacion.id")
+    )
+    sugerida_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("gasto.forma_contratacion.id")
+    )
+    importe: Mapped[Decimal | None] = mapped_column(Importe)  # con el que se sugirió
+    fecha: Mapped[date] = mapped_column(Date)  # rigen los valores vigentes ese día
+    motivo: Mapped[str] = mapped_column(Text)  # si no es el sugerido
+    motivo_adjudicacion: Mapped[str] = mapped_column(Text)  # si se adjudicó sin cumplir algo
+    elegida_en: Mapped[datetime] = mapped_column(TS)
+    elegida_por: Mapped[str] = mapped_column(String(120))
+
+
+class PliegoModel(Base):
+    __tablename__ = "pliego"
+    __table_args__ = {"schema": ESQUEMA}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    pedido_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.pedido.id")
+    )
+    descripcion: Mapped[str] = mapped_column(String(120))
+    nombre: Mapped[str] = mapped_column(String(150))
+    tipo: Mapped[str] = mapped_column(String(40))
+    tamano: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    contenido: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    subido_en: Mapped[datetime] = mapped_column(TS)
+    subido_por: Mapped[str] = mapped_column(String(120))
+
+
+class GarantiaModel(Base):
+    """Garantía que dejó un proveedor. Compras la registra y anota cuándo la devuelve."""
+
+    __tablename__ = "garantia"
+    __table_args__ = {"schema": ESQUEMA}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    pedido_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.pedido.id")
+    )
+    proveedor_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("proveedores.proveedor.id")
+    )
+    proveedor_nombre: Mapped[str] = mapped_column(String(200))
+    clase: Mapped[str] = mapped_column(String(12))
+    instrumento: Mapped[str] = mapped_column(String(200))
+    importe: Mapped[Decimal] = mapped_column(Importe)
+    recibida_el: Mapped[date] = mapped_column(Date)
+    vence_el: Mapped[date | None] = mapped_column(Date)
+    devuelta_el: Mapped[date | None] = mapped_column(Date)
+    creada_en: Mapped[datetime] = mapped_column(TS)
+    creada_por: Mapped[str] = mapped_column(String(120))
+    devuelta_por: Mapped[str | None] = mapped_column(String(120))

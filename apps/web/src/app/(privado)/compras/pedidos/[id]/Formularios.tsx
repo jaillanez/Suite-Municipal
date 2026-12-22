@@ -6,6 +6,7 @@ import {
   columna,
   precioLegible,
   precioParaCampo,
+  type ContratacionApi,
   type ItemPedidoApi,
   type NecesidadBreveApi,
   type PedidoApi,
@@ -549,7 +550,15 @@ export function QuitarPresupuesto({ pedido, presupuesto }: { pedido: PedidoApi; 
   );
 }
 
-export function Adjudicar({ pedido, proximaFoja }: { pedido: PedidoApi; proximaFoja: number }) {
+export function Adjudicar({
+  pedido,
+  contratacion,
+  proximaFoja,
+}: {
+  pedido: PedidoApi;
+  contratacion: ContratacionApi | null;
+  proximaFoja: number;
+}) {
   const porId = new Map(pedido.presupuestos.map((p) => [p.id, p]));
   const conAvisos = pedido.presupuestos.filter((p) => p.avisos.length > 0);
   return (
@@ -620,6 +629,22 @@ export function Adjudicar({ pedido, proximaFoja }: { pedido: PedidoApi; proximaF
           );
         })}
       </div>
+      {contratacion?.elegida?.regla && (
+        <fieldset className="mt-4 rounded-md border border-borde p-3">
+          <legend className="px-1 text-sm font-medium">Tipo de contratación: {contratacion.elegida.nombre}</legend>
+          {contratacion.observaciones.length > 0 && (
+            <ul className="list-disc pl-5 text-sm text-amber-900">
+              {contratacion.observaciones.map((o) => (
+                <li key={o}>{o}</li>
+              ))}
+            </ul>
+          )}
+          <label htmlFor="ad-tipo" className="mt-2 block text-sm">
+            Motivo para adjudicar igual <span className="text-suave">(solo si no se cumple algo de lo que pide)</span>
+          </label>
+          <input id="ad-tipo" name="motivo_tipo" maxLength={1000} className={CLASE_CAMPO} />
+        </fieldset>
+      )}
       <label htmlFor="ad-fojas" className={ETIQUETA}>
         Fojas que ocupa el cuadro
       </label>

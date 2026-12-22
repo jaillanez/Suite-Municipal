@@ -69,6 +69,7 @@ def _limpiar() -> None:
     exp = "SELECT id FROM expedientes.expediente WHERE letra = 'ZZZ'"
     ped = f"SELECT id FROM compras.pedido WHERE expediente_id IN ({exp})"
     pres = f"SELECT id FROM compras.presupuesto WHERE pedido_id IN ({ped})"
+    formas = "SELECT id FROM gasto.forma_contratacion WHERE nombre LIKE 'PRUEBA-Compras%'"
     _sql(
         [
             (f"DELETE FROM compras.precio WHERE presupuesto_id IN ({pres})", {}),
@@ -81,6 +82,11 @@ def _limpiar() -> None:
             (f"DELETE FROM compras.presupuesto WHERE pedido_id IN ({ped})", {}),
             (f"DELETE FROM compras.invitacion WHERE pedido_id IN ({ped})", {}),
             (f"DELETE FROM compras.solicitud WHERE pedido_id IN ({ped})", {}),
+            (f"DELETE FROM compras.garantia WHERE pedido_id IN ({ped})", {}),
+            (f"DELETE FROM compras.pliego WHERE pedido_id IN ({ped})", {}),
+            (f"DELETE FROM compras.contratacion WHERE pedido_id IN ({ped})", {}),
+            (f"DELETE FROM compras.tipo_regla WHERE forma_id IN ({formas})", {}),
+            ("DELETE FROM gasto.forma_contratacion WHERE nombre LIKE 'PRUEBA-Compras%'", {}),
             (f"DELETE FROM compras.pedido_item WHERE pedido_id IN ({ped})", {}),
             (f"DELETE FROM compras.pedido WHERE expediente_id IN ({exp})", {}),
             (
@@ -91,7 +97,7 @@ def _limpiar() -> None:
             ("DELETE FROM compras.articulo WHERE codigo LIKE 'ZZ-%'", {}),
             (
                 "UPDATE compras.configuracion SET oficina_compras = 'COMP', max_presupuestos = 6, "
-                "invitar_por_correo = false",
+                "invitar_por_correo = false, dias_repetidos = 30",
                 {},
             ),
             (
