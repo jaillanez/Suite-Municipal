@@ -3,6 +3,7 @@
 import { Upload } from 'lucide-react';
 import { useActionState, useState } from 'react';
 
+import { CampoArchivo } from '@/components/CampoArchivo';
 import { CLASE_BOTON_PRINCIPAL, CLASE_BOTON_SECUNDARIO, Modal } from '@/components/Modal';
 
 import { importarCuentas, type EstadoImportacion } from '../acciones';
@@ -81,14 +82,12 @@ function Contenido({ alCerrar }: { alCerrar: () => void }) {
                 <label htmlFor="archivo-cuentas" className="block text-sm font-medium">
                   Archivo CSV
                 </label>
-                <input
+                <CampoArchivo
                   key="archivo"
                   id="archivo-cuentas"
                   name="archivo"
-                  type="file"
                   accept=".csv,text/csv"
                   required
-                  className="mt-1 block w-full text-sm"
                 />
               </>
             )}

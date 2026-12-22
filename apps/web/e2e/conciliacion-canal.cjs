@@ -263,7 +263,7 @@ async function main() {
     await tes.screenshot({ path: path.join(CAPTURAS, 'conciliacion-pistas.png'), fullPage: true });
     d = await abrir(tes, tes.getByRole('button', { name: 'Conciliar con ajuste CR POR DEBIN PRUEBA ANA' }), 'Conciliar con ajuste');
     await confirmar(tes, d, 'Conciliar', 'Se concilió con un ajuste por la diferencia.');
-    assert.equal(await tes.getByLabel('Fecha desde').inputValue(), INICIO, 'las fechas arrancan con el período');
+    assert.equal(await tes.getByLabel('Fecha desde').inputValue(), INICIO.split('-').reverse().join('/'), 'las fechas arrancan con el período');
     d = await abrir(tes, tes.getByRole('button', { name: `Ver el día ${CANAL} del ${HOY_AR}` }), `${CANAL}: ${HOY_AR}`);
     // La liquidación del canal se ve dentro de la ventana (no en otra pestaña).
     await d.getByRole('button', { name: 'Ver liq-e2e.pdf' }).click();

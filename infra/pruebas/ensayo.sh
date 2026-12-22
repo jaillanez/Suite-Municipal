@@ -33,7 +33,8 @@ sleep 5
 mkdir -p ensayo-ca
 docker cp tarjeta-caddy-1:/data/caddy/pki/authorities/local/root.crt ensayo-ca/ca.crt
 chmod 644 ensayo-ca/ca.crt
-SIN_PULL=1 COMPOSE_EXTRA="$DEST/compose.ensayo.yml" bash instalar.sh "$ETIQUETA"
+SIN_PULL=1 COMPOSE_EXTRA="$DEST/compose.ensayo.yml" bash instalar.sh "$ETIQUETA" | tee /tmp/instalar.log
+grep -q "Textos del ingreso actualizados" /tmp/instalar.log || { echo "FALLA textos del ingreso"; exit 1; }
 
 # 3) Recorrido por HTTPS a través de Caddy, como un navegador.
 CURL=(curl -sS --cacert ensayo-ca/ca.crt --resolve "$HOST:443:127.0.0.1" -b /tmp/c -c /tmp/c)

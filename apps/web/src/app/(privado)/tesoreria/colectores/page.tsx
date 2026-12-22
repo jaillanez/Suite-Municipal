@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
+import { CampoFecha } from '@/components/CampoFecha';
 import { type ColectoresApi, fechaValida, porcentaje, primeroDelMes } from '@/lib/bancos';
 import { fechaCalendario } from '@/lib/fechas';
 import { pesos } from '@/lib/presupuesto';
@@ -59,9 +60,8 @@ export default async function Colectores({
             <label htmlFor="co-desde" className="block text-sm font-medium">
               Desde
             </label>
-            <input
+            <CampoFecha
               id="co-desde"
-              type="date"
               name="desde"
               defaultValue={desde}
               required
@@ -72,9 +72,8 @@ export default async function Colectores({
             <label htmlFor="co-hasta" className="block text-sm font-medium">
               Hasta
             </label>
-            <input
+            <CampoFecha
               id="co-hasta"
-              type="date"
               name="hasta"
               defaultValue={hasta}
               required

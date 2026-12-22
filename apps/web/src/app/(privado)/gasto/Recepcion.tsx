@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 
+import { CampoFecha } from '@/components/CampoFecha';
 import { CLASE_CAMPO } from '@/components/Modal';
 import { cantidadLegible, precioLegible } from '@/lib/compras';
 import { fechaCalendario } from '@/lib/fechas';
@@ -38,7 +39,7 @@ function Fecha({ id, hoy }: { id: string; hoy: string }) {
       <label htmlFor={id} className={ETIQUETA}>
         Fecha
       </label>
-      <input id={id} name="fecha" type="date" required max={hoy} defaultValue={hoy} className={CLASE_CAMPO} />
+      <CampoFecha id={id} name="fecha" required max={hoy} defaultValue={hoy} className={CLASE_CAMPO} />
     </>
   );
 }
@@ -85,7 +86,7 @@ function CamposOrden({ fila, hoy }: { fila: FilaProveedorApi; hoy: string }) {
               <label htmlFor="oc-primero" className={ETIQUETA}>
                 Primer vencimiento
               </label>
-              <input id="oc-primero" name="primer_vencimiento" type="date" required className={CLASE_CAMPO} />
+              <CampoFecha id="oc-primero" name="primer_vencimiento" required className={CLASE_CAMPO} />
             </div>
           </div>
           <p className="mt-1 text-xs text-suave">
@@ -98,10 +99,9 @@ function CamposOrden({ fila, hoy }: { fila: FilaProveedorApi; hoy: string }) {
           <label htmlFor="oc-antes" className={ETIQUETA}>
             Entregar antes del <Opcional />
           </label>
-          <input
+          <CampoFecha
             id="oc-antes"
             name="entregar_antes"
-            type="date"
             min={hoy}
             aria-describedby="oc-antes-ayuda"
             className={`${CLASE_CAMPO} max-w-48`}

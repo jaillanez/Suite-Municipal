@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 
+import { CampoFecha } from '@/components/CampoFecha';
 import { CLASE_CAMPO } from '@/components/Modal';
 import type { ReglaTipoApi, TipoCargadoApi } from '@/lib/compras';
 import { fechaCalendario } from '@/lib/fechas';
@@ -132,7 +133,7 @@ export function CargarValores({ tipo, base, corregir, hoy }: {
           <label htmlFor={`${id}-desde`} className={ETIQUETA}>
             Rigen desde
           </label>
-          <input id={`${id}-desde`} name="desde" type="date" required defaultValue={hoy} className={`${CLASE_CAMPO} max-w-48`} />
+          <CampoFecha id={`${id}-desde`} name="desde" required defaultValue={hoy} className={`${CLASE_CAMPO} max-w-48`} />
         </>
       )}
       <label htmlFor={`${id}-modo`} className={ETIQUETA}>

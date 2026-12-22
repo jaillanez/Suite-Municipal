@@ -2,6 +2,8 @@
 
 import { useState, useTransition, type FormEvent } from 'react';
 
+import { CampoArchivo } from '@/components/CampoArchivo';
+import { CampoFecha } from '@/components/CampoFecha';
 import { CLASE_BOTON_PRINCIPAL, CLASE_BOTON_SECUNDARIO, CLASE_CAMPO } from '@/components/Modal';
 import { cantidadLegible, type CotizacionPublicaApi } from '@/lib/compras';
 
@@ -84,7 +86,7 @@ export function Responder({ token, pedido }: { token: string; pedido: Cotizacion
               <label htmlFor="c-valido" className="block text-sm font-medium">
                 Válido hasta <span className="font-normal text-suave">(opcional)</span>
               </label>
-              <input id="c-valido" name="valido_hasta" type="date" className={CLASE_CAMPO} />
+              <CampoFecha id="c-valido" name="valido_hasta" className={CLASE_CAMPO} />
             </div>
             <div>
               <label htmlFor="c-plazo" className="block text-sm font-medium">
@@ -105,12 +107,10 @@ export function Responder({ token, pedido }: { token: string; pedido: Cotizacion
               (opcional: PDF, JPG o PNG de hasta {pedido.archivo_max_mb} MB)
             </span>
           </label>
-          <input
+          <CampoArchivo
             id="c-archivo"
             name="archivo"
-            type="file"
             accept="application/pdf,image/jpeg,image/png"
-            className={CLASE_CAMPO}
           />
         </>
       ) : (

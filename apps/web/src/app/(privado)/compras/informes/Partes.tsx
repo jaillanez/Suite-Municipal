@@ -1,5 +1,6 @@
 import Link from 'next/link';
 
+import { CampoFecha } from '@/components/CampoFecha';
 import { consultaInforme, type FiltrosInforme, type RubroApi } from '@/lib/compras';
 import type { OficinaApi } from '@/lib/expedientes';
 
@@ -54,13 +55,13 @@ export function Filtros({
           <label htmlFor="i-desde" className="block text-sm font-medium">
             Desde
           </label>
-          <input id="i-desde" name="desde" type="date" defaultValue={desde} className={CAMPO} />
+          <CampoFecha id="i-desde" name="desde" defaultValue={desde} className={CAMPO} />
         </div>
         <div>
           <label htmlFor="i-hasta" className="block text-sm font-medium">
             Hasta
           </label>
-          <input id="i-hasta" name="hasta" type="date" defaultValue={hasta} className={CAMPO} />
+          <CampoFecha id="i-hasta" name="hasta" defaultValue={hasta} className={CAMPO} />
         </div>
         <div>
           <label htmlFor="i-oficina" className="block text-sm font-medium">

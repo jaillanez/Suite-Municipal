@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 
+import { CampoFecha } from '@/components/CampoFecha';
 import type { FiltroLibro } from '@/lib/bancos';
 import { mesCompleto, rangoDelMes } from '@/lib/bancos';
 
@@ -102,12 +103,11 @@ export function FiltroPeriodo({
           <label htmlFor="lb-desde" className="block text-sm font-medium">
             Desde
           </label>
-          <input
+          <CampoFecha
             id="lb-desde"
             name="desde"
-            type="date"
             value={d}
-            onChange={(e) => setD(e.target.value)}
+            alCambiar={setD}
             className={CAMPO}
           />
         </div>
@@ -115,12 +115,11 @@ export function FiltroPeriodo({
           <label htmlFor="lb-hasta" className="block text-sm font-medium">
             Hasta
           </label>
-          <input
+          <CampoFecha
             id="lb-hasta"
             name="hasta"
-            type="date"
             value={h}
-            onChange={(e) => setH(e.target.value)}
+            alCambiar={setH}
             className={CAMPO}
           />
         </div>

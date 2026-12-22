@@ -72,4 +72,15 @@ done
 "${C[@]}" ps
 [[ "${kc:-}" == ok ]] || { echo "Keycloak no publicó el realm: revisar '${C[*]} logs m1908-identidad'"; exit 1; }
 [[ "$web" == healthy ]] || { echo "El portal no quedó sano: revisar '${C[*]} logs m1908-portal m1908-api m1908-identidad'"; exit 1; }
+
+# 6) Textos del ingreso y de los correos en castellano. Keycloak importa el realm una sola vez: si
+#    ya existía, los textos nuevos se cargan acá (se puede repetir). No toca usuarios ni claves.
+python3 -c 'import json;print(json.dumps(json.load(open("keycloak/realm-pruebas.json"))["localizationTexts"]["es"]))' \
+  | "${C[@]}" exec -T -e KC_OPTS=-Xmx96m m1908-identidad bash -c '
+      export KC_CLI_PASSWORD="$KC_BOOTSTRAP_ADMIN_PASSWORD"
+      kc() { /opt/keycloak/bin/kcadm.sh "$@" --config /tmp/kcadm.config; }
+      kc config credentials --server http://localhost:8080/kc --realm master --user admin </dev/null \
+        && kc create realms/rivadavia/localization/es -f -; r=$?; rm -f /tmp/kcadm.config; exit $r' \
+  && echo "Textos del ingreso actualizados." \
+  || echo "AVISO: no se pudieron actualizar los textos del ingreso (el sistema funciona igual)."
 echo "Listo. Falta (una sola vez) agregar el sitio en Caddy: bash caddy-sitio.sh agregar"

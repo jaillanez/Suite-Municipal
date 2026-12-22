@@ -4,6 +4,7 @@ import { Plus, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useActionState, useState } from 'react';
 
+import { CampoFecha } from '@/components/CampoFecha';
 import { CLASE_BOTON_PRINCIPAL, CLASE_CAMPO } from '@/components/Modal';
 import { porGrupo } from '@/lib/bancos';
 import type { EstadoAccion } from '@/lib/contabilidad';
@@ -55,7 +56,7 @@ export function FormularioAsiento({ cuentas, hoy }: { cuentas: CuentaDiarioApi[]
           <label htmlFor="a-fecha" className="block text-sm font-medium">
             Fecha
           </label>
-          <input id="a-fecha" type="date" name="fecha" required max={hoy} value={fecha} onChange={(e) => setFecha(e.target.value)} className={CLASE_CAMPO} />
+          <CampoFecha id="a-fecha" name="fecha" required max={hoy} value={fecha} alCambiar={setFecha} className={CLASE_CAMPO} />
         </div>
         <div>
           <label htmlFor="a-concepto" className="block text-sm font-medium">

@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 
+import { CampoArchivo } from "@/components/CampoArchivo";
+import { CampoHora } from "@/components/CampoFecha";
 import { CLASE_CAMPO } from "@/components/Modal";
 import type { CorreoConfigApi, MensajeCorreoApi } from "@/lib/bancos";
 
@@ -123,14 +125,12 @@ export function ConfigurarCorreo({ config }: { config: CorreoConfigApi }) {
             entrada).
           </p>
         </div>
-        <Texto
-          id="co-hora"
-          nombre="hora"
-          etiqueta="Hora de la lectura diaria"
-          type="time"
-          valor={hora}
-          cambiar={setHora}
-        />
+        <div>
+          <label htmlFor="co-hora" className={ETIQUETA}>
+            Hora de la lectura diaria
+          </label>
+          <CampoHora id="co-hora" name="hora" required value={hora} alCambiar={setHora} className={CLASE_CAMPO} />
+        </div>
       </div>
       <label htmlFor="co-frases" className={ETIQUETA}>
         Frases que reconocen una liquidación
@@ -267,14 +267,12 @@ export function SubirLiquidacion() {
       <label htmlFor="sl-archivos" className={ETIQUETA}>
         Archivo de la liquidación
       </label>
-      <input
+      <CampoArchivo
         id="sl-archivos"
         name="archivos"
-        type="file"
         required
         multiple
         accept=".pdf,.xls,.xlsx,.csv,.txt,.zip,.xml,.jpg,.jpeg,.png"
-        className="mt-1 text-sm"
       />
       <p className={AYUDA}>
         PDF, Excel, CSV, texto, ZIP, XML o imagen. Hasta 5 archivos de 10 MB cada uno.

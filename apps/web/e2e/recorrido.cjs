@@ -108,9 +108,9 @@ async function main() {
     await p.waitForURL(`${KEYCLOAK}/**`);
     await p.fill('#password', 'texto-de-prueba');
     assert.equal(await p.getAttribute('#password', 'type'), 'password');
-    await p.getByRole('button', { name: 'Mostrar contraseña' }).click();
+    await p.getByRole('button', { name: 'Mostrar la contraseña' }).click();
     assert.equal(await p.getAttribute('#password', 'type'), 'text');
-    await p.getByRole('button', { name: 'Ocultar contraseña' }).click();
+    await p.getByRole('button', { name: 'Ocultar la contraseña' }).click();
     assert.equal(await p.getAttribute('#password', 'type'), 'password');
     ok('el botón muestra y oculta lo escrito');
     // Usuario inexistente: así la prueba no suma intentos fallidos (y bloqueos) a los de prueba.
@@ -203,7 +203,7 @@ async function main() {
     const p = await nuevaPagina();
     await p.goto(`${WEB}/auth/login`);
     await p.waitForURL(`${KEYCLOAK}/**`);
-    await p.getByRole('link', { name: /olvidado tu contraseña/i }).click();
+    await p.getByRole('link', { name: '¿Olvidaste tu contraseña?' }).click();
     const textoPedido = async (direccion) => {
       await p.fill('#username', direccion);
       await p.locator('form [type=submit]').click();
@@ -211,10 +211,10 @@ async function main() {
     };
     const sinCuenta = await textoPedido(`no.existe.${sufijo}@rivadavia.test`);
     await p.goto(`${WEB}/auth/login`);
-    await p.getByRole('link', { name: /olvidado tu contraseña/i }).click();
+    await p.getByRole('link', { name: '¿Olvidaste tu contraseña?' }).click();
     const previos = (await mensajesPara(email)).length;
     const conCuenta = await textoPedido(email);
-    const AVISO = 'En breve deberías recibir un mensaje con más instrucciones.';
+    const AVISO = 'Si la cuenta existe, en unos minutos te llega un correo con los pasos a seguir.';
     assert.ok(conCuenta.includes(AVISO) && sinCuenta.includes(AVISO), 'falta el aviso de envío');
     assert.equal(conCuenta, sinCuenta, 'la respuesta no debe revelar si el correo existe');
     ok('la respuesta es la misma para un correo registrado y uno inexistente');

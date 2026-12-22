@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
+import { CampoFecha } from '@/components/CampoFecha';
 import { type ParteApi, type PartesApi, fechaValida, primeroDelMes } from '@/lib/bancos';
 import { fechaCalendario } from '@/lib/fechas';
 import { pesos } from '@/lib/presupuesto';
@@ -123,9 +124,8 @@ export default async function ParteDiario({
             <label htmlFor="pd-desde" className="block text-sm font-medium">
               Desde
             </label>
-            <input
+            <CampoFecha
               id="pd-desde"
-              type="date"
               name="desde"
               defaultValue={desde}
               required
@@ -136,9 +136,8 @@ export default async function ParteDiario({
             <label htmlFor="pd-hasta" className="block text-sm font-medium">
               Hasta
             </label>
-            <input
+            <CampoFecha
               id="pd-hasta"
-              type="date"
               name="hasta"
               defaultValue={hasta}
               required

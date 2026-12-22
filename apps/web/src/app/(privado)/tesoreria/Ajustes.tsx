@@ -1,5 +1,6 @@
 'use client';
 
+import { CampoFecha } from '@/components/CampoFecha';
 import { CLASE_CAMPO } from '@/components/Modal';
 import type { OficinaApi } from '@/lib/expedientes';
 import {
@@ -53,10 +54,9 @@ function CamposVersion({ id, version, hoy }: { id: string; version?: VersionRete
           <label htmlFor={`rv-desde-${id}`} className={ETIQUETA}>
             Vale desde
           </label>
-          <input
+          <CampoFecha
             id={`rv-desde-${id}`}
             name="desde"
-            type="date"
             required
             readOnly={fija}
             defaultValue={version?.desde ?? hoy}
@@ -67,10 +67,9 @@ function CamposVersion({ id, version, hoy }: { id: string; version?: VersionRete
           <label htmlFor={`rv-hasta-${id}`} className={ETIQUETA}>
             Hasta <span className="font-normal text-suave">(vacío = sin fecha de fin)</span>
           </label>
-          <input
+          <CampoFecha
             id={`rv-hasta-${id}`}
             name="hasta"
-            type="date"
             defaultValue={version?.hasta ?? ''}
             className={CLASE_CAMPO}
           />

@@ -209,7 +209,7 @@ async function enlaceDe(pagina, proveedor) {
 function plazo(dias) {
   const f = new Date(Date.now() + dias * 86400000);
   const dia = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/San_Juan' }).format(f);
-  return { campo: `${dia}T12:30`, texto: `${dia.split('-').reverse().join('/')} 12:30` };
+  return { dia, texto: `${dia.split('-').reverse().join('/')} 12:30` };
 }
 
 async function main() {
@@ -230,10 +230,11 @@ async function main() {
     const compras = await nueva();
     await ingresar(compras, 'compras.prueba', 'Prueba-Compras-2026');
     await compras.goto(urlPedido);
-    const { campo, texto } = plazo(3);
+    const { dia, texto } = plazo(3);
     let d = await abrir(compras, 'Pedir precios', `Pedir precios para el pedido n.º 99903/${ANIO}`);
     await d.getByText('Proveedores inscriptos en PRUEBA-E2E Almacén').waitFor();
-    await d.getByLabel('Se reciben presupuestos hasta').fill(campo);
+    await d.getByLabel('Se reciben presupuestos hasta').fill(dia);
+    await d.getByLabel('Hora', { exact: true }).fill('12:30');
     await d.getByLabel(/^Condiciones/).fill('Precio con flete PRUEBA-E2E');
     await d.getByLabel(PROV.a).check();
     await d.getByLabel(PROV.b).check();

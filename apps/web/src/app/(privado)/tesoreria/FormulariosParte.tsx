@@ -15,7 +15,7 @@ import { fechaCalendario } from "@/lib/fechas";
 import { pesos } from "@/lib/presupuesto";
 
 import { Accion } from "../presupuesto/Accion";
-import { Opciones, Texto } from "./FormulariosTarjetas";
+import { Fecha, Opciones, Texto } from "./FormulariosTarjetas";
 import { anularParte, confirmarParte, guardarParte } from "./acciones-fondos";
 
 const ETIQUETA = "mt-4 block text-sm font-medium";
@@ -62,7 +62,7 @@ export function CargarParte({
     >
       {!parte && (
         <div className="grid gap-x-4 sm:grid-cols-2">
-          <Texto id="pa-fecha" nombre="fecha" etiqueta="Fecha del parte" type="date" max={hoy} valor={fecha} cambiar={setFecha} />
+          <Fecha id="pa-fecha" nombre="fecha" etiqueta="Fecha del parte" max={hoy} valor={fecha} cambiar={setFecha} />
           <Opciones id="pa-medio" nombre="medio" etiqueta="Medio" opciones={medios} valor={medio} cambiar={setMedio} />
           <div className="sm:col-span-2">
             <label htmlFor="pa-cuenta" className={ETIQUETA}>
