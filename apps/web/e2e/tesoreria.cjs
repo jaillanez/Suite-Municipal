@@ -496,6 +496,7 @@ async function main() {
     await pase('intendencia', 'compras');
     await compras.goto(urlPedido);
     d = await abrir(compras, `Hacer la orden de compra de ${PROVEEDOR}`, /Orden de compra n\.º/);
+    await d.getByLabel(/^Entregar antes del/).fill(HOY);
     await confirmar(compras, d, 'Hacer la orden', 'Se hizo la orden de compra');
     await pase('compras', 'suministro');
     /** Suministro recibe, Compras agrega la factura y el expediente llega a Contaduría. */
@@ -695,12 +696,87 @@ async function main() {
     assert.equal(pagado, '2/60000.00');
     ok('la segunda entrega se factura y se paga aparte: dos pagos por $ 60.000, lo que autorizó el decreto');
 
+    // --- Informes de Compras, con la compra ya pagada ---
+    sql(
+      "UPDATE gasto.remito_linea SET rechazada = 2, motivo_rechazo = 'PRUEBA-E2E Llegó roto' WHERE remito_id = " +
+        "(SELECT id FROM gasto.remito WHERE numero = '0001-00010299' AND NOT anulado)",
+    );
+    const informes = await nueva({ deviceScaleFactor: 2 });
+    await ingresar(informes, 'compras.prueba', 'Prueba-Compras-2026');
+    await informes.goto(`${WEB}/compras`);
+    await informes.getByRole('navigation', { name: 'Secciones de compras' }).getByRole('link', { name: 'Informes' }).click();
+    await informes.getByLabel('Oficina que pide').selectOption({ label: OF.pide[1] });
+    await informes.getByRole('button', { name: 'Ver', exact: true }).click();
+    await informes.waitForURL(/oficina=PRBA/);
+    const total = informes.getByRole('row', { name: /^Total/ });
+    await total.waitFor();
+    assert.deepEqual(await total.getByRole('cell').allInnerTexts(), ['1', '$ 60.000,00', '$ 60.000,00', '$ 60.000,00']);
+    await informes.screenshot({ path: path.join(CAPTURAS, 'informes-gasto.png'), fullPage: true });
+    const excel = await informes.request.get(
+      `${WEB}${await informes.getByRole('link', { name: 'Descargar en Excel' }).getAttribute('href')}`,
+    );
+    assert.equal(excel.status(), 200);
+    assert.match(excel.headers()['content-disposition'], /gasto-en-compras-\d{8}-\d{8}\.xlsx/);
+    assert.equal((await excel.body()).subarray(0, 2).toString(), 'PK');
+    await informes.getByRole('link', { name: 'Por mes' }).click();
+    await informes.getByRole('rowheader', { name: `${HOY.slice(5, 7)}/${ANIO}` }).waitFor();
+    ok('informe de gasto: $ 60.000 ordenados, facturados y pagados, por proveedor y por mes, y en Excel');
+
+    await informes.getByRole('link', { name: 'Por proveedor' }).click();
+    await informes.getByRole('link', { name: PROVEEDOR }).click();
+    await informes.getByRole('heading', { name: PROVEEDOR }).waitFor();
+    await informes.getByText('Entregó a tiempo: 1').waitFor();
+    await informes.getByText('PRUEBA-E2E Llegó roto').waitFor();
+    await informes.screenshot({ path: path.join(CAPTURAS, 'informes-proveedor.png'), fullPage: true });
+    await informes.goto(`${WEB}/compras/informes/demoras?oficina=PRBA`);
+    await informes.getByText('Del pedido al primer pago, 0 días en promedio (1 compra pagada).').waitFor();
+    assert.equal(await informes.getByText('Ninguna').count(), 12, 'la compra pagada no espera ningún paso');
+    await informes.screenshot({ path: path.join(CAPTURAS, 'informes-demoras.png'), fullPage: true });
+    ok('ficha del proveedor con la entrega a tiempo y lo rechazado, y demora de cada paso');
+
+    // Otra compra del mismo artículo, ya confirmada y en Compras.
+    sql(
+      'INSERT INTO expedientes.expediente (id, numero, letra, anio, asunto, fecha_caratula, oficina_iniciadora, ' +
+        'oficina_actual, estado, fojas_iniciales, ultimo_folio, cantidad_actuaciones, creado_en, creado_por, ' +
+        `actualizado_en, llego_en) VALUES (gen_random_uuid(), 99945, 'ZZZ', ${ANIO}, 'Otra compra PRUEBA-E2E', ` +
+        "current_date, 'PRBA', 'PRBB', 'en_oficina', 1, 1, 0, now(), 'PRUEBA-E2E', now(), now())",
+    );
+    sql(
+      'INSERT INTO compras.pedido (id, anio, numero, expediente_id, oficina_solicitante, oficina_destino, fecha, ' +
+        'observaciones, justificacion, estado, creado_en, creado_por, confirmado_en, confirmado_por, actualizado_en) ' +
+        `SELECT gen_random_uuid(), ${ANIO}, 99945, id, 'PRBA', 'PRBA', current_date, '', 'PRUEBA-E2E', 'confirmado', ` +
+        "now(), 'PRUEBA-E2E', now(), 'PRUEBA-E2E', now() FROM expedientes.expediente WHERE numero = 99945 AND letra = 'ZZZ'",
+    );
+    sql(
+      'INSERT INTO compras.pedido_item (id, pedido_id, orden, descripcion, cantidad, unidad, motivo_adjudicacion) ' +
+        "SELECT gen_random_uuid(), n.id, 1, upper(i.descripcion), 10, i.unidad, '' FROM compras.pedido n, " +
+        'compras.pedido_item i JOIN compras.pedido p ON p.id = i.pedido_id JOIN expedientes.expediente e ' +
+        "ON e.id = p.expediente_id WHERE n.numero = 99945 AND e.letra = 'ZZZ' AND e.numero = 99904",
+    );
+    await informes.goto(`${WEB}/compras/pedidos/${sql('SELECT id FROM compras.pedido WHERE numero = 99945')}`);
+    d = await abrir(informes, 'Cargar presupuesto', 'Cargar presupuesto');
+    await d.getByText(`Último pagado: $ 1.000,00 el ${ddmm(HOY)}, a ${PROVEEDOR}`).waitFor();
+    await informes.screenshot({ path: path.join(CAPTURAS, 'informes-ultimo-precio.png') });
+    await d.getByLabel('Proveedor', { exact: true }).selectOption({ label: PROVEEDOR });
+    await d.getByLabel(/^1\. /).fill('1.300');
+    await confirmar(informes, d, 'Cargar', 'Se cargó el presupuesto');
+    await informes.getByText('⚠ 30 % más').waitFor();
+    await informes.getByText('⚠ marca las subas de más de 20 %.').waitFor();
+    await informes.locator('section[aria-labelledby="t-cuadro"]').screenshot({ path: path.join(CAPTURAS, 'informes-suba.png') });
+    ok('al cargar un presupuesto muestra el último precio pagado y avisa que subió 30 %');
+
     const m = await nueva({ ...devices['iPhone 13'], locale: 'es-AR' });
     await ingresar(m, 'hacienda.prueba', 'Prueba-Hacienda-2026');
     await m.goto(urlPedido);
     await m.getByRole('heading', { name: 'Orden de pago y pago' }).first().waitFor();
     const ancho = await m.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     assert.ok(ancho <= 1, `la página no se desborda en celular (sobra ${ancho}px)`);
+    for (const ruta of ['informes', 'informes/demoras']) {
+      await m.goto(`${WEB}/compras/${ruta}`);
+      await m.getByRole('button', { name: 'Ver', exact: true }).waitFor();
+      const sobra = await m.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      assert.ok(sobra <= 1, `${ruta} no se desborda en celular (sobra ${sobra}px)`);
+    }
     await m.screenshot({ path: path.join(CAPTURAS, 'tesoreria-celular.png'), fullPage: true });
     ok('vista en celular sin desbordes');
 

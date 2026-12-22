@@ -152,6 +152,8 @@ export interface OrdenCompraApi {
   estado: 'pendiente' | 'parcial' | 'completa' | 'cerrada';
   estado_etiqueta: string;
   plazo_entrega: string;
+  /** Fecha límite; null = no se fijó. */
+  entregar_antes: string | null;
   lugar_entrega: string;
   forma_pago: string;
   observaciones: string;

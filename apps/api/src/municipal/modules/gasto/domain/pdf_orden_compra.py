@@ -36,6 +36,7 @@ class OrdenCompraPdf:
     proveedor: str
     cuit: str
     plazo_entrega: str
+    entregar_antes: date | None
     lugar_entrega: str
     forma_pago: str
     observaciones: str
@@ -119,6 +120,7 @@ def orden_compra_en_pdf(o: OrdenCompraPdf) -> bytes:
     pdf.ln(4)
     for etiqueta, valor in (
         ("Plazo de entrega", o.plazo_entrega),
+        ("Entregar antes del", formatear_fecha(o.entregar_antes) if o.entregar_antes else ""),
         ("Lugar de entrega", o.lugar_entrega),
         ("Forma de pago", o.forma_pago),
         ("Observaciones", o.observaciones),

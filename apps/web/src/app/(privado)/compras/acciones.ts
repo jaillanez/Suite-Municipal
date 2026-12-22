@@ -358,6 +358,8 @@ export async function configurar(_a: EstadoAccion | null, datos: FormData): Prom
   }
   const dias = texto(datos, 'dias_repetidos');
   if (dias && !/^\d{1,3}$/.test(dias)) return { ok: false, mensaje: 'Los días del aviso van de 1 a 365.' };
+  const suba = texto(datos, 'aviso_suba_pct');
+  if (suba && !/^\d{1,4}$/.test(suba)) return { ok: false, mensaje: 'El porcentaje del aviso va de 1 a 1000.' };
   return ejecutar(
     `${API}/configuracion`,
     enviar('PUT', {
@@ -366,6 +368,7 @@ export async function configurar(_a: EstadoAccion | null, datos: FormData): Prom
       datos_obligatorios: datos.getAll('obligatorio').map(String),
       invitar_por_correo: datos.get('invitar_por_correo') === 'si',
       dias_repetidos: dias ? Number(dias) : null,
+      aviso_suba_pct: suba ? Number(suba) : null,
     }),
     'Se guardó la configuración de compras.',
     'No pudimos guardar la configuración.',

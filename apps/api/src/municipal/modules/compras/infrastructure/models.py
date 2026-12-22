@@ -41,6 +41,8 @@ class ConfiguracionModel(Base):
     invitar_por_correo: Mapped[bool] = mapped_column(Boolean, default=False)
     # Avisar si la misma oficina pidió lo mismo dentro de estos días; vacío = no se avisa.
     dias_repetidos: Mapped[int | None] = mapped_column(Integer)
+    # Avisar si un precio supera en más de este porcentaje al último pagado; vacío = no se avisa.
+    aviso_suba_pct: Mapped[int | None] = mapped_column(Integer)
     actualizado_en: Mapped[datetime] = mapped_column(TS)
     actualizado_por: Mapped[str] = mapped_column(String(120))
 

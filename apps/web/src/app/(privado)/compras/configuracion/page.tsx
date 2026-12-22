@@ -56,7 +56,15 @@ export default async function Configuracion() {
               : `Misma oficina y mismo rubro o artículo en ${acceso.dias_repetidos} días`}
           </dd>
         </div>
-        <div className="sm:col-span-2">
+        <div>
+          <dt className="text-suave">Aviso de precio alto</dt>
+          <dd>
+            {acceso.aviso_suba_pct === null
+              ? 'Apagado'
+              : `Más de ${acceso.aviso_suba_pct} % sobre el último pagado`}
+          </dd>
+        </div>
+        <div>
           <dt className="text-suave">Datos obligatorios para confirmar un pedido</dt>
           <dd>
             {DATOS_PEDIDO.filter((d) => acceso.datos_obligatorios.includes(d.valor))

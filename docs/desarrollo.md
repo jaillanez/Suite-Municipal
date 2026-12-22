@@ -273,6 +273,9 @@ Y la orden de pago con Tesorería:
 node apps/web/e2e/tesoreria.cjs
 ```
 
+También prueba los informes de Compras: gasto y su Excel, demoras, ficha del proveedor y último precio
+pagado con el aviso de suba.
+
 Usa las mismas oficinas de prueba que `gasto.cjs` y agrega `PRBI` («PRUEBA-E2E Tesorería», con
 `hacienda.prueba`, que también está en Hacienda). Lleva un pedido de $ 60.000 hasta el compromiso de su
 primera entrega de $ 50.000 (expediente 99904-ZZZ; al final llega la segunda y se paga aparte); Tesorería carga dos retenciones con valores **ficticios** («PRUEBA-E2E

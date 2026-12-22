@@ -526,6 +526,7 @@ async def emitir_orden_compra(
     meses: int | None,
     primer_vencimiento: date | None,
     plazo_entrega: str,
+    entregar_antes: date | None = None,
     lugar_entrega: str,
     forma_pago: str,
     observaciones: str,
@@ -560,6 +561,11 @@ async def emitir_orden_compra(
     pago = validar_condicion(forma_pago, "La forma de pago")
     obs = validar_observaciones(observaciones)
     hoy = _hoy()
+    if entregar_antes is not None:
+        if modo == Modalidad.MENSUAL:
+            raise GastoInvalido("Un servicio mensual ya tiene su vencimiento de cada mes.")
+        if entregar_antes < hoy:
+            raise GastoInvalido("La fecha límite de entrega no puede ser anterior a hoy.")
     numero = await _siguiente_numero(session, "orden_compra", hoy.year)
     orden = OrdenCompraModel(
         id=uuid.uuid4(),
@@ -573,6 +579,7 @@ async def emitir_orden_compra(
         importe=fila.adjudicado.total,
         modalidad=modo.value,
         plazo_entrega=plazo,
+        entregar_antes=entregar_antes,
         lugar_entrega=lugar,
         forma_pago=pago,
         observaciones=obs,
@@ -611,6 +618,7 @@ async def emitir_orden_compra(
         )
     condiciones = [
         *([f"Plazo de entrega: {plazo}."] if plazo else []),
+        *([f"Entregar antes del {formatear_fecha(entregar_antes)}."] if entregar_antes else []),
         *([f"Lugar de entrega: {lugar}."] if lugar else []),
         *([f"Forma de pago: {pago}."] if pago else []),
         *(
@@ -1182,6 +1190,7 @@ async def orden_compra_pdf(
             proveedor=o.proveedor_nombre,
             cuit=formatear_cuit(o.proveedor_cuit),
             plazo_entrega=o.plazo_entrega,
+            entregar_antes=o.entregar_antes,
             lugar_entrega=o.lugar_entrega,
             forma_pago=o.forma_pago,
             observaciones=o.observaciones,

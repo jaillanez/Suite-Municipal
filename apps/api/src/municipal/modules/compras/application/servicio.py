@@ -36,6 +36,7 @@ from municipal.modules.compras.domain.cotizacion import (
     aviso_validez,
     validar_condiciones,
 )
+from municipal.modules.compras.domain.informes import validar_aviso_suba
 from municipal.modules.compras.domain.reglas import (
     LARGO_JUSTIFICACION,
     LARGO_LUGAR,
@@ -173,6 +174,7 @@ class AccesoCompras:
     datos_obligatorios: list[str]
     invitar_por_correo: bool
     dias_repetidos: int | None
+    aviso_suba_pct: int | None
 
 
 async def acceso(session: AsyncSession, alcance: Alcance) -> AccesoCompras:
@@ -185,6 +187,7 @@ async def acceso(session: AsyncSession, alcance: Alcance) -> AccesoCompras:
         datos_obligatorios=list(cfg.datos_obligatorios),
         invitar_por_correo=cfg.invitar_por_correo,
         dias_repetidos=cfg.dias_repetidos,
+        aviso_suba_pct=cfg.aviso_suba_pct,
     )
 
 
@@ -198,6 +201,8 @@ async def actualizar_configuracion(
     invitar_por_correo: bool | None = None,
     dias_repetidos: int | None = None,
     cambia_repetidos: bool = False,
+    aviso_suba_pct: int | None = None,
+    cambia_suba: bool = False,
 ) -> ConfiguracionModel:
     if not alcance.actor.puede(Permiso.CONFIGURAR):
         raise SinPermisoCompras("Solo un administrador cambia la configuración de compras.")
@@ -218,6 +223,7 @@ async def actualizar_configuracion(
         "datos_obligatorios": list(cfg.datos_obligatorios),
         "invitar_por_correo": cfg.invitar_por_correo,
         "dias_repetidos": cfg.dias_repetidos,
+        "aviso_suba_pct": cfg.aviso_suba_pct,
     }
     cfg.oficina_compras = oficina_compras
     cfg.max_presupuestos = max_presupuestos
@@ -226,6 +232,8 @@ async def actualizar_configuracion(
         cfg.invitar_por_correo = invitar_por_correo
     if cambia_repetidos:
         cfg.dias_repetidos = validar_dias_repetidos(dias_repetidos)
+    if cambia_suba:
+        cfg.aviso_suba_pct = validar_aviso_suba(aviso_suba_pct)
     cfg.actualizado_en = ahora_utc()
     cfg.actualizado_por = _firma(alcance.actor)
     _evento(
@@ -242,6 +250,7 @@ async def actualizar_configuracion(
                 "datos_obligatorios": obligatorios,
                 "invitar_por_correo": cfg.invitar_por_correo,
                 "dias_repetidos": cfg.dias_repetidos,
+                "aviso_suba_pct": cfg.aviso_suba_pct,
             },
         },
     )

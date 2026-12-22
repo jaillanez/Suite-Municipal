@@ -52,6 +52,20 @@ export function EditarConfiguracion({ acceso, oficinas }: { acceso: AccesoCompra
       <p className="mt-1 text-xs text-suave">
         Mira los pedidos del mismo rubro o con algún artículo igual. Solo avisa: no impide comprar.
       </p>
+      <label htmlFor="cf-suba" className="mt-4 block text-sm font-medium">
+        Avisar si un precio sube más de… % sobre el último pagado{' '}
+        <span className="font-normal text-suave">(vacío = no avisar)</span>
+      </label>
+      <input
+        id="cf-suba"
+        name="aviso_suba_pct"
+        type="number"
+        min={1}
+        max={1000}
+        defaultValue={acceso.aviso_suba_pct ?? ''}
+        className={`${CLASE_CAMPO} max-w-32`}
+      />
+      <p className="mt-1 text-xs text-suave">Solo avisa: no impide cargar el presupuesto ni adjudicar.</p>
       <fieldset className="mt-4">
         <legend className="text-sm font-medium">Datos obligatorios para confirmar un pedido</legend>
         <div className="mt-2 grid gap-2 sm:grid-cols-2">

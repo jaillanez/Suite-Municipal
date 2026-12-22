@@ -14,8 +14,10 @@ import {
   type ProveedorBreveApi,
   type RubroApi,
   type SeguimientoApi,
+  type UltimoPrecioApi,
 } from '@/lib/compras';
 import type { OficinaApi } from '@/lib/expedientes';
+import { fechaCalendario } from '@/lib/fechas';
 import type { SaldoApi } from '@/lib/gasto';
 import { pesos } from '@/lib/presupuesto';
 
@@ -353,7 +355,26 @@ export function ConfirmarPedido({ pedido, proximaFoja }: { pedido: PedidoApi; pr
 
 // --- Compras -----------------------------------------------------------------------------------
 
-function CamposPrecios({ pedido, presupuesto }: { pedido: PedidoApi; presupuesto?: PresupuestoApi }) {
+/** «Último pagado: $ 1.000,00 el 22/12/2026, a …». Nada si no hay antecedente. */
+export function UltimoPagado({ ultimo }: { ultimo?: UltimoPrecioApi }) {
+  if (!ultimo) return null;
+  return (
+    <span className="block text-xs text-suave">
+      Último pagado: {precioLegible(ultimo.precio)} el {fechaCalendario(ultimo.fecha)}, a {ultimo.proveedor}
+    </span>
+  );
+}
+
+function CamposPrecios({
+  pedido,
+  presupuesto,
+  ultimos,
+}: {
+  pedido: PedidoApi;
+  presupuesto?: PresupuestoApi;
+  ultimos: UltimoPrecioApi[];
+}) {
+  const ultimo = (id: string) => ultimos.find((u) => u.item_id === id);
   return (
     <fieldset className="mt-4">
       <legend className="text-sm font-medium">Precio unitario de cada artículo</legend>
@@ -366,6 +387,7 @@ function CamposPrecios({ pedido, presupuesto }: { pedido: PedidoApi; presupuesto
               <span className="text-suave">
                 ({cantidadLegible(i.cantidad)} {i.unidad})
               </span>
+              <UltimoPagado ultimo={ultimo(i.id)} />
             </label>
             <input
               id={`pr-${presupuesto?.id ?? 'n'}-${i.id}`}
@@ -448,10 +470,12 @@ function CamposCondiciones({ presupuesto, prefijo }: { presupuesto?: Presupuesto
 export function CargarPresupuesto({
   pedido,
   proveedores,
+  ultimos,
   hoy,
   maximo,
 }: {
   pedido: PedidoApi;
+  ultimos: UltimoPrecioApi[];
   proveedores: ProveedorBreveApi[];
   hoy: string;
   maximo: number;
@@ -492,7 +516,7 @@ export function CargarPresupuesto({
         Fecha del presupuesto
       </label>
       <input id="pp-fecha" name="fecha" type="date" required max={hoy} defaultValue={hoy} className={`${CLASE_CAMPO} max-w-48`} />
-      <CamposPrecios pedido={pedido} />
+      <CamposPrecios pedido={pedido} ultimos={ultimos} />
       <CamposCondiciones prefijo="pp" />
     </Accion>
   );
@@ -501,9 +525,11 @@ export function CargarPresupuesto({
 export function CorregirPresupuesto({
   pedido,
   presupuesto,
+  ultimos,
   hoy,
 }: {
   pedido: PedidoApi;
+  ultimos: UltimoPrecioApi[];
   presupuesto: PresupuestoApi;
   hoy: string;
 }) {
@@ -529,7 +555,7 @@ export function CorregirPresupuesto({
         defaultValue={presupuesto.fecha}
         className={`${CLASE_CAMPO} max-w-48`}
       />
-      <CamposPrecios pedido={pedido} presupuesto={presupuesto} />
+      <CamposPrecios pedido={pedido} presupuesto={presupuesto} ultimos={ultimos} />
       <CamposCondiciones prefijo={`pc-${presupuesto.id}`} presupuesto={presupuesto} />
     </Accion>
   );

@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest';
 import {
   adjudicadosPorPresupuesto,
   condicionesDeFormulario,
+  cambioLegible,
   cantidadLegible,
+  consultaInforme,
+  diasLegibles,
   consultaTablero,
   espera,
   precioLegible,
@@ -133,5 +136,23 @@ describe('resumenRegla', () => {
       'Garantía de oferta del 2,5 %',
       'Garantía de cumplimiento',
     ]);
+  });
+});
+
+describe('informes', () => {
+  it('dice cuánto cambió un precio', () => {
+    expect(cambioLegible('25.0')).toBe('25 % más');
+    expect(cambioLegible('-33.3')).toBe('33,3 % menos');
+    expect(cambioLegible('0.0')).toBe('igual');
+    expect(cambioLegible('1250.5')).toBe('1.250,5 % más');
+  });
+  it('escribe los días con su palabra', () => {
+    expect(diasLegibles('1.0')).toBe('1 día');
+    expect(diasLegibles('1.7')).toBe('1,7 días');
+    expect(diasLegibles(0)).toBe('0 días');
+  });
+  it('arma la consulta solo con lo que tiene valor', () => {
+    expect(consultaInforme({ desde: '2026-01-01', oficina: '' }, { por: 'mes' })).toBe('?por=mes&desde=2026-01-01');
+    expect(consultaInforme({})).toBe('');
   });
 });

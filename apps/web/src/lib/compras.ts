@@ -33,6 +33,8 @@ export interface AccesoComprasApi {
   invitar_por_correo: boolean;
   /** Días en los que se avisa si la oficina pidió lo mismo; null = no se avisa. */
   dias_repetidos: number | null;
+  /** Se avisa si un precio supera en más de este porcentaje al último pagado; null = no se avisa. */
+  aviso_suba_pct: number | null;
 }
 
 export interface ArticuloApi {
@@ -479,4 +481,131 @@ export function resumenRegla(r: ReglaTipoApi): string[] {
   if (r.garantia_oferta) salida.push(garantia('oferta', r.garantia_oferta_pct));
   if (r.garantia_cumplimiento) salida.push(garantia('cumplimiento', r.garantia_cumplimiento_pct));
   return salida;
+}
+
+// --- Informes ----------------------------------------------------------------------------------
+
+export interface UltimoPrecioApi {
+  item_id: string;
+  precio: string;
+  /** Del pago. */
+  fecha: string;
+  proveedor: string;
+  pedido_id: string;
+  pedido: string;
+  cambios: { presupuesto_id: string; variacion_pct: string; alto: boolean }[];
+}
+
+export interface UltimosPreciosApi {
+  aviso_suba_pct: number | null;
+  precios: UltimoPrecioApi[];
+}
+
+export interface RenglonGastoApi {
+  clave: string;
+  nombre: string;
+  compras: number;
+  ordenado: string;
+  facturado: string;
+  pagado: string;
+}
+
+export interface InformeGastoApi {
+  desde: string;
+  hasta: string;
+  total: RenglonGastoApi;
+  por_proveedor: RenglonGastoApi[];
+  por_rubro: RenglonGastoApi[];
+  por_oficina: RenglonGastoApi[];
+  por_mes: RenglonGastoApi[];
+}
+
+interface CasoApi {
+  pedido_id: string;
+  pedido: string;
+  dias: number;
+}
+
+interface DemoraApi {
+  cantidad: number;
+  promedio: string;
+  maximo: number;
+}
+
+export interface InformeDemorasApi {
+  desde: string;
+  hasta: string;
+  compras: number;
+  total: DemoraApi | null;
+  pasos: {
+    paso: string;
+    etiqueta: string;
+    oficina: string;
+    demora: DemoraApi | null;
+    peor: CasoApi | null;
+    esperando: number;
+    espera_mayor: CasoApi | null;
+  }[];
+}
+
+export type Cumplimiento = 'a_tiempo' | 'tarde' | 'atrasada' | 'incompleta' | 'pendiente' | 'sin_fecha';
+
+export interface FichaProveedorApi {
+  id: string;
+  razon_social: string;
+  estado_etiqueta: string;
+  adjudicado: string;
+  entregas: { cumplimiento: Cumplimiento; etiqueta: string; cantidad: number }[];
+  ganadas: {
+    pedido_id: string;
+    pedido: string;
+    adjudicado_el: string;
+    oficina: string;
+    articulos: string[];
+    importe: string;
+    orden: string | null;
+    limite: string | null;
+    completa_el: string | null;
+    /** null: todavía sin orden de compra, o servicio mensual. */
+    cumplimiento: Cumplimiento | null;
+    atraso: number;
+    mensual: boolean;
+  }[];
+  rechazos: {
+    pedido_id: string;
+    pedido: string;
+    fecha: string;
+    remito: string;
+    articulo: string;
+    cantidad: string;
+    unidad: string;
+    motivo: string;
+  }[];
+}
+
+export const FILTROS_INFORME = ['desde', 'hasta', 'oficina', 'rubro'] as const;
+export type FiltrosInforme = Partial<Record<(typeof FILTROS_INFORME)[number], string>>;
+
+/** `?desde=…&oficina=…` con lo que tenga valor, más lo que se agregue. */
+export function consultaInforme(filtros: FiltrosInforme, extra: Record<string, string> = {}): string {
+  const p = new URLSearchParams(extra);
+  for (const f of FILTROS_INFORME) {
+    const v = filtros[f];
+    if (v) p.set(f, v);
+  }
+  const texto = p.toString();
+  return texto ? `?${texto}` : '';
+}
+
+/** `"25.0"` → `25 % más`; `"-33.3"` → `33,3 % menos`; `"0.0"` → `igual`. */
+export function cambioLegible(pct: string): string {
+  const texto = cantidadLegible(pct.replace('-', ''));
+  if (texto === '0') return 'igual';
+  return `${texto} % ${pct.startsWith('-') ? 'menos' : 'más'}`;
+}
+
+/** Cantidad de días con su palabra: `"6.0"` → `6 días`; `"1.0"` → `1 día`; `"1.7"` → `1,7 días`. */
+export function diasLegibles(dias: string | number): string {
+  const texto = cantidadLegible(String(dias));
+  return texto === '1' ? '1 día' : `${texto} días`;
 }

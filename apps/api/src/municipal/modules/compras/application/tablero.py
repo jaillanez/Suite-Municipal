@@ -128,7 +128,7 @@ class Tablero:
 
 
 @dataclass(slots=True)
-class _Montos:
+class Montos:
     """Lo registrado de un pedido después de adjudicar."""
 
     preventiva: PreventivaModel | None = None
@@ -216,11 +216,11 @@ async def _todos(session: AsyncSession, modelo: Any, *condiciones: Any, orden: A
     return list((await session.execute(consulta)).scalars())
 
 
-async def _registrado(
+async def registrado_de(
     session: AsyncSession, ids: Sequence[uuid.UUID]
-) -> defaultdict[uuid.UUID, _Montos]:
+) -> defaultdict[uuid.UUID, Montos]:
     """Lo vigente de Gasto y Tesorería de cada pedido (lo anulado no cuenta)."""
-    salida: defaultdict[uuid.UUID, _Montos] = defaultdict(_Montos)
+    salida: defaultdict[uuid.UUID, Montos] = defaultdict(Montos)
     if not ids:
         return salida
     prevs: list[PreventivaModel] = await _todos(
@@ -300,7 +300,7 @@ async def _registrado(
     return salida
 
 
-def _etapa_pago(m: _Montos, compromiso: CompromisoModel) -> str:
+def _etapa_pago(m: Montos, compromiso: CompromisoModel) -> str:
     orden = next((o for o in m.ordenes if o.compromiso_id == compromiso.id), None)
     if orden is None:
         return EtapaTesoreria.ORDEN.value
@@ -322,7 +322,7 @@ def _etapa_pago(m: _Montos, compromiso: CompromisoModel) -> str:
 
 
 def estado_compra(
-    pedido: PedidoModel, m: _Montos, proveedores: list[EstadoProveedor]
+    pedido: PedidoModel, m: Montos, proveedores: list[EstadoProveedor]
 ) -> EstadoCompra:
     """El mismo estado que calculan Gasto y Tesorería para un pedido, con las mismas reglas."""
     if pedido.estado != EstadoPedido.ADJUDICADO:
@@ -366,7 +366,7 @@ async def _filas(
     datos = [(p, e, r, t) for p, e, r, t in (await session.execute(consulta)).all()]
     ids = [p.id for p, _, _, _ in datos]
     ofi: Oficinas = await oficinas_del_circuito(session)
-    registrado = await _registrado(
+    registrado = await registrado_de(
         session, [p.id for p, _, _, _ in datos if p.estado == EstadoPedido.ADJUDICADO]
     )
     cotizando: set[uuid.UUID] = set()
@@ -538,7 +538,7 @@ async def seguimiento(session: AsyncSession, alcance: Alcance, id_pedido: uuid.U
     fila = (await _filas(session, alcance, [PedidoModel.id == p.id], await _dias_parado(session)))[
         0
     ]
-    m = (await _registrado(session, [p.id]))[p.id]
+    m = (await registrado_de(session, [p.id]))[p.id]
     partida = await session.get(PartidaModel, p.partida_codigo) if p.partida_codigo else None
     credito = saldo = None
     if partida is not None:

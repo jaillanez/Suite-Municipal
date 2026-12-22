@@ -76,6 +76,7 @@ class AccesoOut(BaseModel):
     datos_obligatorios: list[str]
     invitar_por_correo: bool
     dias_repetidos: int | None
+    aviso_suba_pct: int | None
 
 
 @router.get("/acceso", response_model=AccesoOut)
@@ -90,6 +91,7 @@ async def acceso(alcance: AlcanceDep, session: SessionDep) -> AccesoOut:
         datos_obligatorios=a.datos_obligatorios,
         invitar_por_correo=a.invitar_por_correo,
         dias_repetidos=a.dias_repetidos,
+        aviso_suba_pct=a.aviso_suba_pct,
     )
 
 
@@ -100,6 +102,7 @@ class ConfiguracionIn(BaseModel):
     datos_obligatorios: list[str] | None = Field(default=None, max_length=20)
     invitar_por_correo: bool | None = None  # ausente = no se cambia
     dias_repetidos: int | None = None  # ausente = no se cambia; null = no avisar
+    aviso_suba_pct: int | None = None  # ausente = no se cambia; null = no avisar
 
 
 @router.put("/configuracion", response_model=AccesoOut)
@@ -116,6 +119,8 @@ async def configurar(
             invitar_por_correo=cuerpo.invitar_por_correo,
             dias_repetidos=cuerpo.dias_repetidos,
             cambia_repetidos="dias_repetidos" in cuerpo.model_fields_set,
+            aviso_suba_pct=cuerpo.aviso_suba_pct,
+            cambia_suba="aviso_suba_pct" in cuerpo.model_fields_set,
         )
     except ERRORES as exc:
         raise _error(exc) from exc

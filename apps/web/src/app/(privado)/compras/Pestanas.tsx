@@ -7,6 +7,7 @@ export function Pestanas({ configura }: { configura: boolean }) {
   const ruta = usePathname();
   const pestanas = [
     { ruta: '/compras', etiqueta: 'Compras en curso', activa: ruta === '/compras' || ruta.startsWith('/compras/pedidos') },
+    { ruta: '/compras/informes', etiqueta: 'Informes', activa: ruta.startsWith('/compras/informes') },
     ...(configura
       ? [{ ruta: '/compras/configuracion', etiqueta: 'Configuración', activa: ruta === '/compras/configuracion' }]
       : []),

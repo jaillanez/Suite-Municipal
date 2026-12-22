@@ -49,7 +49,7 @@ function Opcional() {
 
 // --- Orden de compra ---------------------------------------------------------------------------
 
-function CamposOrden({ fila }: { fila: FilaProveedorApi }) {
+function CamposOrden({ fila, hoy }: { fila: FilaProveedorApi; hoy: string }) {
   const [mensual, setMensual] = useState(false);
   return (
     <>
@@ -93,6 +93,24 @@ function CamposOrden({ fila }: { fila: FilaProveedorApi }) {
           </p>
         </>
       )}
+      {!mensual && (
+        <>
+          <label htmlFor="oc-antes" className={ETIQUETA}>
+            Entregar antes del <Opcional />
+          </label>
+          <input
+            id="oc-antes"
+            name="entregar_antes"
+            type="date"
+            min={hoy}
+            aria-describedby="oc-antes-ayuda"
+            className={`${CLASE_CAMPO} max-w-48`}
+          />
+          <p id="oc-antes-ayuda" className="mt-1 text-xs text-suave">
+            Con esta fecha la ficha del proveedor dice si entregó a tiempo. Sin ella no se mide.
+          </p>
+        </>
+      )}
       {(
         [
           ['plazo_entrega', 'Plazo de entrega', fila.plazo_entrega],
@@ -120,10 +138,12 @@ export function HacerOrdenCompra({
   estado,
   fila,
   numero,
+  hoy,
 }: {
   estado: EstadoGastoApi;
   fila: FilaProveedorApi;
   numero: number;
+  hoy: string;
 }) {
   return (
     <Accion
@@ -137,7 +157,7 @@ export function HacerOrdenCompra({
       variante="principal"
       ancho="40rem"
     >
-      <CamposOrden fila={fila} />
+      <CamposOrden fila={fila} hoy={hoy} />
     </Accion>
   );
 }

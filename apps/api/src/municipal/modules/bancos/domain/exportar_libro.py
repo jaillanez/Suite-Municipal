@@ -2,27 +2,25 @@
 
 Los filtros son los mismos que aplica la pantalla (`apps/web/src/lib/bancos.ts`,
 `filtrarMovimientos`): texto en concepto o comprobante (sin distinguir mayúsculas ni acentos),
-tipo, estado de conciliación e importe exacto. El .xlsx se arma con la biblioteca estándar (es un
-ZIP con XML) y el PDF con fpdf2, que ya usa el sistema.
+tipo, estado de conciliación e importe exacto. El .xlsx se arma con
+`municipal.shared.domain.excel` y el PDF con fpdf2, que ya usa el sistema.
 
 Este módulo no importa SQLAlchemy ni FastAPI.
 """
 
 from __future__ import annotations
 
-import io
 import re
 import unicodedata
-import zipfile
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
-from xml.sax.saxutils import escape
 
 from fpdf import FPDF
 from fpdf.enums import XPos, YPos
 
 from municipal.shared.domain.dinero import formatear_pesos
+from municipal.shared.domain.excel import Celda, Hoja, armar_xlsx
 from municipal.shared.domain.tiempo import formatear_fecha
 
 ESTADOS = ("", "sin_conciliar", "conciliado", "anulado")
@@ -158,47 +156,10 @@ def nombre_archivo(lib: LibroParaDescargar, extension: str) -> str:
 # --- Excel ---------------------------------------------------------------------------------------
 
 _COLUMNAS = ["Fecha", "Concepto", "Comprobante", "Ingreso", "Egreso", "Saldo", "Conciliación"]
-# Estilos: 0 normal, 1 negrita, 2 fecha dd/mm/aaaa, 3 importe, 4 importe en negrita.
-_ESTILOS = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-<numFmts count="2"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/>\
-<numFmt numFmtId="165" formatCode="#,##0.00"/></numFmts>
-<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font>\
-<font><b/><sz val="11"/><name val="Calibri"/></font></fonts>
-<fills count="2"><fill><patternFill patternType="none"/></fill>\
-<fill><patternFill patternType="gray125"/></fill></fills>
-<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
-<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="5">
-<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
-<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>
-<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
-<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
-<xf numFmtId="165" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/>
-</cellXfs>
-</styleSheet>"""
-
-
-def _col(n: int) -> str:
-    return "ABCDEFGHIJKLMNOPQRSTUVWXYZ"[n]
-
-
-def _celda(ref: str, valor: object, estilo: int = 0) -> str:
-    if valor is None or valor == "":
-        return ""
-    if isinstance(valor, date):
-        serie = (valor - date(1899, 12, 30)).days
-        return f'<c r="{ref}" s="{estilo or 2}"><v>{serie}</v></c>'
-    if isinstance(valor, Decimal):
-        return f'<c r="{ref}" s="{estilo or 3}"><v>{valor:.2f}</v></c>'
-    texto = escape(str(valor))
-    return (
-        f'<c r="{ref}" t="inlineStr" s="{estilo}"><is><t xml:space="preserve">{texto}</t></is></c>'
-    )
 
 
 def libro_xlsx(lib: LibroParaDescargar) -> bytes:
-    filas: list[list[tuple[object, int]]] = [
+    filas: list[list[Celda]] = [
         [(f"Libro banco: {lib.cuenta}", 1)],
         [(lib.denominacion, 0)],
         [(f"Del {formatear_fecha(lib.desde)} al {formatear_fecha(lib.hasta)}", 0)],
@@ -229,63 +190,7 @@ def libro_xlsx(lib: LibroParaDescargar) -> bytes:
     ent, sal = _totales(lib.renglones)
     etiqueta = "Total de lo listado" if lib.filtro.activo else "Total"
     filas.append([(etiqueta, 1), (None, 0), (None, 0), (ent, 4), (sal, 4)])
-    xml_filas = []
-    for i, fila in enumerate(filas, start=1):
-        celdas = "".join(_celda(f"{_col(j)}{i}", v, e) for j, (v, e) in enumerate(fila))
-        xml_filas.append(f'<row r="{i}">{celdas}</row>')
-    hoja = (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-        '<cols><col min="1" max="1" width="14" customWidth="1"/>'
-        '<col min="2" max="2" width="60" customWidth="1"/>'
-        '<col min="3" max="3" width="18" customWidth="1"/>'
-        '<col min="4" max="6" width="18" customWidth="1"/>'
-        '<col min="7" max="7" width="16" customWidth="1"/></cols>'
-        f"<sheetData>{''.join(xml_filas)}</sheetData></worksheet>"
-    )
-    archivos = {
-        "[Content_Types].xml": (
-            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
-            '<Default Extension="rels" '
-            'ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
-            '<Default Extension="xml" ContentType="application/xml"/>'
-            '<Override PartName="/xl/workbook.xml" ContentType="application/'
-            'vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
-            '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/'
-            'vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
-            '<Override PartName="/xl/styles.xml" ContentType="application/'
-            'vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
-            "</Types>"
-        ),
-        "_rels/.rels": (
-            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/'
-            '2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'
-        ),
-        "xl/workbook.xml": (
-            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
-            'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-            '<sheets><sheet name="Libro banco" sheetId="1" r:id="rId1"/></sheets></workbook>'
-        ),
-        "xl/_rels/workbook.xml.rels": (
-            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/'
-            '2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
-            '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/'
-            '2006/relationships/styles" Target="styles.xml"/></Relationships>'
-        ),
-        "xl/styles.xml": _ESTILOS,
-        "xl/worksheets/sheet1.xml": hoja,
-    }
-    salida = io.BytesIO()
-    with zipfile.ZipFile(salida, "w", zipfile.ZIP_DEFLATED) as z:
-        for nombre, contenido in archivos.items():
-            z.writestr(nombre, contenido)
-    return salida.getvalue()
+    return armar_xlsx([Hoja("Libro banco", filas, [14, 60, 18, 18, 18, 18, 16])])
 
 
 # --- PDF -----------------------------------------------------------------------------------------

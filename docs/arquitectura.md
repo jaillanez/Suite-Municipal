@@ -256,6 +256,12 @@ Etapa 7 del circuito del expediente de compra. Código en `modules/compras`; pan
   expediente esté en otra oficina.
 - **Pedidos parecidos**: misma oficina y mismo rubro o artículo en `configuracion.dias_repetidos` días.
   Solo entre pedidos que la persona puede ver.
+- **Informes** (`domain/informes.py`, `application/informes.py`, `api/informes.py`, migración
+  `0055_compras_informes`): gasto, demoras, ficha del proveedor y último precio pagado se calculan al
+  consultar, sin tablas propias, y solo con los expedientes que la persona puede ver. La migración suma
+  `configuracion.aviso_suba_pct` y `gasto.orden_compra.entregar_antes` (opcional; las órdenes
+  anteriores quedan sin medir).
+- **Excel**: `shared/domain/excel.py` arma los .xlsx; lo usan los informes y el libro banco.
 - Pendiente de la norma 3322/2022: cargar los valores y confirmar estas reglas.
 
 ## Gasto: preventiva, intervenciones y decreto

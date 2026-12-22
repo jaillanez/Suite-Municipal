@@ -525,6 +525,10 @@ Cuando el expediente llega a la oficina de Compras y lo recibe, en el pedido apa
   un aviso: no impide adjudicar.
 - El **cuadro comparativo** marca en verde el menor precio de cada artículo y muestra el total de
   cada presupuesto.
+- **Último pagado**: al cargar un presupuesto y en el cuadro se ve el último precio que se pagó por el
+  mismo artículo en la misma unidad, cuándo y a quién. Si un precio subió más de lo configurado
+  (viene en 20 %), aparece un aviso. No impide adjudicar. Solo compara artículos escritos igual (no
+  importan mayúsculas ni acentos) y compras que podés ver.
 - **Adjudicar**: cada artículo va al menor precio; si elegís otro presupuesto, escribí el motivo.
   Si nadie cotizó un artículo, marcá **Declararlo desierto**: queda fuera de esta compra y se adjudica
   el resto. Indicá las fojas: el cuadro con el total por proveedor queda en el expediente.
@@ -548,6 +552,20 @@ En cada compra, la sección **Tipo de contratación** es de la oficina de Compra
 - **Pedidos parecidos**: avisa si la misma oficina pidió algo del mismo rubro, o el mismo artículo, en
   pocos días. Es solo un aviso.
 
+### Informes
+
+En **Compras → Informes**. Cada persona ve las compras de los expedientes que pasaron por su oficina.
+
+- **Cuánto se gastó**: por proveedor, rubro, oficina o mes, con **Descargar en Excel**. Cada importe
+  cuenta en su fecha: lo ordenado, en la de la orden de compra; lo facturado, en la de la factura; lo
+  pagado, en la del pago (incluye las retenciones). Lo anulado no cuenta, y de una orden cerrada solo
+  cuenta lo entregado. De entrada muestra desde el 1 de enero hasta hoy.
+- **Cuánto se tarda**: los días corridos de cada paso, desde que terminó el anterior (incluyen los
+  pases), la compra que más tardó y cuántas esperan hoy. Si se entrega en partes, cuenta la primera.
+- **Ficha del proveedor**: tocá su nombre en el informe. Muestra qué ganó, si entregó a tiempo y qué se
+  le rechazó. Si entregó a tiempo se sabe solo cuando la orden de compra tiene la fecha **Entregar
+  antes del**.
+
 ### El proveedor
 
 Abre su enlace, ve qué se pide y toca **Cargar mis precios** o **No voy a cotizar**. Puede cotizar solo
@@ -560,7 +578,8 @@ En **Compras → Configuración** se elige cuál es la oficina de Compras y cuá
 máximo lleva un cuadro comparativo (de 1 a 12). También, qué datos son obligatorios para confirmar un
 pedido (de entrada, solo para qué se necesita), y si Compras puede mandar los pedidos de precios por
 correo. Viene **apagado**: al prenderlo, cada **Mandar por correo** es un correo real al proveedor.
-Ahí se fija también en cuántos días se avisa de pedidos parecidos (viene en 30; se puede apagar).
+Ahí se fija también en cuántos días se avisa de pedidos parecidos (viene en 30; se puede apagar) y a
+partir de qué porcentaje de suba avisa el último precio pagado (viene en 20; se puede apagar).
 
 En **Tipos de contratación**, con **Agregar tipo** y **Cargar valores** se cargan el tope, el mínimo de
 presupuestos, si lleva pliego, los porcentajes de garantía y desde qué fecha rigen. Cuando cambian los
@@ -592,7 +611,8 @@ por proveedor donde se ve, renglón por renglón, lo pedido, lo recibido, lo que
 
 6. **Compras: Hacer la orden de compra.** Una por proveedor, con los renglones y precios que ganó y
    número propio por año. Plazo, lugar y forma de pago vienen del pedido y del presupuesto, y se
-   pueden cambiar. **Ver la orden en PDF** la baja para mandársela al proveedor (el sistema no la
+   pueden cambiar. **Entregar antes del** es opcional: con esa fecha se puede medir si el proveedor
+   entregó a tiempo. **Ver la orden en PDF** la baja para mandársela al proveedor (el sistema no la
    manda). Si es un **servicio mensual**, se indican los meses y el primer vencimiento: la cantidad
    se reparte en partes iguales (por ejemplo, 12 meses de alquiler, 1 por mes).
 7. **Suministro: Registrar entrega.** Número y fecha del remito, y cuánto llegó bien de cada
