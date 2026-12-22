@@ -242,6 +242,8 @@ class TipoReglaModel(Base):
     garantia_oferta_pct: Mapped[Decimal | None] = mapped_column(Porcentaje)
     garantia_cumplimiento: Mapped[bool] = mapped_column(Boolean)
     garantia_cumplimiento_pct: Mapped[Decimal | None] = mapped_column(Porcentaje)
+    norma: Mapped[str] = mapped_column(String(120))
+    impide_adjudicar: Mapped[bool] = mapped_column(Boolean)
     actualizado_en: Mapped[datetime] = mapped_column(TS)
     actualizado_por: Mapped[str] = mapped_column(String(120))
 

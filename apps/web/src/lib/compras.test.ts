@@ -111,6 +111,8 @@ describe('resumenRegla', () => {
     garantia_oferta_pct: null,
     garantia_cumplimiento: false,
     garantia_cumplimiento_pct: null,
+    norma: '',
+    impide_adjudicar: false,
   };
 
   it('dice solo lo que el tipo pide', () => {
@@ -118,6 +120,11 @@ describe('resumenRegla', () => {
     expect(resumenRegla({ ...vacia, tope: '1500000.00', minimo_presupuestos: 1 })).toEqual([
       'Hasta $ 1.500.000,00',
       'Al menos 1 presupuesto',
+    ]);
+    expect(resumenRegla({ ...vacia, lleva_pliego: true, impide_adjudicar: true, norma: 'Norma de prueba' })).toEqual([
+      'Lleva pliego',
+      'Si falta algo, no deja adjudicar',
+      'Norma de prueba',
     ]);
     expect(
       resumenRegla({

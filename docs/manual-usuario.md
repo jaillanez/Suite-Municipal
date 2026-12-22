@@ -542,8 +542,8 @@ En cada compra, la sección **Tipo de contratación** es de la oficina de Compra
   si no hay, el valor estimado; si no, la suma de los menores precios). Para elegir otro hay que
   escribir el motivo. Valen los topes que regían el día en que se eligió.
 - Con topes cargados hay que elegir el tipo antes de adjudicar. Si falta algo que el tipo pide (pasa el
-  tope, faltan presupuestos, pliego o garantía de oferta del ganador), se puede adjudicar igual, pero
-  con un motivo que queda en el expediente. Sin topes cargados no se controla nada.
+  tope, faltan presupuestos, pliego o garantía de oferta del ganador), se puede adjudicar igual con un
+  motivo que queda en el expediente, salvo que en Configuración ese tipo no lo deje. Sin topes cargados no se controla nada.
 - **Pliego**: si el tipo lo lleva, se sube antes de pedir precios. Después de pedirlos no se puede
   quitar: solo se agregan aclaraciones. Cada proveedor lo baja con su enlace personal.
 - **Garantías**: **Registrar garantía** anota la de oferta o la de cumplimiento, con su importe y
@@ -584,7 +584,14 @@ partir de qué porcentaje de suba avisa el último precio pagado (viene en 20; s
 En **Tipos de contratación**, con **Agregar tipo** y **Cargar valores** se cargan el tope, el mínimo de
 presupuestos, si lleva pliego, los porcentajes de garantía y desde qué fecha rigen. Cuando cambian los
 montos se cargan valores nuevos con su fecha: los anteriores quedan para las compras ya empezadas.
-Vienen vacíos hasta tener la norma 3322/2022.
+Por ejemplo, para el año que viene: **Cargar valores**, «Rigen desde» el 1 de enero y el tope nuevo.
+Los importes vienen vacíos: los carga el municipio según su norma.
+
+Con cada valor se elige también:
+
+- **Si la compra no cumple algo**: deja adjudicar escribiendo el motivo (así viene) o no deja adjudicar.
+  Vale para el tope, el mínimo de presupuestos, el pliego y la garantía de oferta.
+- **Norma**: el nombre de la que está vigente. Figura en el expediente al adjudicar.
 
 ## Gasto
 

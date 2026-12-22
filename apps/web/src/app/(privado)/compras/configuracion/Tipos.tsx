@@ -22,8 +22,8 @@ export function TiposDeContratacion({ tipos, hoy }: { tipos: TipoCargadoApi[] | 
         <>
           {!controla && (
             <p className="mt-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-              Todavía no hay topes cargados: el sistema no controla importes ni sugiere el tipo. Los valores salen de la
-              norma 3322/2022.
+              Todavía no hay topes cargados: el sistema no controla importes ni sugiere el tipo. Cargalos con
+              «Cargar valores», con la fecha desde la que rigen.
             </p>
           )}
           <ul className="mt-3 divide-y divide-borde rounded-md border border-borde">

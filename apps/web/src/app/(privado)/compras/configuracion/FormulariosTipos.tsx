@@ -195,6 +195,26 @@ export function CargarValores({ tipo, base, corregir, hoy }: {
           pct={base?.garantia_cumplimiento_pct ?? null}
         />
       </fieldset>
+      <label htmlFor={`${id}-impide`} className={ETIQUETA}>
+        Si la compra no cumple algo
+      </label>
+      <select
+        id={`${id}-impide`}
+        name="impide_adjudicar"
+        defaultValue={base?.impide_adjudicar ? 'si' : 'no'}
+        className={CLASE_CAMPO}
+      >
+        <option value="no">Deja adjudicar escribiendo el motivo</option>
+        <option value="si">No deja adjudicar</option>
+      </select>
+      <p className="mt-1 text-xs text-suave">
+        Vale para el tope, el mínimo de presupuestos, el pliego y la garantía de oferta. La de cumplimiento se pide
+        después de adjudicar y solo avisa.
+      </p>
+      <label htmlFor={`${id}-norma`} className={ETIQUETA}>
+        Norma <span className="font-normal text-suave">(opcional; figura en el expediente al adjudicar)</span>
+      </label>
+      <input id={`${id}-norma`} name="norma" maxLength={120} defaultValue={base?.norma ?? ''} className={CLASE_CAMPO} />
     </Accion>
   );
 }

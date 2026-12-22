@@ -205,6 +205,62 @@ def test_otro_tipo_con_motivo_no_se_vuelve_a_preguntar(cliente: TestClient) -> N
     assert f"Motivo del tipo elegido: {MOTIVO}" in texto
 
 
+def test_un_tipo_puede_impedir_adjudicar(cliente: TestClient) -> None:  # noqa: F811
+    exp, url, (azucar, cafe) = _en_compras(cliente)
+    directa = _tipo(cliente, "Directa", tope="100.000", impide_adjudicar=True)
+    concurso = _tipo(
+        cliente,
+        "Concurso",
+        tope="1.000.000",
+        minimo_presupuestos=2,
+        impide_adjudicar=True,
+        norma="  PRUEBA-Norma   ficticia ",
+    )
+    curl = f"{url}/contratacion"
+    # Con el motivo no alcanza para pasar el tope.
+    r = cliente.put(curl, json={"forma_id": directa, "motivo": MOTIVO}, headers=_compras())
+    assert r.status_code == 422 and "Elegí otro tipo" in r.json()["mensaje"]
+    r = cliente.put(curl, json={"forma_id": concurso}, headers=_compras())
+    assert r.status_code == 200, r.text
+    assert r.json()["elegida"]["regla"]["impide_adjudicar"] is True
+
+    precios = {azucar: "5.000", cafe: "5.000"}
+    assert _presupuesto(cliente, url, _proveedor("Alfa"), precios).is_success
+    adjudicar = {"fojas": 1, "motivo_tipo": MOTIVO}
+    r = cliente.post(f"{url}/adjudicar", json=adjudicar, headers=_compras())
+    assert r.status_code == 422 and "no deja adjudicar" in r.json()["mensaje"]
+    assert cliente.get(url, headers=_compras()).json()["estado"] == "confirmado"
+    assert _presupuesto(cliente, url, _proveedor("Beta"), precios).is_success
+    r = cliente.post(f"{url}/adjudicar", json=adjudicar, headers=_compras())
+    assert r.status_code == 200, r.text
+    texto = cliente.get(f"{EXP}/{exp}", headers=_compras()).json()["actuaciones"][-1]["texto"]
+    assert "Norma: PRUEBA-Norma ficticia." in texto and MOTIVO not in texto
+
+
+def test_cambiar_los_valores_no_toca_las_compras_empezadas(  # noqa: F811
+    cliente: TestClient,  # noqa: F811
+) -> None:
+    _, url, _ = _en_compras(cliente)
+    tipo = _tipo(cliente, "Anual", tope="1.000.000", norma="PRUEBA-Norma vieja")
+    curl = f"{url}/contratacion"
+    assert cliente.put(curl, json={"forma_id": tipo}, headers=_compras()).status_code == 200
+    # La compra se empezó ayer; hoy rigen valores nuevos.
+    ayer = HOY - timedelta(days=1)
+    viejo = {"tope": "1.000.000", "norma": "PRUEBA-Norma vieja"}
+    nuevo = {"tope": "3.000.000", "norma": "PRUEBA-Norma nueva", "impide_adjudicar": True}
+    for fecha, valores in ((ayer, viejo), (HOY, nuevo)):
+        r = cliente.put(f"{API}/tipos/{tipo}/valores/{fecha}", json=valores, headers=_admin())
+        assert r.status_code == 200, r.text
+    _sql(
+        [("UPDATE compras.contratacion SET fecha = :f WHERE forma_id = :t", {"f": ayer, "t": tipo})]
+    )
+    d = cliente.get(curl, headers=_compras()).json()
+    assert d["elegida"]["regla"]["norma"] == "PRUEBA-Norma vieja"
+    assert d["elegida"]["regla"]["impide_adjudicar"] is False
+    opcion = next(o for o in d["opciones"] if o["id"] == tipo)
+    assert opcion["regla"]["norma"] == "PRUEBA-Norma nueva"
+
+
 def test_pliego_y_garantias(cliente: TestClient) -> None:  # noqa: F811
     exp, url, (azucar, cafe) = _en_compras(cliente)
     *_, licitacion = _tres_tipos(cliente)

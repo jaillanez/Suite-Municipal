@@ -248,8 +248,9 @@ Etapa 7 del circuito del expediente de compra. Código en `modules/compras`; pan
   `tipo_regla` guarda los valores por tipo y fecha «rigen desde»; `contratacion`, el tipo elegido en
   cada pedido, con el motivo si no es el sugerido. Rige la versión vigente el día de la elección.
   La preventiva tiene que llevar el tipo que eligió Compras.
-- **Controles**: con algún tope cargado, adjudicar exige tipo; lo que no se cumple pide un motivo y no
-  bloquea. Sin topes no se controla nada. No hay importes precargados.
+- **Controles**: con algún tope cargado, adjudicar exige tipo; lo que no se cumple pide un motivo o, si
+  `tipo_regla.impide_adjudicar`, no deja (migración `0057_reglas_adaptables`, que suma también
+  `tipo_regla.norma`). Sin topes no se controla nada. No hay importes precargados.
 - **Pliegos** (`pliego`): archivo con SHA-256 y constancia en el expediente. Obligatorio antes de pedir
   precios si el tipo lo lleva; después solo se agregan aclaraciones. El proveedor lo baja con su token.
 - **Garantías** (`garantia`): de oferta o cumplimiento; las registra y devuelve Compras aunque el
@@ -262,7 +263,7 @@ Etapa 7 del circuito del expediente de compra. Código en `modules/compras`; pan
   `configuracion.aviso_suba_pct` y `gasto.orden_compra.entregar_antes` (opcional; las órdenes
   anteriores quedan sin medir).
 - **Excel**: `shared/domain/excel.py` arma los .xlsx; lo usan los informes y el libro banco.
-- Pendiente de la norma 3322/2022: cargar los valores y confirmar estas reglas.
+- Pendiente de la norma 3322/2022: cargar los valores desde Configuración.
 
 ## Gasto: preventiva, intervenciones y decreto
 
