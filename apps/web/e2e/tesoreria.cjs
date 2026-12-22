@@ -126,7 +126,10 @@ function limpiar() {
   }
   sql(`UPDATE compras.pedido_item SET presupuesto_adjudicado_id = NULL WHERE pedido_id IN (${ped})`);
   sql(`DELETE FROM compras.precio WHERE presupuesto_id IN (SELECT id FROM compras.presupuesto WHERE pedido_id IN (${ped}))`);
+  sql(`DELETE FROM compras.presupuesto_archivo WHERE presupuesto_id IN (SELECT id FROM compras.presupuesto WHERE pedido_id IN (${ped}))`);
   sql(`DELETE FROM compras.presupuesto WHERE pedido_id IN (${ped})`);
+  sql(`DELETE FROM compras.invitacion WHERE pedido_id IN (${ped})`);
+  sql(`DELETE FROM compras.solicitud WHERE pedido_id IN (${ped})`);
   sql(`DELETE FROM compras.pedido_item WHERE pedido_id IN (${ped})`);
   sql(`DELETE FROM compras.pedido WHERE id IN (${ped})`);
   for (const tabla of ['pase', 'adjunto', 'actuacion']) {

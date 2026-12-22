@@ -235,6 +235,12 @@ Controla importes del cuadro, la foliatura en la base, quién ve qué y la vista
 correr si ya hay datos de prueba y al terminar los borra y deja la configuración de compras y el
 número de pedido del año como estaban.
 
+El pedido de precios, con los mismos cuidados (no manda correos):
+
+```bash
+node apps/web/e2e/cotizacion.cjs
+```
+
 Y la autorización del gasto:
 
 ```bash

@@ -18,6 +18,10 @@ from municipal.modules.bancos.api.correo import router as correo_router
 from municipal.modules.bancos.api.rutas import router as bancos_router
 from municipal.modules.bancos.application import programador
 from municipal.modules.caja.api.rutas import router as caja_router
+from municipal.modules.compras.api.cotizacion import router as compras_cotizacion_router
+from municipal.modules.compras.api.cotizacion import (
+    router_publico as cotizaciones_publico_router,
+)
 from municipal.modules.compras.api.rutas import router as compras_router
 from municipal.modules.compras.api.tablero import router as compras_tablero_router
 from municipal.modules.configuracion.api.rutas import router_publico as publico_router
@@ -42,6 +46,7 @@ from municipal.modules.tesoreria.api.rutas import router as tesoreria_router
 from municipal.shared.api.errores import registrar_manejadores
 from municipal.shared.infrastructure.database import cerrar_engine, get_session
 from municipal.shared.infrastructure.logging import configurar_logging
+from municipal.shared.infrastructure.registro_accesos import proteger_registro
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 
@@ -49,6 +54,7 @@ SessionDep = Annotated[AsyncSession, Depends(get_session)]
 def crear_app(settings: Settings | None = None) -> FastAPI:
     cfg = settings or get_settings()
     configurar_logging(cfg.debug)
+    proteger_registro()
 
     @asynccontextmanager
     async def ciclo_de_vida(_: FastAPI) -> AsyncIterator[None]:
@@ -86,6 +92,8 @@ def crear_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(expedientes_firma_router)
     app.include_router(compras_router)
     app.include_router(compras_tablero_router)
+    app.include_router(compras_cotizacion_router)
+    app.include_router(cotizaciones_publico_router)
     app.include_router(gasto_router)
     app.include_router(tesoreria_router)
     app.include_router(asistente_router)

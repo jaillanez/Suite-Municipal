@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 
 import { ErrorApi, llamarApi } from '@/lib/api';
-import type { PedidoApi } from '@/lib/compras';
+import { condicionesDeFormulario, preciosDeFormulario, type PedidoApi } from '@/lib/compras';
 import { leerFojas } from '@/lib/expedientes';
 import type { EstadoAccion } from '@/lib/presupuesto';
 
@@ -122,21 +122,17 @@ export async function confirmarPedido(_a: EstadoAccion | null, datos: FormData):
 
 // --- Cotización (Compras) ----------------------------------------------------------------------
 
-/** Precios del formulario: un campo `precio_<id del ítem>` por artículo; vacío = no cotizó. */
-function precios(datos: FormData): Record<string, string> {
-  const salida: Record<string, string> = {};
-  for (const [clave, valor] of datos.entries()) {
-    if (clave.startsWith('precio_') && typeof valor === 'string') salida[clave.slice(7)] = valor.trim();
-  }
-  return salida;
-}
-
 export async function cargarPresupuesto(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
   const proveedor = texto(datos, 'proveedor');
   if (!proveedor) return { ok: false, mensaje: 'Elegí el proveedor.' };
   return ejecutar(
     `${pedido(datos)}/presupuestos`,
-    enviar('POST', { proveedor_id: proveedor, fecha: texto(datos, 'fecha'), precios: precios(datos) }),
+    enviar('POST', {
+      proveedor_id: proveedor,
+      fecha: texto(datos, 'fecha'),
+      precios: preciosDeFormulario(datos),
+      ...(await condicionesDeFormulario(datos)),
+    }),
     'Se cargó el presupuesto en el cuadro comparativo.',
     'No pudimos cargar el presupuesto.',
   );
@@ -145,7 +141,11 @@ export async function cargarPresupuesto(_a: EstadoAccion | null, datos: FormData
 export async function corregirPresupuesto(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
   return ejecutar(
     `${pedido(datos)}/presupuestos/${cod(datos, 'presupuesto')}`,
-    enviar('PUT', { fecha: texto(datos, 'fecha'), precios: precios(datos) }),
+    enviar('PUT', {
+      fecha: texto(datos, 'fecha'),
+      precios: preciosDeFormulario(datos),
+      ...(await condicionesDeFormulario(datos)),
+    }),
     'Se corrigió el presupuesto.',
     'No pudimos corregir el presupuesto.',
   );
@@ -172,7 +172,7 @@ export async function adjudicar(_a: EstadoAccion | null, datos: FormData): Promi
   }
   return ejecutar(
     `${pedido(datos)}/adjudicar`,
-    enviar('POST', { elecciones, fojas }),
+    enviar('POST', { elecciones, desiertos: datos.getAll('desierto').map(String), fojas }),
     'Se adjudicó y el cuadro comparativo quedó en el expediente.',
     'No pudimos adjudicar.',
   );
@@ -185,6 +185,63 @@ export async function reabrir(_a: EstadoAccion | null, datos: FormData): Promise
     'Se reabrió el cuadro comparativo.',
     'No pudimos reabrir el cuadro.',
   );
+}
+
+// --- Pedido de precios (Compras) ----------------------------------------------------------------
+
+export async function pedirPrecios(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const cierre = texto(datos, 'cierre');
+  if (!cierre) return { ok: false, mensaje: 'Indicá hasta qué día y hora se reciben presupuestos.' };
+  return ejecutar(
+    `${pedido(datos)}/cotizacion`,
+    enviar('PUT', {
+      cierre,
+      condiciones: texto(datos, 'condiciones'),
+      proveedores: datos.getAll('proveedor').map(String),
+    }),
+    'Se guardó el pedido de precios.',
+    'No pudimos guardar el pedido de precios.',
+  );
+}
+
+const invitado = (datos: FormData) => `${pedido(datos)}/cotizacion/invitados/${cod(datos, 'invitado')}`;
+
+export async function quitarInvitado(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(invitado(datos), enviar('DELETE'), 'Se quitó la invitación.', 'No pudimos quitar la invitación.');
+}
+
+export async function anotarNoCotiza(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${invitado(datos)}/no-cotiza`,
+    enviar('POST', { motivo: texto(datos, 'observacion') }),
+    'Quedó anotado que no cotiza.',
+    'No pudimos anotarlo.',
+  );
+}
+
+export async function mandarPorCorreo(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${invitado(datos)}/correo`,
+    enviar('POST'),
+    'Se mandó el pedido de precios por correo.',
+    'No pudimos mandar el correo.',
+  );
+}
+
+/** El enlace se muestra una sola vez: el sistema no lo guarda. */
+export async function generarEnlace(
+  idPedido: string,
+  idInvitado: string,
+): Promise<{ ok: true; enlace: string } | { ok: false; mensaje: string }> {
+  try {
+    const r = await llamarApi<{ enlace: string }>(
+      `${API}/pedidos/${encodeURIComponent(idPedido)}/cotizacion/invitados/${encodeURIComponent(idInvitado)}/enlace`,
+      enviar('POST'),
+    );
+    return { ok: true, enlace: r.enlace };
+  } catch (e) {
+    return { ok: false, mensaje: e instanceof ErrorApi ? e.message : 'No pudimos generar el enlace.' };
+  }
 }
 
 // --- Configuración -----------------------------------------------------------------------------
@@ -200,6 +257,7 @@ export async function configurar(_a: EstadoAccion | null, datos: FormData): Prom
       oficina_compras: texto(datos, 'oficina_compras'),
       max_presupuestos: max,
       datos_obligatorios: datos.getAll('obligatorio').map(String),
+      invitar_por_correo: datos.get('invitar_por_correo') === 'si',
     }),
     'Se guardó la configuración de compras.',
     'No pudimos guardar la configuración.',

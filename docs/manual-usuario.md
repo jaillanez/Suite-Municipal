@@ -504,20 +504,44 @@ pago y pagado. Si el pedido tiene partida sugerida, también el saldo que le que
 
 Cuando el expediente llega a la oficina de Compras y lo recibe, en el pedido aparecen las acciones:
 
-- **Cargar presupuesto**: proveedor (solo los inscriptos en el registro de proveedores), fecha y el
-  precio unitario de cada artículo. Lo que el proveedor no cotizó se deja vacío. **Corregir** y
-  **Quitar** sirven para arreglar un presupuesto ya cargado.
+- **Pedir precios**: elegí a quién invitar (primero aparecen los inscriptos en el rubro del pedido),
+  hasta qué día y hora se reciben presupuestos y, si hace falta, las condiciones. Después se puede
+  cambiar el plazo o invitar a más. Hasta que venza el plazo no se puede adjudicar.
+- **Pedido en PDF**: el pedido de cotización para imprimir o mandar, con los renglones en blanco. El
+  botón **PDF** de cada invitado lo saca a su nombre.
+- **Enlace**: genera un enlace personal para que el proveedor cargue sus precios desde la computadora
+  o el celular, sin usuario. Se muestra una sola vez: copialo y mandáselo solo a él. Si generás otro,
+  el anterior deja de funcionar.
+- Al lado de cada invitado se ve si presentó presupuesto, si avisó que no cotiza o si no contestó. Si
+  avisó por teléfono, anotalo con **No cotiza**.
+- Los precios que carga un proveedor con su enlace quedan **cerrados**: nadie los ve hasta que vence el
+  plazo. Mientras haya precios cerrados el plazo se puede extender, pero no acortar; vencido, no se
+  vuelve a abrir. Compras no puede corregir lo que cargó el proveedor.
+- **Cargar presupuesto**: para los que llegan en papel. Proveedor (solo los inscriptos en el registro
+  de proveedores), fecha, precio unitario de cada artículo, validez, plazo de entrega, forma de pago y
+  el original escaneado. Lo que no cotizó se deja vacío. **Corregir** y **Quitar** sirven para
+  arreglar un presupuesto ya cargado.
+- Se avisa si un presupuesto está vencido o si el proveedor tiene papeles vencidos en el registro. Es
+  un aviso: no impide adjudicar.
 - El **cuadro comparativo** marca en verde el menor precio de cada artículo y muestra el total de
   cada presupuesto.
 - **Adjudicar**: cada artículo va al menor precio; si elegís otro presupuesto, escribí el motivo.
-  Indicá las fojas: el cuadro con el total por proveedor queda en el expediente.
+  Si nadie cotizó un artículo, marcá **Declararlo desierto**: queda fuera de esta compra y se adjudica
+  el resto. Indicá las fojas: el cuadro con el total por proveedor queda en el expediente.
 - **Reabrir cuadro**: para corregir después de adjudicar, con un motivo que queda en el expediente.
+
+### El proveedor
+
+Abre su enlace, ve qué se pide y toca **Cargar mis precios** o **No voy a cotizar**. Puede cotizar solo
+algunos artículos y adjuntar su presupuesto firmado. Hasta el cierre puede reemplazarlo entero; por
+seguridad, los precios ya mandados no se vuelven a mostrar.
 
 ### Administradores
 
 En **Compras → Configuración** se elige cuál es la oficina de Compras y cuántos presupuestos como
 máximo lleva un cuadro comparativo (de 1 a 12). También, qué datos son obligatorios para confirmar un
-pedido (de entrada, solo para qué se necesita).
+pedido (de entrada, solo para qué se necesita), y si Compras puede mandar los pedidos de precios por
+correo. Viene **apagado**: al prenderlo, cada **Mandar por correo** es un correo real al proveedor.
 
 ## Gasto
 

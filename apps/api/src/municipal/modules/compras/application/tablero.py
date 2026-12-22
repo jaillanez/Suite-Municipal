@@ -43,6 +43,7 @@ from municipal.modules.compras.infrastructure.models import (
     PedidoModel,
     PrecioModel,
     PresupuestoModel,
+    SolicitudModel,
 )
 from municipal.modules.contabilidad.infrastructure.models import PartidaModel
 from municipal.modules.expedientes.application import servicio as expedientes
@@ -370,16 +371,19 @@ async def _filas(
     registrado = await _registrado(
         session, [p.id for p, _, _, _ in datos if p.estado == EstadoPedido.ADJUDICADO]
     )
-    con_presupuestos: set[uuid.UUID] = set()
+    cotizando: set[uuid.UUID] = set()
     ganadores: defaultdict[uuid.UUID, dict[uuid.UUID, str]] = defaultdict(dict)
     pendientes: dict[uuid.UUID, tuple[str, datetime]] = {}
     if ids:
-        con_presupuestos = set(
+        # También cotiza el que ya pidió precios, aunque nadie haya contestado.
+        cotizando = set(
             (
                 await session.execute(
                     select(PresupuestoModel.pedido_id)
                     .where(PresupuestoModel.pedido_id.in_(ids))
-                    .distinct()
+                    .union(
+                        select(SolicitudModel.pedido_id).where(SolicitudModel.pedido_id.in_(ids))
+                    )
                 )
             ).scalars()
         )
@@ -422,7 +426,7 @@ async def _filas(
         g = grupo(
             estado=p.estado,
             en_compras=pase is None and e.oficina_actual == ofi.compras,
-            hay_presupuestos=p.id in con_presupuestos,
+            hay_presupuestos=p.id in cotizando,
             etapa=paso.etapa,
             ejecucion=estado.ejecucion,
             archivado=e.estado == EstadoExpediente.ARCHIVADO,

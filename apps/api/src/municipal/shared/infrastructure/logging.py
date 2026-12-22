@@ -13,6 +13,8 @@ import sys
 from datetime import UTC, datetime
 from typing import Any
 
+from municipal.shared.infrastructure.registro_accesos import ocultar_enlace
+
 _BEARER_RE = re.compile(r"(?i)(\bbearer\s+)\S+")
 _SECRETO_RE = re.compile(
     r'(?i)("?(?:password|contraseña|token|secret|client_secret)"?\s*[:=]\s*)("[^"]*"|\S+)'
@@ -24,6 +26,7 @@ _DNI_RE = re.compile(r"\b\d{1,2}\.?\d{3}\.?\d{3}\b")
 
 
 def redactar(texto: str) -> str:
+    texto = ocultar_enlace(texto)
     texto = _BEARER_RE.sub(r"\1[REDACTADO]", texto)
     texto = _SECRETO_RE.sub(r"\1[REDACTADO]", texto)
     texto = _CBU_RE.sub("[CBU_REDACTADO]", texto)

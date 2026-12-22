@@ -15,7 +15,7 @@ Este módulo no importa SQLAlchemy ni FastAPI.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -296,15 +296,22 @@ def validar_adjudicacion(
     cuadro: Cuadro,
     elecciones: Mapping[UUID, tuple[UUID, str | None]],
     precios: Mapping[tuple[UUID, UUID], Decimal],
+    desiertos: Collection[UUID] = (),
 ) -> list[Eleccion]:
     """Cada ítem cotizado se adjudica a un presupuesto que lo cotizó. Si no es el de menor precio,
-    hace falta el motivo. Un ítem sin ninguna cotización no se puede adjudicar."""
-    if cuadro.sin_cotizar:
+    hace falta el motivo. Un ítem sin ninguna cotización tiene que declararse desierto: queda
+    afuera y no frena al resto."""
+    if set(desiertos) - set(cuadro.sin_cotizar):
+        raise CompraInvalida("Solo se declara desierto un artículo que nadie cotizó.")
+    if set(cuadro.sin_cotizar) - set(desiertos):
         raise CompraInvalida(
-            "Hay artículos que ningún presupuesto cotizó: cargá al menos un precio para cada uno."
+            "Hay artículos que ningún presupuesto cotizó: cargá al menos un precio para cada uno o "
+            "declaralos desiertos."
         )
     resultado: list[Eleccion] = []
     for item_id, linea in cuadro.lineas.items():
+        if item_id in desiertos:
+            continue
         presupuesto_id, motivo = elecciones.get(item_id, (None, None))
         if presupuesto_id is None:
             presupuesto_id = linea.con_menor_precio[0]
@@ -320,6 +327,8 @@ def validar_adjudicacion(
                     validar_motivo(motivo, "por qué no se elige el menor precio"),
                 )
             )
+    if not resultado:
+        raise CompraInvalida("Nadie cotizó ningún artículo: no hay qué adjudicar.")
     return resultado
 
 

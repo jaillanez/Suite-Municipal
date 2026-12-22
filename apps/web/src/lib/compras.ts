@@ -29,6 +29,8 @@ export interface AccesoComprasApi {
   max_presupuestos: number;
   /** Datos que hay que completar antes de confirmar un pedido. */
   datos_obligatorios: DatoPedido[];
+  /** Compras puede mandar el pedido de precios por correo (lo prende un administrador). */
+  invitar_por_correo: boolean;
 }
 
 export interface ArticuloApi {
@@ -61,6 +63,8 @@ export interface ItemPedidoApi {
   adjudicado_a: string | null;
   importe_adjudicado: string | null;
   motivo_adjudicacion: string;
+  /** Nadie lo cotizó y quedó afuera de la adjudicación. */
+  desierto: boolean;
 }
 
 export interface PresupuestoApi {
@@ -69,6 +73,14 @@ export interface PresupuestoApi {
   proveedor_id: string;
   proveedor_nombre: string;
   fecha: string;
+  valido_hasta: string | null;
+  plazo_entrega: string;
+  forma_pago: string;
+  /** Nombre del presupuesto original, si se adjuntó. */
+  archivo: string | null;
+  /** Lo cargó el proveedor con su enlace: Compras no lo corrige. */
+  del_proveedor: boolean;
+  avisos: string[];
   cargado_por: string;
   precios: Record<string, string>;
   total_cotizado: string;
@@ -106,9 +118,93 @@ export interface PedidoApi {
   adjudicado_en: string | null;
   items: ItemPedidoApi[];
   presupuestos: PresupuestoApi[];
+  /** Plazo para recibir presupuestos todavía abierto. */
+  recepcion_hasta: string | null;
   total_menor_precio: string;
   total_adjudicado: string;
   acciones: { editar: boolean; confirmar: boolean; cotizar: boolean; adjudicar: boolean; reabrir: boolean };
+}
+
+export type RespuestaInvitado = 'esperando' | 'cotizo' | 'no_cotiza' | 'sin_respuesta';
+
+export interface InvitadoApi {
+  id: string;
+  proveedor_id: string;
+  proveedor_nombre: string;
+  respuesta: RespuestaInvitado;
+  respuesta_etiqueta: string;
+  respondio_en: string | null;
+  con_enlace: boolean;
+  motivo: string;
+  enlace_en: string | null;
+  enviada_en: string | null;
+}
+
+export interface InvitableApi {
+  id: string;
+  razon_social: string;
+  nombre_fantasia: string;
+  del_rubro: boolean;
+  avisos: string[];
+}
+
+export interface CotizacionApi {
+  solicitud: { cierre_en: string; abierta: boolean; condiciones: string; creada_en: string; creada_por: string } | null;
+  invitados: InvitadoApi[];
+  invitables: InvitableApi[];
+  puede: boolean;
+  por_correo: boolean;
+}
+
+/** Lo que ve el proveedor con su enlace personal. */
+export interface CotizacionPublicaApi {
+  numero: string;
+  proveedor: string;
+  cierre_en: string;
+  abierta: boolean;
+  condiciones: string;
+  lugar_entrega: string;
+  fecha_necesaria: string | null;
+  items: { id: string; orden: number; descripcion: string; cantidad: string; unidad: string }[];
+  presentado_en: string | null;
+  cargado_por_compras: boolean;
+  no_cotiza: boolean;
+  archivo_max_mb: number;
+}
+
+const COLOR_RESPUESTA: Record<RespuestaInvitado, string> = {
+  esperando: 'border-amber-300 bg-amber-50 text-amber-900',
+  cotizo: 'border-green-300 bg-green-50 text-green-900',
+  no_cotiza: 'border-borde bg-fondo text-suave',
+  sin_respuesta: 'border-red-300 bg-red-50 text-red-900',
+};
+
+export function claseRespuesta(r: RespuestaInvitado): string {
+  return `inline-block rounded-full border px-2 py-0.5 text-xs font-medium ${COLOR_RESPUESTA[r]}`;
+}
+
+/** Precios de un formulario: un campo `precio_<id del ítem>` por artículo; vacío = no cotizó. */
+export function preciosDeFormulario(datos: FormData): Record<string, string> {
+  const salida: Record<string, string> = {};
+  for (const [clave, valor] of datos.entries()) {
+    if (clave.startsWith('precio_') && typeof valor === 'string') salida[clave.slice(7)] = valor.trim();
+  }
+  return salida;
+}
+
+/** Condiciones y archivo de un presupuesto, como los espera la API. */
+export async function condicionesDeFormulario(datos: FormData) {
+  const texto = (c: string) => String(datos.get(c) ?? '').trim();
+  const archivo = datos.get('archivo');
+  return {
+    valido_hasta: texto('valido_hasta') || null,
+    plazo_entrega: texto('plazo_entrega'),
+    forma_pago: texto('forma_pago'),
+    archivo:
+      archivo instanceof File && archivo.size > 0
+        ? { nombre: archivo.name, contenido_base64: Buffer.from(await archivo.arrayBuffer()).toString('base64') }
+        : null,
+  };
 }
 
 export type GrupoCompra =

@@ -77,7 +77,10 @@ def _limpiar() -> None:
                 f"WHERE pedido_id IN ({ped})",
                 {},
             ),
+            (f"DELETE FROM compras.presupuesto_archivo WHERE presupuesto_id IN ({pres})", {}),
             (f"DELETE FROM compras.presupuesto WHERE pedido_id IN ({ped})", {}),
+            (f"DELETE FROM compras.invitacion WHERE pedido_id IN ({ped})", {}),
+            (f"DELETE FROM compras.solicitud WHERE pedido_id IN ({ped})", {}),
             (f"DELETE FROM compras.pedido_item WHERE pedido_id IN ({ped})", {}),
             (f"DELETE FROM compras.pedido WHERE expediente_id IN ({exp})", {}),
             (
@@ -86,12 +89,31 @@ def _limpiar() -> None:
                 {},
             ),
             ("DELETE FROM compras.articulo WHERE codigo LIKE 'ZZ-%'", {}),
-            ("UPDATE compras.configuracion SET oficina_compras = 'COMP', max_presupuestos = 6", {}),
+            (
+                "UPDATE compras.configuracion SET oficina_compras = 'COMP', max_presupuestos = 6, "
+                "invitar_por_correo = false",
+                {},
+            ),
+            (
+                "DELETE FROM proveedores.archivo WHERE proveedor_id IN (SELECT id FROM "
+                "proveedores.proveedor WHERE razon_social LIKE 'PRUEBA-Compras%')",
+                {},
+            ),
+            (
+                "DELETE FROM proveedores.proveedor_rubro WHERE rubro_id IN (SELECT id FROM "
+                "proveedores.rubro WHERE nombre LIKE 'PRUEBA-Compras%')",
+                {},
+            ),
             ("DELETE FROM proveedores.proveedor WHERE razon_social LIKE 'PRUEBA-Compras%'", {}),
             (f"DELETE FROM expedientes.pase WHERE expediente_id IN ({exp})", {}),
             (f"DELETE FROM expedientes.adjunto WHERE expediente_id IN ({exp})", {}),
             (f"DELETE FROM expedientes.actuacion WHERE expediente_id IN ({exp})", {}),
             ("DELETE FROM expedientes.expediente WHERE letra = 'ZZZ'", {}),
+            ("DELETE FROM proveedores.rubro WHERE nombre LIKE 'PRUEBA-Compras%'", {}),
+            (
+                "DELETE FROM proveedores.documento_requerido WHERE nombre LIKE 'PRUEBA-Compras%'",
+                {},
+            ),
             ("DELETE FROM expedientes.integrante WHERE email LIKE '%@prueba.test'", {}),
             ("DELETE FROM expedientes.oficina WHERE codigo LIKE 'PRB%'", {}),
         ]

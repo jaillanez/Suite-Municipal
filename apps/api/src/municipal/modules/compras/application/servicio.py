@@ -12,10 +12,11 @@ Toda acción que cambia datos queda en `auditoria.evento`, en la misma transacci
 
 from __future__ import annotations
 
+import hashlib
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -27,6 +28,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from municipal.config import get_settings
 from municipal.modules.auditoria.application.registrar import registrar_evento
 from municipal.modules.auditoria.domain.evento import EventoAuditoria
+from municipal.modules.compras.domain.cotizacion import (
+    Condiciones,
+    Origen,
+    aviso_papel,
+    aviso_validez,
+    validar_condiciones,
+)
 from municipal.modules.compras.domain.reglas import (
     LARGO_JUSTIFICACION,
     LARGO_LUGAR,
@@ -52,13 +60,16 @@ from municipal.modules.compras.domain.reglas import (
     validar_texto_opcional,
 )
 from municipal.modules.compras.infrastructure.models import (
+    ArchivoPresupuestoModel,
     ArticuloModel,
     ConfiguracionModel,
+    InvitacionModel,
     ItemModel,
     NumeradorModel,
     PedidoModel,
     PrecioModel,
     PresupuestoModel,
+    SolicitudModel,
 )
 from municipal.modules.contabilidad.domain.clasificadores import formatear_codigo_partida
 from municipal.modules.contabilidad.infrastructure.models import PartidaModel
@@ -74,11 +85,22 @@ from municipal.modules.identidad.domain.actor import Actor, Permiso
 from municipal.modules.presupuesto.application import comun as presupuesto
 from municipal.modules.presupuesto.domain.reglas import EstadoNecesidad
 from municipal.modules.presupuesto.infrastructure.models import NecesidadModel
-from municipal.modules.proveedores.domain.inscripcion import EstadoInscripcion
-from municipal.modules.proveedores.infrastructure.models import ProveedorModel, RubroModel
+from municipal.modules.proveedores.domain.inscripcion import (
+    Adjunto,
+    DatosInvalidos,
+    EstadoInscripcion,
+    validar_adjunto,
+)
+from municipal.modules.proveedores.infrastructure.models import (
+    ArchivoProveedorModel,
+    DocumentoRequeridoModel,
+    ProveedorModel,
+    RubroModel,
+)
 from municipal.shared.domain.dinero import formatear_pesos
 from municipal.shared.domain.tiempo import ahora_utc, formatear_fecha, hoy_local
 
+SIN_CONDICIONES = Condiciones()
 # Largo máximo del pedido como actuación del expediente: entran siempre todos sus datos.
 LARGO_ACTUACION = 8000
 
@@ -148,6 +170,7 @@ class AccesoCompras:
     configura: bool  # administrador
     max_presupuestos: int
     datos_obligatorios: list[str]
+    invitar_por_correo: bool
 
 
 async def acceso(session: AsyncSession, alcance: Alcance) -> AccesoCompras:
@@ -158,6 +181,7 @@ async def acceso(session: AsyncSession, alcance: Alcance) -> AccesoCompras:
         configura=alcance.actor.puede(Permiso.CONFIGURAR),
         max_presupuestos=cfg.max_presupuestos,
         datos_obligatorios=list(cfg.datos_obligatorios),
+        invitar_por_correo=cfg.invitar_por_correo,
     )
 
 
@@ -168,6 +192,7 @@ async def actualizar_configuracion(
     oficina_compras: str,
     max_presupuestos: int,
     datos_obligatorios: Sequence[str] | None = None,
+    invitar_por_correo: bool | None = None,
 ) -> ConfiguracionModel:
     if not alcance.actor.puede(Permiso.CONFIGURAR):
         raise SinPermisoCompras("Solo un administrador cambia la configuración de compras.")
@@ -186,10 +211,13 @@ async def actualizar_configuracion(
         "oficina_compras": cfg.oficina_compras,
         "max_presupuestos": cfg.max_presupuestos,
         "datos_obligatorios": list(cfg.datos_obligatorios),
+        "invitar_por_correo": cfg.invitar_por_correo,
     }
     cfg.oficina_compras = oficina_compras
     cfg.max_presupuestos = max_presupuestos
     cfg.datos_obligatorios = obligatorios
+    if invitar_por_correo is not None:
+        cfg.invitar_por_correo = invitar_por_correo
     cfg.actualizado_en = ahora_utc()
     cfg.actualizado_por = _firma(alcance.actor)
     _evento(
@@ -204,6 +232,7 @@ async def actualizar_configuracion(
                 "oficina_compras": oficina_compras,
                 "max_presupuestos": max_presupuestos,
                 "datos_obligatorios": obligatorios,
+                "invitar_por_correo": cfg.invitar_por_correo,
             },
         },
     )
@@ -806,16 +835,25 @@ async def asignar_articulo(
 # --- Presupuestos ------------------------------------------------------------------------------
 
 
-async def _presupuestos(session: AsyncSession, id_pedido: uuid.UUID) -> list[PresupuestoModel]:
-    return list(
-        (
-            await session.execute(
-                select(PresupuestoModel)
-                .where(PresupuestoModel.pedido_id == id_pedido)
-                .order_by(PresupuestoModel.columna)
-            )
-        ).scalars()
+async def recepcion_abierta_hasta(session: AsyncSession, id_pedido: uuid.UUID) -> datetime | None:
+    """Hasta cuándo se reciben presupuestos, si el plazo todavía corre."""
+    cierre = await session.scalar(
+        select(SolicitudModel.cierre_en).where(SolicitudModel.pedido_id == id_pedido)
     )
+    return cierre if cierre is not None and cierre > ahora_utc() else None
+
+
+async def _presupuestos(
+    session: AsyncSession, id_pedido: uuid.UUID, *, con_cerrados: bool = False
+) -> list[PresupuestoModel]:
+    """Los presupuestos que se pueden ver. Lo que cargó un proveedor con su enlace queda cerrado
+    hasta que vence el plazo: `con_cerrados` es solo para controlar columnas y repetidos, nunca
+    para mostrar."""
+    consulta = select(PresupuestoModel).where(PresupuestoModel.pedido_id == id_pedido)
+    if not con_cerrados and await recepcion_abierta_hasta(session, id_pedido) is not None:
+        consulta = consulta.where(PresupuestoModel.origen != Origen.PROVEEDOR.value)
+    consulta = consulta.order_by(PresupuestoModel.columna)
+    return list((await session.execute(consulta)).scalars())
 
 
 async def _precios(
@@ -845,52 +883,195 @@ def _leer_precios(
     return leidos
 
 
+@dataclass(frozen=True, slots=True)
+class ArchivoRecibido:
+    nombre: str
+    contenido: bytes
+
+
+def _leer_archivo(archivo: ArchivoRecibido | None) -> Adjunto | None:
+    if archivo is None:
+        return None
+    cfg = get_settings()
+    try:
+        return validar_adjunto(
+            documento_id="presupuesto",
+            nombre_documento="Presupuesto original",
+            exige_vencimiento=False,
+            nombre_archivo=archivo.nombre,
+            contenido=archivo.contenido,
+            vencimiento=None,
+            hoy=hoy_local(cfg.municipio_timezone),
+            tamano_maximo=cfg.proveedores_archivo_max_mb * 1024 * 1024,
+        )
+    except DatosInvalidos as exc:
+        raise CompraInvalida(str(exc)) from exc
+
+
+async def guardar_archivo(
+    session: AsyncSession, id_presupuesto: uuid.UUID, archivo: Adjunto | None
+) -> None:
+    """Guarda (o reemplaza) el presupuesto original. None: no cambia el que haya."""
+    if archivo is None:
+        return
+    fila = await session.get(ArchivoPresupuestoModel, id_presupuesto)
+    if fila is None:
+        fila = ArchivoPresupuestoModel(presupuesto_id=id_presupuesto)
+        session.add(fila)
+    fila.nombre, fila.tipo = archivo.nombre_archivo, archivo.tipo
+    fila.tamano, fila.contenido = len(archivo.contenido), archivo.contenido
+    fila.sha256 = hashlib.sha256(archivo.contenido).hexdigest()
+    fila.subido_en = ahora_utc()
+
+
+async def quitar_archivo(
+    session: AsyncSession, id_presupuesto: uuid.UUID
+) -> ArchivoPresupuestoModel | None:
+    fila = await session.get(ArchivoPresupuestoModel, id_presupuesto)
+    if fila is not None:
+        await session.delete(fila)
+        await session.flush()
+    return fila
+
+
+async def guardar_precios(
+    session: AsyncSession, id_presupuesto: uuid.UUID, leidos: dict[uuid.UUID, Decimal]
+) -> dict[uuid.UUID, Decimal]:
+    """Deja en el presupuesto exactamente estos precios. Devuelve los que había."""
+    filas = (
+        await session.execute(
+            select(PrecioModel).where(PrecioModel.presupuesto_id == id_presupuesto)
+        )
+    ).scalars()
+    existentes = {f.item_id: f for f in filas}
+    anteriores = {k: f.precio_unitario for k, f in existentes.items()}
+    for item_id, fila in existentes.items():
+        if item_id not in leidos:
+            await session.delete(fila)
+    for item_id, precio in leidos.items():
+        if item_id in existentes:
+            existentes[item_id].precio_unitario = precio
+        else:
+            session.add(
+                PrecioModel(presupuesto_id=id_presupuesto, item_id=item_id, precio_unitario=precio)
+            )
+    return anteriores
+
+
+async def nuevo_presupuesto(
+    session: AsyncSession,
+    pedido: PedidoModel,
+    prov: ProveedorModel,
+    *,
+    fecha: date,
+    condiciones: Condiciones,
+    origen: Origen,
+    cargado_por: str,
+) -> PresupuestoModel:
+    """Agrega la columna al cuadro. Quien llama ya bloqueó el pedido y controló los permisos."""
+    existentes = await _presupuestos(session, pedido.id, con_cerrados=True)
+    repetido = next((p for p in existentes if p.proveedor_id == prov.id), None)
+    if repetido is not None:
+        if (
+            repetido.origen == Origen.PROVEEDOR
+            and await recepcion_abierta_hasta(session, pedido.id) is not None
+        ):
+            raise Repetido(
+                "Ese proveedor ya mandó su presupuesto con el enlace: se ve cuando venza el plazo."
+            )
+        raise Repetido("Ese proveedor ya tiene un presupuesto en este pedido: corregilo.")
+    cfg = await configuracion(session)
+    # A los invitados que todavía pueden contestar se les guarda el lugar.
+    reservados = 0
+    if await recepcion_abierta_hasta(session, pedido.id) is not None:
+        con_presupuesto = {p.proveedor_id for p in existentes} | {prov.id}
+        invitados = await session.execute(
+            select(InvitacionModel.proveedor_id).where(
+                InvitacionModel.pedido_id == pedido.id, InvitacionModel.no_cotiza_en.is_(None)
+            )
+        )
+        reservados = len(set(invitados.scalars()) - con_presupuesto)
+    if len(existentes) + reservados >= cfg.max_presupuestos:
+        detalle_reserva = (
+            f" y hay {reservados} invitado(s) que todavía pueden contestar" if reservados else ""
+        )
+        raise CompraInvalida(
+            f"El cuadro comparativo admite hasta {cfg.max_presupuestos} presupuestos"
+            f"{detalle_reserva}."
+        )
+    ocupadas = {p.columna for p in existentes}
+    fila = PresupuestoModel(
+        id=uuid.uuid7(),
+        pedido_id=pedido.id,
+        columna=next(c for c in range(1, MAX_PRESUPUESTOS + 1) if c not in ocupadas),
+        proveedor_id=prov.id,
+        proveedor_cuit=prov.cuit,
+        proveedor_nombre=prov.razon_social[:200],
+        fecha=fecha,
+        origen=origen.value,
+        cargado_en=ahora_utc(),
+        cargado_por=cargado_por,
+    )
+    _poner_condiciones(fila, condiciones)
+    session.add(fila)
+    await session.flush()
+    return fila
+
+
+def _poner_condiciones(fila: PresupuestoModel, c: Condiciones) -> None:
+    fila.valido_hasta, fila.plazo_entrega, fila.forma_pago = (
+        c.valido_hasta,
+        c.plazo_entrega,
+        c.forma_pago,
+    )
+
+
+def _validar_fecha_presupuesto(fecha: date) -> None:
+    if fecha > hoy_local(get_settings().municipio_timezone):
+        raise CompraInvalida("La fecha del presupuesto no puede ser posterior a hoy.")
+
+
 async def cargar_presupuesto(
     session: AsyncSession,
     alcance: Alcance,
     id_pedido: uuid.UUID,
     *,
     id_proveedor: uuid.UUID,
-    fecha: Any,
+    fecha: date,
     precios: dict[uuid.UUID, str],
+    condiciones: Condiciones = SIN_CONDICIONES,
+    archivo: ArchivoRecibido | None = None,
 ) -> PresupuestoModel:
     pedido = await _pedido(session, id_pedido, para_actualizar=True)
     await _tomar_para_compras(session, alcance, pedido)
     exigir_estado(pedido.estado, EstadoPedido.CONFIRMADO, accion="cargar presupuestos")
-    cfg = await configuracion(session)
     prov = await session.get(ProveedorModel, id_proveedor)
     if prov is None or prov.estado != EstadoInscripcion.INSCRIPTO.value:
         raise CompraInvalida(
             "Solo pueden cotizar proveedores inscriptos en el registro de proveedores."
         )
-    tz = get_settings().municipio_timezone
-    if fecha > hoy_local(tz):
-        raise CompraInvalida("La fecha del presupuesto no puede ser posterior a hoy.")
-    existentes = await _presupuestos(session, pedido.id)
-    if any(p.proveedor_id == prov.id for p in existentes):
-        raise Repetido("Ese proveedor ya tiene un presupuesto en este pedido: corregilo.")
-    if len(existentes) >= cfg.max_presupuestos:
-        raise CompraInvalida(
-            f"El cuadro comparativo admite hasta {cfg.max_presupuestos} presupuestos."
-        )
-    ocupadas = {p.columna for p in existentes}
-    columna = next(c for c in range(1, MAX_PRESUPUESTOS + 1) if c not in ocupadas)
+    _validar_fecha_presupuesto(fecha)
+    adjunto = _leer_archivo(archivo)
     leidos = _leer_precios(await _items(session, pedido.id), precios)
-    fila = PresupuestoModel(
-        id=uuid.uuid7(),
-        pedido_id=pedido.id,
-        columna=columna,
-        proveedor_id=prov.id,
-        proveedor_cuit=prov.cuit,
-        proveedor_nombre=prov.razon_social[:200],
+    fila = await nuevo_presupuesto(
+        session,
+        pedido,
+        prov,
         fecha=fecha,
-        cargado_en=ahora_utc(),
+        condiciones=validar_condiciones(condiciones, fecha),
+        origen=Origen.COMPRAS,
         cargado_por=_firma(alcance.actor),
     )
-    session.add(fila)
-    await session.flush()
-    for item_id, precio in leidos.items():
-        session.add(PrecioModel(presupuesto_id=fila.id, item_id=item_id, precio_unitario=precio))
+    await guardar_precios(session, fila.id, leidos)
+    await guardar_archivo(session, fila.id, adjunto)
+    # Si había avisado que no cotizaba y al final cotizó, vale el presupuesto.
+    invitacion = await session.scalar(
+        select(InvitacionModel).where(
+            InvitacionModel.pedido_id == pedido.id, InvitacionModel.proveedor_id == prov.id
+        )
+    )
+    if invitacion is not None:
+        invitacion.no_cotiza_en, invitacion.no_cotiza_motivo = None, ""
     pedido.actualizado_en = ahora_utc()
     # El CUIT no va a la auditoría ni a los logs (regla del proyecto); alcanza con el id.
     _evento(
@@ -899,7 +1080,12 @@ async def cargar_presupuesto(
         "compras.presupuesto.alta",
         "pedido",
         str(pedido.id),
-        {"columna": columna, "proveedor_id": str(prov.id), "precios": len(leidos)},
+        {
+            "columna": fila.columna,
+            "proveedor_id": str(prov.id),
+            "precios": len(leidos),
+            "con_archivo": adjunto is not None,
+        },
     )
     await session.commit()
     return fila
@@ -908,10 +1094,10 @@ async def cargar_presupuesto(
 async def _presupuesto(
     session: AsyncSession, pedido: PedidoModel, id_presupuesto: uuid.UUID
 ) -> PresupuestoModel:
-    fila = await session.get(PresupuestoModel, id_presupuesto)
-    if fila is None or fila.pedido_id != pedido.id:
+    visibles = {p.id: p for p in await _presupuestos(session, pedido.id)}
+    if id_presupuesto not in visibles:
         raise NoExiste("El presupuesto no está en este pedido.")
-    return fila
+    return visibles[id_presupuesto]
 
 
 async def corregir_presupuesto(
@@ -920,32 +1106,26 @@ async def corregir_presupuesto(
     id_pedido: uuid.UUID,
     id_presupuesto: uuid.UUID,
     *,
-    fecha: Any,
+    fecha: date,
     precios: dict[uuid.UUID, str],
+    condiciones: Condiciones = SIN_CONDICIONES,
+    archivo: ArchivoRecibido | None = None,
 ) -> PresupuestoModel:
     pedido = await _pedido(session, id_pedido, para_actualizar=True)
     await _tomar_para_compras(session, alcance, pedido)
     exigir_estado(pedido.estado, EstadoPedido.CONFIRMADO, accion="corregir presupuestos")
     fila = await _presupuesto(session, pedido, id_presupuesto)
-    tz = get_settings().municipio_timezone
-    if fecha > hoy_local(tz):
-        raise CompraInvalida("La fecha del presupuesto no puede ser posterior a hoy.")
+    if fila.origen == Origen.PROVEEDOR:
+        raise CompraInvalida(
+            "Este presupuesto lo cargó el proveedor con su enlace: Compras no le cambia los datos."
+        )
+    _validar_fecha_presupuesto(fecha)
+    adjunto = _leer_archivo(archivo)
     leidos = _leer_precios(await _items(session, pedido.id), precios)
-    anteriores = await _precios(session, [fila.id])
-    for (_, item_id), _precio in anteriores.items():
-        if item_id not in leidos:
-            existente = await session.get(PrecioModel, (fila.id, item_id))
-            if existente is not None:
-                await session.delete(existente)
-    for item_id, precio in leidos.items():
-        existente = await session.get(PrecioModel, (fila.id, item_id))
-        if existente is None:
-            session.add(
-                PrecioModel(presupuesto_id=fila.id, item_id=item_id, precio_unitario=precio)
-            )
-        else:
-            existente.precio_unitario = precio
+    anteriores = await guardar_precios(session, fila.id, leidos)
     fila.fecha = fecha
+    _poner_condiciones(fila, validar_condiciones(condiciones, fecha))
+    await guardar_archivo(session, fila.id, adjunto)
     pedido.actualizado_en = ahora_utc()
     _evento(
         session,
@@ -955,8 +1135,9 @@ async def corregir_presupuesto(
         str(pedido.id),
         {
             "columna": fila.columna,
-            "antes": {str(k[1]): str(v) for k, v in anteriores.items()},
+            "antes": {str(k): str(v) for k, v in anteriores.items()},
             "despues": {str(k): str(v) for k, v in leidos.items()},
+            "archivo_nuevo": adjunto is not None,
         },
     )
     await session.commit()
@@ -970,10 +1151,8 @@ async def quitar_presupuesto(
     await _tomar_para_compras(session, alcance, pedido)
     exigir_estado(pedido.estado, EstadoPedido.CONFIRMADO, accion="quitar presupuestos")
     fila = await _presupuesto(session, pedido, id_presupuesto)
-    for _, item_id in await _precios(session, [fila.id]):
-        existente = await session.get(PrecioModel, (fila.id, item_id))
-        if existente is not None:
-            await session.delete(existente)
+    anteriores = await guardar_precios(session, fila.id, {})
+    archivo = await quitar_archivo(session, fila.id)
     await session.flush()
     await session.delete(fila)
     pedido.actualizado_en = ahora_utc()
@@ -983,9 +1162,58 @@ async def quitar_presupuesto(
         "compras.presupuesto.baja",
         "pedido",
         str(pedido.id),
-        {"columna": fila.columna, "proveedor_id": str(fila.proveedor_id)},
+        {
+            "columna": fila.columna,
+            "proveedor_id": str(fila.proveedor_id),
+            "origen": fila.origen,
+            "precios": {str(k): str(v) for k, v in anteriores.items()},
+            "archivo_sha256": archivo.sha256 if archivo is not None else None,
+        },
     )
     await session.commit()
+
+
+async def archivo_presupuesto(
+    session: AsyncSession, alcance: Alcance, id_pedido: uuid.UUID, id_presupuesto: uuid.UUID
+) -> ArchivoPresupuestoModel:
+    pedido = await _pedido(session, id_pedido)
+    await _visible(session, alcance, pedido)
+    fila = await _presupuesto(session, pedido, id_presupuesto)
+    archivo = await session.get(ArchivoPresupuestoModel, fila.id)
+    if archivo is None:
+        raise NoExiste("Ese presupuesto no tiene archivo.")
+    await session.refresh(archivo, ["contenido"])
+    return archivo
+
+
+async def papeles_vencidos(
+    session: AsyncSession, proveedores: Collection[uuid.UUID], hoy: date
+) -> dict[uuid.UUID, list[str]]:
+    """Avisos por papeles del registro de proveedores con la fecha pasada."""
+    if not proveedores:
+        return {}
+    filas = await session.execute(
+        select(
+            ArchivoProveedorModel.proveedor_id,
+            DocumentoRequeridoModel.nombre,
+            ArchivoProveedorModel.vencimiento,
+        )
+        .join(
+            DocumentoRequeridoModel,
+            DocumentoRequeridoModel.id == ArchivoProveedorModel.documento_id,
+        )
+        .where(
+            ArchivoProveedorModel.proveedor_id.in_(list(proveedores)),
+            ArchivoProveedorModel.vigente.is_(True),
+            ArchivoProveedorModel.vencimiento < hoy,
+        )
+        .order_by(ArchivoProveedorModel.vencimiento)
+    )
+    salida: dict[uuid.UUID, list[str]] = {}
+    for proveedor, nombre, vencimiento in filas.tuples():
+        if vencimiento is not None:
+            salida.setdefault(proveedor, []).append(aviso_papel(nombre, vencimiento))
+    return salida
 
 
 # --- Cuadro comparativo y adjudicación ---------------------------------------------------------
@@ -1005,11 +1233,16 @@ async def adjudicar(
     id_pedido: uuid.UUID,
     *,
     elecciones: dict[uuid.UUID, tuple[uuid.UUID | None, str | None]],
+    desiertos: Collection[uuid.UUID] = (),
     fojas: int,
 ) -> PedidoModel:
     pedido = await _pedido(session, id_pedido, para_actualizar=True)
     exp = await _tomar_para_compras(session, alcance, pedido)
     exigir_estado(pedido.estado, EstadoPedido.CONFIRMADO, accion="adjudicar")
+    if await recepcion_abierta_hasta(session, pedido.id) is not None:
+        raise CompraInvalida(
+            "Todavía corre el plazo para recibir presupuestos: se adjudica cuando venza."
+        )
     items = await _items(session, pedido.id)
     presupuestos = await _presupuestos(session, pedido.id)
     if not presupuestos:
@@ -1024,13 +1257,17 @@ async def adjudicar(
     precios = await _precios(session, [p.id for p in presupuestos])
     cuadro = _cuadro(items, presupuestos, precios)
     validas = validar_adjudicacion(
-        cuadro, {k: (v[0], v[1]) for k, v in elecciones.items() if v[0] is not None}, precios
+        cuadro,
+        {k: (v[0], v[1]) for k, v in elecciones.items() if v[0] is not None},
+        precios,
+        desiertos,
     )
-    elegidas_sin_motivo = {e.item_id: e for e in validas}
+    por_eleccion = {e.item_id: e for e in validas}
     for i in items:
-        e = elegidas_sin_motivo[i.id]
-        i.presupuesto_adjudicado_id = e.presupuesto_id
-        i.motivo_adjudicacion = e.motivo
+        e = por_eleccion.get(i.id)
+        i.desierto = e is None
+        i.presupuesto_adjudicado_id = e.presupuesto_id if e else None
+        i.motivo_adjudicacion = e.motivo if e else ""
     totales = total_por_proveedor(validas, {i.id: i.cantidad for i in items}, precios)
     por_id = {p.id: p for p in presupuestos}
     resumen = "\n".join(
@@ -1049,6 +1286,9 @@ async def adjudicar(
         texto += "\nNo se eligió el menor precio en: " + "; ".join(
             f"{por_item[e.item_id].descripcion} ({e.motivo})" for e in excepciones
         )
+    sin_oferta = [i for i in items if i.desierto]
+    if sin_oferta:
+        texto += "\nDesiertos (nadie los cotizó): " + "; ".join(i.descripcion for i in sin_oferta)
     _anotar(session, alcance, exp, texto[:4000], fojas)
     momento = ahora_utc()
     pedido.estado = EstadoPedido.ADJUDICADO
@@ -1065,6 +1305,7 @@ async def adjudicar(
             "total": str(total),
             "por_presupuesto": {str(por_id[k].columna): str(v) for k, v in totales.items()},
             "sin_menor_precio": len(excepciones),
+            "desiertos": [i.orden for i in sin_oferta],
         },
     )
     await session.commit()
@@ -1097,6 +1338,7 @@ async def reabrir(
     for i in await _items(session, pedido.id):
         i.presupuesto_adjudicado_id = None
         i.motivo_adjudicacion = ""
+        i.desierto = False
     expedientes.anotar(  # constancia sin foja
         session,
         alcance,
@@ -1133,6 +1375,9 @@ class DetallePedido:
     puede_cotizar: bool  # Compras, confirmado, con el expediente
     rubro: str | None
     faltan: list[str]  # datos obligatorios sin cargar, mientras está en preparación
+    recepcion_hasta: datetime | None  # plazo de presupuestos todavía abierto
+    archivos: dict[uuid.UUID, str]  # nombre del presupuesto original, por presupuesto
+    avisos: dict[uuid.UUID, list[str]]  # por presupuesto, mientras se cotiza
 
 
 async def detalle(session: AsyncSession, alcance: Alcance, id_pedido: uuid.UUID) -> DetallePedido:
@@ -1163,6 +1408,24 @@ async def detalle(session: AsyncSession, alcance: Alcance, id_pedido: uuid.UUID)
                 adjudicado[i.presupuesto_adjudicado_id] = adjudicado.get(
                     i.presupuesto_adjudicado_id, Decimal("0.00")
                 ) + importe_linea(i.cantidad, precios[clave])
+    ids_pres = [p.id for p in presupuestos]
+    archivos = {
+        k: v
+        for k, v in (
+            await session.execute(
+                select(
+                    ArchivoPresupuestoModel.presupuesto_id, ArchivoPresupuestoModel.nombre
+                ).where(ArchivoPresupuestoModel.presupuesto_id.in_(ids_pres))
+            )
+        ).tuples()
+    }
+    avisos: dict[uuid.UUID, list[str]] = {}
+    if pedido.estado == EstadoPedido.CONFIRMADO:
+        hoy = hoy_local(get_settings().municipio_timezone)
+        papeles = await papeles_vencidos(session, {p.proveedor_id for p in presupuestos}, hoy)
+        for p in presupuestos:
+            validez = aviso_validez(p.valido_hasta, hoy)
+            avisos[p.id] = ([validez] if validez else []) + papeles.get(p.proveedor_id, [])
     oficina, actua = await expedientes.donde_esta(session, alcance, exp.id)
     cfg = await configuracion(session)
     rubro = await session.get(RubroModel, pedido.rubro_id) if pedido.rubro_id else None
@@ -1183,6 +1446,9 @@ async def detalle(session: AsyncSession, alcance: Alcance, id_pedido: uuid.UUID)
         faltan=await faltan_datos(session, pedido)
         if pedido.estado == EstadoPedido.BORRADOR
         else [],
+        recepcion_hasta=await recepcion_abierta_hasta(session, pedido.id),
+        archivos=archivos,
+        avisos=avisos,
     )
 
 
