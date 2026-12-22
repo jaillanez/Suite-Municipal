@@ -1,5 +1,7 @@
 'use client';
 
+import { CampoArchivo } from '@/components/CampoArchivo';
+import { CampoFecha } from '@/components/CampoFecha';
 import { CLASE_CAMPO } from '@/components/Modal';
 import {
   cantidadLegible,
@@ -243,10 +245,9 @@ export function EditarPedido({
             <label htmlFor="p-fecha" className="mt-2 block text-sm font-medium">
               Para cuándo se necesita
             </label>
-            <input
+            <CampoFecha
               id="p-fecha"
               name="fecha_necesaria"
-              type="date"
               min={pedido.fecha}
               defaultValue={pedido.fecha_necesaria ?? ''}
               className={CLASE_CAMPO}
@@ -413,10 +414,9 @@ function CamposCondiciones({ presupuesto, prefijo }: { presupuesto?: Presupuesto
           <label htmlFor={`${prefijo}-val`} className="mt-2 block text-sm font-medium">
             Válido hasta
           </label>
-          <input
+          <CampoFecha
             id={`${prefijo}-val`}
             name="valido_hasta"
-            type="date"
             defaultValue={presupuesto?.valido_hasta ?? ''}
             className={CLASE_CAMPO}
           />
@@ -451,12 +451,10 @@ function CamposCondiciones({ presupuesto, prefijo }: { presupuesto?: Presupuesto
       <label htmlFor={`${prefijo}-arch`} className={ETIQUETA}>
         Presupuesto original <span className="font-normal text-suave">(PDF, JPG o PNG)</span>
       </label>
-      <input
+      <CampoArchivo
         id={`${prefijo}-arch`}
         name="archivo"
-        type="file"
         accept="application/pdf,image/jpeg,image/png"
-        className={CLASE_CAMPO}
       />
       {presupuesto?.archivo && (
         <p className="mt-1 text-xs text-suave">
@@ -515,7 +513,7 @@ export function CargarPresupuesto({
       <label htmlFor="pp-fecha" className={ETIQUETA}>
         Fecha del presupuesto
       </label>
-      <input id="pp-fecha" name="fecha" type="date" required max={hoy} defaultValue={hoy} className={`${CLASE_CAMPO} max-w-48`} />
+      <CampoFecha id="pp-fecha" name="fecha" required max={hoy} defaultValue={hoy} className={`${CLASE_CAMPO} max-w-48`} />
       <CamposPrecios pedido={pedido} ultimos={ultimos} />
       <CamposCondiciones prefijo="pp" />
     </Accion>
@@ -546,10 +544,9 @@ export function CorregirPresupuesto({
       <label htmlFor={`pf-${presupuesto.id}`} className={ETIQUETA}>
         Fecha del presupuesto
       </label>
-      <input
+      <CampoFecha
         id={`pf-${presupuesto.id}`}
         name="fecha"
-        type="date"
         required
         max={hoy}
         defaultValue={presupuesto.fecha}

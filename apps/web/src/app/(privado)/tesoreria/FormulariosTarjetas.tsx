@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { CampoFecha } from "@/components/CampoFecha";
 import { CLASE_CAMPO } from "@/components/Modal";
 import {
   type AcreditableApi,
@@ -73,6 +74,48 @@ export function Texto({
   );
 }
 
+/** Fecha controlada, con el mismo aspecto que `Texto`. */
+export function Fecha({
+  id,
+  nombre,
+  etiqueta,
+  valor,
+  cambiar,
+  ayuda,
+  max,
+}: {
+  id: string;
+  nombre: string;
+  etiqueta: string;
+  valor: string;
+  cambiar: (v: string) => void;
+  ayuda?: string;
+  max?: string;
+}) {
+  return (
+    <div>
+      <label htmlFor={id} className={ETIQUETA}>
+        {etiqueta}
+      </label>
+      <CampoFecha
+        id={id}
+        name={nombre}
+        required
+        max={max}
+        value={valor}
+        alCambiar={cambiar}
+        aria-describedby={ayuda ? `${id}-ayuda` : undefined}
+        className={CLASE_CAMPO}
+      />
+      {ayuda && (
+        <p id={`${id}-ayuda`} className={AYUDA}>
+          {ayuda}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function Opciones({
   id,
   nombre,
@@ -132,7 +175,7 @@ export function CargarCobro({
       variante="principal"
     >
       <div className="grid gap-x-4 sm:grid-cols-2">
-        <Texto id="ct-fecha" nombre="fecha" etiqueta="Fecha del cobro" type="date" max={hoy} valor={fecha} cambiar={setFecha} />
+        <Fecha id="ct-fecha" nombre="fecha" etiqueta="Fecha del cobro" max={hoy} valor={fecha} cambiar={setFecha} />
         <Texto
           id="ct-tarjeta"
           nombre="tarjeta"
@@ -203,17 +246,16 @@ export function CargarLiquidacion({
         <Texto id="lq-numero" nombre="numero" etiqueta="N.º de liquidación" maxLength={30} valor={numero} cambiar={setNumero} />
         <Texto id="lq-tarjeta" nombre="tarjeta" etiqueta="Tarjeta" maxLength={40} placeholder="Visa" valor={tarjeta} cambiar={setTarjeta} />
         <Opciones id="lq-clase" nombre="clase" etiqueta="Crédito o débito" opciones={clases} valor={clase} cambiar={setClase} />
-        <Texto
+        <Fecha
           id="lq-operacion"
           nombre="fecha_operacion"
           etiqueta="Fecha de operación"
-          type="date"
           max={hoy}
           valor={operacion}
           cambiar={setOperacion}
           ayuda="La de los cupones (presentación)."
         />
-        <Texto id="lq-pago" nombre="fecha_pago" etiqueta="Fecha de pago" type="date" valor={pago} cambiar={setPago} />
+        <Fecha id="lq-pago" nombre="fecha_pago" etiqueta="Fecha de pago" valor={pago} cambiar={setPago} />
         <div>
           <label htmlFor="lq-cuenta" className={ETIQUETA}>
             Cuenta donde acredita

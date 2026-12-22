@@ -1,3 +1,4 @@
+import { CampoFecha } from '@/components/CampoFecha';
 import { CLASE_CAMPO } from '@/components/Modal';
 import type { AccesoDiarioApi } from '@/lib/diario';
 
@@ -36,13 +37,13 @@ export function FiltroPeriodo({
         <label htmlFor="f-desde" className="block text-sm font-medium">
           Desde
         </label>
-        <input id="f-desde" type="date" name="desde" defaultValue={desde} required className={CLASE_CAMPO} />
+        <CampoFecha id="f-desde" name="desde" defaultValue={desde} required className={CLASE_CAMPO} />
       </div>
       <div>
         <label htmlFor="f-hasta" className="block text-sm font-medium">
           Hasta
         </label>
-        <input id="f-hasta" type="date" name="hasta" defaultValue={hasta} required className={CLASE_CAMPO} />
+        <CampoFecha id="f-hasta" name="hasta" defaultValue={hasta} required className={CLASE_CAMPO} />
       </div>
       <button type="submit" className="rounded-md border border-borde bg-white px-4 py-2 text-sm font-medium hover:bg-fondo">
         {boton}

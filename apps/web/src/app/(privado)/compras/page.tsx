@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
+import { CampoFecha } from '@/components/CampoFecha';
 import { ErrorApi, llamarApi } from '@/lib/api';
 import {
   consultaTablero,
@@ -136,13 +137,13 @@ export default async function Compras({ searchParams }: { searchParams: Promise<
                 <label htmlFor="f-desde" className="block text-sm font-medium">
                   Pedido desde
                 </label>
-                <input id="f-desde" name="desde" type="date" defaultValue={filtros.desde} className={CAMPO} />
+                <CampoFecha id="f-desde" name="desde" defaultValue={filtros.desde} className={CAMPO} />
               </div>
               <div>
                 <label htmlFor="f-hasta" className="block text-sm font-medium">
                   Hasta
                 </label>
-                <input id="f-hasta" name="hasta" type="date" defaultValue={filtros.hasta} className={CAMPO} />
+                <CampoFecha id="f-hasta" name="hasta" defaultValue={filtros.hasta} className={CAMPO} />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-3">

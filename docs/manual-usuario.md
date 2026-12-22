@@ -16,7 +16,7 @@ administrador del sistema.
 
 ## Olvidé mi contraseña
 
-1. En la pantalla de ingreso, clic en **¿Has olvidado tu contraseña?**
+1. En la pantalla de ingreso, clic en **¿Olvidaste tu contraseña?**
 2. Escribir el usuario o el correo y enviar. El mensaje es siempre el mismo, exista o no la cuenta.
 3. Abrir el correo recibido y seguir el enlace. Sirve **una sola vez** y vence a los **30 minutos**.
 4. Escribir la nueva contraseña dos veces. Tiene que tener al menos 10 caracteres y no puede ser el
@@ -29,6 +29,13 @@ Si el enlace venció o ya se usó, pedir uno nuevo desde el paso 1.
 
 Muestra con qué usuario y roles se ingresó, si el sistema funciona con normalidad, accesos directos y
 los módulos que se van a incorporar.
+
+## Fechas y archivos
+
+- Las fechas se escriben **día/mes/año** en cualquier computadora. Se puede escribir solo los números
+  (22122026) y las barras aparecen solas, o elegir el día con el ícono del calendario.
+- Las horas van de 00:00 a 23:59 (14:30, no 2:30 p. m.).
+- Para adjuntar, clic en **Elegir archivo** o arrastrar el archivo hasta el recuadro.
 
 ## Configuración
 

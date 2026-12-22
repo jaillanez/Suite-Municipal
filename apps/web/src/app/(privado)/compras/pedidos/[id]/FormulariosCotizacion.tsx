@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 
+import { CampoFechaHora } from '@/components/CampoFecha';
 import { CLASE_BOTON_PRINCIPAL, CLASE_BOTON_SECUNDARIO, CLASE_CAMPO, Modal } from '@/components/Modal';
 import type { CotizacionApi, InvitableApi, InvitadoApi, PedidoApi } from '@/lib/compras';
 import { paraCampoFechaHora } from '@/lib/fechas';
@@ -50,10 +51,9 @@ export function PedirPrecios({ pedido, cotizacion }: { pedido: PedidoApi; cotiza
       <label htmlFor="co-cierre" className="mt-4 block text-sm font-medium">
         Se reciben presupuestos hasta
       </label>
-      <input
+      <CampoFechaHora
         id="co-cierre"
         name="cierre"
-        type="datetime-local"
         required
         defaultValue={solicitud ? paraCampoFechaHora(solicitud.cierre_en) : ''}
         className={`${CLASE_CAMPO} max-w-64`}

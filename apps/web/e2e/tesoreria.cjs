@@ -313,7 +313,7 @@ async function main() {
       d = await abrir(tesoreria, 'Agregar retención', 'Nueva retención');
       await d.getByLabel('Nombre').fill(nombre);
       await d.getByLabel('Organismo que la recauda').fill(organismo);
-      assert.equal(await d.getByLabel('Vale desde').inputValue(), HOY, 'la primera versión vale desde hoy');
+      assert.equal(await d.getByLabel('Vale desde').inputValue(), HOY.split('-').reverse().join('/'), 'la primera versión vale desde hoy');
       await d.getByLabel('Norma que la respalda').fill(norma);
       await confirmar(tesoreria, d, 'Guardar', 'Se agregó la retención con su primera versión.');
     }

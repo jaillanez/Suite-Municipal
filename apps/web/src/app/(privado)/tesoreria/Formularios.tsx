@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 
+import { CampoFecha } from '@/components/CampoFecha';
 import { CLASE_CAMPO } from '@/components/Modal';
 import { centavos, importeParaCampo, RESULTADOS } from '@/lib/gasto';
 import { pesos } from '@/lib/presupuesto';
@@ -37,7 +38,7 @@ function Fecha({ id, hoy, nombre = 'fecha', etiqueta = 'Fecha' }: { id: string; 
       <label htmlFor={id} className={ETIQUETA}>
         {etiqueta}
       </label>
-      <input id={id} name={nombre} type="date" required max={hoy} defaultValue={hoy} className={CLASE_CAMPO} />
+      <CampoFecha id={id} name={nombre} required max={hoy} defaultValue={hoy} className={CLASE_CAMPO} />
     </>
   );
 }
@@ -96,7 +97,7 @@ export function EmitirOrden({
       <label htmlFor="op-vence" className={ETIQUETA}>
         Fecha de vencimiento de la obligación <span className="font-normal text-suave">(opcional)</span>
       </label>
-      <input id="op-vence" name="vencimiento" type="date" min={circuito.hoy} className={`${CLASE_CAMPO} max-w-56`} />
+      <CampoFecha id="op-vence" name="vencimiento" min={circuito.hoy} className={`${CLASE_CAMPO} max-w-56`} />
       <Fojas id="op-fojas" />
     </Accion>
   );
@@ -197,16 +198,15 @@ function CamposRetenciones({ pedido, fila, hoy }: { pedido: string; fila: FilaPa
       <label htmlFor={`pa-fecha-${fila.linea_id}`} className={ETIQUETA}>
         Fecha del pago
       </label>
-      <input
+      <CampoFecha
         id={`pa-fecha-${fila.linea_id}`}
         name="fecha"
-        type="date"
         required
         max={hoy}
         value={fecha}
-        onChange={(e) => {
-          setFecha(e.target.value);
-          void recalcular(e.target.value, sinIva);
+        alCambiar={(iso) => {
+          setFecha(iso);
+          void recalcular(iso, sinIva);
         }}
         aria-describedby={`pa-fecha-${fila.linea_id}-ayuda`}
         className={`${CLASE_CAMPO} max-w-56`}

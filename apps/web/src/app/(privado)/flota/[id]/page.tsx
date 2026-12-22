@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
+import { CampoArchivo } from '@/components/CampoArchivo';
+import { CampoFecha } from '@/components/CampoFecha';
 import { CLASE_CAMPO } from '@/components/Modal';
 import { fechaCalendario, fechaHora } from '@/lib/fechas';
 import type { FichaApi, FilaPadronApi, OpcionesFlotaApi, UnidadApi } from '@/lib/flota';
@@ -226,7 +228,7 @@ export default async function FichaUnidad({ params }: { params: Promise<{ id: st
               <label htmlFor="d-vence" className={ETIQUETA}>
                 Vence el {OPCIONAL}
               </label>
-              <input id="d-vence" name="fecha_vencimiento" type="date" className={CLASE_CAMPO} />
+              <CampoFecha id="d-vence" name="fecha_vencimiento" className={CLASE_CAMPO} />
               <label htmlFor="d-emisor" className={ETIQUETA}>
                 Emisor {OPCIONAL}
               </label>
@@ -238,7 +240,7 @@ export default async function FichaUnidad({ params }: { params: Promise<{ id: st
               <label htmlFor="d-arch" className={ETIQUETA}>
                 Foto o PDF {OPCIONAL}
               </label>
-              <input id="d-arch" name="archivo" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" className="mt-1 block w-full text-sm" />
+              <CampoArchivo id="d-arch" name="archivo" accept="image/jpeg,image/png,image/webp,application/pdf" />
               <p className="mt-2 text-xs text-suave">
                 El documento nuevo no borra el anterior: manda el de vencimiento más lejano.
               </p>
@@ -305,7 +307,7 @@ export default async function FichaUnidad({ params }: { params: Promise<{ id: st
                 <label htmlFor="l-foto" className={ETIQUETA}>
                   Foto del tablero {OPCIONAL}
                 </label>
-                <input id="l-foto" name="foto" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="mt-1 block w-full text-sm" />
+                <CampoArchivo id="l-foto" name="foto" accept="image/jpeg,image/png,image/webp" capture="environment" />
               </Accion>
             )}
           </div>
@@ -413,7 +415,7 @@ export default async function FichaUnidad({ params }: { params: Promise<{ id: st
               <label htmlFor="p-foto" className={ETIQUETA}>
                 Foto {OPCIONAL}
               </label>
-              <input id="p-foto" name="foto" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="mt-1 block w-full text-sm" />
+              <CampoArchivo id="p-foto" name="foto" accept="image/jpeg,image/png,image/webp" capture="environment" />
             </Accion>
           )}
         </div>
@@ -462,7 +464,7 @@ export default async function FichaUnidad({ params }: { params: Promise<{ id: st
               <label htmlFor="fo-foto" className={ETIQUETA}>
                 Foto
               </label>
-              <input id="fo-foto" name="foto" type="file" required accept="image/jpeg,image/png,image/webp" capture="environment" className="mt-1 block w-full text-sm" />
+              <CampoArchivo id="fo-foto" name="foto" required accept="image/jpeg,image/png,image/webp" capture="environment" />
               <label className="mt-4 flex items-center gap-2 text-sm">
                 <input type="checkbox" name="principal" /> Usarla como foto principal
               </label>

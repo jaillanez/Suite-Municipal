@@ -3,6 +3,7 @@
 import { Trash2, Upload } from 'lucide-react';
 import { useActionState } from 'react';
 
+import { CampoArchivo } from '@/components/CampoArchivo';
 import { quitarLogo, subirLogo, type EstadoDocumento } from './acciones';
 
 export interface LogoApi {
@@ -63,13 +64,11 @@ export function FormularioLogo({ logo, version }: { logo: LogoApi; version: stri
           <label htmlFor={id} className="sr-only">
             Imagen para {nombre.titulo.toLowerCase()} (PNG o JPG, hasta 2 MB)
           </label>
-          <input
+          <CampoArchivo
             id={id}
             name="imagen"
-            type="file"
             accept="image/png,image/jpeg"
             required
-            className="max-w-56 text-sm"
           />
           <button
             type="submit"

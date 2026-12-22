@@ -3,6 +3,8 @@
 import { CheckCircle2, FileUp, Send } from 'lucide-react';
 import { useState, useTransition, type FormEvent } from 'react';
 
+import { CampoArchivo } from '@/components/CampoArchivo';
+import { CampoFecha } from '@/components/CampoFecha';
 import type { ArchivoProveedorApi, DatosProveedorApi, RequisitosProveedorApi } from '@/lib/api';
 import { enviarInscripcion, type EstadoEnvio } from '@/lib/proveedores/acciones';
 
@@ -255,13 +257,11 @@ export function FormularioInscripcion({ requisitos, token, inicial, rubrosInicia
                         <FileUp aria-hidden className="size-4" />
                         {previo ? 'Reemplazar archivo' : 'Archivo'}
                       </label>
-                      <input
+                      <CampoArchivo
                         id={`archivo-${d.id}`}
                         name={`archivo:${d.id}`}
-                        type="file"
                         accept="application/pdf,image/jpeg,image/png"
                         required={obligatorioAhora}
-                        className="mt-1 block w-full text-sm"
                       />
                     </div>
                     {d.exige_vencimiento && (
@@ -269,10 +269,9 @@ export function FormularioInscripcion({ requisitos, token, inicial, rubrosInicia
                         <label htmlFor={`vence-${d.id}`} className="block text-sm font-medium">
                           Fecha de vencimiento del papel
                         </label>
-                        <input
+                        <CampoFecha
                           id={`vence-${d.id}`}
                           name={`vencimiento:${d.id}`}
-                          type="date"
                           required={obligatorioAhora}
                           className={CLASE_CAMPO}
                         />

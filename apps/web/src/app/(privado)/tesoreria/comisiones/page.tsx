@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
+import { CampoMes } from '@/components/CampoFecha';
 import { leerMes, type ComisionesApi } from '@/lib/bancos';
 import { fechaCalendario } from '@/lib/fechas';
 import { pesos } from '@/lib/presupuesto';
@@ -77,12 +78,10 @@ export default async function Comisiones({ searchParams }: { searchParams: Promi
             <label htmlFor="cm-mes" className="block text-sm font-medium">
               Mes
             </label>
-            <input
+            <CampoMes
               id="cm-mes"
-              type="month"
               name="mes"
               defaultValue={valor}
-              required
               className="mt-1 rounded-md border border-borde px-2 py-1.5"
             />
           </div>
