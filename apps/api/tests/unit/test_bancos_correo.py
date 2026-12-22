@@ -148,3 +148,14 @@ def test_subida_a_mano_valida_canal_y_archivos() -> None:
         c.validar_archivos([("a.pdf", b"x" * (c.MAXIMO_ADJUNTO + 1))])
     with pytest.raises(BancoInvalido, match="hasta 5"):
         c.validar_archivos([(f"{i}.pdf", b"x") for i in range(6)])
+
+
+def test_tipo_real_segun_el_contenido() -> None:
+    generico = "application/octet-stream"
+    assert c.tipo_real(generico, b"%PDF-1.4\n...") == "application/pdf"
+    assert c.tipo_real(generico, b"\r\n%PDF-1.7") == "application/pdf"  # algo antes del inicio
+    assert c.tipo_real(generico, b"\x89PNG\r\n\x1a\n....") == "image/png"
+    assert c.tipo_real(generico, b"\xff\xd8\xff\xe0") == "image/jpeg"
+    # Lo que no se reconoce queda como lo declaró el correo.
+    assert c.tipo_real(generico, b"PK\x03\x04") == generico
+    assert c.tipo_real("text/csv", b"") == "text/csv"

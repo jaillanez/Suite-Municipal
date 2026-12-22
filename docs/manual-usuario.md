@@ -852,7 +852,9 @@ transferencias entre cuentas del municipio.
    el banco y el libro tienen de ese canal ese día, con **Ver el día**: una ventana con los lotes del
    banco y los cobros del libro de ese canal (5 días antes y después, o todo el mes), con casillas
    para marcar cuáles van juntos (por ejemplo, 3 de los 4 lotes), la suma de cada lado y la
-   diferencia, y las liquidaciones de ese canal que están en la bandeja para abrirlas. Al abrirla
+   diferencia, y las liquidaciones de ese canal que están en la bandeja: al tocar **Ver** se
+   abren (PDF, imagen o texto del correo) en una ventana por encima, y al cerrarla seguís con lo que
+   tenías marcado. Al abrir **Ver el día**
    busca qué lotes van con qué cobros (un cobro con hasta 4 lotes, o un lote con hasta 4 cobros) y
    deja marcado solo lo que tiene fundamento: una suma exacta, la comisión de la empresa o, si no hay
    otra cosa, un lote y un cobro casi iguales con los mismos centavos (por ejemplo, $ 4.384.370,66 y
