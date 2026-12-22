@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import { CampoArchivo } from "@/components/CampoArchivo";
 import { CampoFecha } from "@/components/CampoFecha";
@@ -29,6 +29,7 @@ import {
   comisionEsperada,
   explicarDiferenciaCanal,
   porcentajeTexto,
+  proponerCombinacion,
   porGrupo,
   situacionConciliacion,
 } from "@/lib/bancos";
@@ -1341,12 +1342,23 @@ function CamposDia({
   const enRango = (f: string) => todoElMes || (f >= desde && f <= hasta);
   const lotesVista = lotes.filter((r) => enRango(r.fecha));
   const cobrosVista = cobros.filter((m) => enRango(m.fecha));
-  const [renglones, setRenglones] = useState<string[]>(
-    lotes.filter((r) => r.fecha === dia.fecha).map((r) => r.id),
-  );
-  const [movimientos, setMovimientos] = useState<string[]>(
-    delCanal.filter((m) => m.fecha === dia.fecha).map((m) => m.id),
-  );
+  const propuesta = useMemo(() => {
+    const visibles = (f: string) => todoElMes || (f >= desde && f <= hasta);
+    return proponerCombinacion(
+      lotes.filter((r) => visibles(r.fecha)),
+      delCanal.filter((m) => visibles(m.fecha)),
+      dia.fecha,
+      descuenta,
+      porcentaje,
+    );
+  }, [lotes, delCanal, dia.fecha, desde, hasta, todoElMes, descuenta, porcentaje]);
+  // Arranca marcado solo lo que tiene fundamento; la «más cercana» puede ser casualidad.
+  const inicial = propuesta && propuesta.tipo !== "cercana" ? propuesta : null;
+  const [renglones, setRenglones] = useState<string[]>(inicial?.lotes ?? []);
+  const [movimientos, setMovimientos] = useState<string[]>(inicial?.cobros ?? []);
+  const mismos = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+  const propuestaMarcada =
+    propuesta !== null && mismos(renglones, propuesta.lotes) && mismos(movimientos, propuesta.cobros);
   const alternar = (lista: string[], valor: string) =>
     lista.includes(valor) ? lista.filter((x) => x !== valor) : [...lista, valor];
   const banco = sumar(lotes.filter((r) => renglones.includes(r.id)).map((r) => r.importe));
@@ -1468,6 +1480,58 @@ function CamposDia({
           Ver también los cobros del libro que no dicen de qué empresa son
         </label>
       )}
+      <div className="mt-3 rounded-md border border-borde bg-fondo p-3 text-sm">
+        <p>
+          {propuesta === null
+            ? "No encontré lotes y cobros de este día que sumen lo mismo. Marcalos a mano."
+            : propuesta.tipo === "exacta"
+              ? propuesta.diferencia === 0n
+                ? "Encontré lotes y cobros que suman exactamente lo mismo."
+                : "Encontré un cobro que, menos la comisión de la empresa, da justo lo que acreditó el banco."
+              : propuesta.tipo === "centavos"
+                ? `No hay una suma exacta. Este lote y este cobro son casi iguales y tienen los mismos centavos: parecen el mismo cobro, con ${pesos(formatearCentavos(propuesta.diferencia < 0n ? -propuesta.diferencia : propuesta.diferencia))} de diferencia para revisar.`
+                : `No hay una suma exacta. La combinación más cercana queda a ${pesos(formatearCentavos(propuesta.diferencia < 0n ? -propuesta.diferencia : propuesta.diferencia))}, pero puede ser casualidad: revisala antes de conciliar.`}
+        </p>
+        <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+          {propuesta && !propuestaMarcada && (
+            <button
+              type="button"
+              className="underline"
+              onClick={() => {
+                setRenglones(propuesta.lotes);
+                setMovimientos(propuesta.cobros);
+                setEsComision(null);
+              }}
+            >
+              {propuesta.tipo === "cercana" ? "Marcar la más cercana" : "Marcar la propuesta"}
+            </button>
+          )}
+          <button
+            type="button"
+            className="underline"
+            onClick={() => {
+              setRenglones(lotes.filter((r) => r.fecha === dia.fecha).map((r) => r.id));
+              setMovimientos(delCanal.filter((m) => m.fecha === dia.fecha).map((m) => m.id));
+              setEsComision(null);
+            }}
+          >
+            Marcar todo lo del día
+          </button>
+          {(renglones.length > 0 || movimientos.length > 0) && (
+            <button
+              type="button"
+              className="underline"
+              onClick={() => {
+                setRenglones([]);
+                setMovimientos([]);
+                setEsComision(null);
+              }}
+            >
+              Desmarcar todo
+            </button>
+          )}
+        </div>
+      </div>
       <div className="mt-3 grid gap-4 md:grid-cols-2">
         <fieldset>
           <legend className="text-sm font-medium">Lotes del banco ({lotesVista.length})</legend>
@@ -1534,7 +1598,10 @@ function CamposDia({
           </p>
         </fieldset>
       </div>
-      <p role="status" className={`mt-3 text-sm ${centDif === 0n ? "text-exito" : "text-amber-900"}`}>
+      <p
+        role="status"
+        hidden={renglones.length === 0 && movimientos.length === 0}
+        className={`mt-3 text-sm ${centDif === 0n ? "text-exito" : "text-amber-900"}`}>
         {centDif === 0n
           ? "Lo marcado suma lo mismo en el banco y en el libro."
           : `Diferencia (libro − banco): ${pesos(diferencia)}: ${

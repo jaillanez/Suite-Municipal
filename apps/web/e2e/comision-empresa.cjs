@@ -219,9 +219,12 @@ async function main() {
     );
     await confirmar(tes, d, 'Cargar', 'Se cargaron 2 renglón(es) del extracto.');
 
-    // Los dos cobros del día no van con el depósito: avisa y ofrece el que corresponde.
+    // Arranca con el cobro que corresponde; si se marca todo lo del día, avisa y ofrece volver.
     d = await abrir(tes, tes.getByRole('button', { name: `Ver el día ${EMPRESA} del ${HOY_AR}` }), `${EMPRESA}: ${HOY_AR}`);
     const casilla = tes.getByRole('dialog').getByRole('checkbox', { name: /como comisión de/ });
+    await d.getByText(/Encontré un cobro que, menos la comisión de la empresa, da justo/).waitFor();
+    assert.equal(await casilla.isChecked(), true, 'arranca con la propuesta y su comisión');
+    await d.getByRole('button', { name: 'Marcar todo lo del día' }).click();
     assert.equal(await casilla.isChecked(), false, 'si no coincide con el porcentaje no se marca sola');
     await d.getByText(/con el 4,84 % la comisión sería \$\s?774,40/).waitFor();
     await tes.screenshot({ path: path.join(CAPTURAS, 'comision-no-coincide.png') });
@@ -237,6 +240,7 @@ async function main() {
     // La tarjeta no tiene porcentaje y el libro no la nombra: se elige y se marca a mano.
     d = await abrir(tes, tes.getByRole('button', { name: `Ver el día ${TARJETA} del ${HOY_AR}` }), `${TARJETA}: ${HOY_AR}`);
     await d.getByLabel(/Ver también los cobros del libro que no dicen/).check();
+    await d.getByRole('checkbox', { name: /PRUEBA CR TARJETA/ }).check();
     await d.getByRole('checkbox', { name: /PRUEBA COBROS VARIOS/ }).check();
     assert.equal(await casilla.isChecked(), false, 'sin porcentaje no se da por hecho');
     await d.getByText(/no tiene un porcentaje cargado/).waitFor();

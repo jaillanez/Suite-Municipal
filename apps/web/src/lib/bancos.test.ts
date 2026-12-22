@@ -8,6 +8,7 @@ import {
   coincideComision,
   comisionEsperada,
   porcentajeTexto,
+  proponerCombinacion,
   claseSentido,
   deCentavos,
   fechaValida,
@@ -291,5 +292,45 @@ describe('comisión de la empresa', () => {
     expect(coincideComision(100_000_000n, 4_845_001n, '4.8400')).toBe(false);
     expect(coincideComision(1_000_000n, 48_400n, null)).toBe(false);
     expect(coincideComision(1_000_000n, -48_400n, '4.8400')).toBe(false);
+  });
+});
+
+describe('combinaciones de «Ver el día»', () => {
+  const x = (id: string, fecha: string, importe: string) => ({ id, fecha, importe });
+  const D = '2026-05-05';
+
+  it('elige la suma exacta de varios lotes, aunque sean de otro día', () => {
+    const lotes = [x('a', '2026-05-04', '100.10'), x('b', '2026-05-06', '200.20'), x('c', D, '999.00')];
+    const r = proponerCombinacion(lotes, [x('m', D, '300.30'), x('n', '2026-05-04', '50.00')], D);
+    expect(r).toEqual({ tipo: 'exacta', lotes: ['a', 'b'], cobros: ['m'], diferencia: 0n });
+  });
+
+  it('un lote con varios cobros', () => {
+    const r = proponerCombinacion([x('a', D, '300.30')], [x('m', D, '100.10'), x('n', D, '200.20')], D);
+    expect(r).toMatchObject({ tipo: 'exacta', lotes: ['a'], cobros: ['m', 'n'] });
+  });
+
+  it('sin suma exacta, prefiere el casi igual con los mismos centavos a una suma más cercana', () => {
+    const lotes = [x('a', '2026-05-04', '4384370.66'), x('b', D, '2478925.89'), x('c', D, '1920744.00')];
+    const r = proponerCombinacion(lotes, [x('m', D, '4399670.66')], D);
+    expect(r).toEqual({ tipo: 'centavos', lotes: ['a'], cobros: ['m'], diferencia: 1_530_000n });
+  });
+
+  it('si no hay nada mejor, avisa que es solo la más cercana', () => {
+    const r = proponerCombinacion([x('a', D, '100.00'), x('b', D, '70.05')], [x('m', D, '165.00')], D);
+    expect(r).toEqual({ tipo: 'cercana', lotes: ['a', 'b'], cobros: ['m'], diferencia: -505n });
+  });
+
+  it('si la empresa descuenta, solo lo exacto o lo que explica su porcentaje', () => {
+    const lotes = [x('a', D, '9516.00')];
+    const cobros = [x('m', D, '9500.00'), x('n', D, '10000.00')];
+    expect(proponerCombinacion(lotes, cobros, D, true, '4.8400')).toMatchObject({ cobros: ['n'], tipo: 'exacta' });
+    expect(proponerCombinacion(lotes, cobros, D, true, null)).toBeNull();
+  });
+
+  it('no propone nada que no incluya algo del día, ni sin candidatos', () => {
+    const otro = '2026-05-04';
+    expect(proponerCombinacion([x('a', otro, '10.00')], [x('m', otro, '10.00')], D)).toBeNull();
+    expect(proponerCombinacion([], [x('m', D, '10.00')], D)).toBeNull();
   });
 });

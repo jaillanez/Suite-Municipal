@@ -114,6 +114,9 @@ TIPOS_CON_CANAL = (Tipo.RECAUDACION, Tipo.COMISION_RECAUDACION)
 # tiene diferencia y no tiene canal.
 COMISIONES_DEL_MES = "Comisiones del banco"
 TIPOS_AJUSTE = (Tipo.AJUSTE_INGRESO.value, Tipo.AJUSTE_EGRESO.value)
+# El banco puede acreditar lo cobrado por un canal en varios lotes y unos días después: dentro de un
+# mismo canal se buscan sumas exactas hasta esta distancia.
+DIAS_CANAL = 10
 MOTIVO_AJUSTE = "Se deshizo la conciliación de la pareja casi igual."
 
 
@@ -748,6 +751,74 @@ class Automatico:
         )
 
 
+async def _exactos_por_canal(
+    session: AsyncSession, alcance: Alcance, ext: ExtractoModel, lib: LibroModel, dias: int
+) -> int:
+    """Pares y agrupamientos que suman exacto entre los cobros de un mismo canal. Mirando la cuenta
+    entera hay demasiados candidatos por fecha para probar sumas; dentro del canal son pocos.
+
+    Primero con la tolerancia de días de la configuración y después hasta ``DIAS_CANAL``. Devuelve
+    cuántos renglones del banco concilió."""
+    canales = await canales_activos(session)
+    renglones = await _renglones(session, ext)
+    clases = _clasificar(renglones, canales, await _cuit_municipio(session))
+    libres = await _del_periodo(session, ext, await _libres(session, ext, lib))
+    firma = _firma(alcance.actor)
+    ahora = ahora_utc()
+    total = 0
+    for c in canales:
+        if not c.frases_libro:
+            continue
+        rs: dict[object, RenglonModel] = {
+            r.id: r
+            for r in renglones
+            if r.grupo_id is None
+            and r.importe > 0
+            and (h := clases.get(r.id)) is not None
+            and h.canal.id == c.id
+        }
+        ms: dict[object, MovimientoModel] = {
+            m.id: m
+            for m in libres
+            if m.sentido == Sentido.INGRESO.value
+            and (hallado := canal_del_libro(m.concepto, canales)) is not None
+            and hallado.id == c.id
+        }
+        for distancia in sorted({dias, max(dias, DIAS_CANAL)}):
+            banco = [
+                Candidato(r.id, r.fecha, r.importe, r.comprobante, r.concepto)
+                for r in rs.values()
+                if r.grupo_id is None
+            ]
+            libro = [
+                Candidato(m.id, m.fecha, m.importe, m.comprobante, m.concepto)
+                for m in ms.values()
+                if m.grupo_id is None
+            ]
+            grupos: list[tuple[list[object], list[object]]] = [
+                ([a], [b]) for a, b in proponer_pares(banco, libro, distancia)
+            ]
+            en_pares = {i for ids_r, ids_m in grupos for i in (*ids_r, *ids_m)}
+            grupos += proponer_grupos(
+                [x for x in banco if x.id not in en_pares],
+                [x for x in libro if x.id not in en_pares],
+                distancia,
+            )
+            for ids_r, ids_m in grupos:
+                _agrupar(
+                    session,
+                    ext,
+                    [rs[i] for i in ids_r],
+                    [ms[i] for i in ids_m],
+                    automatico=True,
+                    firma=firma,
+                    ahora=ahora,
+                )
+                total += len(ids_r)
+    await session.flush()
+    return total
+
+
 async def _con_comision(
     session: AsyncSession, alcance: Alcance, ext: ExtractoModel, lib: LibroModel
 ) -> int:
@@ -823,7 +894,8 @@ async def _con_comision(
 async def conciliar_automatico(
     session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUID
 ) -> Automatico:
-    """Todo lo seguro de una vez: pares y agrupamientos sin dudas, las comisiones (e IVA) de los
+    """Todo lo seguro de una vez: pares y agrupamientos sin dudas (en toda la cuenta y después
+    dentro de cada canal), las comisiones (e IVA) de los
     canales reconocidos, los cobros de empresas que descuentan un porcentaje conocido y las parejas
     casi iguales sin dudas, cada una con su ajuste. Lo dudoso queda para Tesorería.
 
@@ -863,13 +935,21 @@ async def conciliar_automatico(
             ahora=ahora,
         )
         conciliados += len(ids_r)
+    await session.flush()
+    por_canal = await _exactos_por_canal(session, alcance, ext, lib, tolerancia)
+    conciliados += por_canal
     _evento(
         session,
         alcance.actor,
         "bancos.conciliacion.automatica",
         "extracto",
         str(ext.id),
-        {"renglones": conciliados, "grupos": len(grupos), "pares": len(pares)},
+        {
+            "renglones": conciliados,
+            "grupos": len(grupos),
+            "pares": len(pares),
+            "por_canal": por_canal,
+        },
     )
     await session.flush()
     con_comision = await _con_comision(session, alcance, ext, lib)

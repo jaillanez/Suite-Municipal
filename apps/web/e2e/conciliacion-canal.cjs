@@ -123,7 +123,7 @@ function preparar() {
   // El canal se crea con el extracto; cómo figura en el libro se carga por pantalla.
   sql(
     'INSERT INTO bancos.canal (id, nombre, frases_credito, frases_comision, frases_libro, acredita, orden, activo, ' +
-      `actualizado_en, actualizado_por) VALUES (gen_random_uuid(), '${CANAL}', 'PRUEBA CR CANAL', '', '', 'neto', 99, ` +
+      `actualizado_en, actualizado_por) VALUES (gen_random_uuid(), '${CANAL}', 'PRUEBA CR CANAL', '', '', 'bruto', 99, ` +
       "true, now(), 'PRUEBA-E2E')",
   );
   const cuenta = sql(
@@ -274,13 +274,21 @@ async function main() {
     assert.ok(archivo.headers()['content-disposition'].startsWith('inline;'), 'el PDF se muestra, no se baja');
     assert.equal(archivo.headers()['x-frame-options'], 'SAMEORIGIN', 'se puede mostrar en un marco del sitio');
     await d.getByRole('button', { name: 'Cerrar', exact: true }).click();
-    // Arranca con lo de ese día marcado: 2 lotes (770) contra 2 cobros (800).
+    // Nada suma exacto: no marca nada solo y ofrece la más cercana (320 contra 300).
+    assert.equal(await d.locator('input[name="renglon_dia"]:checked').count(), 0, 'sin fundamento no se marca');
+    await d.getByText(/La combinación más cercana queda a \$\s?20,00, pero puede ser casualidad/).waitFor();
+    await d.getByRole('button', { name: 'Marcar la más cercana' }).click();
+    await d.getByText(/Diferencia \(libro − banco\): -\s?\$\s?20,00|Diferencia \(libro − banco\): \$\s?-20,00/).waitFor();
+    await tes.screenshot({ path: path.join(CAPTURAS, 'ver-el-dia-propuesta.png') });
+    await d.getByRole('button', { name: 'Marcar todo lo del día' }).click();
+    // Todo lo del día: 2 lotes (770) contra 2 cobros (800).
     await d.getByText('Diferencia (libro − banco): $').waitFor();
     await d.getByRole('checkbox', { name: /PRUEBA CR CANAL LOTE B/ }).uncheck();
     await d.getByRole('checkbox', { name: /PRUEBA LIBRO CANAL dia 2/ }).uncheck();
     await d.getByText(/Diferencia \(libro − banco\): \$\s?50,00/).waitFor();
     await confirmar(tes, d, 'Conciliar los marcados', `Se concilió ${CANAL}: 1 lote(s) del banco con 1 cobro(s) del libro.`);
     d = await abrir(tes, tes.getByRole('button', { name: `Ver el día ${CANAL} del ${HOY_AR}` }), `${CANAL}: ${HOY_AR}`);
+    await d.getByRole('button', { name: 'Marcar todo lo del día' }).click();
     await confirmar(tes, d, 'Conciliar los marcados', `Se concilió ${CANAL}: 1 lote(s) del banco con 1 cobro(s) del libro.`);
     await tes.getByText('El libro y el banco coinciden.').waitFor();
     ok('desde las pistas se concilia la pareja parecida y, en «Ver el día», el canal lote por lote; el libro y el banco coinciden');
