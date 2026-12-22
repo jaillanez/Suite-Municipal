@@ -1,10 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { CampoArchivo } from "@/components/CampoArchivo";
 import { CampoFecha } from "@/components/CampoFecha";
-import { CLASE_CAMPO } from "@/components/Modal";
+import {
+  CLASE_BOTON_PRINCIPAL,
+  CLASE_BOTON_SECUNDARIO,
+  CLASE_CAMPO,
+  Modal,
+} from "@/components/Modal";
 import {
   aCentavos,
   deCentavos,
@@ -1304,6 +1309,70 @@ export function VerDia({
   );
 }
 
+type VistaLiquidacion = {
+  liquidacion: LiquidacionCanalApi;
+  adjunto: LiquidacionCanalApi["adjuntos"][number] | null;
+};
+
+/**
+ * El PDF, la imagen o el texto del correo, en una ventana propia por encima de «Ver el día». Al
+ * cerrarla se vuelve a la conciliación con lo que estaba marcado.
+ */
+function VistaPrevia({
+  vista,
+  alCerrar,
+}: {
+  vista: VistaLiquidacion | null;
+  alCerrar: () => void;
+}) {
+  const idTitulo = useId();
+  const adjunto = vista?.adjunto ?? null;
+  const enlace =
+    vista && adjunto ? `/tesoreria/correo/adjunto?m=${vista.liquidacion.mensaje_id}&a=${adjunto.id}` : "";
+  const seVe = adjunto !== null && A_LA_VISTA.has(adjunto.tipo);
+  return (
+    <Modal
+      abierto={vista !== null}
+      alCerrar={alCerrar}
+      titulo={adjunto?.nombre ?? vista?.liquidacion.asunto ?? ""}
+      idTitulo={idTitulo}
+      ancho="70rem"
+    >
+      {/* Antes del documento: el foco arranca acá y Escape cierra (dentro del PDF no llega). */}
+      <div className="mt-3 flex flex-wrap justify-end gap-2">
+        {seVe && (
+          <a href={`${enlace}&ver=1`} target="_blank" rel="noopener" className={CLASE_BOTON_SECUNDARIO}>
+            Abrir en otra pestaña
+          </a>
+        )}
+        {adjunto && (
+          <a href={enlace} className={CLASE_BOTON_SECUNDARIO}>
+            Descargar
+          </a>
+        )}
+        <button type="button" onClick={alCerrar} className={CLASE_BOTON_PRINCIPAL}>
+          Cerrar
+        </button>
+      </div>
+      {adjunto === null ? (
+        <pre className="mt-3 max-h-[70dvh] overflow-auto rounded-md border border-borde p-3 text-xs whitespace-pre-wrap">
+          {vista?.liquidacion.texto}
+        </pre>
+      ) : seVe ? (
+        <iframe
+          title={`Liquidación: ${adjunto.nombre}`}
+          src={`${enlace}&ver=1`}
+          className="mt-3 h-[70dvh] w-full rounded-md border border-borde"
+        />
+      ) : (
+        <p className="mt-3 text-sm text-suave">
+          Este tipo de archivo no se puede ver acá: bajalo con «Descargar».
+        </p>
+      )}
+    </Modal>
+  );
+}
+
 function CamposDia({
   dia,
   lotes,
@@ -1406,43 +1475,7 @@ function CamposDia({
               </li>
             ))}
           </ul>
-          {vista && (
-            <div className="mt-3 rounded-md border border-borde">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-borde bg-fondo px-3 py-2">
-                <span className="font-medium">
-                  {vista.adjunto ? vista.adjunto.nombre : vista.liquidacion.asunto}
-                </span>
-                <span className="flex gap-3">
-                  {vista.adjunto && (
-                    <a
-                      href={`/tesoreria/correo/adjunto?m=${vista.liquidacion.mensaje_id}&a=${vista.adjunto.id}`}
-                      className="underline"
-                    >
-                      Descargar
-                    </a>
-                  )}
-                  <button type="button" onClick={() => setViendo(null)} className="underline">
-                    Cerrar
-                  </button>
-                </span>
-              </div>
-              {vista.adjunto === null ? (
-                <pre className="max-h-[60vh] overflow-auto p-3 text-xs whitespace-pre-wrap">
-                  {vista.liquidacion.texto}
-                </pre>
-              ) : A_LA_VISTA.has(vista.adjunto.tipo) ? (
-                <iframe
-                  title={`Liquidación: ${vista.adjunto.nombre}`}
-                  src={`/tesoreria/correo/adjunto?m=${vista.liquidacion.mensaje_id}&a=${vista.adjunto.id}&ver=1`}
-                  className="h-[60vh] w-full"
-                />
-              ) : (
-                <p className="p-3 text-suave">
-                  Este tipo de archivo no se puede ver acá: bajalo con «Descargar».
-                </p>
-              )}
-            </div>
-          )}
+          <VistaPrevia vista={vista} alCerrar={() => setViendo(null)} />
         </section>
       ) : (
         <p className="mt-3 text-sm text-suave">

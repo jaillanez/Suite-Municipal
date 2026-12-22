@@ -33,6 +33,7 @@ from municipal.modules.bancos.application.servicio import (
 from municipal.modules.bancos.domain.correo import (
     CARPETA_SUBIDA,
     HORA_POR_DEFECTO,
+    INICIO_ADJUNTO,
     PREFIJO_SUBIDA,
     Estado,
     MensajeLeido,
@@ -44,6 +45,7 @@ from municipal.modules.bancos.domain.correo import (
     leer_hora,
     leer_mensaje,
     resumen_lectura,
+    tipo_real,
     toca_leer,
     validar_archivos,
     validar_nota,
@@ -524,22 +526,20 @@ async def _adjuntos(
     salida: dict[uuid.UUID, list[AdjuntoVista]] = {i: [] for i in ids}
     if not ids:
         return salida
-    filas = await session.scalars(
-        select(CorreoAdjuntoModel)
-        .options(
-            load_only(
-                CorreoAdjuntoModel.id,
-                CorreoAdjuntoModel.mensaje_id,
-                CorreoAdjuntoModel.nombre,
-                CorreoAdjuntoModel.tipo,
-                CorreoAdjuntoModel.tamanio,
-            )
+    filas = await session.execute(
+        select(
+            CorreoAdjuntoModel.id,
+            CorreoAdjuntoModel.mensaje_id,
+            CorreoAdjuntoModel.nombre,
+            CorreoAdjuntoModel.tipo,
+            CorreoAdjuntoModel.tamanio,
+            func.substr(CorreoAdjuntoModel.contenido, 1, INICIO_ADJUNTO),
         )
         .where(CorreoAdjuntoModel.mensaje_id.in_(ids))
         .order_by(CorreoAdjuntoModel.nombre)
     )
-    for a in filas:
-        salida[a.mensaje_id].append(AdjuntoVista(a.id, a.nombre, a.tipo, a.tamanio))
+    for a_id, mensaje_id, nombre, tipo, tamanio, inicio in filas:
+        salida[mensaje_id].append(AdjuntoVista(a_id, nombre, tipo_real(tipo, inicio), tamanio))
     return salida
 
 

@@ -852,7 +852,9 @@ transferencias entre cuentas del municipio.
    el banco y el libro tienen de ese canal ese día, con **Ver el día**: una ventana con los lotes del
    banco y los cobros del libro de ese canal (5 días antes y después, o todo el mes), con casillas
    para marcar cuáles van juntos (por ejemplo, 3 de los 4 lotes), la suma de cada lado y la
-   diferencia, y las liquidaciones de ese canal que están en la bandeja para abrirlas. Si unos
+   diferencia, y las liquidaciones de ese canal que están en la bandeja: al tocar **Ver** se
+   abren (PDF, imagen o texto del correo) en una ventana por encima, y al cerrarla seguís con lo que
+   tenías marcado. Si unos
    lotes suman justo lo marcado del libro, ofrece marcarlos. Los que quedan se resuelven con **Elegir del libro**, con
    **Conciliar en grupo** (marcando los de cada lado, que tienen que sumar lo mismo) o, si el banco
    registró algo que el libro no tiene (comisión, intereses), con **Registrar en el libro**: el

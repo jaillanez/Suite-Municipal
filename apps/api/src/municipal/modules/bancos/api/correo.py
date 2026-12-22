@@ -17,7 +17,12 @@ from pydantic import BaseModel, Field
 
 from municipal.modules.bancos.api.rutas import ERRORES, AlcanceDep, SessionDep, _error
 from municipal.modules.bancos.application import correo
-from municipal.modules.bancos.domain.correo import ETIQUETA_ESTADO, Estado
+from municipal.modules.bancos.domain.correo import (
+    ETIQUETA_ESTADO,
+    INICIO_ADJUNTO,
+    Estado,
+    tipo_real,
+)
 from municipal.modules.bancos.domain.reglas import BancoInvalido
 
 router = APIRouter(prefix="/api/v1/bancos/correo", tags=["bancos"])
@@ -292,7 +297,9 @@ async def bajar_adjunto(
         a = await correo.adjunto(session, alcance, id_mensaje, id_adjunto)
     except ERRORES as exc:
         raise _error(exc) from exc
-    tipo = a.tipo if a.tipo in TIPOS_SEGUROS else "application/octet-stream"
+    tipo = tipo_real(a.tipo, a.contenido[:INICIO_ADJUNTO])
+    if tipo not in TIPOS_SEGUROS:
+        tipo = "application/octet-stream"
     simple = re.sub(r"[^A-Za-z0-9._-]", "_", a.nombre) or "adjunto"
     return Response(
         content=a.contenido,
