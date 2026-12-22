@@ -910,8 +910,26 @@ asiento siempre **por el bruto**, con la comisión aparte.
 4. Si el canal acredita el neto (Red Link, Pago Fácil, tarjetas), el asiento queda pendiente hasta
    cargar el **bruto** de la liquidación: botón **Cargar bruto** al lado del cobro. La diferencia
    queda como comisión.
-5. **Tesorería → Comisiones**: el listado del mes por canal (lo debitado y lo descontado), para armar
-   el expediente de gasto. **Descargar para Excel** baja el mismo listado.
+5. **La comisión que descuenta cada empresa** (Red Link, Rapipago, Pago Fácil y las tarjetas
+   Mastercard, Naranja, Cabal y Data). El banco acredita menos de lo que dice el libro: esa
+   diferencia se puede dejar registrada como comisión de la empresa.
+   - **Porcentaje** (Configuración → Canales de recaudación): vienen cargados Red Link (4,84 %) y
+     Rapipago (3,5695 %), con IVA, comprobados con los extractos de 2026. Las demás no lo tienen,
+     porque varía o no se conoce. Se puede cargar o cambiar.
+   - **Conciliar automáticamente** junta cada depósito con el cobro del libro del que se descontó
+     justo ese porcentaje, hasta 10 días antes o después, si no hay otro candidato.
+   - En **Ver el día**, si la diferencia coincide con el porcentaje, «Registrar … como comisión»
+     aparece marcado. Si no coincide, avisa cuánto tendría que ser y, si encuentra el cobro que
+     corresponde, ofrece marcarlo. Ejemplo: se depositaron $ 9.516 y marcaste cobros por $ 16.000;
+     el que corresponde es el de $ 10.000, con $ 484 de comisión.
+   - Si la empresa no tiene porcentaje, marcá la casilla solo si la liquidación dice que esa es la
+     comisión. Si el libro no dice de qué empresa es el cobro, tildá «Ver también los cobros del
+     libro que no dicen de qué empresa son».
+6. **Tesorería → Comisiones**: el total del mes por empresa (lo debitado y lo descontado), para armar
+   el expediente de gasto. **Descargar para Excel** baja el mismo listado. Lo descontado va en el mes
+   del cobro en el libro. Si el libro viene del sistema anterior, abajo aparece el **control**: lo que
+   tendría que dar cada empresa, lo registrado al conciliar y lo que cargó ese sistema. No agrega
+   ningún movimiento, porque ese libro ya trae las comisiones.
 
 ### Tarjetas: cobros, liquidaciones y cuenta puente
 

@@ -12,6 +12,7 @@ from sqlalchemy import (
     ForeignKey,
     Integer,
     LargeBinary,
+    Numeric,
     SmallInteger,
     String,
     Text,
@@ -104,6 +105,8 @@ class CanalModel(Base):
     frases_comision: Mapped[str] = mapped_column(String(500))
     frases_libro: Mapped[str] = mapped_column(String(500))
     acredita: Mapped[str] = mapped_column(String(10))
+    # Cuánto descuenta la empresa, con IVA (solo si acredita el neto). Vacío: varía o no se sabe.
+    porcentaje: Mapped[Decimal | None] = mapped_column(Numeric(7, 4))
     orden: Mapped[int] = mapped_column(Integer)
     activo: Mapped[bool] = mapped_column(Boolean)
     actualizado_en: Mapped[datetime] = mapped_column(TS)
@@ -159,6 +162,8 @@ class GrupoModel(Base):
         UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.canal.id")
     )
     diferencia: Mapped[Decimal | None] = mapped_column(Importe)
+    # La diferencia es la comisión que descontó la empresa del canal.
+    es_comision: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class RenglonModel(Base):

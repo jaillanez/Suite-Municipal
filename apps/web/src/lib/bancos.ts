@@ -145,6 +145,8 @@ export interface RenglonApi {
    * libro − banco (los movimientos del libro no se repiten en cada renglón). */
   canal_del_grupo: string;
   diferencia_del_grupo: string | null;
+  /** Esa diferencia es la comisión que descontó la empresa. */
+  es_comision: boolean;
   /** Pistas (solo si está suelto): el movimiento del libro de importe casi igual y lo del
    * canal ese día en el banco y en el libro. */
   parecido: MovimientoApi | null;
@@ -207,6 +209,29 @@ export interface CanalDelMesApi {
 }
 
 /** Texto de la diferencia libro − banco de un canal conciliado por el total del mes. */
+/** «4.8400» → «4,84». */
+export function porcentajeTexto(valor: string): string {
+  const [entero = "", decimales = ""] = valor.split(".");
+  const limpios = decimales.replace(/0+$/, "");
+  return limpios ? `${entero},${limpios}` : entero;
+}
+
+/** Comisión de un bruto, en centavos, con el porcentaje de la empresa («4.8400»). */
+export function comisionEsperada(bruto: bigint, porcentaje: string): bigint {
+  const [entero = "", decimales = ""] = porcentaje.split(".");
+  const p = BigInt(entero + decimales.padEnd(4, "0").slice(0, 4));
+  return (bruto * p + 500_000n) / 1_000_000n;
+}
+
+/** Si la diferencia es la comisión de la empresa. Mismo margen que el servidor: un peso o el
+ * 0,005 % de lo cobrado, porque la empresa redondea cobro por cobro. */
+export function coincideComision(bruto: bigint, comision: bigint, porcentaje: string | null): boolean {
+  if (porcentaje === null || bruto <= 0n || comision <= 0n) return false;
+  const resto = comisionEsperada(bruto, porcentaje) - comision;
+  const absoluto = resto < 0n ? -resto : resto;
+  return absoluto <= 100n || absoluto * 20_000n <= bruto;
+}
+
 export function explicarDiferenciaCanal(diferencia: string): string {
   const n = Number(diferencia);
   if (n > 0) return "el libro tiene más: cobrado y todavía no acreditado, o la comisión descontada";
@@ -453,7 +478,7 @@ export function negar(valor: string): string {
   return formatearCentavos(-aCentavos(valor));
 }
 
-function formatearCentavos(total: bigint): string {
+export function formatearCentavos(total: bigint): string {
   const negativo = total < 0n;
   const abs = negativo ? -total : total;
   return `${negativo ? "-" : ""}${abs / 100n}.${(abs % 100n).toString().padStart(2, "0")}`;
@@ -558,6 +583,8 @@ export interface CanalApi {
   frases_libro: string;
   acredita: "bruto" | "neto";
   acredita_etiqueta: string;
+  /** Lo que descuenta la empresa, con IVA («4.8400»); null si varía o no se sabe. */
+  porcentaje: string | null;
   activo: boolean;
   actualizado_por: string;
   actualizado_en: string;
@@ -586,6 +613,21 @@ export interface ComisionesApi {
   total: string;
   /** Recaudaciones de canales que acreditan el neto que todavía no tienen el bruto cargado. */
   sin_bruto: number;
+  /** Conciliaciones de empresas que descuentan, con diferencia no registrada como comisión. */
+  sin_registrar: number;
+  /** Por empresa, contra el libro del sistema anterior (vacío si el mes no viene de ahí). */
+  control: ControlCanalApi[];
+  /** Las «Comisiones Bancarias» de ese libro en el mes. */
+  cargadas: { fecha: string; banco: string; importe: string; canal: string }[];
+}
+
+export interface ControlCanalApi {
+  canal: string;
+  porcentaje: string | null;
+  cobrado: string;
+  esperada: string | null;
+  registrada: string;
+  cargada: string | null;
 }
 
 /** Tipos del libro que llevan canal de recaudación. */

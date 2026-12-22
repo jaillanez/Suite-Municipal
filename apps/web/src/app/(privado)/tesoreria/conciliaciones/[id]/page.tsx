@@ -92,7 +92,9 @@ function PistaDia({ dia }: { dia: DiaCanalApi }) {
       {dia.canal} el {fechaCalendario(dia.fecha)}: banco{" "}
       {pesos(dia.total_banco)} ({dia.renglones} lote(s)), libro{" "}
       {pesos(dia.total_libro)} ({dia.movimientos} movimiento(s)).{" "}
-      {dia.diferencia === "0.00"
+      {dia.movimientos === 0
+        ? "Buscá el cobro del libro en «Ver el día»."
+        : dia.diferencia === "0.00"
         ? "Coinciden."
         : `Diferencia ${pesos(dia.diferencia)}: ${explicarDiferenciaCanal(dia.diferencia)}.`}
     </span>
@@ -242,6 +244,10 @@ export default async function Conciliacion({
   const pistasLibro = new Map(d.pistas_libro.map((p) => [p.movimiento_id, p]));
   const canales = listaCanales.ok ? listaCanales.datos.canales : [];
   const activos = canales.filter((c) => c.activo);
+  // Cobros del libro que no nombran a ninguna empresa: se eligen a mano en «Ver el día».
+  const sinEmpresa = d.pendientes.filter(
+    (m) => m.sentido === "ingreso" && !d.canal_libro[m.id],
+  );
   const renglones = filtrarRenglones(d.renglones, filtro);
   const pendientes = filtrarPendientes(d.pendientes, filtro);
   const buscando = Boolean(
@@ -670,7 +676,7 @@ export default async function Conciliacion({
                                   Conciliado
                                   {x.automatico ? " (automático)" : ""}
                                   {x.canal_del_grupo
-                                    ? ` por el total del mes de ${x.canal_del_grupo}, junto con otros ${x.renglones_del_grupo - 1} renglón(es)`
+                                    ? `${x.es_comision ? ` con lo cobrado por ${x.canal_del_grupo}` : ` por el total del mes de ${x.canal_del_grupo}`}${x.renglones_del_grupo > 1 ? `, junto con otros ${x.renglones_del_grupo - 1} renglón(es)` : ""}`
                                     : x.movimientos.length > 1
                                       ? ` con ${x.movimientos.length} movimientos`
                                       : ""}
@@ -681,7 +687,9 @@ export default async function Conciliacion({
                                 {x.canal_del_grupo &&
                                   x.diferencia_del_grupo !== null && (
                                     <span className="block text-xs text-suave">
-                                      Diferencia del mes (libro − banco):{" "}
+                                      {x.es_comision
+                                        ? `Comisión de ${x.canal_del_grupo}:`
+                                        : "Diferencia del mes (libro − banco):"}{" "}
                                       {pesos(x.diferencia_del_grupo)}
                                     </span>
                                   )}
@@ -747,6 +755,10 @@ export default async function Conciliacion({
                                         (m) =>
                                           d.canal_libro[m.id] ===
                                           x.dia?.canal_id,
+                                      )}
+                                      otros={sinEmpresa}
+                                      canal={activos.find(
+                                        (c) => c.id === x.dia?.canal_id,
                                       )}
                                       liquidaciones={d.liquidaciones.filter(
                                         (l) => l.canal_id === x.dia?.canal_id,

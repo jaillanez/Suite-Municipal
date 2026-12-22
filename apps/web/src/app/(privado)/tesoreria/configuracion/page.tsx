@@ -6,6 +6,7 @@ import { nombreOficina } from "@/lib/expedientes";
 import { pesos } from "@/lib/presupuesto";
 import {
   porGrupo,
+  porcentajeTexto,
   type CanalesApi,
   type CorreoConfigApi,
   type ItemCajaApi,
@@ -452,6 +453,13 @@ export default async function Configuracion() {
                         </td>
                         <td className="px-2 py-1.5 align-top">
                           {c.acredita === "neto" ? "El neto" : "El total"}
+                          {c.acredita === "neto" && (
+                            <span className="block text-xs text-suave">
+                              {c.porcentaje
+                                ? `Descuenta ${porcentajeTexto(c.porcentaje)} %`
+                                : "Sin porcentaje"}
+                            </span>
+                          )}
                         </td>
                         <td className="px-2 py-1.5 text-right align-top">
                           {canales.datos.puede_editar && (

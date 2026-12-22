@@ -8,6 +8,7 @@ import { CLASE_CAMPO } from "@/components/Modal";
 import {
   aCentavos,
   deCentavos,
+  formatearCentavos,
   leerCentavos,
   negar,
   sumar,
@@ -24,7 +25,10 @@ import {
   type DiaCanalApi,
   type LiquidacionCanalApi,
   TIPOS_CON_CANAL,
+  coincideComision,
+  comisionEsperada,
   explicarDiferenciaCanal,
+  porcentajeTexto,
   porGrupo,
   situacionConciliacion,
 } from "@/lib/bancos";
@@ -821,7 +825,7 @@ export function Automatico({
       ocultos={{ extracto }}
       texto="Conciliar automáticamente"
       titulo="Conciliar automáticamente"
-      descripcion={`Hace todo lo seguro de una vez: empareja cada renglón con el movimiento del libro del mismo importe y fecha a no más de ${dias} día(s) si no hay dudas, registra en el libro las comisiones e IVA de los canales (el libro no las trae) y concilia las parejas del mismo día con unos centavos de diferencia, con un ajuste. Lo dudoso queda en las listas, con pistas. Se puede deshacer renglón por renglón.`}
+      descripcion={`Hace todo lo seguro de una vez: empareja cada renglón con el movimiento del libro del mismo importe y fecha a no más de ${dias} día(s) si no hay dudas, concilia las comisiones e IVA del banco (si el libro viene del sistema anterior, sin agregarlas), concilia los cobros de las empresas que descuentan un porcentaje conocido y registra su comisión, y concilia las parejas del mismo día con unos centavos de diferencia, con un ajuste. Lo dudoso queda en las listas, con pistas. Se puede deshacer renglón por renglón.`}
       textoConfirmar="Conciliar"
       variante="exito"
     />
@@ -1260,6 +1264,8 @@ export function VerDia({
   dia,
   lotes,
   cobros,
+  otros,
+  canal,
   liquidaciones,
   toleranciaDias,
 }: {
@@ -1267,6 +1273,9 @@ export function VerDia({
   dia: DiaCanalApi;
   lotes: RenglonApi[];
   cobros: MovimientoApi[];
+  /** Cobros del libro que no nombran a ninguna empresa. */
+  otros: MovimientoApi[];
+  canal: CanalApi | undefined;
   liquidaciones: LiquidacionCanalApi[];
   toleranciaDias: number;
 }) {
@@ -1277,7 +1286,7 @@ export function VerDia({
       texto="Ver el día"
       accesible={`${dia.canal} del ${fechaCalendario(dia.fecha)}`}
       titulo={`${dia.canal}: ${fechaCalendario(dia.fecha)}`}
-      descripcion="Marcá los lotes del banco y los cobros del libro que van juntos. Si no suman lo mismo, la diferencia queda en el resultado como cobros por canal y se compensa cuando aparece del otro lado. Se puede deshacer."
+      descripcion="Marcá los lotes del banco y los cobros del libro que van juntos. Si no suman lo mismo, la diferencia puede ser la comisión de la empresa o cobros de otros días. Se puede deshacer."
       textoConfirmar="Conciliar los marcados"
       variante="exito"
       ancho="60rem"
@@ -1286,6 +1295,8 @@ export function VerDia({
         dia={dia}
         lotes={lotes}
         cobros={cobros}
+        otros={otros}
+        canal={canal}
         liquidaciones={liquidaciones}
         toleranciaDias={toleranciaDias}
       />
@@ -1296,17 +1307,27 @@ export function VerDia({
 function CamposDia({
   dia,
   lotes,
-  cobros,
+  cobros: delCanal,
+  otros,
+  canal,
   liquidaciones,
   toleranciaDias,
 }: {
   dia: DiaCanalApi;
   lotes: RenglonApi[];
   cobros: MovimientoApi[];
+  otros: MovimientoApi[];
+  canal: CanalApi | undefined;
   liquidaciones: LiquidacionCanalApi[];
   toleranciaDias: number;
 }) {
   const [todoElMes, setTodoElMes] = useState(false);
+  const descuenta = canal?.acredita === "neto";
+  const porcentaje = descuenta ? (canal?.porcentaje ?? null) : null;
+  const [verOtros, setVerOtros] = useState(false);
+  const cobros = verOtros ? [...delCanal, ...otros] : delCanal;
+  // null: lo que propone el porcentaje; si no, lo que eligió la persona.
+  const [esComision, setEsComision] = useState<boolean | null>(null);
   const [viendo, setViendo] = useState<{ mensaje: string; adjunto: string | null } | null>(null);
   const vistaLiq = viendo ? liquidaciones.find((l) => l.mensaje_id === viendo.mensaje) : undefined;
   const vista = vistaLiq
@@ -1324,7 +1345,7 @@ function CamposDia({
     lotes.filter((r) => r.fecha === dia.fecha).map((r) => r.id),
   );
   const [movimientos, setMovimientos] = useState<string[]>(
-    cobros.filter((m) => m.fecha === dia.fecha).map((m) => m.id),
+    delCanal.filter((m) => m.fecha === dia.fecha).map((m) => m.id),
   );
   const alternar = (lista: string[], valor: string) =>
     lista.includes(valor) ? lista.filter((x) => x !== valor) : [...lista, valor];
@@ -1336,6 +1357,19 @@ function CamposDia({
     movimientos.length > 0 && centDif !== 0n
       ? combinacionExacta(lotesVista, Number(aCentavos(libro)))
       : null;
+  const centLibro = aCentavos(libro);
+  const centBanco = aCentavos(banco);
+  const coincide = coincideComision(centLibro, centDif, porcentaje);
+  const marcaComision = esComision ?? coincide;
+  // El cobro del libro del que sale justo lo marcado del banco, descontada la comisión.
+  const delPorcentaje =
+    porcentaje !== null && centBanco > 0n && !coincide
+      ? cobros.filter((m) => {
+          const bruto = aCentavos(m.importe);
+          return coincideComision(bruto, bruto - centBanco, porcentaje);
+        })
+      : [];
+  const unico = delPorcentaje.length === 1 ? delPorcentaje[0] : undefined;
   return (
     <>
       {liquidaciones.length > 0 ? (
@@ -1420,6 +1454,20 @@ function CamposDia({
         <input type="checkbox" checked={todoElMes} onChange={() => setTodoElMes((x) => !x)} />
         Ver todo el mes (si no, {toleranciaDias} día(s) antes y después)
       </label>
+      {descuenta && otros.length > 0 && (
+        <label className="mt-2 flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={verOtros}
+            onChange={() => {
+              // Al ocultarlos se desmarcan: no se concilia algo que no está a la vista.
+              if (verOtros) setMovimientos((x) => x.filter((i) => delCanal.some((m) => m.id === i)));
+              setVerOtros((x) => !x);
+            }}
+          />
+          Ver también los cobros del libro que no dicen de qué empresa son
+        </label>
+      )}
       <div className="mt-3 grid gap-4 md:grid-cols-2">
         <fieldset>
           <legend className="text-sm font-medium">Lotes del banco ({lotesVista.length})</legend>
@@ -1489,8 +1537,53 @@ function CamposDia({
       <p role="status" className={`mt-3 text-sm ${centDif === 0n ? "text-exito" : "text-amber-900"}`}>
         {centDif === 0n
           ? "Lo marcado suma lo mismo en el banco y en el libro."
-          : `Diferencia (libro − banco): ${pesos(diferencia)}: ${explicarDiferenciaCanal(diferencia)}.`}
+          : `Diferencia (libro − banco): ${pesos(diferencia)}: ${
+              coincide && canal && porcentaje
+                ? `es la comisión de ${canal.nombre} (${porcentajeTexto(porcentaje)} %)`
+                : explicarDiferenciaCanal(diferencia)
+            }.`}
       </p>
+      {descuenta && centDif > 0n && movimientos.length > 0 && renglones.length > 0 && (
+        <div className="mt-2 rounded-md border border-borde p-3 text-sm">
+          <label className="flex items-start gap-2">
+            <input
+              type="checkbox"
+              name="es_comision"
+              value="si"
+              checked={marcaComision}
+              onChange={() => setEsComision(!marcaComision)}
+              className="mt-1"
+            />
+            <span>
+              Registrar {pesos(diferencia)} como comisión de {dia.canal}
+            </span>
+          </label>
+          {!coincide && (
+            <p className={`mt-1 ${porcentaje ? "text-amber-900" : "text-suave"}`}>
+              {porcentaje
+                ? `Ojo: con el ${porcentajeTexto(porcentaje)} % la comisión sería ${pesos(formatearCentavos(comisionEsperada(centLibro, porcentaje)))}. Revisá si marcaste algún cobro de más o de menos.`
+                : `${dia.canal} no tiene un porcentaje cargado: marcalo solo si la liquidación dice que esa es la comisión.`}
+            </p>
+          )}
+        </div>
+      )}
+      {unico && porcentaje && (
+        <p className="mt-2 text-sm">
+          El cobro del {fechaCalendario(unico.fecha)} por {pesos(unico.importe)}, menos el{" "}
+          {porcentajeTexto(porcentaje)} %, da justo lo marcado del banco.{" "}
+          <button
+            type="button"
+            className="underline"
+            onClick={() => {
+              setMovimientos([unico.id]);
+              setEsComision(null);
+              if (!enRango(unico.fecha)) setTodoElMes(true);
+            }}
+          >
+            Marcar solo ese cobro
+          </button>
+        </p>
+      )}
       {sugerida && (
         <p className="mt-2 text-sm">
           Hay {sugerida.length} lote(s) del banco que suman justo lo marcado del libro.{" "}
@@ -2463,6 +2556,9 @@ export function FormularioCanal({
   const [comision, setComision] = useState(canal?.frases_comision ?? "");
   const [libro, setLibro] = useState(canal?.frases_libro ?? "");
   const [modo, setModo] = useState<string>(canal?.acredita ?? "");
+  const [porcentaje, setPorcentaje] = useState(
+    canal?.porcentaje ? porcentajeTexto(canal.porcentaje) : "",
+  );
   return (
     <Accion
       accion={guardarCanal}
@@ -2564,6 +2660,29 @@ export function FormularioCanal({
         Si acredita el neto, el bruto se carga en cada cobro desde la
         liquidación: el asiento siempre va por el bruto.
       </p>
+      {modo === "neto" && (
+        <>
+          <label htmlFor={`cn-porcentaje-${k}`} className={ETIQUETA}>
+            Porcentaje que descuenta, con IVA {OPCIONAL}
+          </label>
+          <input
+            id={`cn-porcentaje-${k}`}
+            name="porcentaje"
+            inputMode="decimal"
+            maxLength={8}
+            value={porcentaje}
+            onChange={(e) => setPorcentaje(e.target.value)}
+            placeholder="4,84"
+            className={`${CLASE_CAMPO} max-w-40 text-right`}
+            aria-describedby={`cn-porcentaje-ayuda-${k}`}
+          />
+          <p id={`cn-porcentaje-ayuda-${k}`} className={AYUDA}>
+            Con el porcentaje, la conciliación reconoce sola la comisión y avisa
+            si no coincide. Si varía o no lo sabés, dejalo vacío: la comisión se
+            registra a mano.
+          </p>
+        </>
+      )}
       {canal && <Estado id={`cn-estado-${k}`} activo={canal.activo} femenino={false} />}
     </Accion>
   );
