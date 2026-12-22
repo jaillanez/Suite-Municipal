@@ -26,6 +26,9 @@ from municipal.modules.bancos.application.servicio import (
 from municipal.modules.bancos.domain.recaudacion import (
     Acredita,
     Canal,
+    Clase,
+    RenglonBanco,
+    clasificar,
     leer_acredita,
     leer_bruto,
     leer_frases,
@@ -35,8 +38,11 @@ from municipal.modules.bancos.domain.recaudacion import (
 from municipal.modules.bancos.domain.reglas import BancoInvalido, Tipo
 from municipal.modules.bancos.infrastructure.models import (
     CanalModel,
+    ExtractoModel,
+    GrupoModel,
     LiquidacionTarjetaModel,
     MovimientoModel,
+    RenglonModel,
 )
 from municipal.modules.contabilidad.infrastructure.models import AsientoModel
 from municipal.modules.expedientes.application.servicio import Alcance
@@ -234,7 +240,7 @@ class FilaComision:
     comprobante: str
     importe: Decimal
     como: str  # «debitada por el banco» o «descontada de lo acreditado»
-    movimiento_id: uuid.UUID
+    movimiento_id: uuid.UUID  # o el renglón del extracto, si no tiene movimiento propio
 
 
 @dataclass(frozen=True, slots=True)
@@ -261,11 +267,71 @@ def _mes(anio: int, mes: int) -> tuple[date, date]:
     return desde, date.fromordinal(hasta.toordinal() - 1)
 
 
+async def _debitos_por_total(
+    session: AsyncSession, desde: date, hasta: date
+) -> list[tuple[RenglonModel, Canal, CuentaModel]]:
+    """Comisiones del banco conciliadas por el total del mes: no tienen un movimiento propio en
+    el libro, así que salen del extracto."""
+    grupos = set(
+        await session.scalars(
+            select(GrupoModel.id)
+            .join(RenglonModel, RenglonModel.grupo_id == GrupoModel.id)
+            .where(
+                GrupoModel.canal_id.is_(None),
+                GrupoModel.diferencia.is_not(None),
+                RenglonModel.fecha >= desde,
+                RenglonModel.fecha <= hasta,
+            )
+        )
+    )
+    if not grupos:
+        return []
+    # El IVA se reconoce por los renglones vecinos: hace falta el extracto entero.
+    filas = (
+        await session.execute(
+            select(RenglonModel, CuentaModel)
+            .join(ExtractoModel, ExtractoModel.id == RenglonModel.extracto_id)
+            .join(CuentaModel, CuentaModel.id == ExtractoModel.cuenta_id)
+            .where(
+                RenglonModel.extracto_id.in_(
+                    select(GrupoModel.extracto_id).where(GrupoModel.id.in_(grupos))
+                )
+            )
+            .order_by(RenglonModel.extracto_id, RenglonModel.fecha, RenglonModel.orden)
+        )
+    ).tuples()
+    por_extracto: dict[uuid.UUID, list[tuple[RenglonModel, CuentaModel]]] = {}
+    for r, cuenta in filas:
+        por_extracto.setdefault(r.extracto_id, []).append((r, cuenta))
+    canales = await activos(session)
+    salida = []
+    for del_extracto in por_extracto.values():
+        clases = clasificar(
+            [
+                RenglonBanco(r.id, r.fecha, r.concepto, r.importe, r.comprobante)
+                for r, _ in del_extracto
+            ],
+            canales,
+        )
+        for r, cuenta in del_extracto:
+            h = clases.get(r.id)
+            if (
+                r.grupo_id in grupos
+                and h is not None
+                and h.clase == Clase.COMISION
+                and desde <= r.fecha <= hasta
+            ):
+                salida.append((r, h.canal, cuenta))
+    return salida
+
+
 async def comisiones(session: AsyncSession, alcance: Alcance, anio: int, mes: int) -> Comisiones:
     """Comisiones de todos los canales en el mes, para armar el expediente de gasto.
 
     Suma lo que el banco debitó como comisión (e IVA) y lo que descontó de lo acreditado (bruto
-    menos neto). Movimientos vigentes, de todas las cuentas bancarias.
+    menos neto). Movimientos vigentes, de todas las cuentas bancarias. Si las comisiones están
+    conciliadas por el total del mes (libro del sistema anterior), se listan los débitos del
+    extracto.
     """
     await exigir_ve(session, alcance)
     desde, hasta = _mes(anio, mes)
@@ -296,6 +362,19 @@ async def comisiones(session: AsyncSession, alcance: Alcance, anio: int, mes: in
             continue
         por_canal.setdefault(c.id, (c.nombre, []))[1].append(
             FilaComision(m.fecha, banco, m.concepto, m.comprobante, importe, como, m.id)
+        )
+    for r, canal, cuenta in await _debitos_por_total(session, desde, hasta):
+        assert isinstance(canal.id, uuid.UUID)
+        por_canal.setdefault(canal.id, (canal.nombre, []))[1].append(
+            FilaComision(
+                r.fecha,
+                f"{cuenta.banco} n.º {cuenta.numero}",
+                r.concepto,
+                r.comprobante,
+                -r.importe,
+                "Debitada por el banco",
+                r.id,
+            )
         )
     canales = [
         ComisionCanal(nombre, sum((f.importe for f in lista), CERO), lista)

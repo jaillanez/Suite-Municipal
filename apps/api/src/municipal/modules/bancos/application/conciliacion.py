@@ -37,6 +37,7 @@ from municipal.modules.bancos.application.servicio import (
     exigir_ve,
     saldo_al,
 )
+from municipal.modules.bancos.domain.libro_anterior import es_comision_bancaria
 from municipal.modules.bancos.domain.pdf import texto_pdf
 from municipal.modules.bancos.domain.planilla import leer_planilla
 from municipal.modules.bancos.domain.recaudacion import (
@@ -106,6 +107,9 @@ TIPOS_DESDE_RENGLON: dict[Sentido, tuple[Tipo, ...]] = {
     Sentido.EGRESO: (Tipo.DEBITO_BANCARIO, Tipo.COMISION_RECAUDACION),
 }
 TIPOS_CON_CANAL = (Tipo.RECAUDACION, Tipo.COMISION_RECAUDACION)
+# Cómo se nombra el grupo de las comisiones del banco conciliadas por el total del mes: es el que
+# tiene diferencia y no tiene canal.
+COMISIONES_DEL_MES = "Comisiones del banco"
 TIPOS_AJUSTE = (Tipo.AJUSTE_INGRESO.value, Tipo.AJUSTE_EGRESO.value)
 MOTIVO_AJUSTE = "Se deshizo la conciliación de la pareja casi igual."
 
@@ -727,18 +731,22 @@ class Automatico:
     pares: int  # renglones conciliados con el libro (pares y agrupamientos)
     comisiones: int  # comisiones e IVA de los canales registradas en el libro
     casi_iguales: int  # parejas casi iguales conciliadas con su ajuste
+    comisiones_del_mes: int = 0  # comisiones e IVA conciliadas por total, sin tocar el libro
 
     @property
     def total(self) -> int:
-        return self.pares + self.comisiones + self.casi_iguales
+        return self.pares + self.comisiones + self.casi_iguales + self.comisiones_del_mes
 
 
 async def conciliar_automatico(
     session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUID
 ) -> Automatico:
     """Todo lo seguro de una vez: pares y agrupamientos sin dudas, las comisiones (e IVA) de los
-    canales reconocidos, que el libro no trae, y las parejas casi iguales sin dudas, cada una con
-    su ajuste. Lo dudoso queda para Tesorería."""
+    canales reconocidos y las parejas casi iguales sin dudas, cada una con su ajuste. Lo dudoso
+    queda para Tesorería.
+
+    Las comisiones se registran en el libro solo si no viene del sistema anterior: ese las carga
+    juntas, después, y registrarlas acá las duplicaría (ver `_comisiones_del_mes`)."""
     ext, lib = await _abierto(session, alcance, id_extracto)
     tolerancia = (await configuracion(session)).tolerancia_dias
     todos_r = {r.id: r for r in await _renglones(session, ext) if r.grupo_id is None}
@@ -781,7 +789,13 @@ async def conciliar_automatico(
         str(ext.id),
         {"renglones": conciliados, "grupos": len(grupos), "pares": len(pares)},
     )
-    cuentas = await _registrar_canales(session, alcance, ext, lib, solo_comisiones=True)
+    registradas = del_mes = 0
+    if await _comisiones_en_libro_anterior(session, ext):
+        await session.flush()
+        del_mes = await _comisiones_del_mes(session, alcance, ext, lib)
+    else:
+        cuentas = await _registrar_canales(session, alcance, ext, lib, solo_comisiones=True)
+        registradas = cuentas[Clase.COMISION]
     cfg = await configuracion(session)
     sueltos_r = [r for r in await _renglones(session, ext) if r.grupo_id is None]
     propios = await _del_periodo(session, ext, await _libres(session, ext, lib))
@@ -798,7 +812,7 @@ async def conciliar_automatico(
             {"parejas": len(parejas), "automatico": True},
         )
     await session.commit()
-    return Automatico(conciliados, cuentas[Clase.COMISION], len(parejas))
+    return Automatico(conciliados, registradas, len(parejas), del_mes)
 
 
 async def conciliar(
@@ -1158,16 +1172,17 @@ async def _pendientes_guardados(session: AsyncSession, ext: ExtractoModel) -> li
 
 
 async def _diferencias_canal(session: AsyncSession, ext: ExtractoModel) -> Decimal:
-    """Lo acumulado de los canales conciliados por total del mes en esta cuenta, hasta este
-    período inclusive: lo que el libro tiene de más que el banco (cobrado y todavía no
-    acreditado, o comisión descontada). El mes siguiente, al acreditarse, se compensa solo."""
+    """Lo acumulado de los canales y de las comisiones conciliados por total del mes en esta
+    cuenta, hasta este período inclusive: lo que el libro tiene de más que el banco (cobrado y
+    todavía no acreditado, comisión descontada o debitada y todavía no cargada en el libro). Se
+    compensa solo cuando se acredita o cuando el libro trae la comisión."""
     total = await session.scalar(
         select(func.coalesce(func.sum(GrupoModel.diferencia), 0))
         .join(ExtractoModel, ExtractoModel.id == GrupoModel.extracto_id)
         .where(
             ExtractoModel.cuenta_id == ext.cuenta_id,
             ExtractoModel.hasta <= ext.hasta,
-            GrupoModel.canal_id.is_not(None),
+            GrupoModel.diferencia.is_not(None),
         )
     )
     return Decimal(total or 0) + CERO
@@ -1274,11 +1289,11 @@ async def detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUI
             FilaRenglon(
                 r,
                 g,
-                movs_por_grupo.get(g.id, []) if g and g.canal_id is None else [],
+                movs_por_grupo.get(g.id, []) if g and g.diferencia is None else [],
                 renglones_por_grupo.get(g.id, 0) if g else 0,
                 candidatos,
                 clases.get(r.id),
-                nombres_canal.get(g.canal_id, "") if g and g.canal_id else "",
+                _nombre_del_total(g, nombres_canal),
                 parecido[0] if parecido else None,
                 parecido[1] if parecido else None,
                 dia,
@@ -1339,6 +1354,108 @@ async def _libro_importado(session: AsyncSession, ext: ExtractoModel) -> bool:
             )
         )
     )
+
+
+def _nombre_del_total(grupo: GrupoModel | None, nombres_canal: dict[uuid.UUID, str]) -> str:
+    """Qué se concilió por el total del mes (vacío si el grupo suma lo mismo de los dos lados)."""
+    if grupo is None or grupo.diferencia is None:
+        return ""
+    if grupo.canal_id is None:
+        return COMISIONES_DEL_MES
+    return nombres_canal.get(grupo.canal_id, "")
+
+
+async def _comisiones_en_libro_anterior(session: AsyncSession, ext: ExtractoModel) -> bool:
+    """El libro del sistema anterior carga las comisiones del banco (juntas, a fin de mes o meses
+    después). Vale si el libro del período viene de ahí, o si la cuenta lo usa y el del período
+    todavía no se cargó (lo único que hay salió del propio extracto)."""
+    if await _libro_importado(session, ext):
+        return True
+    de_la_cuenta = select(func.count(MovimientoModel.id)).where(
+        MovimientoModel.cuenta_id == ext.cuenta_id, MovimientoModel.anulado.is_(False)
+    )
+    importados = await session.scalar(
+        de_la_cuenta.where(MovimientoModel.origen == Origen.IMPORTADO.value)
+    )
+    propios = await session.scalar(
+        de_la_cuenta.where(
+            MovimientoModel.origen != Origen.EXTRACTO.value,
+            MovimientoModel.fecha >= ext.desde,
+            MovimientoModel.fecha <= ext.hasta,
+        )
+    )
+    return bool(importados) and not propios
+
+
+async def _comisiones_del_mes(
+    session: AsyncSession, alcance: Alcance, ext: ExtractoModel, lib: LibroModel
+) -> int:
+    """Concilia por el total del mes las comisiones (e IVA) sueltas del banco con las que trae el
+    libro del sistema anterior en el período, aunque no sumen lo mismo y aunque todavía no haya
+    ninguna. No agrega nada al libro: la diferencia (libro − banco) queda en el resumen y se
+    arrastra hasta que el libro las trae. Si el período ya tiene el grupo, lo completa.
+
+    Devuelve cuántos renglones del banco concilió."""
+    renglones = await _renglones(session, ext)
+    clases = _clasificar(renglones, await canales_activos(session), await _cuit_municipio(session))
+    nuevos_r = [
+        r
+        for r in renglones
+        if r.grupo_id is None and (h := clases.get(r.id)) is not None and h.clase == Clase.COMISION
+    ]
+    nuevos_m = [
+        m
+        for m in await _del_periodo(session, ext, await _libres(session, ext, lib))
+        if m.origen == Origen.IMPORTADO.value
+        and m.sentido == Sentido.EGRESO.value
+        and es_comision_bancaria(m.concepto)
+    ]
+    grupo = await session.scalar(
+        select(GrupoModel)
+        .where(
+            GrupoModel.extracto_id == ext.id,
+            GrupoModel.canal_id.is_(None),
+            GrupoModel.diferencia.is_not(None),
+        )
+        .limit(1)
+    )
+    # Sin renglones del banco no hay desde dónde deshacer el grupo.
+    if not nuevos_r and (grupo is None or not nuevos_m):
+        return 0
+    if grupo is None:
+        grupo = GrupoModel(
+            id=uuid.uuid4(),
+            extracto_id=ext.id,
+            automatico=True,
+            conciliado_por=_firma(alcance.actor),
+            conciliado_en=ahora_utc(),
+            diferencia=CERO,
+        )
+        session.add(grupo)
+        await session.flush()
+    total_banco = sum((r.importe for r in nuevos_r), CERO)
+    total_libro = sum((_signo(m) for m in nuevos_m), CERO)
+    grupo.diferencia = (grupo.diferencia or CERO) + total_libro - total_banco
+    for r in nuevos_r:
+        r.grupo_id = grupo.id
+    for m in nuevos_m:
+        m.grupo_id = grupo.id
+    await session.flush()
+    _evento(
+        session,
+        alcance.actor,
+        "bancos.conciliacion.comisiones_mes",
+        "grupo",
+        str(grupo.id),
+        {
+            "renglones": len(nuevos_r),
+            "movimientos": len(nuevos_m),
+            "total_banco": str(total_banco),
+            "total_libro": str(total_libro),
+            "diferencia": str(grupo.diferencia),
+        },
+    )
+    return len(nuevos_r)
 
 
 @dataclass(slots=True)
@@ -1442,8 +1559,9 @@ async def registrar_recaudacion(
     un canal: los créditos como recaudación y los débitos como comisión de ese canal.
 
     ``solo_comisiones``: solo los débitos (comisión e IVA). Sirve cuando el libro ya trae la
-    recaudación (por ejemplo, el libro del sistema anterior, que carga el total del día) pero no
-    las comisiones: registrar también los créditos la duplicaría.
+    recaudación pero no las comisiones: registrar también los créditos la duplicaría.
+
+    Con el libro del sistema anterior no se registra nada: ya trae los cobros y las comisiones.
 
     Devuelve (recaudaciones, comisiones). El bruto de los canales que acreditan el neto se carga
     después en cada movimiento, con la liquidación a la vista.
@@ -1452,8 +1570,13 @@ async def registrar_recaudacion(
     if not solo_comisiones and await _libro_importado(session, ext):
         raise BancoInvalido(
             "El libro de este período viene del sistema anterior y ya trae los cobros: "
-            "registrarlos de nuevo los duplicaría. «Conciliar automáticamente» ya registra las "
-            "comisiones."
+            "registrarlos de nuevo los duplicaría."
+        )
+    if await _comisiones_en_libro_anterior(session, ext):
+        raise BancoInvalido(
+            "El libro de esta cuenta viene del sistema anterior, que carga las comisiones del "
+            "banco juntas: registrarlas acá las duplicaría. «Conciliar automáticamente» las "
+            "concilia por el total del mes."
         )
     cuentas = await _registrar_canales(session, alcance, ext, lib, solo_comisiones=solo_comisiones)
     total = cuentas[Clase.RECAUDACION] + cuentas[Clase.COMISION]

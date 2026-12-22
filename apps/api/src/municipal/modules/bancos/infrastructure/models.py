@@ -141,7 +141,8 @@ class GrupoModel(Base):
 
     Uno con uno, uno con varios o varios con uno (nunca varios con varios). La excepción es un
     canal de recaudación conciliado por el total del mes (`canal_id`): varios con varios, con la
-    `diferencia` libro − banco.
+    `diferencia` libro − banco. Con `diferencia` y sin `canal_id` son las comisiones del banco del
+    período (de todos los canales), que el libro del sistema anterior carga juntas más tarde.
     """
 
     __tablename__ = "grupo"
