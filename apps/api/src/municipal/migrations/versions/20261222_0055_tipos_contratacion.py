@@ -8,8 +8,8 @@
 
 Los pedidos que ya existen quedan sin tipo: su preventiva conserva la forma que se le puso.
 
-Revision ID: 0054_tipos_contratacion
-Revises: 0053_orden_compra
+Revision ID: 0055_tipos_contratacion
+Revises: 0054_conciliaciones_abiertas
 Create Date: 2026-12-22
 """
 
@@ -21,8 +21,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision: str = "0054_tipos_contratacion"
-down_revision: str | None = "0053_orden_compra"
+revision: str = "0055_tipos_contratacion"
+down_revision: str | None = "0054_conciliaciones_abiertas"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

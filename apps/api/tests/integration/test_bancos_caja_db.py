@@ -518,6 +518,145 @@ def test_conciliacion_en_grupos(cliente: TestClient) -> None:  # noqa: F811
     assert r.status_code == 200, r.text
 
 
+def test_varios_periodos_abiertos(cliente: TestClient) -> None:  # noqa: F811
+    """Dos períodos en curso de la misma cuenta: saldos encadenados, cierre en orden y un cheque del
+    primero que el banco debita en el segundo."""
+    c = cliente
+    _integrantes()
+    cta = _cuenta(c, "PRUEBA-Banco Períodos", "999-8")
+    h = _de("tesoreria")
+    libro = {"fecha_inicio": INICIO.isoformat(), "saldo_inicial": "1.000"}
+    assert c.put(f"{BAN}/cuentas/{cta}/libro", json=libro, headers=h).status_code == 204
+
+    def mov(tipo: str, dias: int, importe: str, concepto: str) -> None:
+        r = c.post(
+            f"{BAN}/cuentas/{cta}/movimientos",
+            json={"tipo": tipo, "fecha": _dia(dias), "importe": importe, "concepto": concepto},
+            headers=h,
+        )
+        assert r.status_code == 201, r.text
+
+    def crear(desde: int, hasta: int, inicial: str, final: str) -> Any:
+        return c.post(
+            f"{BAN}/conciliaciones",
+            json={
+                "cuenta_id": cta,
+                "desde": _dia(desde),
+                "hasta": _dia(hasta),
+                "saldo_inicial": inicial,
+                "saldo_final": final,
+            },
+            headers=h,
+        )
+
+    def renglon(url: str, dias: int, concepto: str, importe: str) -> None:
+        r = c.post(
+            f"{url}/renglones",
+            json={"fecha": _dia(dias), "concepto": concepto, "importe": importe},
+            headers=h,
+        )
+        assert r.status_code in (200, 201), r.text
+
+    # Primer período: días 20 a 11; segundo: 10 a 1. El 50 del día 11 está en el banco el mismo
+    # día; el 200 (cheque) sale del libro el día 11 y del banco el día 9.
+    mov("transferencia_recibida", 11, "50", "PRUEBA-P uno")
+    mov("debito_bancario", 11, "200", "PRUEBA-P cheque")
+    mov("transferencia_recibida", 5, "70", "PRUEBA-P dos")
+
+    r = crear(10, 1, "1.040", "920")  # se puede empezar por el segundo
+    assert r.status_code == 201, r.text
+    dos = f"{BAN}/conciliaciones/{r.json()['id']}"
+    r = crear(20, 10, "1.000", "1.040")
+    assert r.status_code == 422 and "no se superponga" in r.json()["mensaje"], r.text
+    r = crear(20, 11, "1.000", "1.050")
+    assert r.status_code == 422 and "saldo inicial de la conciliación" in r.json()["mensaje"]
+    r = crear(20, 11, "1.000", "1.040")
+    assert r.status_code == 201, r.text
+    uno = f"{BAN}/conciliaciones/{r.json()['id']}"
+
+    # Corregir el final del primero corrige el inicial del segundo; este no se cambia por su lado.
+    saldos = {"saldo_inicial": "1.000", "saldo_final": "1.050"}
+    assert c.put(f"{uno}/saldos", json=saldos, headers=h).status_code == 200
+    d = c.get(dos, headers=h).json()
+    assert d["saldo_inicial"] == "1050.00"
+    assert [x["hasta"] for x in d["abiertos_antes"]] == [_dia(11)]
+    malo = {"saldo_inicial": "1.000", "saldo_final": "920"}
+    assert c.put(f"{dos}/saldos", json=malo, headers=h).status_code == 422
+
+    renglon(uno, 11, "TRANSF UNO", "50")
+    renglon(dos, 10, "TRANSF PARECIDA", "50")
+    renglon(dos, 9, "CHEQUE", "-200")
+    renglon(dos, 5, "TRANSF DOS", "70")
+    filas = {x["numero"]: x for x in c.get(f"{BAN}/cuentas", headers=h).json()}
+    assert [x["hasta"] for x in filas["999-8"]["conciliaciones_abiertas"]] == [_dia(11), _dia(1)]
+
+    # Lo automático del segundo no toma los movimientos del primero, que sigue abierto.
+    r = c.post(f"{dos}/automatico", headers=h)
+    assert r.status_code == 200 and r.json()["pares"] == 1, r.text
+    d = c.get(dos, headers=h).json()
+    por = {x["concepto"]: x for x in d["renglones"]}
+    assert por["TRANSF DOS"]["grupo_id"] and por["TRANSF PARECIDA"]["grupo_id"] is None
+    # A mano sí: el cheque del primero que el banco debitó en el segundo.
+    cheque = next(m for m in d["pendientes"] if m["concepto"] == "PRUEBA-P cheque")
+    url_cheque = f"{dos}/renglones/{por['CHEQUE']['id']}"
+    r = c.post(f"{url_cheque}/vincular", json={"movimientos": [cheque["id"]]}, headers=h)
+    assert r.status_code == 200, r.text
+
+    # En el primero el cheque sigue siendo una partida pendiente, y concilia igual.
+    assert c.post(f"{uno}/automatico", headers=h).json()["pares"] == 1
+    d = c.get(uno, headers=h).json()
+    assert d["pendientes"] == []
+    assert [m["concepto"] for m in d["conciliados_despues"]] == ["PRUEBA-P cheque"]
+    assert d["resumen"]["saldo_libro"] == "850.00"
+    assert d["resumen"]["egresos_pendientes"] == "200.00"
+    assert d["resumen"]["concilia"] is True, d["resumen"]
+
+    # El renglón que solo está en el banco se registra; el segundo queda listo, pero cierra después.
+    r = c.post(
+        f"{dos}/renglones/{por['TRANSF PARECIDA']['id']}/registrar",
+        json={"tipo": "transferencia_recibida", "concepto": "PRUEBA-P del banco"},
+        headers=h,
+    )
+    assert r.status_code == 200, r.text
+    final = {"saldo_inicial": "1.050", "saldo_final": "970"}
+    r = c.put(f"{dos}/saldos", json=final, headers=h)
+    assert r.status_code == 200, r.text
+    r = c.post(f"{dos}/cerrar", headers=h)
+    assert r.status_code == 422 and "Primero hay que cerrar" in r.json()["mensaje"], r.text
+    r = c.post(f"{uno}/cerrar", headers=h)
+    assert r.status_code == 200, r.text
+    assert [m["concepto"] for m in r.json()["pendientes"]] == ["PRUEBA-P cheque"]
+    r = c.post(f"{dos}/cerrar", headers=h)
+    assert r.status_code == 200 and r.json()["resumen"]["diferencia"] == "0.00", r.text
+
+
+def test_no_cierra_si_falta_un_periodo_del_medio(cliente: TestClient) -> None:  # noqa: F811
+    c = cliente
+    _integrantes()
+    cta = _cuenta(c, "PRUEBA-Banco Hueco", "999-9")
+    h = _de("tesoreria")
+    libro = {"fecha_inicio": INICIO.isoformat(), "saldo_inicial": "0"}
+    assert c.put(f"{BAN}/cuentas/{cta}/libro", json=libro, headers=h).status_code == 204
+    urls = []
+    for desde, hasta, saldo in ((20, 16, "0"), (10, 5, "100")):
+        r = c.post(
+            f"{BAN}/conciliaciones",
+            json={
+                "cuenta_id": cta,
+                "desde": _dia(desde),
+                "hasta": _dia(hasta),
+                "saldo_inicial": saldo,
+                "saldo_final": saldo,
+            },
+            headers=h,
+        )
+        assert r.status_code == 201, r.text
+        urls.append(f"{BAN}/conciliaciones/{r.json()['id']}")
+    assert c.post(f"{urls[0]}/cerrar", headers=h).status_code == 200
+    r = c.post(f"{urls[1]}/cerrar", headers=h)
+    assert r.status_code == 422 and "período del medio" in r.json()["mensaje"], r.text
+
+
 def test_vinculos_contables_y_asientos(cliente: TestClient) -> None:  # noqa: F811
     """Cada cuenta bancaria y tipo de movimiento con su cuenta contable (cuentas «PRUEBA-…»), y
     los asientos que propone la conciliación con esos vínculos."""

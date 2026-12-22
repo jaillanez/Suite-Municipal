@@ -5,8 +5,8 @@
 - ``gasto.orden_compra.entregar_antes``: fecha límite de entrega. Sin ella no se puede decir si un
   proveedor entregó a tiempo; las órdenes que ya existen quedan sin fecha y no se miden.
 
-Revision ID: 0055_compras_informes
-Revises: 0054_tipos_contratacion
+Revision ID: 0056_compras_informes
+Revises: 0055_tipos_contratacion
 Create Date: 2026-12-22
 """
 
@@ -17,8 +17,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0055_compras_informes"
-down_revision: str | None = "0054_tipos_contratacion"
+revision: str = "0056_compras_informes"
+down_revision: str | None = "0055_tipos_contratacion"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

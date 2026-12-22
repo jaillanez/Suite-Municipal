@@ -244,7 +244,7 @@ Etapa 7 del circuito del expediente de compra. Código en `modules/compras`; pan
   (apagado de entrada; lo prende un administrador).
 - **Renglón desierto** (`pedido_item.desierto`): solo si nadie lo cotizó; reabrir el cuadro lo limpia.
 - **Tipos de contratación** (`domain/contratacion.py`, `application/contratacion.py`, migración
-  `0054_tipos_contratacion`): la lista es la misma `gasto.forma_contratacion` de la preventiva.
+  `0055_tipos_contratacion`): la lista es la misma `gasto.forma_contratacion` de la preventiva.
   `tipo_regla` guarda los valores por tipo y fecha «rigen desde»; `contratacion`, el tipo elegido en
   cada pedido, con el motivo si no es el sugerido. Rige la versión vigente el día de la elección.
   La preventiva tiene que llevar el tipo que eligió Compras.
@@ -257,7 +257,7 @@ Etapa 7 del circuito del expediente de compra. Código en `modules/compras`; pan
 - **Pedidos parecidos**: misma oficina y mismo rubro o artículo en `configuracion.dias_repetidos` días.
   Solo entre pedidos que la persona puede ver.
 - **Informes** (`domain/informes.py`, `application/informes.py`, `api/informes.py`, migración
-  `0055_compras_informes`): gasto, demoras, ficha del proveedor y último precio pagado se calculan al
+  `0056_compras_informes`): gasto, demoras, ficha del proveedor y último precio pagado se calculan al
   consultar, sin tablas propias, y solo con los expedientes que la persona puede ver. La migración suma
   `configuracion.aviso_suba_pct` y `gasto.orden_compra.entregar_antes` (opcional; las órdenes
   anteriores quedan sin medir).
@@ -420,7 +420,11 @@ Bancos y Conciliaciones). Migraciones `0012_bancos` y `0013_caja`.
   «cheque emitido antes del sistema». Así la primera conciliación cierra.
 - Conciliación: saldo del libro − ingresos pendientes + egresos pendientes = saldo del extracto, y
   saldo inicial + renglones = saldo final. Cierra solo con todo conciliado y diferencia cero. Las
-  conciliaciones se encadenan: la nueva empieza después de la anterior y con su saldo final. No se
+  conciliaciones se encadenan: la nueva empieza con el saldo final de la anterior. Una cuenta puede
+  tener varias abiertas (migración `0054_conciliaciones_abiertas`), sin superponerse, y se cierran
+  en orden. Con un período anterior abierto, lo automático de este no toma movimientos de esas
+  fechas (`_del_periodo`); lo elegido a mano queda pendiente en el anterior
+  (`_conciliados_despues`). No se
   cargan ni anulan movimientos con fecha dentro de un período ya conciliado.
 - La conciliación es un **grupo** (`bancos.grupo`, migración `0014_conciliacion_grupos`): uno o
   más renglones con uno o más movimientos (nunca varios con varios) que suman exactamente lo mismo.

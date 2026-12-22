@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { MovimientoApi } from './bancos';
+import type { CuentaBancoApi, MovimientoApi } from './bancos';
 import {
   agruparPorDia,
   tamanio,
@@ -15,10 +15,12 @@ import {
   leerCentavos,
   leerMes,
   mesCompleto,
+  nombrePeriodo,
   porGrupo,
   porcentaje,
   primeroDelMes,
   rangoDelMes,
+  situacionConciliacion,
   sumar,
 } from './bancos';
 
@@ -243,5 +245,30 @@ describe('tamanio', () => {
     ];
     expect(filtrarPendientes(pend, leerFiltroConciliacion({ texto: 'kazan' })).map((m) => m.id)).toEqual(['a']);
     expect(filtrarPendientes(pend, leerFiltroConciliacion({ importe: '200' })).map((m) => m.id)).toEqual(['b']);
+  });
+});
+
+describe('cuentas para una conciliación nueva', () => {
+  const cuenta = (extra: Partial<CuentaBancoApi>): CuentaBancoApi => ({
+    id: 'c1', banco: 'PRUEBA', numero: '1', denominacion: '', activa: true, libro_abierto: true, fecha_inicio: null,
+    saldo_inicial: null, saldo: null, cheques_sin_debitar: 0, importe_cheques_sin_debitar: '0.00',
+    conciliaciones_abiertas: [], conciliada_hasta: null, ...extra,
+  });
+  it('nombra el mes entero o las dos fechas', () => {
+    expect(nombrePeriodo('2026-01-01', '2026-01-31')).toBe('enero de 2026');
+    expect(nombrePeriodo('2028-02-01', '2028-02-29')).toBe('febrero de 2028');
+    expect(nombrePeriodo('2026-10-01', '2026-10-15')).toBe('01/10/2026 al 15/10/2026');
+  });
+
+  it('dice qué tiene conciliado y en curso', () => {
+    const abiertas = [
+      { id: 'e1', desde: '2026-02-01', hasta: '2026-02-28' },
+      { id: 'e2', desde: '2026-03-01', hasta: '2026-03-15' },
+    ];
+    expect(situacionConciliacion(cuenta({}))).toBe('');
+    expect(situacionConciliacion(cuenta({ libro_abierto: false }))).toBe('falta cargar el saldo inicial de su libro');
+    expect(situacionConciliacion(cuenta({ conciliada_hasta: '2026-01-31', conciliaciones_abiertas: abiertas }))).toBe(
+      'conciliada hasta el 31/01/2026; en curso: febrero de 2026, 01/03/2026 al 15/03/2026',
+    );
   });
 });
