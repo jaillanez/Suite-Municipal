@@ -27,7 +27,10 @@ export default async function LayoutGasto({ children }: { children: React.ReactN
         <Avisos>
           <Pestanas
             configuracion={
-              resultado.acceso.configura || resultado.acceso.es_contaduria || resultado.acceso.es_auditoria
+              resultado.acceso.configura ||
+              resultado.acceso.es_contaduria ||
+              resultado.acceso.es_auditoria ||
+              resultado.acceso.es_compras
             }
           />
           <div className="mt-5">{children}</div>

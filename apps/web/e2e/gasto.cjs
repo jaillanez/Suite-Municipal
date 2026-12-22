@@ -11,9 +11,10 @@
  * administrador asigna las oficinas de prueba a cada paso; se arma, cotiza y adjudica un pedido
  * de $ 50.000; Contaduría carga lo afectado antes del sistema, fija la numeración y emite la
  * preventiva; Hacienda da la factibilidad; Auditoría observa y después interviene favorable con
- * salvedades; Asesoría Letrada dictamina y la Intendencia registra el decreto. Después Suministro
- * agrega el remito conformado, Compras la factura (primero con un importe que no coincide) y
- * Contaduría, con su numeración, emite el compromiso de gastos.
+ * salvedades; Asesoría Letrada dictamina y la Intendencia registra el decreto. Después Compras
+ * hace la orden de compra, Suministro registra una entrega parcial con mercadería rechazada, Compras
+ * agrega la factura (primero con cantidad y precio que no coinciden) y Contaduría, con su numeración,
+ * emite el compromiso de gastos de lo entregado. La segunda entrega y los pagos, en tesoreria.cjs.
  *
  * Solo corre si la base no tiene ya datos PRUEBA-E2E, expedientes ZZZ ni la partida ficticia. Al
  * terminar los borra y deja la configuración y la numeración como estaban. Para borrar usa psql:
@@ -83,7 +84,15 @@ function limpiar() {
   const ped = `SELECT id FROM compras.pedido WHERE expediente_id IN (${exp})`;
   const prev = `SELECT id FROM gasto.preventiva WHERE pedido_id IN (${ped})`;
   sql(`DELETE FROM gasto.compromiso_linea WHERE compromiso_id IN (SELECT id FROM gasto.compromiso WHERE preventiva_id IN (${prev}))`);
-  for (const tabla of ['compromiso', 'factura', 'remito', 'decreto', 'dictamen', 'intervencion', 'preventiva_linea']) {
+  const oc = `SELECT id FROM gasto.orden_compra WHERE preventiva_id IN (${prev})`;
+  for (const tabla of ['remito_linea', 'factura_linea']) {
+    sql(`DELETE FROM gasto.${tabla} WHERE linea_id IN (SELECT id FROM gasto.orden_compra_linea WHERE orden_id IN (${oc}))`);
+  }
+  sql(`DELETE FROM gasto.remito WHERE preventiva_id IN (${prev})`);
+  for (const tabla of ['orden_compra_vencimiento', 'orden_compra_linea']) {
+    sql(`DELETE FROM gasto.${tabla} WHERE orden_id IN (${oc})`);
+  }
+  for (const tabla of ['compromiso', 'factura', 'orden_compra', 'decreto', 'dictamen', 'intervencion', 'preventiva_linea']) {
     sql(`DELETE FROM gasto.${tabla} WHERE preventiva_id IN (${prev})`);
   }
   sql(`DELETE FROM gasto.preventiva WHERE pedido_id IN (${ped})`);
@@ -372,34 +381,97 @@ async function main() {
     ok('la Intendencia registra el decreto: el gasto queda autorizado');
     await intendencia.screenshot({ path: path.join(CAPTURAS, 'gasto-tramite.png'), fullPage: true });
 
-    await intendencia.getByRole('status').filter({ hasText: 'Falta el remito conformado (Suministro)' }).waitFor();
-    await pase('intendencia', 'suministro');
+    await intendencia.getByRole('status').filter({ hasText: 'Falta la orden de compra (Compras)' }).waitFor();
+    await pase('intendencia', 'compras');
 
-    // --- Etapa 9: remito conformado, factura y compromiso ---
+    // --- Orden de compra, entrega en partes, factura y compromiso ---
+    const usadoO = Number(sql(`SELECT COALESCE(max(numero), 0) FROM gasto.orden_compra WHERE anio = ${ANIO}`));
+    let numeroO = Math.max(120, usadoO + 1);
+    await compras.goto(`${WEB}/gasto/configuracion`);
+    assert.equal(await compras.getByRole('button', { name: /Cambiar/ }).count(), 1, 'Compras solo cambia su número');
+    await compras.getByRole('button', { name: /Cambiar.*orden de compra/ }).click();
+    d = compras.getByRole('dialog', { name: /Próximo número de orden de compra/ });
+    await d.getByLabel('Próximo número').fill(String(numeroO));
+    await confirmar(compras, d, 'Guardar', 'Se guardó el próximo número.');
+    await compras.goto(urlPedido);
+    d = await abrir(compras, `Hacer la orden de compra de ${PROVEEDOR}`, `Orden de compra n.º ${numeroO}`);
+    await d.getByLabel('Servicio mensual, con un vencimiento por mes').check();
+    await d.getByLabel('Cuántos meses').fill('3');
+    await d.getByLabel('Primer vencimiento').fill(HOY);
+    await d.getByRole('button', { name: 'Hacer la orden', exact: true }).click();
+    await d.getByRole('alert').filter({ hasText: 'se pide en meses' }).waitFor();
+    await d.getByLabel('Cuántos meses').fill('5');
+    await confirmar(compras, d, 'Hacer la orden', 'Se hizo la orden de compra');
+    await compras.getByText('Meses conformados: 0 de 5').waitFor();
+    await pase('compras', 'suministro');
     await suministro.goto(urlPedido);
-    d = await abrir(suministro, 'Agregar remito conformado', 'Remito conformado');
+    d = await abrir(suministro, `Conformar un mes de ${PROVEEDOR}`, `Conformar un mes de ${PROVEEDOR}`);
+    await confirmar(suministro, d, 'Conformar', 'Se registró la entrega');
+    await suministro.getByText('Meses conformados: 1 de 5').waitFor();
+    d = await abrir(suministro, 'Anular el remito n.º Mes 1 de 5', 'Anular el remito n.º Mes 1 de 5');
+    await d.getByLabel('Motivo').fill('PRUEBA-E2E no era un servicio');
+    await confirmar(suministro, d, 'Anular', 'Se anuló el remito');
+    await pase('suministro', 'compras');
+    await compras.goto(urlPedido);
+    d = await abrir(compras, /^Anular orden/, /Anular la orden de compra/);
+    await d.getByLabel('Motivo').fill('PRUEBA-E2E no era un servicio');
+    await confirmar(compras, d, 'Anular', 'Se anuló la orden de compra');
+    ok('un servicio mensual: orden de 5 meses, se conforma el primero, se anula y se rehace (50 en 3 meses avisa)');
+    numeroO += 1;
+    d = await abrir(compras, `Hacer la orden de compra de ${PROVEEDOR}`, `Orden de compra n.º ${numeroO}`);
+    await d.getByLabel(/Plazo de entrega/).fill('10 días');
+    await d.getByLabel(/Lugar de entrega/).fill('Depósito PRUEBA-E2E');
+    await confirmar(compras, d, 'Hacer la orden', 'Se hizo la orden de compra');
+    await compras.getByText(`Orden de compra n.º ${numeroO}/${ANIO}`).first().waitFor();
+    const enlace = await compras.getByRole('link', { name: /Ver la orden en PDF/ }).getAttribute('href');
+    const pdf = await compras.request.get(`${WEB}${enlace}`);
+    assert.equal(pdf.status(), 200);
+    const contenido = await pdf.body();
+    assert.equal(contenido.subarray(0, 4).toString(), '%PDF');
+    fs.writeFileSync(path.join(CAPTURAS, 'orden-de-compra.pdf'), contenido);
+    ok(`Compras hace la orden de compra n.º ${numeroO} y la baja en PDF`);
+    await pase('compras', 'suministro');
+
+    await suministro.goto(urlPedido);
+    d = await abrir(suministro, `Registrar entrega de ${PROVEEDOR}`, `Entrega de ${PROVEEDOR}`);
     await d.getByLabel('Número de remito').fill('0001-00010287');
-    await confirmar(suministro, d, 'Agregar', 'Se agregó el remito conformado al expediente.');
-    await suministro.getByRole('cell', { name: /n\.º 0001-00010287 del/ }).waitFor();
+    await d.getByLabel(/^Recibido bien/).fill('48');
+    await d.getByLabel(/^Rechazado, si hay/).fill('5');
+    await d.getByLabel(/^Por qué se rechaza/).fill('Bolsas rotas');
+    await d.getByRole('button', { name: 'Registrar', exact: true }).click();
+    await d.getByRole('alert').filter({ hasText: 'faltan 50' }).waitFor();
+    assert.equal(await d.getByLabel('Número de remito').inputValue(), '0001-00010287', 'no se borra lo cargado');
+    await d.getByLabel(/^Recibido bien/).fill('20');
+    await suministro.screenshot({ path: path.join(CAPTURAS, 'orden-entrega.png') });
+    await confirmar(suministro, d, 'Registrar', 'Se registró la entrega');
+    await suministro.getByText('(se rechazaron 5: Bolsas rotas)').waitFor();
     await suministro.getByRole('status').filter({ hasText: 'Faltan las facturas (Compras)' }).waitFor();
-    ok('Suministro agrega el remito conformado del proveedor');
+    ok('Suministro registra una entrega parcial: 20 bien, 5 rechazadas con motivo; de más no deja');
     await pase('suministro', 'compras');
 
     await compras.goto(urlPedido);
-    d = await abrir(compras, 'Agregar factura', 'Factura del proveedor');
-    assert.equal(await d.getByLabel('Importe total').inputValue(), '50000,00');
+    d = await abrir(compras, `Agregar factura de ${PROVEEDOR}`, `Factura de ${PROVEEDOR}`);
     await d.getByLabel('Tipo').selectOption('B');
     await d.getByLabel('Punto de venta').fill('3');
     await d.getByLabel('Número', { exact: true }).fill('1509');
     await d.getByLabel(/CAE/).fill('86485234153348');
-    await d.getByLabel('Importe total').fill('49.000');
+    assert.equal(await d.getByLabel(/^Cantidad/).inputValue(), '20', 'propone lo recibido');
+    await d.getByLabel(/^Cantidad/).fill('25');
+    await d.getByLabel(/^Precio unitario/).fill('1.100');
+    await d.getByLabel('Importe total').fill('27.500');
     await d.getByRole('button', { name: 'Agregar', exact: true }).click();
-    await d.getByRole('alert').filter({ hasText: 'tienen que coincidir' }).waitFor();
+    const alerta = d.getByRole('alert').filter({ hasText: 'La factura no coincide' });
+    await alerta.filter({ hasText: 'se factura 25 Kilogramo y se recibió 20' }).waitFor();
+    await alerta.filter({ hasText: 'la orden dice $ 1.000' }).waitFor();
     assert.equal(await d.getByLabel('Número', { exact: true }).inputValue(), '1509', 'no se borra lo cargado');
-    await d.getByLabel('Importe total').fill('50.000,00');
-    await confirmar(compras, d, 'Agregar', 'Se agregó la factura al expediente.');
-    await compras.getByRole('cell', { name: /Factura B 00003-00001509/ }).waitFor();
-    ok('Compras agrega la factura B 00003-00001509 (si no es lo autorizado por el decreto, avisa)');
+    await compras.screenshot({ path: path.join(CAPTURAS, 'orden-factura.png') });
+    await d.getByLabel(/^Cantidad/).fill('20');
+    await d.getByLabel(/^Precio unitario/).fill('1.000');
+    await d.getByLabel('Importe total').fill('20.000,00');
+    await confirmar(compras, d, 'Agregar', 'La factura coincide');
+    await compras.getByText(/Factura B 00003-00001509 del .* por \$ 20\.000,00/).waitFor();
+    ok('Compras agrega la factura B 00003-00001509 (si no coincide, dice qué renglón está mal)');
+    await compras.screenshot({ path: path.join(CAPTURAS, 'orden-compra.png'), fullPage: true });
     await pase('compras', 'conta');
 
     const usadoC = Number(sql(`SELECT COALESCE(max(numero), 0) FROM gasto.compromiso WHERE anio = ${ANIO}`));
@@ -413,26 +485,26 @@ async function main() {
     d = await abrir(conta, 'Emitir compromiso de gastos', 'Afectación presupuestaria: compromiso de gastos');
     await d.getByText(`Se emite con el n.º ${numeroC}`).waitFor();
     await confirmar(conta, d, 'Emitir', 'Se emitió el compromiso de gastos');
-    await conta.getByRole('heading', { name: new RegExp(`Compromiso de gastos n\\.º ${numeroC}/${ANIO}`) }).waitFor();
-    await conta.getByRole('status').filter({ hasText: 'Gasto comprometido: listo para la orden de pago' }).waitFor();
-    ok(`Contaduría emite el compromiso de gastos n.º ${numeroC}: el gasto queda listo para la orden de pago`);
+    await conta.getByRole('listitem').filter({ hasText: `Compromiso de gastos n.º ${numeroC}/${ANIO}` }).filter({ hasText: '$ 20.000,00' }).waitFor();
+    await conta.getByRole('status').filter({ hasText: 'Falta la orden de pago (Contaduría)' }).waitFor();
+    ok(`Contaduría emite el compromiso de gastos n.º ${numeroC}: lo entregado queda listo para la orden de pago sin esperar el resto`);
     await conta.screenshot({ path: path.join(CAPTURAS, 'gasto-compromiso.png'), fullPage: true });
 
     // --- Listado, base y celular ---
     await conta.goto(`${WEB}/gasto`);
     await conta
       .getByRole('link', { name: new RegExp(`Preventiva n\\.º ${numero}/${ANIO}`) })
-      .filter({ hasText: 'Gasto comprometido' })
+      .filter({ hasText: 'Faltan entregas (Suministro)' })
       .waitFor();
     const enBase = sql(
       "SELECT e.ultimo_folio || '/' || (SELECT count(*) FROM gasto.intervencion i WHERE i.preventiva_id = p.id) " +
         "|| '/' || (SELECT c.importe FROM gasto.compromiso c WHERE c.preventiva_id = p.id) " +
         "FROM gasto.preventiva p JOIN expedientes.expediente e ON e.id = p.expediente_id WHERE e.letra = 'ZZZ'",
     );
-    // Fojas: carátula 1, pedido 1, 9 pases, cuadro 1, preventiva 1, factibilidad 0, 2 intervenciones,
-    // dictamen 1, decreto 1, remito 1, factura 1, compromiso 1 = 20.
-    assert.equal(enBase, '20/2/50000.00');
-    ok('en la base: el expediente llega a la foja 20; 2 intervenciones; compromiso por $ 50.000');
+    // Fojas: carátula 1, pedido 1, 12 pases, cuadro 1, preventiva 1, factibilidad 0, 2 intervenciones,
+    // dictamen 1, decreto 1, 2 órdenes de compra, 2 remitos, factura 1, compromiso 1 = 26.
+    assert.equal(enBase, '26/2/20000.00');
+    ok('en la base: el expediente llega a la foja 26; 2 intervenciones; compromiso por $ 20.000');
 
     const m = await nueva({ ...devices['iPhone 13'], locale: 'es-AR' });
     await ingresar(m, 'contador.prueba', 'Prueba-Contador-2026');

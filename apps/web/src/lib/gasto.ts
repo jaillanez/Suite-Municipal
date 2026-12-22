@@ -13,6 +13,7 @@ export interface AccesoGastoApi {
   oficina_suministro: string;
   es_contaduria: boolean;
   es_auditoria: boolean;
+  es_compras: boolean;
   configura: boolean;
 }
 
@@ -27,6 +28,7 @@ export interface NumeracionApi {
   preventiva: number;
   intervencion: number;
   compromiso: number;
+  orden_compra: number;
 }
 
 export interface SaldoApi {
@@ -88,7 +90,7 @@ export interface DecretoApi {
   creado_por: string;
 }
 
-export type EtapaGasto = 'recepcion' | 'facturas' | 'compromiso' | 'comprometido';
+export type EtapaGasto = 'orden_compra' | 'recepcion' | 'facturas' | 'compromiso' | 'comprometido' | 'sin_entregas';
 
 export interface RemitoApi {
   id: string;
@@ -118,29 +120,91 @@ export interface FacturaApi {
   proveedor_nombre: string;
 }
 
+export interface EntregaApi extends RemitoApi {
+  vencimiento_id: string | null;
+  factura_id: string | null;
+  lineas: { linea_id: string; cantidad: string; rechazada: string; motivo_rechazo: string }[];
+}
+
+export interface RenglonOrdenApi {
+  id: string;
+  orden: number;
+  descripcion: string;
+  unidad: string;
+  cantidad: string;
+  precio_unitario: string;
+  importe: string;
+  recibida: string;
+  rechazada: string;
+  pendiente: string;
+  facturada: string;
+  importe_facturado: string;
+}
+
+export interface OrdenCompraApi {
+  id: string;
+  numero: number;
+  anio: number;
+  fecha: string;
+  importe: string;
+  modalidad: 'entrega' | 'mensual';
+  modalidad_etiqueta: string;
+  estado: 'pendiente' | 'parcial' | 'completa' | 'cerrada';
+  estado_etiqueta: string;
+  plazo_entrega: string;
+  lugar_entrega: string;
+  forma_pago: string;
+  observaciones: string;
+  motivo_cierre: string;
+  cerrada_por: string | null;
+  creada_por: string;
+  renglones: RenglonOrdenApi[];
+  vencimientos: { id: string; numero: number; fecha: string; remito_id: string | null }[];
+  entregas: EntregaApi[];
+  /** `compromiso`: «3300/2026», cuando Contaduría ya la comprometió. */
+  facturas: (FacturaApi & { compromiso: string | null })[];
+}
+
 export interface FilaProveedorApi {
   proveedor_id: string;
   nombre: string;
   total: string;
-  remito: RemitoApi | null;
-  factura: FacturaApi | null;
+  plazo_entrega: string;
+  lugar_entrega: string;
+  forma_pago: string;
+  orden: OrdenCompraApi | null;
+}
+
+export interface CompromisoApi {
+  id: string;
+  numero: number;
+  anio: number;
+  fecha: string;
+  importe: string;
+  creado_por: string;
+  lineas: { proveedor_nombre: string; importe: string }[];
 }
 
 export interface EjecucionApi {
   etapa: EtapaGasto | null;
   etapa_etiqueta: string | null;
   proveedores: FilaProveedorApi[];
-  remitos_anulados: RemitoApi[];
-  facturas_anuladas: FacturaApi[];
-  compromiso: {
+  ordenes_anuladas: {
+    id: string;
     numero: number;
     anio: number;
-    fecha: string;
-    importe: string;
-    creado_por: string;
-    lineas: { proveedor_nombre: string; importe: string }[];
-  } | null;
+    proveedor_nombre: string;
+    motivo_anulacion: string;
+    anulada_por: string | null;
+  }[];
+  remitos_anulados: RemitoApi[];
+  facturas_anuladas: FacturaApi[];
+  compromisos: CompromisoApi[];
+  a_comprometer: string;
   acciones: {
+    orden_compra: boolean;
+    anular_orden_compra: boolean;
+    cerrar_orden_compra: boolean;
     remito: boolean;
     anular_remito: boolean;
     factura: boolean;
@@ -281,19 +345,48 @@ export const PASOS_OFICINA: {
 ];
 
 /** Después del decreto: qué oficina hace cada paso (Compras sale de la configuración de compras). */
-export const PASOS_EJECUCION: { etapa: Exclude<EtapaGasto, 'comprometido'>; titulo: string }[] = [
-  { etapa: 'recepcion', titulo: 'Remito conformado' },
+export const PASOS_EJECUCION: { etapa: Exclude<EtapaGasto, 'comprometido' | 'sin_entregas'>; titulo: string }[] = [
+  { etapa: 'orden_compra', titulo: 'Orden de compra' },
+  { etapa: 'recepcion', titulo: 'Entregas (remitos)' },
   { etapa: 'facturas', titulo: 'Facturas' },
   { etapa: 'compromiso', titulo: 'Compromiso de gastos' },
 ];
 
-const ORDEN_EJECUCION: EtapaGasto[] = ['recepcion', 'facturas', 'compromiso', 'comprometido'];
+const ORDEN_EJECUCION: EtapaGasto[] = [
+  'orden_compra',
+  'recepcion',
+  'facturas',
+  'compromiso',
+  'comprometido',
+  'sin_entregas',
+];
 
 export function estadoEtapa(etapa: EtapaGasto, actual: EtapaGasto): 'hecho' | 'actual' | 'pendiente' {
   const a = ORDEN_EJECUCION.indexOf(actual);
   const p = ORDEN_EJECUCION.indexOf(etapa);
   if (p < a) return 'hecho';
   return p === a ? 'actual' : 'pendiente';
+}
+
+/** Suma cantidades de la API (hasta 3 decimales) sin coma flotante: `["20.000", "0.500"]` → `"20.500"`. */
+export function sumarCantidades(valores: string[]): string {
+  const total = valores.reduce((acc, v) => {
+    const [entero = '0', dec = ''] = v.split('.');
+    return acc + BigInt(entero) * 1000n + BigInt(`${dec}000`.slice(0, 3));
+  }, 0n);
+  return `${total / 1000n}.${String(total % 1000n).padStart(3, '0')}`;
+}
+
+/** `"20.500"` → `"20,5"`: sin puntos de miles, para precargar un campo de cantidad o de precio. */
+export function numeroParaCampo(valor: string): string {
+  const [entero = '0', dec = ''] = valor.split('.');
+  const decimales = dec.replace(/0+$/, '');
+  return decimales ? `${entero},${decimales}` : entero;
+}
+
+/** Los renglones de unas entregas juntas: cuánto se recibió bien de cada uno. */
+export function recibidoEn(entregas: EntregaApi[], linea: string): string {
+  return sumarCantidades(entregas.flatMap((e) => e.lineas.filter((l) => l.linea_id === linea).map((l) => l.cantidad)));
 }
 
 export const TIPOS_FACTURA = ['A', 'B', 'C'] as const;

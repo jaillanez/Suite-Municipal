@@ -1495,6 +1495,33 @@ async def adjudicacion(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class Ganado:
+    """Lo que ganó un proveedor: su presupuesto y los renglones con su precio."""
+
+    presupuesto: PresupuestoModel
+    renglones: list[tuple[ItemModel, Decimal]]
+
+
+async def ganado_por_proveedor(
+    session: AsyncSession, id_pedido: uuid.UUID
+) -> dict[uuid.UUID, Ganado]:
+    """Para la orden de compra. Sin controles de acceso: quien llama ya los hizo."""
+    items = await _items(session, id_pedido)
+    presupuestos = await _presupuestos(session, id_pedido)
+    precios = await _precios(session, [p.id for p in presupuestos])
+    salida: dict[uuid.UUID, Ganado] = {}
+    for p in presupuestos:
+        renglones = [
+            (i, precios[(p.id, i.id)])
+            for i in items
+            if i.presupuesto_adjudicado_id == p.id and (p.id, i.id) in precios
+        ]
+        if renglones:
+            salida[p.proveedor_id] = Ganado(p, renglones)
+    return salida
+
+
 async def pedido_de_expediente(
     session: AsyncSession, alcance: Alcance, id_expediente: uuid.UUID
 ) -> PedidoModel | None:

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import uuid
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
@@ -24,6 +24,7 @@ from municipal.modules.asistente.domain.circuito import (
     EstadoCompra,
     EstadoEtapa,
     Oficinas,
+    combinar,
     etapas,
     paso_de_compra,
 )
@@ -50,6 +51,7 @@ from municipal.modules.expedientes.application import servicio as expedientes
 from municipal.modules.expedientes.application.servicio import Alcance
 from municipal.modules.expedientes.domain.reglas import EstadoExpediente
 from municipal.modules.expedientes.infrastructure.models import ExpedienteModel, PaseModel
+from municipal.modules.gasto.application import recepcion
 from municipal.modules.gasto.application import servicio as gasto
 from municipal.modules.gasto.domain.recepcion import EstadoProveedor
 from municipal.modules.gasto.domain.recepcion import etapa_actual as etapa_ejecucion
@@ -61,11 +63,11 @@ from municipal.modules.gasto.infrastructure.models import (
     FacturaModel,
     IntervencionModel,
     PreventivaModel,
-    RemitoModel,
 )
 from municipal.modules.presupuesto.infrastructure.models import NecesidadModel
 from municipal.modules.proveedores.infrastructure.models import RubroModel
 from municipal.modules.tesoreria.domain.reglas import EstadoLinea
+from municipal.modules.tesoreria.domain.reglas import Etapa as EtapaTesoreria
 from municipal.modules.tesoreria.domain.reglas import etapa_actual as etapa_tesoreria
 from municipal.modules.tesoreria.infrastructure.models import (
     LineaOrdenModel,
@@ -133,10 +135,9 @@ class _Montos:
     intervenciones: list[IntervencionModel] = field(default_factory=list)
     dictamenes: list[DictamenModel] = field(default_factory=list)
     decreto: DecretoModel | None = None
-    remitos: list[RemitoModel] = field(default_factory=list)
     facturas: list[FacturaModel] = field(default_factory=list)
-    compromiso: CompromisoModel | None = None
-    orden: OrdenPagoModel | None = None
+    compromisos: list[CompromisoModel] = field(default_factory=list)
+    ordenes: list[OrdenPagoModel] = field(default_factory=list)
     concomitantes: list[IntervencionModel] = field(default_factory=list)
     lineas: list[LineaOrdenModel] = field(default_factory=list)
     pagos: list[PagoModel] = field(default_factory=list)
@@ -251,14 +252,6 @@ async def _registrado(
         session, DecretoModel, DecretoModel.preventiva_id.in_(de), orden=DecretoModel.creado_en
     ):
         salida[de[dec.preventiva_id]].decreto = dec
-    for r in await _todos(
-        session,
-        RemitoModel,
-        RemitoModel.preventiva_id.in_(de),
-        RemitoModel.anulado.is_(False),
-        orden=RemitoModel.creado_en,
-    ):
-        salida[de[r.preventiva_id]].remitos.append(r)
     for fac in await _todos(
         session,
         FacturaModel,
@@ -273,7 +266,7 @@ async def _registrado(
         CompromisoModel.preventiva_id.in_(de),
         orden=CompromisoModel.creado_en,
     ):
-        salida[de[c.preventiva_id]].compromiso = c
+        salida[de[c.preventiva_id]].compromisos.append(c)
     ordenes: list[OrdenPagoModel] = await _todos(
         session,
         OrdenPagoModel,
@@ -285,7 +278,7 @@ async def _registrado(
         return salida
     pedido_de_orden = {o.id: de[o.preventiva_id] for o in ordenes}
     for o in ordenes:
-        salida[de[o.preventiva_id]].orden = o
+        salida[de[o.preventiva_id]].ordenes.append(o)
     for i in inter:
         if i.orden_pago_id in pedido_de_orden:
             salida[pedido_de_orden[i.orden_pago_id]].concomitantes.append(i)
@@ -307,8 +300,29 @@ async def _registrado(
     return salida
 
 
+def _etapa_pago(m: _Montos, compromiso: CompromisoModel) -> str:
+    orden = next((o for o in m.ordenes if o.compromiso_id == compromiso.id), None)
+    if orden is None:
+        return EtapaTesoreria.ORDEN.value
+    concomitantes = [i for i in m.concomitantes if i.orden_pago_id == orden.id]
+    pagos = {p.linea_id: p for p in m.pagos}
+    return etapa_tesoreria(
+        hay_orden=True,
+        intervencion_favorable=bool(concomitantes)
+        and concomitantes[-1].resultado != ResultadoIntervencion.OBSERVADA,
+        lineas=[
+            EstadoLinea(
+                pagada=x.id in pagos,
+                con_recibo=x.id in pagos and bool(pagos[x.id].recibo_numero),
+            )
+            for x in m.lineas
+            if x.orden_pago_id == orden.id
+        ],
+    ).value
+
+
 def estado_compra(
-    pedido: PedidoModel, m: _Montos, proveedores: Iterable[uuid.UUID]
+    pedido: PedidoModel, m: _Montos, proveedores: list[EstadoProveedor]
 ) -> EstadoCompra:
     """El mismo estado que calculan Gasto y Tesorería para un pedido, con las mismas reglas."""
     if pedido.estado != EstadoPedido.ADJUDICADO:
@@ -325,26 +339,10 @@ def estado_compra(
     )
     ejecucion = tesoreria = None
     if paso == Paso.AUTORIZADO:
-        con_remito = {r.proveedor_id for r in m.remitos}
-        con_factura = {f.proveedor_id for f in m.facturas}
-        ejecucion = etapa_ejecucion(
-            [EstadoProveedor(p in con_remito, p in con_factura) for p in proveedores],
-            m.compromiso is not None,
-        ).value
-        if m.compromiso is not None:
-            pagos = {p.linea_id: p for p in m.pagos}
-            tesoreria = etapa_tesoreria(
-                hay_orden=m.orden is not None,
-                intervencion_favorable=bool(m.concomitantes)
-                and m.concomitantes[-1].resultado != ResultadoIntervencion.OBSERVADA,
-                lineas=[
-                    EstadoLinea(
-                        pagada=x.id in pagos,
-                        con_recibo=x.id in pagos and bool(pagos[x.id].recibo_numero),
-                    )
-                    for x in m.lineas
-                ],
-            ).value
+        ejecucion, tesoreria = combinar(
+            etapa_ejecucion(proveedores, bool(m.compromisos)).value,
+            [_etapa_pago(m, c) for c in m.compromisos],
+        )
     return EstadoCompra(
         pedido.estado,
         pedido.oficina_solicitante,
@@ -416,10 +414,20 @@ async def _filas(
 
     tz = get_settings().municipio_timezone
     hoy = hoy_local(tz)
+    entregas = await recepcion.estados(
+        session,
+        {
+            m.preventiva.id: list(ganadores[id_pedido])
+            for id_pedido, m in registrado.items()
+            if m.preventiva is not None and m.decreto is not None
+        },
+    )
     salida: list[Fila] = []
     for p, e, rubro, total in datos:
         m = registrado[p.id]
-        estado = estado_compra(p, m, ganadores[p.id])
+        estado = estado_compra(
+            p, m, entregas.get(m.preventiva.id, []) if m.preventiva is not None else []
+        )
         paso = paso_de_compra(estado, ofi)
         pase = pendientes.get(e.id)
         activo = e.estado in (EstadoExpediente.EN_OFICINA, EstadoExpediente.EN_PASE)
@@ -542,7 +550,7 @@ async def seguimiento(session: AsyncSession, alcance: Alcance, id_pedido: uuid.U
         etapas=etapas(fila.etapa),
         preventiva=m.preventiva.importe if m.preventiva else None,
         facturado=sum((f.importe for f in m.facturas), CERO),
-        ordenado=m.orden.importe if m.orden else None,
+        ordenado=sum((o.importe for o in m.ordenes), CERO) if m.ordenes else None,
         retenido=sum((x.retenciones for x in m.pagos), CERO),
         necesidad=await session.get(NecesidadModel, p.necesidad_id) if p.necesidad_id else None,
         partida=partida,

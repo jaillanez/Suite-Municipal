@@ -253,8 +253,10 @@ crédito vigente. El administrador asigna las oficinas; se carátula 99903-ZZZ y
 de $ 50.000; Contaduría carga $ 30.000 afectados antes del sistema, fija el próximo número y emite la
 preventiva (primero con una suma mal, que la app rechaza sin borrar lo cargado); Hacienda da la
 factibilidad; Auditoría observa y después interviene favorable con salvedades; Asesoría Letrada
-dictamina y la Intendencia registra el decreto. Después Suministro agrega el remito, Compras la
-factura (primero con un importe que no coincide) y Contaduría emite el compromiso de gastos.
+dictamina y la Intendencia registra el decreto. Después Compras prueba una orden
+mensual (se conforma un mes y se anula) y hace la definitiva, con su PDF; Suministro registra una
+entrega parcial con mercadería rechazada; Compras agrega la factura (primero con cantidad y precio que
+no coinciden) y Contaduría emite el compromiso de lo entregado.
 Controla la foliatura en la base, la vista en celular
 y la consola. Se niega a correr si ya hay datos de prueba y al terminar los borra y deja la
 configuración y la numeración como estaban.
@@ -266,8 +268,8 @@ node apps/web/e2e/tesoreria.cjs
 ```
 
 Usa las mismas oficinas de prueba que `gasto.cjs` y agrega `PRBI` («PRUEBA-E2E Tesorería», con
-`hacienda.prueba`, que también está en Hacienda). Lleva un pedido de $ 50.000 hasta el compromiso
-(expediente 99904-ZZZ); Tesorería carga dos retenciones con valores **ficticios** («PRUEBA-E2E
+`hacienda.prueba`, que también está en Hacienda). Lleva un pedido de $ 60.000 hasta el compromiso de su
+primera entrega de $ 50.000 (expediente 99904-ZZZ; al final llega la segunda y se paga aparte); Tesorería carga dos retenciones con valores **ficticios** («PRUEBA-E2E
 Ingresos Brutos» 2,5 %, concepto y condición «General»; «PRUEBA-E2E Ganancias» con el concepto 78,
 inscripto 2 % con $ 224.000 no sujetos y no inscripto por escala de dos tramos, vigentes desde hoy),
 agrega a Ingresos Brutos una versión desde mañana (copia la regla y se cambia al 3 % sin IVA; la de

@@ -1,9 +1,27 @@
+import { cantidadLegible, precioLegible } from '@/lib/compras';
 import { nombreOficina, type OficinaApi } from '@/lib/expedientes';
 import { fechaCalendario } from '@/lib/fechas';
-import { estadoEtapa, PASOS_EJECUCION, type AccesoGastoApi, type EstadoGastoApi } from '@/lib/gasto';
+import {
+  estadoEtapa,
+  PASOS_EJECUCION,
+  type AccesoGastoApi,
+  type EntregaApi,
+  type EstadoGastoApi,
+  type FilaProveedorApi,
+  type OrdenCompraApi,
+} from '@/lib/gasto';
 import { pesos } from '@/lib/presupuesto';
 
-import { AnularFactura, AnularRemito, EmitirCompromiso, RegistrarFactura, RegistrarRemito } from './Recepcion';
+import {
+  AnularFactura,
+  AnularOrdenCompra,
+  AnularRemito,
+  CerrarOrdenCompra,
+  EmitirCompromiso,
+  HacerOrdenCompra,
+  RegistrarEntrega,
+  RegistrarFactura,
+} from './Recepcion';
 
 const MARCA = {
   hecho: 'border-exito bg-green-50 text-exito',
@@ -11,14 +29,196 @@ const MARCA = {
   pendiente: 'border-borde bg-white text-suave',
 } as const;
 
-/** Sección «Recepción y compromiso» del pedido, después del decreto: remito conformado y factura de
- *  cada proveedor, y el compromiso de gastos de Contaduría. */
+/** Qué trajo una entrega: «Azúcar: 20 Kilogramo (se rechazaron 5: Bolsas rotas)». */
+function detalleEntrega(orden: OrdenCompraApi, e: EntregaApi): string[] {
+  return orden.renglones.flatMap((r) => {
+    const l = e.lineas.find((x) => x.linea_id === r.id);
+    if (!l) return [];
+    const mal =
+      Number(l.rechazada) > 0 ? ` (se rechazaron ${cantidadLegible(l.rechazada)}: ${l.motivo_rechazo})` : '';
+    return [`${r.descripcion}: ${cantidadLegible(l.cantidad)} ${r.unidad}${mal}`];
+  });
+}
+
+function Orden({
+  estado,
+  fila,
+  orden,
+  hoy,
+}: {
+  estado: EstadoGastoApi;
+  fila: FilaProveedorApi;
+  orden: OrdenCompraApi;
+  hoy: string;
+}) {
+  const a = estado.ejecucion.acciones;
+  const abierta = orden.estado === 'pendiente' || orden.estado === 'parcial';
+  const sinFacturar = orden.entregas.some((e) => e.factura_id === null);
+  const condiciones = [
+    orden.plazo_entrega && `Entrega: ${orden.plazo_entrega}`,
+    orden.lugar_entrega && `Lugar: ${orden.lugar_entrega}`,
+    orden.forma_pago && `Pago: ${orden.forma_pago}`,
+  ].filter(Boolean);
+  const facturaDe = (e: EntregaApi) => orden.facturas.find((f) => f.id === e.factura_id);
+  return (
+    <>
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm">
+        <p>
+          <span className="font-medium">
+            Orden de compra n.º {orden.numero}/{orden.anio}
+          </span>{' '}
+          del {fechaCalendario(orden.fecha)} · {orden.modalidad_etiqueta}
+        </p>
+        <a
+          href={`/compras/pedidos/${estado.pedido_id}/orden-compra/${orden.id}`}
+          target="_blank"
+          rel="noreferrer"
+          className="text-marca-700 underline"
+        >
+          Ver la orden en PDF<span className="sr-only"> de {fila.nombre}</span>
+        </a>
+      </div>
+      {condiciones.length > 0 && <p className="mt-1 text-xs text-suave">{condiciones.join(' · ')}</p>}
+      {orden.observaciones && <p className="mt-1 whitespace-pre-line text-xs text-suave">{orden.observaciones}</p>}
+      {orden.estado === 'cerrada' && (
+        <p className="mt-1 text-xs text-suave">
+          Cerrada con lo entregado por {orden.cerrada_por}: {orden.motivo_cierre}
+        </p>
+      )}
+
+      <div className="mt-3 flex flex-wrap gap-2">
+        {a.remito && abierta && <RegistrarEntrega estado={estado} orden={orden} proveedor={fila.nombre} hoy={hoy} />}
+        {a.factura && sinFacturar && (
+          <RegistrarFactura estado={estado} orden={orden} proveedor={fila.nombre} hoy={hoy} />
+        )}
+        {a.cerrar_orden_compra && orden.estado !== 'completa' && (orden.entregas.length > 0 || orden.estado === 'cerrada') && (
+          <CerrarOrdenCompra estado={estado} orden={orden} />
+        )}
+        {a.anular_orden_compra && orden.entregas.length === 0 && <AnularOrdenCompra estado={estado} orden={orden} />}
+      </div>
+
+      <div className="mt-3 overflow-x-auto rounded-md border border-borde">
+        <table className="w-full text-sm">
+          <caption className="sr-only">Renglones de la orden de {fila.nombre}</caption>
+          <thead className="bg-fondo text-left">
+            <tr>
+              <th scope="col" className="px-3 py-2">
+                Renglón
+              </th>
+              <th scope="col" className="px-3 py-2 text-right">
+                Pedido
+              </th>
+              <th scope="col" className="px-3 py-2 text-right">
+                Recibido
+              </th>
+              <th scope="col" className="px-3 py-2 text-right">
+                Falta
+              </th>
+              <th scope="col" className="px-3 py-2 text-right">
+                Facturado
+              </th>
+              <th scope="col" className="px-3 py-2 text-right">
+                Importe
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-borde">
+            {orden.renglones.map((r) => (
+              <tr key={r.id} className="align-top">
+                <td className="min-w-40 px-3 py-2">
+                  <span className="block">{r.descripcion}</span>
+                  <span className="block text-xs text-suave">
+                    {r.unidad} a {precioLegible(r.precio_unitario)}
+                  </span>
+                </td>
+                <td className="px-3 py-2 text-right">{cantidadLegible(r.cantidad)}</td>
+                <td className="px-3 py-2 text-right">{cantidadLegible(r.recibida)}</td>
+                <td className={`px-3 py-2 text-right ${Number(r.pendiente) > 0 ? 'font-medium text-amber-900' : ''}`}>
+                  {cantidadLegible(r.pendiente)}
+                </td>
+                <td className="px-3 py-2 text-right">{cantidadLegible(r.facturada)}</td>
+                <td className="px-3 py-2 text-right whitespace-nowrap">{pesos(r.importe)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {orden.vencimientos.length > 0 && (
+        <details className="mt-3 text-sm">
+          <summary className="cursor-pointer">
+            Meses conformados: {orden.vencimientos.filter((v) => v.remito_id).length} de {orden.vencimientos.length}
+          </summary>
+          <ul className="mt-2 grid gap-1 sm:grid-cols-3">
+            {orden.vencimientos.map((v) => (
+              <li key={v.id} className={v.remito_id ? 'text-exito' : 'text-suave'}>
+                Mes {v.numero}: {fechaCalendario(v.fecha)} · {v.remito_id ? 'conformado' : 'pendiente'}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
+      {orden.entregas.length > 0 && (
+        <div className="mt-3 text-sm">
+          <h4 className="font-medium">Entregas</h4>
+          <ul className="mt-1 divide-y divide-borde">
+            {orden.entregas.map((e) => (
+              <li key={e.id} className="flex flex-wrap items-start justify-between gap-2 py-2">
+                <div>
+                  <p>
+                    Remito n.º {e.numero} del {fechaCalendario(e.fecha)}{' '}
+                    <span className="text-suave">
+                      · {facturaDe(e) ? `en la ${facturaDe(e)?.comprobante}` : 'sin facturar'}
+                    </span>
+                  </p>
+                  {detalleEntrega(orden, e).map((d) => (
+                    <p key={d} className="text-xs text-suave">
+                      {d}
+                    </p>
+                  ))}
+                  {e.observaciones && <p className="whitespace-pre-line text-xs text-suave">{e.observaciones}</p>}
+                </div>
+                {a.anular_remito && e.factura_id === null && <AnularRemito estado={estado} entrega={e} />}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {orden.facturas.length > 0 && (
+        <div className="mt-3 text-sm">
+          <h4 className="font-medium">Facturas</h4>
+          <ul className="mt-1 divide-y divide-borde">
+            {orden.facturas.map((f) => (
+              <li key={f.id} className="flex flex-wrap items-start justify-between gap-2 py-2">
+                <div>
+                  <p>
+                    {f.comprobante} del {fechaCalendario(f.fecha)} por {pesos(f.importe)}
+                  </p>
+                  <p className="text-xs text-suave">
+                    {f.compromiso ? `Compromiso n.º ${f.compromiso}` : 'Sin compromiso todavía'}
+                    {f.cae && ` · CAE ${f.cae}`}
+                  </p>
+                </div>
+                {a.anular_factura && !f.compromiso && <AnularFactura estado={estado} factura={f} />}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** Sección «Orden de compra, entregas y compromiso» del pedido, después del decreto. */
 export function Ejecucion({
   estado,
   acceso,
   oficinas,
   oficinaCompras,
   numeroCompromiso,
+  numeroOrdenCompra,
   hoy,
 }: {
   estado: EstadoGastoApi;
@@ -26,34 +226,38 @@ export function Ejecucion({
   oficinas: OficinaApi[];
   oficinaCompras: string;
   numeroCompromiso: number;
+  numeroOrdenCompra: number;
   hoy: string;
 }) {
   const x = estado.ejecucion;
   if (!x.etapa) return null;
   const etapa = x.etapa;
+  const terminada = etapa === 'comprometido' || etapa === 'sin_entregas';
   const of = (c: string) => nombreOficina(oficinas, c);
   const oficinaDe = {
+    orden_compra: oficinaCompras,
     recepcion: acceso.oficina_suministro,
     facturas: oficinaCompras,
     compromiso: acceso.oficina_contaduria,
   } as const;
   const a = x.acciones;
-  const hayAccion = a.remito || a.factura || a.compromiso;
+  const hayAccion = a.orden_compra || a.remito || a.factura || a.compromiso;
+  const anulados = x.ordenes_anuladas.length + x.remitos_anulados.length + x.facturas_anuladas.length;
   return (
     <section aria-labelledby="t-ejecucion" className="rounded-lg border border-borde bg-white p-4">
       <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between">
         <h2 id="t-ejecucion" className="font-semibold">
-          Recepción y compromiso
+          Orden de compra, entregas y compromiso
         </h2>
         <p
           role="status"
-          className={`self-start rounded px-2 py-0.5 text-xs font-medium ${etapa === 'comprometido' ? 'bg-green-50 text-exito' : 'bg-amber-50 text-amber-900'}`}
+          className={`self-start rounded px-2 py-0.5 text-xs font-medium ${terminada ? 'bg-green-50 text-exito' : 'bg-amber-50 text-amber-900'}`}
         >
           {x.etapa_etiqueta}
         </p>
       </div>
 
-      <ol className="mt-4 grid gap-2 sm:grid-cols-3">
+      <ol className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         {PASOS_EJECUCION.map((p, n) => {
           const e = estadoEtapa(p.etapa, etapa);
           return (
@@ -70,101 +274,63 @@ export function Ejecucion({
         })}
       </ol>
 
-      {hayAccion && (
-        <div className="mt-4 flex flex-wrap gap-2">
-          {a.remito && <RegistrarRemito estado={estado} hoy={hoy} />}
-          {a.factura && <RegistrarFactura estado={estado} hoy={hoy} />}
-          {a.compromiso && <EmitirCompromiso estado={estado} numero={numeroCompromiso} />}
+      {a.compromiso && (
+        <div className="mt-4">
+          <EmitirCompromiso estado={estado} numero={numeroCompromiso} />
         </div>
       )}
-      {!hayAccion && etapa !== 'comprometido' && (
+      {!hayAccion && etapa !== 'comprometido' && etapa !== 'sin_entregas' && (
         <p className="mt-4 text-sm text-suave">Este paso lo hace {of(oficinaDe[etapa])} cuando recibe el expediente.</p>
       )}
 
-      <div className="mt-4 overflow-x-auto rounded-md border border-borde">
-        <table className="w-full text-sm">
-          <caption className="sr-only">Remito y factura de cada proveedor</caption>
-          <thead className="bg-fondo text-left">
-            <tr>
-              <th scope="col" className="px-3 py-2">
-                Proveedor
-              </th>
-              <th scope="col" className="px-3 py-2 text-right">
-                Autorizado
-              </th>
-              <th scope="col" className="px-3 py-2">
-                Remito
-              </th>
-              <th scope="col" className="px-3 py-2">
-                Factura
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-borde">
-            {x.proveedores.map((f) => (
-              <tr key={f.proveedor_id} className="align-top">
-                <td className="px-3 py-2">{f.nombre}</td>
-                <td className="px-3 py-2 text-right whitespace-nowrap">{pesos(f.total)}</td>
-                <td className="px-3 py-2">
-                  {f.remito ? (
-                    <>
-                      <span className="block">
-                        n.º {f.remito.numero} del {fechaCalendario(f.remito.fecha)}
-                      </span>
-                      {f.remito.observaciones && (
-                        <span className="block whitespace-pre-line text-xs text-suave">{f.remito.observaciones}</span>
-                      )}
-                      {a.anular_remito && !f.factura && (
-                        <span className="mt-1 block">
-                          <AnularRemito estado={estado} fila={f} />
-                        </span>
-                      )}
-                    </>
-                  ) : (
-                    <span className="text-suave">Falta</span>
-                  )}
-                </td>
-                <td className="px-3 py-2">
-                  {f.factura ? (
-                    <>
-                      <span className="block">{f.factura.comprobante}</span>
-                      <span className="block text-xs text-suave">
-                        del {fechaCalendario(f.factura.fecha)} por {pesos(f.factura.importe)}
-                        {f.factura.cae && ` · CAE ${f.factura.cae}`}
-                      </span>
-                      {a.anular_factura && (
-                        <span className="mt-1 block">
-                          <AnularFactura estado={estado} fila={f} />
-                        </span>
-                      )}
-                    </>
-                  ) : (
-                    <span className="text-suave">Falta</span>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="mt-4 space-y-4">
+        {x.proveedores.map((f) => (
+          <section key={f.proveedor_id} aria-label={f.nombre} className="rounded-md border border-borde p-3">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <h3 className="font-medium">{f.nombre}</h3>
+              <p className="text-sm">
+                {pesos(f.total)}
+                {f.orden && <span className="text-suave"> · {f.orden.estado_etiqueta}</span>}
+              </p>
+            </div>
+            {f.orden ? (
+              <Orden estado={estado} fila={f} orden={f.orden} hoy={hoy} />
+            ) : (
+              <div className="mt-2">
+                {a.orden_compra ? (
+                  <HacerOrdenCompra estado={estado} fila={f} numero={numeroOrdenCompra} />
+                ) : (
+                  <p className="text-sm text-suave">Falta la orden de compra.</p>
+                )}
+              </div>
+            )}
+          </section>
+        ))}
       </div>
 
-      {x.compromiso && (
-        <div className="mt-4 text-sm">
-          <h3 className="font-medium">
-            Compromiso de gastos n.º {x.compromiso.numero}/{x.compromiso.anio} del {fechaCalendario(x.compromiso.fecha)}
-          </h3>
-          <p className="text-suave">
-            Imputa definitivamente {pesos(x.compromiso.importe)} · emitido por {x.compromiso.creado_por}
-          </p>
-        </div>
+      {x.compromisos.length > 0 && (
+        <ul className="mt-4 space-y-1 text-sm">
+          {x.compromisos.map((c) => (
+            <li key={c.id}>
+              <span className="font-medium">
+                Compromiso de gastos n.º {c.numero}/{c.anio} del {fechaCalendario(c.fecha)}
+              </span>{' '}
+              por {pesos(c.importe)} <span className="text-suave">· emitido por {c.creado_por}</span>
+            </li>
+          ))}
+        </ul>
       )}
 
-      {(x.remitos_anulados.length > 0 || x.facturas_anuladas.length > 0) && (
+      {anulados > 0 && (
         <details className="mt-4 text-sm">
-          <summary className="cursor-pointer text-suave">
-            Anulados ({x.remitos_anulados.length + x.facturas_anuladas.length})
-          </summary>
+          <summary className="cursor-pointer text-suave">Anulados ({anulados})</summary>
           <ul className="mt-2 space-y-1">
+            {x.ordenes_anuladas.map((o) => (
+              <li key={o.id}>
+                Orden de compra n.º {o.numero}/{o.anio} de {o.proveedor_nombre}: anulada por {o.anulada_por}.{' '}
+                {o.motivo_anulacion}
+              </li>
+            ))}
             {x.remitos_anulados.map((r) => (
               <li key={r.id}>
                 Remito n.º {r.numero} de {r.proveedor_nombre}: anulado por {r.anulado_por}. {r.motivo_anulacion}

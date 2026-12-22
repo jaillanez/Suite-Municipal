@@ -10,6 +10,7 @@ from municipal.modules.asistente.domain.circuito import (
     EstadoEtapa,
     Oficinas,
     Situacion,
+    combinar,
     etapas,
     paso_de_compra,
     proximo_paso,
@@ -109,3 +110,13 @@ def test_accion_del_paso_en_su_oficina_y_al_recibir() -> None:
     assert aca is not None and aca.accion == "Hacer el dictamen"
     en_pase = proximo_paso(Situacion("en_pase", "CONT", "LEG"), paso, frozenset({"LEG"}), True)
     assert en_pase is not None and en_pase.accion == "Recibir expediente"
+
+
+def test_lo_entregado_se_paga_antes_de_esperar_el_resto() -> None:
+    assert combinar("orden_compra", []) == ("orden_compra", None)
+    assert combinar("recepcion", []) == ("recepcion", None)
+    assert combinar("recepcion", ["pagada", "intervencion"]) == ("comprometido", "intervencion")
+    assert combinar("recepcion", ["pagada"]) == ("recepcion", None)
+    assert combinar("compromiso", ["orden"]) == ("compromiso", None)
+    assert combinar("comprometido", ["pagada", "pagada"]) == ("comprometido", "pagada")
+    assert combinar(None, []) == (None, None)

@@ -299,7 +299,7 @@ def test_flujo_de_compra_cargado(cliente: TestClient) -> None:
     c = cliente
     flujos = c.get(f"{CONFIG}/flujos", headers=_ana()).json()
     compra = next(f for f in flujos if f["tipo"]["codigo"] == "COMPRA")
-    assert len(compra["pasos"]) == 14
+    assert len(compra["pasos"]) == 15
     assert compra["pasos"][0]["oficina"] is None
     assert compra["pasos"][1]["requisitos"] == ["Tiene la aprobación de Intendencia"]
     exp = _caratular(c, 99974, "COMPRA")

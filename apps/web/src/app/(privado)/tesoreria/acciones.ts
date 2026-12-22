@@ -37,6 +37,9 @@ function fojas(datos: FormData, minimo = 1): number | null {
   return leerFojas(texto(datos, 'fojas'), minimo);
 }
 
+/** Sobre qué compromiso se actúa: una compra con varias entregas tiene uno por cada tanda. */
+const compromiso = (datos: FormData) => ({ compromiso_id: texto(datos, 'compromiso') || null });
+
 // --- Circuito del pedido -----------------------------------------------------------------------
 
 export async function emitirOrden(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
@@ -54,7 +57,7 @@ export async function emitirOrden(_a: EstadoAccion | null, datos: FormData): Pro
   return ejecutar(
     `${pedido(datos)}/orden`,
     'POST',
-    { medios, vencimiento: vencimiento || null, fojas: f },
+    { ...compromiso(datos), medios, vencimiento: vencimiento || null, fojas: f },
     'Se emitió la orden de pago y quedó en el expediente. Imprimila para las firmas y dale pase a Auditoría.',
     'No pudimos emitir la orden de pago.',
   );
@@ -64,7 +67,7 @@ export async function anularOrden(_a: EstadoAccion | null, datos: FormData): Pro
   return ejecutar(
     `${pedido(datos)}/orden/anular`,
     'POST',
-    { motivo: texto(datos, 'observacion') },
+    { ...compromiso(datos), motivo: texto(datos, 'observacion') },
     'Se anuló la orden de pago. Ya se puede emitir otra.',
     'No pudimos anular la orden de pago.',
   );
@@ -82,7 +85,7 @@ export async function intervenir(_a: EstadoAccion | null, datos: FormData): Prom
   return ejecutar(
     `${pedido(datos)}/intervencion`,
     'POST',
-    { resultado, observaciones: texto(datos, 'observaciones'), fojas: f },
+    { ...compromiso(datos), resultado, observaciones: texto(datos, 'observaciones'), fojas: f },
     resultado === 'observada'
       ? 'Se registró la intervención observada. Cuando se corrija, intervení de nuevo.'
       : 'Se registró la intervención concomitante. Ahora dale pase a Tesorería.',
@@ -119,6 +122,7 @@ export async function pagar(_a: EstadoAccion | null, datos: FormData): Promise<E
     `${pedido(datos)}/pagos`,
     'POST',
     {
+      ...compromiso(datos),
       linea_id: texto(datos, 'linea'),
       fecha: texto(datos, 'fecha'),
       medio: texto(datos, 'medio'),
@@ -139,7 +143,7 @@ export async function anularPago(_a: EstadoAccion | null, datos: FormData): Prom
   return ejecutar(
     `${pedido(datos)}/pagos/${encodeURIComponent(texto(datos, 'pago'))}/anular`,
     'POST',
-    { motivo: texto(datos, 'observacion') },
+    { ...compromiso(datos), motivo: texto(datos, 'observacion') },
     'Se anuló el pago y sus certificados. Ya se puede cargar de nuevo.',
     'No pudimos anular el pago.',
   );
@@ -151,7 +155,7 @@ export async function registrarRecibo(_a: EstadoAccion | null, datos: FormData):
   return ejecutar(
     `${pedido(datos)}/pagos/${encodeURIComponent(texto(datos, 'pago'))}/recibo`,
     'POST',
-    { numero: texto(datos, 'numero'), fecha: texto(datos, 'fecha'), fojas: f },
+    { ...compromiso(datos), numero: texto(datos, 'numero'), fecha: texto(datos, 'fecha'), fojas: f },
     'Se agregó el recibo al expediente.',
     'No pudimos agregar el recibo.',
   );

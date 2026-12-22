@@ -17,6 +17,7 @@ class Grupo(StrEnum):
     PARA_COTIZAR = "para_cotizar"
     COTIZANDO = "cotizando"
     AUTORIZACION = "autorizacion"
+    ORDEN_COMPRA = "orden_compra"
     RECEPCION = "recepcion"
     FACTURAS = "facturas"
     PAGO = "pago"
@@ -29,6 +30,7 @@ ETIQUETA_GRUPO: dict[Grupo, str] = {
     Grupo.PARA_COTIZAR: "Para cotizar",
     Grupo.COTIZANDO: "Cotizando",
     Grupo.AUTORIZACION: "En autorización",
+    Grupo.ORDEN_COMPRA: "Para hacer la orden",
     Grupo.RECEPCION: "Esperando la entrega",
     Grupo.FACTURAS: "Para cargar facturas",
     Grupo.PAGO: "En pago",
@@ -55,8 +57,8 @@ def grupo(
     ejecucion: str | None,
     archivado: bool,
 ) -> Grupo:
-    """`etapa` es la del circuito (None: ya no falta nada) y `ejecucion`, lo que falta entre el
-    remito y el compromiso. Un expediente archivado no espera a nadie: está terminado."""
+    """`etapa` es la del circuito (None: ya no falta nada) y `ejecucion`, lo que falta entre la
+    orden de compra y el compromiso. Un expediente archivado no espera a nadie: está terminado."""
     if archivado:
         return Grupo.TERMINADA
     if estado == EstadoPedido.BORRADOR:
@@ -68,6 +70,8 @@ def grupo(
     if etapa is None:
         return Grupo.TERMINADA
     if etapa == "recepcion":
+        if ejecucion == "orden_compra":
+            return Grupo.ORDEN_COMPRA
         return Grupo.FACTURAS if ejecucion == "facturas" else Grupo.RECEPCION
     return _POR_ETAPA[etapa]
 

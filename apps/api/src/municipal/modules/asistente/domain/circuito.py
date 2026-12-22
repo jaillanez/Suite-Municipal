@@ -37,7 +37,7 @@ ETAPAS: tuple[tuple[str, str], ...] = (
     ("auditoria", "Auditoría"),
     ("dictamen", "Dictamen"),
     ("decreto", "Decreto"),
-    ("recepcion", "Remito y factura"),
+    ("recepcion", "Orden, remito y factura"),
     ("compromiso", "Compromiso"),
     ("orden", "Orden de pago"),
     ("pago", "Pago"),
@@ -65,7 +65,7 @@ class EstadoCompra:
     pedido: str  # borrador | confirmado | adjudicado
     oficina_solicitante: str
     gasto: str | None = None  # preventiva | factibilidad | intervencion | dictamen | decreto…
-    ejecucion: str | None = None  # recepcion | facturas | compromiso | comprometido
+    ejecucion: str | None = None  # orden_compra | recepcion | facturas | compromiso | comprometido…
     tesoreria: str | None = None  # orden | intervencion | pago | recibos | pagada
 
 
@@ -79,6 +79,18 @@ class Paso:
     texto: str
     oficina: str | None
     accion: str = ""
+
+
+def combinar(ejecucion: str | None, tesoreria: list[str]) -> tuple[str | None, str | None]:
+    """Qué falta cuando la compra se entrega en partes: `ejecucion` es lo que falta de las entregas
+    y `tesoreria`, la etapa de cada compromiso emitido. Lo ya comprometido se paga antes de esperar
+    la entrega siguiente."""
+    if ejecucion in (None, "orden_compra", "compromiso"):
+        return ejecucion, None
+    sin_pagar = next((t for t in tesoreria if t != "pagada"), None)
+    if sin_pagar is not None:
+        return "comprometido", sin_pagar
+    return ejecucion, "pagada" if ejecucion == "comprometido" and tesoreria else None
 
 
 def paso_de_compra(e: EstadoCompra, o: Oficinas) -> Paso:
@@ -120,6 +132,9 @@ def paso_de_compra(e: EstadoCompra, o: Oficinas) -> Paso:
     if e.gasto in gasto:
         return gasto[e.gasto]
     ejecucion = {
+        "orden_compra": Paso(
+            "recepcion", "Falta la orden de compra", o.compras, "Hacer la orden de compra"
+        ),
         "recepcion": Paso(
             "recepcion", "Falta el remito conformado", o.suministro, "Conformar el remito"
         ),
@@ -151,6 +166,10 @@ def paso_de_compra(e: EstadoCompra, o: Oficinas) -> Paso:
     }
     if e.tesoreria in tesoreria:
         return tesoreria[e.tesoreria]
+    if e.ejecucion == "sin_entregas":
+        return Paso(
+            None, "Se cerró sin entregas: el expediente está listo para archivar", None, "Archivar"
+        )
     if e.tesoreria == "pagada":
         return Paso(None, "Pagado: el expediente está listo para archivar", None, "Archivar")
     # Autorizado y comprometido sin estado de Tesorería todavía: falta la orden de pago.
@@ -259,6 +278,7 @@ _FALTA_GASTO: dict[str, Requisito] = {
     "decreto": Requisito.DECRETO,
 }
 _FALTA_EJECUCION: dict[str, Requisito] = {
+    "orden_compra": Requisito.ORDEN_COMPRA,
     "recepcion": Requisito.REMITO,
     "facturas": Requisito.FACTURAS,
     "compromiso": Requisito.COMPROMISO,

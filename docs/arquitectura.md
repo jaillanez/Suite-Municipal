@@ -272,29 +272,36 @@ Etapa 8 del circuito del expediente de compra. Código en `modules/gasto`; panta
 - Pendiente: los montos de la norma 3322/2022. La «Cuenta 617301-0032 RIVADAVIA CAPACITA» de la
   preventiva real es el código de la partida en el sistema contable actual: no se registra aparte.
 
-## Gasto: recepción, facturas y compromiso
+## Gasto: orden de compra, entregas, facturas y compromiso
 
-Etapa 9, después del decreto. Código en `modules/gasto` (`domain/recepcion.py`,
-`application/recepcion.py`); pantalla: sección «Recepción y compromiso» del pedido.
+Después del decreto. Código en `modules/gasto` (`domain/orden_compra.py`, `domain/recepcion.py`,
+`application/recepcion.py`); pantalla: sección «Orden de compra, entregas y compromiso» del pedido.
+Migraciones `0010_recepcion` y `0053_orden_compra`.
 
-- Tablas nuevas en `gasto`: `remito` y `factura` (una vigente por proveedor adjudicado; se anulan
-  con motivo, no se borran), `compromiso` (uno por preventiva, numeración propia por año) y
-  `compromiso_linea` (lo imputado por factura). `configuracion.oficina_suministro` (por defecto
-  `SUM`). Migración `0010_recepcion`.
-- **Quién**: Suministro agrega el remito conformado de cada proveedor; la oficina de Compras (la de
-  la configuración de compras) agrega la factura; Contaduría emite el compromiso. Siempre con el
-  expediente recibido en su oficina, y cada paso queda como actuación foliada.
-- **Reglas**: la factura necesita el remito del proveedor y su importe tiene que ser lo que el
-  decreto autoriza para ese proveedor; una misma factura (proveedor, tipo, punto de venta y número)
-  no se usa dos veces; CAE de 14 dígitos o vacío. El compromiso pide remito y factura de todos los
-  proveedores y que las facturas sumen la preventiva. Con el compromiso no se anulan más remitos ni
-  facturas y el expediente queda listo para la orden de pago (etapa 10).
+- **Tablas** en `gasto`: `orden_compra` (una vigente por proveedor y preventiva, numeración propia por
+  año), `orden_compra_linea` (copia de lo adjudicado), `orden_compra_vencimiento` (meses de un servicio),
+  `remito` y `remito_linea` (aceptado, rechazado y motivo), `factura` y `factura_linea`, `compromiso`
+  (varios por preventiva) y `compromiso_linea` (una factura está en un solo compromiso). Nada se
+  borra: se anula con motivo.
+- **Quién**: Compras hace la orden y agrega la factura; Suministro registra las entregas; Contaduría
+  emite el compromiso. Siempre con el expediente recibido en su oficina y como actuación foliada.
+- **Reglas**: no se recibe más de lo pedido y lo rechazado sigue pendiente. La factura cubre una o más
+  entregas y tiene que coincidir en cantidad, precio unitario y total; el último tramo de cada
+  renglón se lleva los centavos del redondeo. El compromiso toma lo facturado sin comprometer y la suma nunca
+  pasa la preventiva. Un servicio mensual (2 a 60 meses) exige que la cantidad se divida justo.
+- **Etapas**: `etapa_actual` dice qué falta y `asistente.domain.circuito.combinar` la junta con la de
+  Tesorería: primero avanza lo ya entregado, después se espera el resto.
+- **Datos anteriores**: la migración crea la orden de las compras que ya tenían remito.
+- **Límites**: cerrar una orden con menos de lo pedido no libera la preventiva; un servicio que cruza
+  de año no se reparte entre ejercicios.
 
 ## Tesorería: orden de pago, intervención concomitante y pago
 
 Etapas 10 y 11 del circuito, después del compromiso. Código en `modules/tesoreria`; pantallas en
 `app/(privado)/tesoreria` y la sección «Orden de pago y pago» del pedido. Migración `0011_tesoreria`.
 
+- Cada compromiso tiene su orden de pago. Con más de uno, la API pide `compromiso_id` para no actuar sobre
+  otro (`GET /tesoreria/pedidos/{id}?compromiso=` elige cuál se ve).
 - Esquema `tesoreria`: `configuracion` (oficina de Tesorería, por defecto `TES`; CUIT e inscripción
   del municipio como agente de retención), `numerador` (orden de pago y certificado, por año),
   `cuenta` (cuentas del municipio), `tipo_retencion` (nombre, organismo y estado) con sus

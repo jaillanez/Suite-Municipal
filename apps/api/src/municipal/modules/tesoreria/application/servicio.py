@@ -229,19 +229,27 @@ class Circuito:
     pagos_anulados: list[PagoModel]
     acciones: AccionesPago
     cuentas: list[CuentaModel] = field(default_factory=list)
+    # Todos los de la compra: con entregas en partes hay uno por tanda facturada.
+    compromisos: list[tuple[CompromisoModel, Etapa]] = field(default_factory=list)
 
 
-async def _compromiso(
-    session: AsyncSession, prev: PreventivaModel
-) -> tuple[CompromisoModel | None, list[LineaCompromisoModel]]:
-    comp = (
-        await session.execute(
-            select(CompromisoModel).where(CompromisoModel.preventiva_id == prev.id)
-        )
-    ).scalar_one_or_none()
-    if comp is None:
-        return None, []
-    lineas = list(
+async def _compromisos(session: AsyncSession, prev: PreventivaModel) -> list[CompromisoModel]:
+    """Uno por cada tanda de facturas, en el orden en que se emitieron."""
+    return list(
+        (
+            await session.execute(
+                select(CompromisoModel)
+                .where(CompromisoModel.preventiva_id == prev.id)
+                .order_by(CompromisoModel.creado_en)
+            )
+        ).scalars()
+    )
+
+
+async def _lineas_compromiso(
+    session: AsyncSession, comp: CompromisoModel
+) -> list[LineaCompromisoModel]:
+    return list(
         (
             await session.execute(
                 select(LineaCompromisoModel)
@@ -250,7 +258,21 @@ async def _compromiso(
             )
         ).scalars()
     )
-    return comp, lineas
+
+
+async def _etapa_de(session: AsyncSession, comp: CompromisoModel) -> Etapa:
+    orden, _ = await _ordenes(session, comp)
+    if orden is None:
+        return Etapa.ORDEN
+    pagos = {p.linea_id: p for p in await _pagos(session, orden) if not p.anulado}
+    lineas = [x[0] for x in await _lineas(session, orden)]
+    return _etapa(orden, await _intervenciones(session, orden), pagos, lineas)
+
+
+async def etapas_de_compromisos(
+    session: AsyncSession, prev: PreventivaModel
+) -> list[tuple[CompromisoModel, Etapa]]:
+    return [(c, await _etapa_de(session, c)) for c in await _compromisos(session, prev)]
 
 
 async def _ordenes(
@@ -714,16 +736,30 @@ async def calcular_para_linea(
     )
 
 
-async def circuito(session: AsyncSession, alcance: Alcance, id_pedido: uuid.UUID) -> Circuito:
-    """Lo que pasó después del compromiso. Controla que el usuario pueda ver el pedido."""
+async def circuito(
+    session: AsyncSession,
+    alcance: Alcance,
+    id_pedido: uuid.UUID,
+    id_compromiso: uuid.UUID | None = None,
+) -> Circuito:
+    """Lo que pasó después de un compromiso (sin elegir uno, el primero que no está pagado).
+    Controla que el usuario pueda ver el pedido."""
     e = await _estado_gasto(session, alcance, id_pedido)
     prev = e.preventiva
     vacio = Circuito(None, None, [], None, [], [], [], [], AccionesPago())
     if prev is None:
         return vacio
-    comp, lineas_comp = await _compromiso(session, prev)
-    if comp is None:
+    todos = await etapas_de_compromisos(session, prev)
+    if not todos:
         return vacio
+    if id_compromiso is None:
+        comp = next((c for c, et in todos if et != Etapa.PAGADA), todos[-1][0])
+    else:
+        elegido = next((c for c, _ in todos if c.id == id_compromiso), None)
+        if elegido is None:
+            raise NoExiste("El compromiso no es de esta compra.")
+        comp = elegido
+    lineas_comp = await _lineas_compromiso(session, comp)
     orden, anuladas = await _ordenes(session, comp)
     a = await acceso(session, alcance)
     oficina, actua = await expedientes.donde_esta(session, alcance, e.expediente.id)
@@ -789,6 +825,7 @@ async def circuito(session: AsyncSession, alcance: Alcance, id_pedido: uuid.UUID
         pagos_anulados,
         acciones,
         cuentas,
+        todos,
     )
 
 
@@ -841,10 +878,16 @@ class _Contexto:
 
 
 async def _tomar(
-    session: AsyncSession, alcance: Alcance, id_pedido: uuid.UUID, oficina: str, quien: str
+    session: AsyncSession,
+    alcance: Alcance,
+    id_pedido: uuid.UUID,
+    oficina: str,
+    quien: str,
+    id_compromiso: uuid.UUID | None,
 ) -> _Contexto:
     """Bloquea pedido, expediente y orden de pago y exige que el expediente esté recibido en la
-    oficina del paso y que el usuario la integre. Exige el compromiso de gastos."""
+    oficina del paso y que el usuario la integre. Exige el compromiso de gastos; si la compra
+    tiene varios (entregas en partes), hay que decir cuál."""
     _exigir_participa(alcance)
     pedido = await session.get(PedidoModel, id_pedido, with_for_update=True, populate_existing=True)
     if pedido is None:
@@ -866,11 +909,17 @@ async def _tomar(
             )
         )
     ).scalar_one_or_none()
-    comp, lineas_comp = (None, []) if prev is None else await _compromiso(session, prev)
-    if prev is None or comp is None:
+    todos = [] if prev is None else await _compromisos(session, prev)
+    if prev is None or not todos:
         raise TesoreriaInvalida(
             "Todavía no corresponde este paso: falta el compromiso de gastos (Contaduría)."
         )
+    if id_compromiso is None and len(todos) > 1:
+        raise TesoreriaInvalida("Esta compra tiene varios compromisos: elegí cuál.")
+    comp = next((c for c in todos if id_compromiso is None or c.id == id_compromiso), None)
+    if comp is None:
+        raise NoExiste("El compromiso no es de esta compra.")
+    lineas_comp = await _lineas_compromiso(session, comp)
     dec = (
         await session.execute(select(DecretoModel).where(DecretoModel.preventiva_id == prev.id))
     ).scalar_one()
@@ -914,9 +963,12 @@ async def emitir_orden(
     medios: dict[uuid.UUID, str],
     vencimiento: date | None,
     fojas: int,
+    id_compromiso: uuid.UUID | None = None,
 ) -> OrdenPagoModel:
     g = await gasto.configuracion(session)
-    ctx = await _tomar(session, alcance, id_pedido, g.oficina_contaduria, "Contaduría")
+    ctx = await _tomar(
+        session, alcance, id_pedido, g.oficina_contaduria, "Contaduría", id_compromiso
+    )
     _exigir_etapa(ctx.etapa, Etapa.ORDEN)
     hoy = _hoy()
     if vencimiento is not None and vencimiento < hoy:
@@ -1029,10 +1081,17 @@ async def emitir_orden(
 
 
 async def anular_orden(
-    session: AsyncSession, alcance: Alcance, id_pedido: uuid.UUID, *, motivo: str
+    session: AsyncSession,
+    alcance: Alcance,
+    id_pedido: uuid.UUID,
+    *,
+    motivo: str,
+    id_compromiso: uuid.UUID | None = None,
 ) -> OrdenPagoModel:
     g = await gasto.configuracion(session)
-    ctx = await _tomar(session, alcance, id_pedido, g.oficina_contaduria, "Contaduría")
+    ctx = await _tomar(
+        session, alcance, id_pedido, g.oficina_contaduria, "Contaduría", id_compromiso
+    )
     orden = ctx.orden
     if orden is None:
         raise TesoreriaInvalida("El expediente no tiene una orden de pago vigente.")
@@ -1076,9 +1135,10 @@ async def intervenir(
     resultado: str,
     observaciones: str,
     fojas: int,
+    id_compromiso: uuid.UUID | None = None,
 ) -> IntervencionModel:
     g = await gasto.configuracion(session)
-    ctx = await _tomar(session, alcance, id_pedido, g.oficina_auditoria, "Auditoría")
+    ctx = await _tomar(session, alcance, id_pedido, g.oficina_auditoria, "Auditoría", id_compromiso)
     _exigir_etapa(ctx.etapa, Etapa.INTERVENCION)
     orden = ctx.orden
     assert orden is not None
@@ -1165,9 +1225,12 @@ async def registrar_pago(
     fojas: int,
     importe_sin_iva: str | None = None,
     elecciones: dict[uuid.UUID, Eleccion] | None = None,
+    id_compromiso: uuid.UUID | None = None,
 ) -> PagoModel:
     cfg = await configuracion(session)
-    ctx = await _tomar(session, alcance, id_pedido, cfg.oficina_tesoreria, "Tesorería")
+    ctx = await _tomar(
+        session, alcance, id_pedido, cfg.oficina_tesoreria, "Tesorería", id_compromiso
+    )
     _exigir_etapa(ctx.etapa, Etapa.PAGO)
     orden = ctx.orden
     assert orden is not None
@@ -1366,9 +1429,12 @@ async def anular_pago(
     *,
     id_pago: uuid.UUID,
     motivo: str,
+    id_compromiso: uuid.UUID | None = None,
 ) -> PagoModel:
     cfg = await configuracion(session)
-    ctx = await _tomar(session, alcance, id_pedido, cfg.oficina_tesoreria, "Tesorería")
+    ctx = await _tomar(
+        session, alcance, id_pedido, cfg.oficina_tesoreria, "Tesorería", id_compromiso
+    )
     pago = await _pago_vigente(ctx, id_pago)
     if pago.recibo_numero:
         raise TesoreriaInvalida("El pago ya tiene el recibo del proveedor: no se puede anular.")
@@ -1420,9 +1486,12 @@ async def registrar_recibo(
     numero: str,
     fecha: date,
     fojas: int,
+    id_compromiso: uuid.UUID | None = None,
 ) -> PagoModel:
     cfg = await configuracion(session)
-    ctx = await _tomar(session, alcance, id_pedido, cfg.oficina_tesoreria, "Tesorería")
+    ctx = await _tomar(
+        session, alcance, id_pedido, cfg.oficina_tesoreria, "Tesorería", id_compromiso
+    )
     pago = await _pago_vigente(ctx, id_pago)
     if pago.recibo_numero:
         raise TesoreriaInvalida("Ese pago ya tiene su recibo.")

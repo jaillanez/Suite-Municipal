@@ -44,10 +44,12 @@ function Fecha({ id, hoy, nombre = 'fecha', etiqueta = 'Fecha' }: { id: string; 
 
 export function EmitirOrden({
   pedido,
+  compromiso,
   circuito,
   numero,
 }: {
   pedido: string;
+  compromiso: string;
   circuito: CircuitoApi;
   numero: number;
 }) {
@@ -55,7 +57,7 @@ export function EmitirOrden({
   return (
     <Accion
       accion={emitirOrden}
-      ocultos={{ pedido }}
+      ocultos={{ pedido, compromiso }}
       texto="Emitir orden de pago"
       titulo="Afectación presupuestaria: orden de pago"
       descripcion={`Se emite con el n.º ${numero} por ${pesos((total / 100).toFixed(2))}, un renglón por cada factura del compromiso. Se agrega al expediente; después se imprime para las firmas.`}
@@ -100,11 +102,11 @@ export function EmitirOrden({
   );
 }
 
-export function AnularOrden({ pedido, numero }: { pedido: string; numero: string }) {
+export function AnularOrden({ pedido, compromiso, numero }: { pedido: string; compromiso: string; numero: string }) {
   return (
     <Accion
       accion={anularOrden}
-      ocultos={{ pedido }}
+      ocultos={{ pedido, compromiso }}
       texto="Anular orden de pago"
       titulo={`Anular la orden de pago n.º ${numero}`}
       descripcion="Solo si Tesorería todavía no pagó. Queda constancia en el expediente y después se puede emitir otra."
@@ -116,11 +118,11 @@ export function AnularOrden({ pedido, numero }: { pedido: string; numero: string
   );
 }
 
-export function Intervenir({ pedido, numero }: { pedido: string; numero: string }) {
+export function Intervenir({ pedido, compromiso, numero }: { pedido: string; compromiso: string; numero: string }) {
   return (
     <Accion
       accion={intervenir}
-      ocultos={{ pedido }}
+      ocultos={{ pedido, compromiso }}
       texto="Registrar intervención concomitante"
       titulo={`Intervención concomitante sobre la orden n.º ${numero}`}
       descripcion="Lleva el número que sigue en la numeración de Auditoría (la misma de la preventiva)."
@@ -372,10 +374,12 @@ function CamposRetenciones({ pedido, fila, hoy }: { pedido: string; fila: FilaPa
 
 export function Pagar({
   pedido,
+  compromiso,
   fila,
   circuito,
 }: {
   pedido: string;
+  compromiso: string;
   fila: FilaPagoApi;
   circuito: CircuitoApi;
 }) {
@@ -383,7 +387,7 @@ export function Pagar({
   return (
     <Accion
       accion={pagar}
-      ocultos={{ pedido, linea: fila.linea_id }}
+      ocultos={{ pedido, compromiso, linea: fila.linea_id }}
       texto="Registrar pago"
       accesible={`a ${fila.proveedor_nombre}`}
       titulo={`Pago a ${fila.proveedor_nombre}`}
@@ -461,11 +465,11 @@ export function Pagar({
   );
 }
 
-export function AnularPago({ pedido, pago }: { pedido: string; pago: PagoApi }) {
+export function AnularPago({ pedido, compromiso, pago }: { pedido: string; compromiso: string; pago: PagoApi }) {
   return (
     <Accion
       accion={anularPago}
-      ocultos={{ pedido, pago: pago.id }}
+      ocultos={{ pedido, compromiso, pago: pago.id }}
       texto="Anular pago"
       accesible={`a ${pago.proveedor_nombre}`}
       titulo={`Anular el pago a ${pago.proveedor_nombre}`}
@@ -478,11 +482,21 @@ export function AnularPago({ pedido, pago }: { pedido: string; pago: PagoApi }) 
   );
 }
 
-export function Recibo({ pedido, pago, hoy }: { pedido: string; pago: PagoApi; hoy: string }) {
+export function Recibo({
+  pedido,
+  compromiso,
+  pago,
+  hoy,
+}: {
+  pedido: string;
+  compromiso: string;
+  pago: PagoApi;
+  hoy: string;
+}) {
   return (
     <Accion
       accion={registrarRecibo}
-      ocultos={{ pedido, pago: pago.id }}
+      ocultos={{ pedido, compromiso, pago: pago.id }}
       texto="Agregar recibo"
       accesible={`de ${pago.proveedor_nombre}`}
       titulo={`Recibo de ${pago.proveedor_nombre}`}

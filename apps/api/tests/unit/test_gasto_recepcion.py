@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from decimal import Decimal
-
 import pytest
 
 from municipal.modules.gasto.domain.recepcion import (
@@ -11,7 +9,6 @@ from municipal.modules.gasto.domain.recepcion import (
     Etapa,
     comprobante,
     etapa_actual,
-    exigir_importe_autorizado,
     validar_cae,
     validar_numero_remito,
     validar_punto_venta,
@@ -21,13 +18,19 @@ from municipal.modules.gasto.domain.reglas import GastoInvalido
 
 
 def test_etapa_sigue_el_orden_del_expediente() -> None:
-    sin_nada = EstadoProveedor(False, False)
-    con_remito = EstadoProveedor(True, False)
-    completo = EstadoProveedor(True, True)
-    assert etapa_actual([completo, sin_nada], False) == Etapa.RECEPCION
-    assert etapa_actual([completo, con_remito], False) == Etapa.FACTURAS
-    assert etapa_actual([completo, completo], False) == Etapa.COMPROMISO
-    assert etapa_actual([completo], True) == Etapa.COMPROMETIDO
+    sin_orden = EstadoProveedor(False)
+    espera = EstadoProveedor(True)
+    parcial_sin_facturar = EstadoProveedor(True, falta_recibir=True, sin_facturar=True)
+    parcial_facturada = EstadoProveedor(True, falta_recibir=True, sin_comprometer=True)
+    terminada = EstadoProveedor(True, falta_recibir=False)
+    assert etapa_actual([terminada, sin_orden], False) == Etapa.ORDEN_COMPRA
+    assert etapa_actual([espera, espera], False) == Etapa.RECEPCION
+    # Lo que ya llegó sigue su camino sin esperar el resto.
+    assert etapa_actual([parcial_sin_facturar, espera], False) == Etapa.FACTURAS
+    assert etapa_actual([parcial_facturada, parcial_sin_facturar], False) == Etapa.COMPROMISO
+    assert etapa_actual([espera], True) == Etapa.RECEPCION
+    assert etapa_actual([terminada], True) == Etapa.COMPROMETIDO
+    assert etapa_actual([terminada], False) == Etapa.SIN_ENTREGAS
 
 
 def test_datos_de_remito_y_factura() -> None:
@@ -46,9 +49,3 @@ def test_datos_de_remito_y_factura() -> None:
     with pytest.raises(GastoInvalido):
         validar_cae("8648")
     assert comprobante("B", 3, 1509) == "Factura B 00003-00001509"
-
-
-def test_la_factura_es_por_lo_autorizado() -> None:
-    exigir_importe_autorizado("PRUEBA", Decimal("695350.00"), Decimal("695350.00"))
-    with pytest.raises(GastoInvalido, match="tienen que coincidir"):
-        exigir_importe_autorizado("PRUEBA", Decimal("695350.01"), Decimal("695350.00"))

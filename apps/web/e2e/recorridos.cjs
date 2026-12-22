@@ -197,10 +197,12 @@ async function main() {
     await mover(mesa, '6', 420, 160);
 
     await mesa.locator('.react-flow__controls-fitview').click();
+    await mesa.waitForTimeout(500); // el zoom es animado: las cajas todavía se mueven
     await unir(mesa, '2', '4');
     await unir(mesa, '4', '5', 't', 'l');
     await unir(mesa, '4', '6', 'b', 'l');
     await mesa.locator('.react-flow__controls-fitview').click();
+    await mesa.waitForTimeout(500); // el zoom es animado: las cajas todavía se mueven
     await unir(mesa, '5', '3', 'r', 't');
     await unir(mesa, '6', '3', 'r', 'b');
     await mesa.locator('.react-flow__edge[data-id="4-5"]').getByText('Sí').waitFor();

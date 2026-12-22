@@ -34,6 +34,7 @@ class Requisito(StrEnum):
     INTERVENCION_PREVENTIVA = "intervencion_preventiva"
     DICTAMEN = "dictamen"
     DECRETO = "decreto"
+    ORDEN_COMPRA = "orden_compra"
     REMITO = "remito"
     FACTURAS = "facturas"
     COMPROMISO = "compromiso"
@@ -51,6 +52,7 @@ HITOS: tuple[Requisito, ...] = (
     Requisito.INTERVENCION_PREVENTIVA,
     Requisito.DICTAMEN,
     Requisito.DECRETO,
+    Requisito.ORDEN_COMPRA,
     Requisito.REMITO,
     Requisito.FACTURAS,
     Requisito.COMPROMISO,
@@ -89,6 +91,7 @@ ETIQUETA_REQUISITO: dict[Requisito, tuple[str, str]] = {
     ),
     Requisito.DICTAMEN: ("Dictamen registrado", "Falta el dictamen"),
     Requisito.DECRETO: ("Decreto registrado", "Falta registrar el decreto"),
+    Requisito.ORDEN_COMPRA: ("Orden de compra emitida", "Falta la orden de compra"),
     Requisito.REMITO: ("Remito conformado", "Falta el remito conformado"),
     Requisito.FACTURAS: ("Facturas cargadas", "Faltan las facturas"),
     Requisito.COMPROMISO: ("Compromiso de gastos registrado", "Falta el compromiso de gastos"),

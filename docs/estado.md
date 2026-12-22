@@ -69,8 +69,10 @@ Actualizado: 01/12/2026 (registro de proveedores, contabilidad, presupuesto, exp
 | Gasto: anulación de la preventiva con motivo (libera el saldo); qué oficina hace cada paso, formas de contratación y numeración configurables | Implementado y probado contra PostgreSQL y de punta a punta |
 | Gasto: lo afectado de cada partida antes del sistema | Opcional: el saldo sale de lo registrado en el sistema; si hace falta, Contaduría lo carga en **Gasto → Saldos por partida** |
 | Gasto: dato «Cuenta 617301-0032 RIVADAVIA CAPACITA» de la preventiva real | Es el código de la partida en el sistema contable actual (mismo nombre que la partida 02/01/02/01/02/32); no se registra aparte |
-| Gasto: remito conformado por proveedor (Suministro), factura (Compras, por lo autorizado en el decreto) y compromiso de gastos con numeración propia (Contaduría) | Implementado y probado contra PostgreSQL y de punta a punta |
-| Gasto: anulación de remito y factura con motivo antes del compromiso | Implementado y probado contra PostgreSQL |
+| Compras: orden de compra por proveedor con número propio y PDF; entregas en partes con rechazos; servicios mensuales; cierre con lo entregado | Implementado y probado contra PostgreSQL y de punta a punta (el cierre, solo contra PostgreSQL). La orden se baja y la manda Compras: el sistema no la envía |
+| Gasto: factura controlada renglón por renglón contra la orden y lo recibido; un compromiso, una orden de pago y un pago por cada tanda de facturas | Implementado y probado contra PostgreSQL y de punta a punta (dos entregas, dos pagos) |
+| Gasto: liberar la preventiva que sobra al cerrar una orden con menos de lo pedido, y servicios que cruzan de año | Pendiente: falta definir cómo lo hace Contaduría |
+| Gasto: anulación con motivo de la orden (sin entregas), del remito (sin factura) y de la factura (sin compromiso) | Implementado y probado contra PostgreSQL |
 | Compras: norma 3322/2022 (montos por tipo de compra) | Pendiente: no está publicada en internet; se busca en el Boletín Oficial de San Juan (las ordenanzas 3305 a 3315 salieron en febrero de 2023) |
 | Tesorería: orden de pago desde el compromiso (Contaduría), con numeración propia que sigue la actual (por ejemplo, 4487), importe en letras, cheque o transferencia por beneficiario y vencimiento | Implementado y probado contra PostgreSQL y de punta a punta |
 | Tesorería: orden de pago imprimible para firmar (Contador, Secretario de Hacienda, Intendente) | Implementado y probado de punta a punta; la firma es en papel |
