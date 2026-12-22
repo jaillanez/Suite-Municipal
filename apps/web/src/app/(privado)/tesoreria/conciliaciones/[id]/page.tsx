@@ -69,7 +69,7 @@ function Fila({
   valor,
   fuerte = false,
 }: {
-  etiqueta: string;
+  etiqueta: React.ReactNode;
   valor: string;
   fuerte?: boolean;
 }) {
@@ -410,7 +410,11 @@ export default async function Conciliacion({
                 />
                 {Number(res.diferencias_canal) !== 0 && (
                   <Fila
-                    etiqueta="Cobros por canal y comisiones conciliados por total"
+                    etiqueta={
+                      <Link href={`/tesoreria/diferencias?cuenta=${d.cuenta_id}`} className="underline">
+                        Diferencias al conciliar por empresa (ver la lista)
+                      </Link>
+                    }
                     valor={pesos(res.diferencias_canal)}
                   />
                 )}
@@ -677,7 +681,7 @@ export default async function Conciliacion({
                                   Conciliado
                                   {x.automatico ? " (automático)" : ""}
                                   {x.canal_del_grupo
-                                    ? `${x.es_comision ? ` con lo cobrado por ${x.canal_del_grupo}` : ` por el total del mes de ${x.canal_del_grupo}`}${x.renglones_del_grupo > 1 ? `, junto con otros ${x.renglones_del_grupo - 1} renglón(es)` : ""}`
+                                    ? `${x.es_comision ? ` con lo cobrado por ${x.canal_del_grupo}` : ` por total: ${x.canal_del_grupo}`}${x.renglones_del_grupo > 1 ? `, junto con otros ${x.renglones_del_grupo - 1} renglón(es)` : ""}`
                                     : x.movimientos.length > 1
                                       ? ` con ${x.movimientos.length} movimientos`
                                       : ""}
@@ -690,7 +694,7 @@ export default async function Conciliacion({
                                     <span className="block text-xs text-suave">
                                       {x.es_comision
                                         ? `Comisión de ${x.canal_del_grupo}:`
-                                        : "Diferencia del mes (libro − banco):"}{" "}
+                                        : "Diferencia (libro − banco):"}{" "}
                                       {pesos(x.diferencia_del_grupo)}
                                     </span>
                                   )}

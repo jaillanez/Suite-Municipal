@@ -8,6 +8,7 @@ import {
   coincideComision,
   comisionEsperada,
   explicarDiferenciaCanal,
+  restoDiferencia,
   porcentajeTexto,
   proponerCombinacion,
   claseSentido,
@@ -341,5 +342,14 @@ describe('explicarDiferenciaCanal', () => {
     expect(explicarDiferenciaCanal('15300.00', true)).toContain('comisión');
     expect(explicarDiferenciaCanal('15300.00', false)).toBe('el libro tiene más: cobrado y todavía no acreditado');
     expect(explicarDiferenciaCanal('-10.00', false)).toBe('el banco acreditó más: cobros de otros días');
+  });
+});
+
+describe('restoDiferencia', () => {
+  it('lo del banco resta y lo del libro suma, con su signo', () => {
+    expect(restoDiferencia('15300.00', [])).toBe('15300.00');
+    expect(restoDiferencia('15300.00', [{ importe: '15000.00', es_banco: true }])).toBe('300.00');
+    expect(restoDiferencia('15300.00', [{ importe: '-15300.00', es_banco: false }])).toBe('0.00');
+    expect(restoDiferencia('-20.00', [{ importe: '-20.00', es_banco: true }])).toBe('0.00');
   });
 });

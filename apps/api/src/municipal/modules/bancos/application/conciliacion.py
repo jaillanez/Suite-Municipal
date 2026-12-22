@@ -38,6 +38,7 @@ from municipal.modules.bancos.application.servicio import (
     saldo_al,
 )
 from municipal.modules.bancos.domain.correo import INICIO_ADJUNTO, tipo_real
+from municipal.modules.bancos.domain.diferencias import leer_nota
 from municipal.modules.bancos.domain.libro_anterior import es_comision_bancaria
 from municipal.modules.bancos.domain.pdf import texto_pdf
 from municipal.modules.bancos.domain.planilla import leer_planilla
@@ -114,6 +115,7 @@ TIPOS_CON_CANAL = (Tipo.RECAUDACION, Tipo.COMISION_RECAUDACION)
 # Cómo se nombra el grupo de las comisiones del banco conciliadas por el total del mes: es el que
 # tiene diferencia y no tiene canal.
 COMISIONES_DEL_MES = "Comisiones del banco"
+DIFERENCIAS_REVISADAS = "Diferencias revisadas"
 TIPOS_AJUSTE = (Tipo.AJUSTE_INGRESO.value, Tipo.AJUSTE_EGRESO.value)
 # El banco puede acreditar lo cobrado por un canal en varios lotes y unos días después: dentro de un
 # mismo canal se buscan sumas exactas hasta esta distancia.
@@ -1018,6 +1020,10 @@ async def desvincular(
         raise BancoInvalido("El renglón no está conciliado.")
     grupo = await session.get(GrupoModel, r.grupo_id, with_for_update=True)
     assert grupo is not None
+    if grupo.revision is not None or grupo.revisado_en_id is not None:
+        raise BancoInvalido(
+            "Su diferencia ya se revisó: primero deshacé esa revisión en Tesorería → Diferencias."
+        )
     rs = list(
         (await session.execute(select(RenglonModel).where(RenglonModel.grupo_id == grupo.id)))
         .scalars()
@@ -1526,6 +1532,8 @@ def _nombre_del_total(grupo: GrupoModel | None, nombres_canal: dict[uuid.UUID, s
     """Qué se concilió por el total del mes (vacío si el grupo suma lo mismo de los dos lados)."""
     if grupo is None or grupo.diferencia is None:
         return ""
+    if grupo.revision is not None:
+        return DIFERENCIAS_REVISADAS
     if grupo.canal_id is None:
         return COMISIONES_DEL_MES
     return nombres_canal.get(grupo.canal_id, "")
@@ -1582,6 +1590,8 @@ async def _comisiones_del_mes(
             GrupoModel.extracto_id == ext.id,
             GrupoModel.canal_id.is_(None),
             GrupoModel.diferencia.is_not(None),
+            GrupoModel.revision.is_(None),
+            GrupoModel.revisado_en_id.is_(None),  # ya revisada: no se le suma nada
         )
         .limit(1)
     )
@@ -2092,6 +2102,7 @@ async def conciliar_canal_elegidos(
     ids_renglones: list[uuid.UUID],
     ids_movimientos: list[uuid.UUID],
     es_comision: bool = False,
+    nota: str = "",
 ) -> CanalDelMes:
     """Concilia los cobros de un canal que la persona marcó en «Ver el día»: los lotes del
     banco con los cobros del libro, aunque no sumen lo mismo (la diferencia libro − banco queda
@@ -2140,6 +2151,7 @@ async def conciliar_canal_elegidos(
         canal_id=id_canal,
         diferencia=hallado_mes.diferencia,
         es_comision=es_comision,
+        nota=leer_nota(nota),
     )
     session.add(grupo)
     for r in elegidos_r:

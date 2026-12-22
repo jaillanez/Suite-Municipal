@@ -164,6 +164,14 @@ class GrupoModel(Base):
     diferencia: Mapped[Decimal | None] = mapped_column(Importe)
     # La diferencia es la comisión que descontó la empresa del canal.
     es_comision: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Lista de diferencias (ver `domain/diferencias.py`). `revision`: este grupo resuelve otras
+    # diferencias, y `resto` es lo que quedó sin explicar.
+    revision: Mapped[str | None] = mapped_column(String(12))
+    resto: Mapped[Decimal | None] = mapped_column(Importe)
+    revisado_en_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.grupo.id")
+    )
+    nota: Mapped[str] = mapped_column(String(200), default="")
 
 
 class RenglonModel(Base):

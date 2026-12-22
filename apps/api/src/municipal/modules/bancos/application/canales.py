@@ -381,6 +381,7 @@ async def _descontadas(
             .where(
                 CanalModel.acredita == Acredita.NETO.value,
                 GrupoModel.diferencia > 0,
+                GrupoModel.revision.is_(None),
                 select(func.max(MovimientoModel.fecha))
                 .where(MovimientoModel.grupo_id == GrupoModel.id)
                 .scalar_subquery()
@@ -410,7 +411,7 @@ async def _descontadas(
     for id_grupo, (g, c, cuenta) in grupos.items():
         rs, ms = renglones.get(id_grupo, []), movimientos.get(id_grupo, [])
         if not g.es_comision:
-            sin_registrar += 1
+            sin_registrar += g.revisado_en_id is None
             continue
         if not rs or not ms or g.diferencia is None:
             continue
@@ -512,7 +513,10 @@ async def comisiones(session: AsyncSession, alcance: Alcance, anio: int, mes: in
             select(MovimientoModel, CanalModel, CuentaModel)
             .join(CanalModel, CanalModel.id == MovimientoModel.canal_id)
             .join(CuentaModel, CuentaModel.id == MovimientoModel.cuenta_id)
+            .outerjoin(GrupoModel, GrupoModel.id == MovimientoModel.grupo_id)
             .where(
+                # Las comisiones pasadas al libro desde «Diferencias» ya están como descontadas.
+                GrupoModel.revision.is_(None),
                 MovimientoModel.anulado.is_(False),
                 MovimientoModel.fecha >= desde,
                 MovimientoModel.fecha <= hasta,

@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 
 import { ErrorApi, llamarApi } from '@/lib/api';
-import type { AsientoMovimientoApi, BoletaLeidaApi } from '@/lib/bancos';
+import type { AsientoMovimientoApi, BoletaLeidaApi, OpcionesDiferenciaApi } from '@/lib/bancos';
 import { pesos, type EstadoAccion } from '@/lib/presupuesto';
 
 const BANCOS = '/api/v1/bancos';
@@ -371,11 +371,93 @@ export async function conciliarElegidos(_a: EstadoAccion | null, datos: FormData
   return ejecutar<{ nombre: string; renglones: number; movimientos: number; diferencia: string }>(
     `${ext(datos)}/canales/${id(datos, 'canal')}/elegidos`,
     'POST',
-    { renglones, movimientos, es_comision: comision },
+    { renglones, movimientos, es_comision: comision, nota: texto(datos, 'nota_diferencia') },
     (r) =>
       `Se concilió ${r.nombre}: ${r.renglones} lote(s) del banco con ${r.movimientos} cobro(s) del libro.` +
-      (comision ? ` Se registró la comisión de ${pesos(r.diferencia)}.` : ''),
+      (comision
+        ? ` Se registró la comisión de ${pesos(r.diferencia)}.`
+        : Number(r.diferencia) !== 0
+          ? ` La diferencia de ${pesos(r.diferencia)} quedó en Tesorería → Diferencias para revisar.`
+          : ''),
     'No pudimos conciliar los marcados.',
+  );
+}
+
+// --- Diferencias para revisar ------------------------------------------------------------------
+
+const DIFERENCIAS = `${BANCOS}/diferencias`;
+const marcadas = (datos: FormData) => texto(datos, 'diferencias').split(',').filter(Boolean);
+
+/** Lo suelto del banco y del libro que puede explicar las marcadas. Solo lee. */
+export async function buscarParaDiferencias(
+  diferencias: string[],
+  buscar: string,
+): Promise<{ ok: true; datos: OpcionesDiferenciaApi } | { ok: false; mensaje: string }> {
+  try {
+    const datos = await llamarApi<OpcionesDiferenciaApi>(`${DIFERENCIAS}/candidatos`, {
+      method: 'POST',
+      body: JSON.stringify({ diferencias, buscar }),
+    });
+    return { ok: true, datos };
+  } catch (e) {
+    return { ok: false, mensaje: e instanceof ErrorApi ? e.message : 'No pudimos buscar en el banco y en el libro.' };
+  }
+}
+
+export async function conciliarDiferencias(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const cruzar = texto(datos, 'modo') === 'cruzar';
+  const renglones = cruzar ? [] : datos.getAll('renglon_dif').map(String);
+  const movimientos = cruzar ? [] : datos.getAll('movimiento_dif').map(String);
+  if (!cruzar && renglones.length === 0 && movimientos.length === 0) {
+    return { ok: false, mensaje: 'Marcá con qué renglón del banco o movimiento del libro se concilia.' };
+  }
+  return ejecutar<{ resto: string }>(
+    `${DIFERENCIAS}/conciliar`,
+    'POST',
+    { diferencias: marcadas(datos), renglones, movimientos, nota: texto(datos, 'nota') },
+    (r) =>
+      Number(r.resto) === 0
+        ? 'Se conciliaron las diferencias marcadas.'
+        : `Se conciliaron las diferencias marcadas. Quedan ${pesos(r.resto)} para revisar.`,
+    'No pudimos conciliar las diferencias.',
+  );
+}
+
+export async function pasarDiferenciasAlLibro(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const juntas = texto(datos, 'juntas') !== 'no';
+  return ejecutar<{ revisiones: number }>(
+    `${DIFERENCIAS}/al-libro`,
+    'POST',
+    {
+      diferencias: marcadas(datos),
+      juntas,
+      fecha: juntas ? texto(datos, 'fecha') || null : null,
+      concepto: texto(datos, 'concepto'),
+      ya_revisado: texto(datos, 'ya_revisado') === 'si',
+    },
+    (r) => (r.revisiones === 1 ? 'Se agregó 1 movimiento al libro.' : `Se agregaron ${r.revisiones} movimientos al libro.`),
+    'No pudimos pasar las diferencias al libro.',
+  );
+}
+
+export async function cambiarDestinoDiferencias(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const comision = texto(datos, 'destino') === 'comision';
+  return ejecutar(
+    `${DIFERENCIAS}/destino`,
+    'POST',
+    { diferencias: marcadas(datos), es_comision: comision, nota: texto(datos, 'nota') },
+    comision ? 'Quedaron registradas como comisión de la empresa.' : 'Quedaron como diferencias para revisar.',
+    'No pudimos cambiar el destino.',
+  );
+}
+
+export async function deshacerRevision(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${DIFERENCIAS}/revisiones/${id(datos, 'revision')}/deshacer`,
+    'POST',
+    undefined,
+    'Se deshizo la revisión: las diferencias volvieron a la lista.',
+    'No pudimos deshacer la revisión.',
   );
 }
 

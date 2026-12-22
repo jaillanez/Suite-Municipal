@@ -1442,6 +1442,7 @@ function CamposDia({
   const centBanco = aCentavos(banco);
   const coincide = coincideComision(centLibro, centDif, porcentaje);
   const marcaComision = esComision ?? coincide;
+  const puedeComision = descuenta && centDif > 0n;
   // El cobro del libro del que sale justo lo marcado del banco, descontada la comisión.
   const delPorcentaje =
     porcentaje !== null && centBanco > 0n && !coincide
@@ -1643,29 +1644,55 @@ function CamposDia({
                 : explicarDiferenciaCanal(diferencia, descuenta)
             }.`}
       </p>
-      {descuenta && centDif > 0n && movimientos.length > 0 && renglones.length > 0 && (
-        <div className="mt-2 rounded-md border border-borde p-3 text-sm">
+      {centDif !== 0n && movimientos.length > 0 && renglones.length > 0 && (
+        <fieldset className="mt-2 rounded-md border border-borde p-3 text-sm">
+          <legend className="px-1 font-medium">¿A dónde va la diferencia de {pesos(diferencia)}?</legend>
           <label className="flex items-start gap-2">
             <input
-              type="checkbox"
+              type="radio"
               name="es_comision"
-              value="si"
-              checked={marcaComision}
-              onChange={() => setEsComision(!marcaComision)}
+              value="no"
+              checked={!puedeComision || !marcaComision}
+              onChange={() => setEsComision(false)}
               className="mt-1"
             />
-            <span>
-              Registrar {pesos(diferencia)} como comisión de {dia.canal}
-            </span>
+            <span>Dejarla en la lista de diferencias, para revisar después</span>
           </label>
-          {!coincide && (
+          {puedeComision && (
+            <label className="mt-2 flex items-start gap-2">
+              <input
+                type="radio"
+                name="es_comision"
+                value="si"
+                checked={marcaComision}
+                onChange={() => setEsComision(true)}
+                className="mt-1"
+              />
+              <span>
+                Registrar {pesos(diferencia)} como comisión de {dia.canal}
+              </span>
+            </label>
+          )}
+          {puedeComision && !coincide && (
             <p className={`mt-1 ${porcentaje ? "text-amber-900" : "text-suave"}`}>
               {porcentaje
                 ? `Ojo: con el ${porcentajeTexto(porcentaje)} % la comisión sería ${pesos(formatearCentavos(comisionEsperada(centLibro, porcentaje)))}. Revisá si marcaste algún cobro de más o de menos.`
-                : `${dia.canal} no tiene un porcentaje cargado: marcalo solo si la liquidación dice que esa es la comisión.`}
+                : `${dia.canal} no tiene un porcentaje cargado: elegí comisión solo si la liquidación lo dice.`}
             </p>
           )}
-        </div>
+          <label htmlFor="nota-diferencia" className="mt-3 block font-medium">
+            Nota {OPCIONAL}
+          </label>
+          <input
+            id="nota-diferencia"
+            name="nota_diferencia"
+            maxLength={200}
+            className={CLASE_CAMPO}
+          />
+          <p className="mt-2 text-suave">
+            Queda en Tesorería → Diferencias, con estos lotes y estos cobros. Desde ahí se concilia o se pasa al libro.
+          </p>
+        </fieldset>
       )}
       {unico && porcentaje && (
         <p className="mt-2 text-sm">
