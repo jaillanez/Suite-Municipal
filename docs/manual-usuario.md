@@ -309,10 +309,10 @@ oficina».
   (rombos con una pregunta y salidas «Sí» / «No») → **Fin** (óvalo verde). Arriba se elige el tipo.
   Los recorridos largos se ven en filas de cuatro cajas, como un texto: al final de cada fila la
   flecha baja y sigue al principio de la siguiente.
-  Viene cargado el de **Compra** (14 pasos, del circuito del expediente 8192-D-2026): oficina que
+  Viene cargado el de **Compra** (15 pasos, del circuito del expediente 8192-D-2026): oficina que
   inicia (nota y pedido confirmado) → Intendencia (aprobación) → Hacienda → Compras (cuadro
   comparativo) → Contaduría (preventiva) → Hacienda (factibilidad) → Auditoría → Asesoría Letrada
-  (dictamen) → Intendencia (decreto) → Suministro (remito) → Compras (facturas) → Contaduría
+  (dictamen) → Intendencia (decreto) → Compras (orden de compra) → Suministro (remito) → Compras (facturas) → Contaduría
   (compromiso y orden de pago) → Auditoría (concomitante) → Tesorería (pago y recibo).
 - Tocando una caja se ve qué pide para dar el pase y su plazo. Las oficinas solo consultan.
 - **Mesa de Entradas arma los recorridos:**
@@ -428,8 +428,8 @@ oficina».
 ### Pantalla del expediente y asistente
 
 - Arriba, la carátula, dónde está y hace cuántos días. Si es una compra, una **barra con las
-  etapas** (pedido, cotización, preventiva, Auditoría, dictamen, decreto, recepción, compromiso,
-  orden de pago, pago) y **Próximo paso**: qué falta y qué oficina lo hace. Cuando le toca a otra
+  etapas** (pedido, cotización, preventiva, Auditoría, dictamen, decreto, orden con remito y factura,
+  compromiso, orden de pago, pago) y **Próximo paso**: qué falta y qué oficina lo hace. Cuando le toca a otra
   oficina, el botón dice a cuál pasarlo (por ejemplo **Dar pase a Contaduría**) y viene con esa
   oficina elegida (se puede cambiar).
 - **El botón principal dice qué sigue**: en un expediente recién caratulado, **Agregar la nota
@@ -561,21 +561,34 @@ terminar, le da el pase a la oficina siguiente. El menú **Gasto** muestra las p
 5. **Intendencia: Registrar decreto.** Número del registro de decretos y fecha. Con eso el gasto
    queda autorizado.
 
-### Después del decreto: remito, factura y compromiso
+### Después del decreto: orden de compra, entregas, facturas y compromiso
 
-En el mismo pedido aparece la sección **Recepción y compromiso**:
+En el mismo pedido aparece la sección **Orden de compra, entregas y compromiso**, con un recuadro
+por proveedor donde se ve, renglón por renglón, lo pedido, lo recibido, lo que falta y lo facturado.
 
-6. **Suministro: Agregar remito conformado.** Elegí el proveedor y escribí el número del remito
-   (por ejemplo, 0001-00010287), la fecha y las fojas. Va uno por cada proveedor.
-7. **Compras: Agregar factura.** Proveedor, tipo (A, B o C), punto de venta (por ejemplo, 00003),
-   número (por ejemplo, 00001509), fecha, importe total y CAE si lo tiene. El importe tiene que
-   ser el que autoriza el decreto para ese proveedor: si no coincide, el sistema avisa.
-8. **Contaduría: Emitir compromiso de gastos.** Cuando están el remito y la factura de todos los
-   proveedores. Imputa definitivamente lo facturado y deja el expediente listo para la orden de
-   pago.
+6. **Compras: Hacer la orden de compra.** Una por proveedor, con los renglones y precios que ganó y
+   número propio por año. Plazo, lugar y forma de pago vienen del pedido y del presupuesto, y se
+   pueden cambiar. **Ver la orden en PDF** la baja para mandársela al proveedor (el sistema no la
+   manda). Si es un **servicio mensual**, se indican los meses y el primer vencimiento: la cantidad
+   se reparte en partes iguales (por ejemplo, 12 meses de alquiler, 1 por mes).
+7. **Suministro: Registrar entrega.** Número y fecha del remito, y cuánto llegó bien de cada
+   renglón. Lo que se rechaza lleva el motivo y sigue pendiente. Pueden ser varias entregas; nunca
+   más de lo pedido. En un servicio mensual el botón es **Conformar un mes**.
+8. **Compras: Agregar factura.** Se marcan las entregas que cubre y se escribe lo que dice la
+   factura. El sistema la compara con la orden y con lo recibido: si no coincide, no la acepta y
+   dice qué renglón está mal.
+9. **Contaduría: Emitir compromiso de gastos.** Por lo facturado que todavía no tiene compromiso,
+   sin esperar el resto de las entregas.
 
-Si un remito o una factura se cargó mal, **Anular remito** (Suministro) o **Anular factura**
-(Compras), con un motivo, antes del compromiso; después se carga de nuevo.
+Cada entrega facturada sigue sola hasta el pago. Cuando llega otra, se le da pase a Suministro y se
+repiten los pasos 7 a 12. La suma de los compromisos nunca pasa lo que autorizó el decreto.
+
+Si el proveedor no va a entregar lo que falta, Compras usa **Cerrar con lo entregado** (con motivo; se
+puede volver a abrir). La parte de la preventiva que no se usó sigue reservada: el sistema todavía no
+la libera.
+
+Correcciones, siempre con motivo: **Anular orden** (Compras, sin entregas), **Anular** un remito
+(Suministro, antes de facturarlo) o una factura (Compras, antes del compromiso).
 
 **Anular preventiva** (Contaduría, antes del decreto): con un motivo; libera el saldo y después se
 puede emitir otra.
@@ -584,23 +597,24 @@ puede emitir otra.
 
 - **Gasto → Saldos por partida**: el saldo se calcula solo. Si hace falta, Contaduría puede cargar
   por partida lo que ya tenía afectado en su sistema anterior (es opcional).
-- **Gasto → Configuración**: Contaduría fija el próximo número de preventiva y de compromiso, y
-  Auditoría el de intervención, para seguir su numeración (por ejemplo, el compromiso 3300). Los
+- **Gasto → Configuración**: Contaduría fija el próximo número de preventiva y de compromiso,
+  Auditoría el de intervención y Compras el de orden de compra, para seguir su numeración (por ejemplo, el compromiso 3300). Los
   administradores eligen qué oficina hace cada paso y las formas de contratación.
 
 ## Tesorería: orden de pago, intervención y pago
 
 Después del compromiso, en el mismo pedido aparece la sección **Orden de pago y pago**. Igual que
-antes, cada oficina ve el botón de su paso cuando tiene el expediente recibido.
+antes, cada oficina ve el botón de su paso cuando tiene el expediente recibido. Si la compra se entregó
+en varias veces, hay una sección por cada compromiso (**Orden de pago y pago 1 de 2**, **2 de 2**).
 
-9. **Contaduría: Emitir orden de pago.** El importe es el del compromiso. Para cada proveedor se
+10. **Contaduría: Emitir orden de pago.** El importe es el del compromiso. Para cada proveedor se
    elige cheque o transferencia; el vencimiento es opcional. Con **Ver para imprimir y firmar** sale
    la orden como en papel (importe en letras y lugar para las firmas del Contador, el Secretario de
    Hacienda y el Intendente). Después se da el pase a Auditoría.
-10. **Auditoría: Registrar intervención concomitante.** Favorable, favorable con salvedades u
+11. **Auditoría: Registrar intervención concomitante.** Favorable, favorable con salvedades u
     observada (con observaciones obligatorias si no es favorable). Usa la misma numeración que la
     intervención de la preventiva. Después se da el pase a Tesorería.
-11. **Tesorería: Pagar.** Por cada proveedor: fecha, cuenta del municipio, número de cheque o de
+12. **Tesorería: Pagar.** Por cada proveedor: fecha, cuenta del municipio, número de cheque o de
     transferencia, y las retenciones. El sistema **sugiere** cada retención con la versión de sus
     parámetros vigente a la **fecha del pago** (si cambiás la fecha, se recalcula), con el concepto y
     la condición del proveedor (los de su ficha; si no tiene, se eligen en el mismo diálogo) y lo

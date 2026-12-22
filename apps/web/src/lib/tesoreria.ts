@@ -313,6 +313,16 @@ export interface IntervencionConcomitanteApi {
 }
 
 export interface CircuitoApi {
+  /** El compromiso que se está mostrando y todos los de la compra (uno por cada tanda de facturas). */
+  compromiso_id: string | null;
+  compromisos: {
+    id: string;
+    numero: number;
+    anio: number;
+    importe: string;
+    etapa: EtapaPago;
+    etapa_etiqueta: string;
+  }[];
   etapa: EtapaPago | null;
   etapa_etiqueta: string | null;
   hoy: string;

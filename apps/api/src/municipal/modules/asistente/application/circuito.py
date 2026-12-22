@@ -21,6 +21,7 @@ from municipal.modules.asistente.domain.circuito import (
     Paso,
     ProximoPaso,
     Situacion,
+    combinar,
     etapas,
     hitos_cumplidos,
     paso_de_compra,
@@ -110,18 +111,19 @@ async def _estado_compra(
         if e.decreto is not None:
             dec = _numero(e.decreto.numero, e.decreto.anio)
         ej = await recepcion.ejecucion(session, alcance, e)
-        etapa_tes: str | None = None
-        if ej.etapa is not None and ej.compromiso is not None:
+        etapas_tes: list[str] = []
+        if ej.compromisos:
             c = await tesoreria.circuito(session, alcance, pedido.id)
-            etapa_tes = c.etapa.value if c.etapa is not None else None
+            etapas_tes = [etapa.value for _, etapa in c.compromisos]
             if c.orden is not None:
                 orden = _numero(c.orden.numero, c.orden.anio)
+        falta, falta_tes = combinar(ej.etapa.value if ej.etapa is not None else None, etapas_tes)
         estado = EstadoCompra(
             pedido.estado,
             pedido.oficina_solicitante,
             gasto=e.paso.value,
-            ejecucion=ej.etapa.value if ej.etapa is not None else None,
-            tesoreria=etapa_tes,
+            ejecucion=falta,
+            tesoreria=falta_tes,
         )
     datos = DatosCompra(pedido.id, _numero(pedido.numero, pedido.anio), importe, prev, dec, orden)
     return estado, datos

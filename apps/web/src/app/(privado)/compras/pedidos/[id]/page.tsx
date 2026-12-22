@@ -110,7 +110,7 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
   let gasto: { estado: EstadoGastoApi; acceso: AccesoGastoApi } | null = null;
   let formas: FormaApi[] = [];
   let saldos: SaldoApi[] = [];
-  let numeros = { preventiva: 0, intervencion: 0, compromiso: 0 };
+  let numeros = { preventiva: 0, intervencion: 0, compromiso: 0, orden_compra: 0 };
   if (pedido.estado === 'adjudicado') {
     try {
       const [estadoGasto, accesoGasto] = await Promise.all([
@@ -119,7 +119,8 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
       ]);
       gasto = { estado: estadoGasto, acceso: accesoGasto };
       const a = estadoGasto.acciones;
-      if (a.preventiva || a.intervencion || estadoGasto.ejecucion.acciones.compromiso) {
+      const e = estadoGasto.ejecucion.acciones;
+      if (a.preventiva || a.intervencion || e.compromiso || e.orden_compra) {
         [formas, saldos, numeros] = await Promise.all([
           a.preventiva ? llamarApi<FormaApi[]>('/api/v1/gasto/formas?activas=true') : Promise.resolve([]),
           a.preventiva ? llamarApi<SaldoApi[]>('/api/v1/gasto/saldos') : Promise.resolve([]),
@@ -130,19 +131,24 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
       gasto = null; // si falla, el cuadro se sigue viendo; la sección avisa abajo
     }
   }
-  // Orden de pago y pago (etapa 10): solo con el compromiso de gastos.
-  let pago: { circuito: CircuitoApi; acceso: AccesoTesoreriaApi; numeroOrden: number } | null = null;
+  // Orden de pago y pago: uno por cada compromiso de gastos (una compra en partes tiene varios).
+  let pago: { circuitos: CircuitoApi[]; acceso: AccesoTesoreriaApi; numeroOrden: number } | null = null;
   let errorPago = false;
-  if (gasto?.estado.ejecucion.compromiso) {
+  const compromisos = gasto?.estado.ejecucion.compromisos ?? [];
+  if (compromisos.length > 0) {
     try {
-      const [circuito, accesoTesoreria] = await Promise.all([
-        llamarApi<CircuitoApi>(`/api/v1/tesoreria/pedidos/${encodeURIComponent(pedido.id)}`),
+      const [circuitos, accesoTesoreria] = await Promise.all([
+        Promise.all(
+          compromisos.map((c) =>
+            llamarApi<CircuitoApi>(`/api/v1/tesoreria/pedidos/${encodeURIComponent(pedido.id)}?compromiso=${c.id}`),
+          ),
+        ),
         llamarApi<AccesoTesoreriaApi>('/api/v1/tesoreria/acceso'),
       ]);
-      const numeroOrden = circuito.acciones.orden
+      const numeroOrden = circuitos.some((c) => c.acciones.orden)
         ? (await llamarApi<NumeracionTesoreriaApi>('/api/v1/tesoreria/numeracion')).orden_pago
         : 0;
-      pago = { circuito, acceso: accesoTesoreria, numeroOrden };
+      pago = { circuitos, acceso: accesoTesoreria, numeroOrden };
     } catch {
       errorPago = true;
     }
@@ -460,19 +466,21 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
           oficinas={todas}
           oficinaCompras={acceso.oficina_compras}
           numeroCompromiso={numeros.compromiso}
+          numeroOrdenCompra={numeros.orden_compra}
           hoy={hoy}
         />
       )}
 
-      {pago && (
+      {pago?.circuitos.map((circuito) => (
         <Circuito
+          key={circuito.compromiso_id}
           pedido={pedido.id}
-          circuito={pago.circuito}
+          circuito={circuito}
           acceso={pago.acceso}
           oficinas={todas}
           numeroOrden={pago.numeroOrden}
         />
-      )}
+      ))}
       {errorPago && (
         <p role="alert" className="rounded-md border border-borde bg-white p-4 text-error">
           No pudimos cargar la orden de pago. Probá de nuevo en unos minutos.

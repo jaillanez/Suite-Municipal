@@ -81,6 +81,8 @@ def _limpiar() -> None:
     exp = "SELECT id FROM expedientes.expediente WHERE letra = 'ZZZ'"
     ped = f"SELECT id FROM compras.pedido WHERE expediente_id IN ({exp})"
     prev = f"SELECT id FROM gasto.preventiva WHERE pedido_id IN ({ped})"
+    oc = f"SELECT id FROM gasto.orden_compra WHERE preventiva_id IN ({prev})"
+    lineas_oc = f"SELECT id FROM gasto.orden_compra_linea WHERE orden_id IN ({oc})"
     pres = f"SELECT id FROM compras.presupuesto WHERE pedido_id IN ({ped})"
     partidas = {"a": PARTIDA, "b": PARTIDA_SIN_CREDITO}
     ordenes = f"SELECT id FROM tesoreria.orden_pago WHERE preventiva_id IN ({prev})"
@@ -221,8 +223,13 @@ def _limpiar() -> None:
                 {},
             ),
             (f"DELETE FROM gasto.compromiso WHERE preventiva_id IN ({prev})", {}),
-            (f"DELETE FROM gasto.factura WHERE preventiva_id IN ({prev})", {}),
+            (f"DELETE FROM gasto.remito_linea WHERE linea_id IN ({lineas_oc})", {}),
+            (f"DELETE FROM gasto.factura_linea WHERE linea_id IN ({lineas_oc})", {}),
             (f"DELETE FROM gasto.remito WHERE preventiva_id IN ({prev})", {}),
+            (f"DELETE FROM gasto.factura WHERE preventiva_id IN ({prev})", {}),
+            (f"DELETE FROM gasto.orden_compra_vencimiento WHERE orden_id IN ({oc})", {}),
+            (f"DELETE FROM gasto.orden_compra_linea WHERE orden_id IN ({oc})", {}),
+            (f"DELETE FROM gasto.orden_compra WHERE preventiva_id IN ({prev})", {}),
             (f"DELETE FROM gasto.decreto WHERE preventiva_id IN ({prev})", {}),
             (f"DELETE FROM gasto.dictamen WHERE preventiva_id IN ({prev})", {}),
             (f"DELETE FROM gasto.intervencion WHERE preventiva_id IN ({prev})", {}),
@@ -234,6 +241,8 @@ def _limpiar() -> None:
                 "WHERE p.anio = n.anio) "
                 "WHEN 'compromiso' THEN (SELECT max(numero) FROM gasto.compromiso c "
                 "WHERE c.anio = n.anio) "
+                "WHEN 'orden_compra' THEN (SELECT max(numero) FROM gasto.orden_compra o "
+                "WHERE o.anio = n.anio) "
                 "ELSE (SELECT max(numero) FROM gasto.intervencion i WHERE i.anio = n.anio) END, 0)",
                 {},
             ),
@@ -421,6 +430,89 @@ def _forma(c: TestClient) -> str:
     return next(f["id"] for f in formas if f["nombre"] == "Compra Directa General")
 
 
+def _autorizado(c: TestClient) -> tuple[str, str, dict[str, Any]]:
+    """Pedido de 50 × $ 1.000 con decreto; el expediente en Compras para hacer la orden."""
+    exp_id, pedido = _pedido_adjudicado(c, 99971)
+    url = f"{API}/pedidos/{pedido}"
+    pasos: list[tuple[str, str, str, dict[str, Any]]] = [
+        (
+            "conta",
+            "hacienda",
+            "preventiva",
+            {
+                "forma_id": _forma(c),
+                "lineas": [{"partida": PARTIDA, "importe": "50000"}],
+                "fojas": 1,
+            },
+        ),
+        ("hacienda", "auditor", "factibilidad", {"fojas": 0}),
+        (
+            "auditor",
+            "legal",
+            "intervencion",
+            {"resultado": "favorable", "observaciones": "", "fojas": 1},
+        ),
+        (
+            "legal",
+            "intendencia",
+            "dictamen",
+            {"conforme": True, "texto": "PRUEBA-Conforme la normativa.", "fojas": 1},
+        ),
+        (
+            "intendencia",
+            "compras",
+            "decreto",
+            {"numero": 999462, "fecha": HOY.isoformat(), "fojas": 1},
+        ),
+    ]
+    for quien, sigue, paso, cuerpo in pasos:
+        r = c.post(f"{url}/{paso}", json=cuerpo, headers=_de(quien))
+        assert r.status_code == 200, r.text
+        _pase(c, exp_id, quien, sigue)
+    return exp_id, pedido, r.json()
+
+
+def _ordenar(c: TestClient, url: str, proveedor: str, **extra: Any) -> dict[str, Any]:
+    """Compras hace la orden de compra; devuelve la orden."""
+    r = c.post(
+        f"{url}/ordenes-compra",
+        json={"proveedor_id": proveedor, "fojas": 1, **extra},
+        headers=_de("compras"),
+    )
+    assert r.status_code == 200, r.text
+    orden: dict[str, Any] = r.json()["ejecucion"]["proveedores"][0]["orden"]
+    return orden
+
+
+def _remito(orden: dict[str, Any], numero: str, cantidad: str, **linea: str) -> dict[str, Any]:
+    return {
+        "orden_id": orden["id"],
+        "numero": numero,
+        "fecha": HOY.isoformat(),
+        "lineas": [{"linea_id": orden["renglones"][0]["id"], "cantidad": cantidad, **linea}],
+        "fojas": 1,
+    }
+
+
+def _factura(
+    orden: dict[str, Any], numero: int, cantidad: str, importe: str, precio: str = "1000"
+) -> dict[str, Any]:
+    """Factura B por todas las entregas sin facturar de la orden."""
+    return {
+        "orden_id": orden["id"],
+        "remitos": [e["id"] for e in orden["entregas"] if e["factura_id"] is None],
+        "lineas": [
+            {"linea_id": orden["renglones"][0]["id"], "cantidad": cantidad, "precio": precio}
+        ],
+        "tipo": "B",
+        "punto_venta": 3,
+        "numero": numero,
+        "fecha": HOY.isoformat(),
+        "importe": importe,
+        "fojas": 1,
+    }
+
+
 def test_circuito_preventiva_a_decreto(cliente: TestClient) -> None:
     exp_id, pedido = _pedido_adjudicado(cliente, 99971)
     url = f"{API}/pedidos/{pedido}"
@@ -556,41 +648,82 @@ def test_circuito_preventiva_a_decreto(cliente: TestClient) -> None:
     )
     assert r.status_code == 422
 
-    # --- Etapa 9: remito conformado, factura y compromiso -------------------------------------
-    assert fin["ejecucion"]["etapa"] == "recepcion"
+    # --- Orden de compra, remito conformado, factura y compromiso ------------------------------
+    assert fin["ejecucion"]["etapa"] == "orden_compra"
     prov = fin["ejecucion"]["proveedores"][0]["proveedor_id"]
-    remito = {
-        "proveedor_id": prov,
-        "numero": "0001-00010287",
-        "fecha": HOY.isoformat(),
-        "observaciones": "",
-        "fojas": 1,
-    }
-    # Contaduría no recibe los bienes; el compromiso todavía no corresponde.
-    assert cliente.post(f"{url}/remitos", json=remito, headers=_de("conta")).status_code == 403
+    # Contaduría no hace la orden; el compromiso todavía no corresponde.
+    r = cliente.post(
+        f"{url}/ordenes-compra", json={"proveedor_id": prov, "fojas": 1}, headers=_de("conta")
+    )
+    assert r.status_code == 403
     r = cliente.post(f"{url}/compromiso", json={"fojas": 1}, headers=_de("conta"))
-    assert r.status_code == 422 and "remito conformado" in r.json()["mensaje"], r.text
+    assert r.status_code == 422 and "falta la orden de compra" in r.json()["mensaje"], r.text
 
-    _pase(cliente, exp_id, "conta", "suministro")
+    _pase(cliente, exp_id, "conta", "compras")
+    assert _seguimiento(cliente, exp_id, pedido)["fila"]["grupo"] == "orden_compra"
+    r = cliente.post(
+        f"{url}/ordenes-compra",
+        json={"proveedor_id": str(uuid.uuid4()), "fojas": 1},
+        headers=_de("compras"),
+    )
+    assert r.status_code == 422 and "decreto" in r.json()["mensaje"]
+    equivocada = _ordenar(cliente, url, prov, plazo_entrega="1 día")
+    r = cliente.post(
+        f"{url}/ordenes-compra", json={"proveedor_id": prov, "fojas": 1}, headers=_de("compras")
+    )
+    assert r.status_code == 422 and "ya tiene la orden de compra" in r.json()["mensaje"]
+    r = cliente.post(
+        f"{url}/ordenes-compra/{equivocada['id']}/anular",
+        json={"motivo": "PRUEBA-Plazo equivocado"},
+        headers=_de("compras"),
+    )
+    assert r.status_code == 200 and r.json()["ejecucion"]["etapa"] == "orden_compra", r.text
+    assert len(r.json()["ejecucion"]["ordenes_anuladas"]) == 1
+    # Compras sigue su numeración de órdenes.
+    r = cliente.put(
+        f"{API}/numeracion",
+        json={"tipo": "orden_compra", "anio": ANIO, "proximo": equivocada["numero"] + 5},
+        headers=_de("conta"),
+    )
+    assert r.status_code == 403
+    r = cliente.put(
+        f"{API}/numeracion",
+        json={"tipo": "orden_compra", "anio": ANIO, "proximo": equivocada["numero"] + 5},
+        headers=_de("compras"),
+    )
+    assert r.status_code == 200, r.text
+    orden = _ordenar(cliente, url, prov, plazo_entrega="10 días", lugar_entrega="PRUEBA-Depósito")
+    assert orden["numero"] == equivocada["numero"] + 5 and orden["importe"] == "50000.00"
+    assert orden["estado"] == "pendiente" and orden["renglones"][0]["pendiente"] == "50.000"
+    act = cliente.get(f"{EXP}/{exp_id}", headers=_de("compras")).json()["actuaciones"][-1]
+    assert f"Orden de compra n.º {orden['numero']}/{ANIO}" in act["texto"]
+    assert "50 Kilogramo de Azúcar: $ 50.000,00" in act["texto"]
+    r = cliente.get(f"{url}/ordenes-compra/{orden['id']}/pdf", headers=_de("compras"))
+    assert r.status_code == 200 and r.content.startswith(b"%PDF")
+    r = cliente.get(f"{url}/ordenes-compra/{uuid.uuid4()}/pdf", headers=_de("compras"))
+    assert r.status_code == 404
+
+    _pase(cliente, exp_id, "compras", "suministro")
     e = cliente.get(url, headers=_de("suministro")).json()
     assert e["ejecucion"]["acciones"]["remito"] is True
+    remito = _remito(orden, "0001-00010287", "50")
     r = cliente.post(f"{url}/remitos", json={**remito, "numero": "R#1"}, headers=_de("suministro"))
     assert r.status_code == 422
     r = cliente.post(
         f"{url}/remitos",
-        json={**remito, "proveedor_id": str(uuid.uuid4())},
+        json={**remito, "orden_id": str(uuid.uuid4())},
         headers=_de("suministro"),
     )
-    assert r.status_code == 422 and "decreto" in r.json()["mensaje"]
+    assert r.status_code == 404
     r = cliente.post(f"{url}/remitos", json=remito, headers=_de("suministro"))
     assert r.status_code == 200, r.text
     x = r.json()["ejecucion"]
-    assert x["etapa"] == "facturas" and x["proveedores"][0]["remito"]["numero"] == "0001-00010287"
+    entrega = x["proveedores"][0]["orden"]["entregas"][0]
+    assert x["etapa"] == "facturas" and entrega["numero"] == "0001-00010287"
     assert cliente.post(f"{url}/remitos", json=remito, headers=_de("suministro")).status_code == 422
     # Un remito equivocado se anula con motivo (constancia sin fojas) y se carga de nuevo.
-    rid = x["proveedores"][0]["remito"]["id"]
     r = cliente.post(
-        f"{url}/remitos/{rid}/anular",
+        f"{url}/remitos/{entrega['id']}/anular",
         json={"motivo": "PRUEBA-Número de remito equivocado"},
         headers=_de("suministro"),
     )
@@ -598,19 +731,11 @@ def test_circuito_preventiva_a_decreto(cliente: TestClient) -> None:
     assert len(r.json()["ejecucion"]["remitos_anulados"]) == 1
     r = cliente.post(f"{url}/remitos", json=remito, headers=_de("suministro"))
     assert r.status_code == 200, r.text
+    orden = r.json()["ejecucion"]["proveedores"][0]["orden"]
 
-    # Compras agrega la factura: el importe es lo que autoriza el decreto para ese proveedor.
+    # Compras agrega la factura: coincide con la orden y con lo recibido.
     _pase(cliente, exp_id, "suministro", "compras")
-    factura = {
-        "proveedor_id": prov,
-        "tipo": "B",
-        "punto_venta": 3,
-        "numero": 99901509,
-        "fecha": HOY.isoformat(),
-        "importe": "49.999,99",
-        "cae": "86485234153348",
-        "fojas": 1,
-    }
+    factura = {**_factura(orden, 99901509, "50", "49.999,99"), "cae": "86485234153348"}
     r = cliente.post(f"{url}/facturas", json=factura, headers=_de("compras"))
     assert r.status_code == 422 and "tienen que coincidir" in r.json()["mensaje"], r.text
     r = cliente.post(
@@ -624,8 +749,9 @@ def test_circuito_preventiva_a_decreto(cliente: TestClient) -> None:
     )
     assert r.status_code == 200, r.text
     x = r.json()["ejecucion"]
-    assert x["etapa"] == "compromiso"
-    assert x["proveedores"][0]["factura"]["comprobante"] == "Factura B 00003-99901509"
+    assert x["etapa"] == "compromiso" and x["a_comprometer"] == "50000.00"
+    comprobante = x["proveedores"][0]["orden"]["facturas"][0]["comprobante"]
+    assert comprobante == "Factura B 00003-99901509"
     act = cliente.get(f"{EXP}/{exp_id}", headers=_de("compras")).json()["actuaciones"][-1]
     assert "Factura B 00003-99901509 de PRUEBA-Gasto Proveedor" in act["texto"]
 
@@ -642,18 +768,13 @@ def test_circuito_preventiva_a_decreto(cliente: TestClient) -> None:
     r = cliente.post(f"{url}/compromiso", json={"fojas": 1}, headers=_de("conta"))
     assert r.status_code == 200, r.text
     x = r.json()["ejecucion"]
-    assert x["etapa"] == "comprometido" and x["compromiso"]["numero"] == proximo_c
-    assert x["compromiso"]["importe"] == "50000.00"
-    assert x["acciones"] == {
-        "remito": False,
-        "anular_remito": False,
-        "factura": False,
-        "anular_factura": False,
-        "compromiso": False,
-    }
+    assert x["etapa"] == "comprometido" and x["compromisos"][0]["numero"] == proximo_c
+    assert x["compromisos"][0]["importe"] == "50000.00"
+    assert not any(x["acciones"].values())
     act = cliente.get(f"{EXP}/{exp_id}", headers=_de("conta")).json()["actuaciones"][-1]
     assert f"compromiso de gastos n.º {proximo_c}/{ANIO}" in act["texto"]
     assert "decreto n.º 999462" in act["texto"] and "imputan definitivamente" in act["texto"]
+    assert "Quedan sin comprometer" not in act["texto"]
     assert (
         cliente.post(f"{url}/compromiso", json={"fojas": 1}, headers=_de("conta")).status_code
         == 422
@@ -662,9 +783,10 @@ def test_circuito_preventiva_a_decreto(cliente: TestClient) -> None:
     fila = next(f for f in filas if f["pedido_id"] == pedido)
     assert fila["etapa"] == "comprometido"
     d = cliente.get(f"{EXP}/{exp_id}", headers=_de("conta")).json()
-    assert d["expediente"]["ultimo_folio"] == 21, d["expediente"]["ultimo_folio"]
-    # 13 + pase a Contaduría 1 + pase a Suministro 1 + remito 1 (+ anulación 0) + remito 1
-    # + pase a Compras 1 + factura 1 + pase a Contaduría 1 + compromiso 1 = 21.
+    assert d["expediente"]["ultimo_folio"] == 24, d["expediente"]["ultimo_folio"]
+    # 13 + pase a Contaduría 1 + pase a Compras 1 + orden 1 (+ anulación 0) + orden 1 + pase a
+    # Suministro 1 + remito 1 (+ anulación 0) + remito 1 + pase a Compras 1 + factura 1
+    # + pase a Contaduría 1 + compromiso 1 = 24.
 
 
 def test_anular_libera_saldo_y_visibilidad(cliente: TestClient) -> None:

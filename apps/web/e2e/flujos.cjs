@@ -331,11 +331,11 @@ async function main() {
     await compras.getByRole('link', { name: 'Compra', exact: true }).click();
     await compras.getByRole('heading', { name: /^Recorrido: Compra/ }).waitFor();
     await compras.locator('.react-flow__node-paso').first().waitFor();
-    assert.equal(await compras.locator('.react-flow__node-paso').count(), 14);
+    assert.equal(await compras.locator('.react-flow__node-paso').count(), 15);
     await compras.locator('.react-flow__node-paso').filter({ hasText: 'Intendencia' }).first().click();
     await compras.getByText('Para pasar: Tiene la aprobación de Intendencia.').waitFor();
     assert.equal(await compras.getByRole('button', { name: 'Guardar recorrido' }).count(), 0, 'Compras solo consulta');
-    ok('la pestaña «Recorridos de trámites» dibuja el de Compra (14 pasos) y Compras solo lo consulta');
+    ok('la pestaña «Recorridos de trámites» dibuja el de Compra (15 pasos) y Compras solo lo consulta');
 
     assert.deepEqual(erroresConsola, [], 'sin errores en la consola del navegador');
     ok('sin errores en la consola');

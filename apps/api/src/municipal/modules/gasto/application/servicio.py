@@ -67,6 +67,7 @@ from municipal.modules.gasto.infrastructure.models import (
     IntervencionModel,
     LineaPreventivaModel,
     NumeradorModel,
+    OrdenCompraModel,
     PreventivaModel,
 )
 from municipal.modules.identidad.domain.actor import Actor, Permiso
@@ -87,7 +88,7 @@ class Repetido(ValueError):
     pass
 
 
-TIPOS_NUMERADOR = ("preventiva", "intervencion", "compromiso")
+TIPOS_NUMERADOR = ("preventiva", "intervencion", "compromiso", "orden_compra")
 
 
 def _firma(actor: Actor) -> str:
@@ -302,10 +303,11 @@ async def fijar_proximo_numero(
     if tipo not in TIPOS_NUMERADOR:
         raise GastoInvalido("Numeración no válida.")
     a = await acceso(session, alcance)
-    de_auditoria = tipo == "intervencion"
-    puede = a.configura or (a.es_auditoria if de_auditoria else a.es_contaduria)
-    if not puede:
-        quien = "Auditoría" if de_auditoria else "Contaduría"
+    quien, lo_es = {
+        "intervencion": ("Auditoría", a.es_auditoria),
+        "orden_compra": ("Compras", a.es_compras),
+    }.get(tipo, ("Contaduría", a.es_contaduria))
+    if not (a.configura or lo_es):
         raise SinPermisoGasto(f"Este número lo fija {quien} o un administrador.")
     if not 2000 <= anio <= 2100:
         raise GastoInvalido("Año no válido.")
@@ -313,12 +315,14 @@ async def fijar_proximo_numero(
         "preventiva": "preventiva",
         "intervencion": "intervención",
         "compromiso": "compromiso",
+        "orden_compra": "orden de compra",
     }
     validar_numero(proximo, "el próximo " + nombres[tipo])
     modelos: dict[str, Any] = {
         "preventiva": PreventivaModel,
         "intervencion": IntervencionModel,
         "compromiso": CompromisoModel,
+        "orden_compra": OrdenCompraModel,
     }
     modelo = modelos[tipo]
     usado = await session.scalar(select(func.max(modelo.numero)).where(modelo.anio == anio)) or 0

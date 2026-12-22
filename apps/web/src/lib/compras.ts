@@ -213,6 +213,7 @@ export type GrupoCompra =
   | 'para_cotizar'
   | 'cotizando'
   | 'autorizacion'
+  | 'orden_compra'
   | 'recepcion'
   | 'facturas'
   | 'pago'

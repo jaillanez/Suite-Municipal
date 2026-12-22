@@ -12,7 +12,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,6 +23,11 @@ from municipal.modules.expedientes.application.servicio import Alcance
 from municipal.modules.expedientes.domain.reglas import identificacion
 from municipal.modules.gasto.application import recepcion, servicio
 from municipal.modules.gasto.application.servicio import NoExiste, Repetido, SinPermisoGasto
+from municipal.modules.gasto.domain.orden_compra import (
+    ETIQUETA_MODALIDAD,
+    ETIQUETA_ORDEN,
+    Modalidad,
+)
 from municipal.modules.gasto.domain.recepcion import ETIQUETA_ETAPA, Etapa, comprobante
 from municipal.modules.gasto.domain.reglas import (
     ETIQUETA_PASO,
@@ -30,7 +35,11 @@ from municipal.modules.gasto.domain.reglas import (
     GastoInvalido,
     ResultadoIntervencion,
 )
-from municipal.modules.gasto.infrastructure.models import PreventivaModel
+from municipal.modules.gasto.infrastructure.models import (
+    FacturaModel,
+    PreventivaModel,
+    RemitoModel,
+)
 from municipal.modules.identidad.api.deps import ActorDep
 from municipal.shared.domain.tiempo import hoy_local
 from municipal.shared.infrastructure.database import get_session
@@ -76,6 +85,7 @@ class AccesoOut(BaseModel):
     oficina_suministro: str
     es_contaduria: bool
     es_auditoria: bool
+    es_compras: bool
     configura: bool
 
 
@@ -94,6 +104,7 @@ async def acceso(alcance: AlcanceDep, session: SessionDep) -> AccesoOut:
         oficina_suministro=c.oficina_suministro,
         es_contaduria=a.es_contaduria,
         es_auditoria=a.es_auditoria,
+        es_compras=a.es_compras,
         configura=a.configura,
     )
 
@@ -164,6 +175,7 @@ class NumeracionOut(BaseModel):
     preventiva: int  # próximo número
     intervencion: int
     compromiso: int
+    orden_compra: int
 
 
 class NumeracionIn(BaseModel):
@@ -182,6 +194,7 @@ async def numeracion(
         preventiva=await servicio.proximo_numero(session, "preventiva", a),
         intervencion=await servicio.proximo_numero(session, "intervencion", a),
         compromiso=await servicio.proximo_numero(session, "compromiso", a),
+        orden_compra=await servicio.proximo_numero(session, "orden_compra", a),
     )
 
 
@@ -346,12 +359,86 @@ class FacturaOut(BaseModel):
     proveedor_nombre: str
 
 
+class LineaEntregaOut(BaseModel):
+    linea_id: uuid.UUID
+    cantidad: Decimal
+    rechazada: Decimal
+    motivo_rechazo: str
+
+
+class EntregaOut(RemitoOut):
+    vencimiento_id: uuid.UUID | None
+    factura_id: uuid.UUID | None
+    lineas: list[LineaEntregaOut]
+
+
+class FacturaVigenteOut(FacturaOut):
+    compromiso: str | None  # «3300/2026»
+
+
+class RenglonOut(BaseModel):
+    id: uuid.UUID
+    orden: int
+    descripcion: str
+    unidad: str
+    cantidad: Decimal
+    precio_unitario: Decimal
+    importe: Decimal
+    recibida: Decimal
+    rechazada: Decimal
+    pendiente: Decimal
+    facturada: Decimal
+    importe_facturado: Decimal
+
+
+class VencimientoOut(BaseModel):
+    id: uuid.UUID
+    numero: int
+    fecha: date
+    remito_id: uuid.UUID | None  # conformado
+
+
+class OrdenCompraOut(BaseModel):
+    id: uuid.UUID
+    numero: int
+    anio: int
+    fecha: date
+    importe: Decimal
+    modalidad: str
+    modalidad_etiqueta: str
+    estado: str
+    estado_etiqueta: str
+    plazo_entrega: str
+    lugar_entrega: str
+    forma_pago: str
+    observaciones: str
+    motivo_cierre: str
+    cerrada_por: str | None
+    creada_por: str
+    renglones: list[RenglonOut]
+    vencimientos: list[VencimientoOut]
+    entregas: list[EntregaOut]
+    facturas: list[FacturaVigenteOut]
+
+
+class OrdenAnuladaOut(BaseModel):
+    id: uuid.UUID
+    numero: int
+    anio: int
+    proveedor_nombre: str
+    motivo_anulacion: str
+    anulada_por: str | None
+
+
 class FilaProveedorOut(BaseModel):
     proveedor_id: uuid.UUID
     nombre: str
     total: Decimal
-    remito: RemitoOut | None
-    factura: FacturaOut | None
+    # Para precargar la orden de compra: del presupuesto ganador y del pedido.
+    plazo_entrega: str
+    lugar_entrega: str
+    forma_pago: str
+    orden: OrdenCompraOut | None
 
 
 class LineaCompromisoOut(BaseModel):
@@ -360,6 +447,7 @@ class LineaCompromisoOut(BaseModel):
 
 
 class CompromisoOut(BaseModel):
+    id: uuid.UUID
     numero: int
     anio: int
     fecha: date
@@ -369,6 +457,9 @@ class CompromisoOut(BaseModel):
 
 
 class AccionesEjecucionOut(BaseModel):
+    orden_compra: bool
+    anular_orden_compra: bool
+    cerrar_orden_compra: bool
     remito: bool
     anular_remito: bool
     factura: bool
@@ -380,20 +471,19 @@ class EjecucionOut(BaseModel):
     etapa: str | None
     etapa_etiqueta: str | None
     proveedores: list[FilaProveedorOut]
+    ordenes_anuladas: list[OrdenAnuladaOut]
     remitos_anulados: list[RemitoOut]
     facturas_anuladas: list[FacturaOut]
-    compromiso: CompromisoOut | None
+    compromisos: list[CompromisoOut]
+    a_comprometer: Decimal  # lo facturado sin compromiso
     acciones: AccionesEjecucionOut
 
 
-def _remito(r: object) -> RemitoOut:
+def _remito(r: RemitoModel) -> RemitoOut:
     return RemitoOut.model_validate(r, from_attributes=True)
 
 
-def _factura(f: object) -> FacturaOut:
-    from municipal.modules.gasto.infrastructure.models import FacturaModel
-
-    assert isinstance(f, FacturaModel)
+def _factura(f: FacturaModel) -> FacturaOut:
     return FacturaOut(
         id=f.id,
         comprobante=comprobante(f.tipo, f.punto_venta, f.numero),
@@ -411,8 +501,74 @@ def _factura(f: object) -> FacturaOut:
     )
 
 
+def _orden_compra(x: recepcion.FilaOrden) -> OrdenCompraOut:
+    o = x.modelo
+    return OrdenCompraOut(
+        id=o.id,
+        numero=o.numero,
+        anio=o.anio,
+        fecha=o.fecha,
+        importe=o.importe,
+        modalidad=o.modalidad,
+        modalidad_etiqueta=ETIQUETA_MODALIDAD[Modalidad(o.modalidad)],
+        estado=x.estado.value,
+        estado_etiqueta=ETIQUETA_ORDEN[x.estado],
+        plazo_entrega=o.plazo_entrega,
+        lugar_entrega=o.lugar_entrega,
+        forma_pago=o.forma_pago,
+        observaciones=o.observaciones,
+        motivo_cierre=o.motivo_cierre,
+        cerrada_por=o.cerrada_por,
+        creada_por=o.creada_por,
+        renglones=[
+            RenglonOut(
+                id=f.modelo.id,
+                orden=f.renglon.orden,
+                descripcion=f.renglon.descripcion,
+                unidad=f.renglon.unidad,
+                cantidad=f.renglon.cantidad,
+                precio_unitario=f.renglon.precio,
+                importe=f.renglon.importe,
+                recibida=f.renglon.recibida,
+                rechazada=f.rechazada,
+                pendiente=f.renglon.pendiente,
+                facturada=f.renglon.facturada,
+                importe_facturado=f.renglon.importe_facturado,
+            )
+            for f in x.renglones
+        ],
+        vencimientos=[
+            VencimientoOut(id=v.id, numero=v.numero, fecha=v.fecha, remito_id=r.id if r else None)
+            for v, r in x.vencimientos
+        ],
+        entregas=[
+            EntregaOut(
+                **_remito(e.remito).model_dump(),
+                vencimiento_id=e.remito.vencimiento_id,
+                factura_id=e.remito.factura_id,
+                lineas=[
+                    LineaEntregaOut(
+                        linea_id=lr.linea_id,
+                        cantidad=lr.cantidad,
+                        rechazada=lr.rechazada,
+                        motivo_rechazo=lr.motivo_rechazo,
+                    )
+                    for lr in e.lineas
+                ],
+            )
+            for e in x.entregas
+        ],
+        facturas=[
+            FacturaVigenteOut(
+                **_factura(f.factura).model_dump(),
+                compromiso=f"{f.compromiso.numero}/{f.compromiso.anio}" if f.compromiso else None,
+            )
+            for f in x.facturas
+        ],
+    )
+
+
 def _ejecucion(x: recepcion.Ejecucion) -> EjecucionOut:
-    c = x.compromiso
     return EjecucionOut(
         etapa=x.etapa.value if x.etapa else None,
         etapa_etiqueta=ETIQUETA_ETAPA[x.etapa] if x.etapa else None,
@@ -421,26 +577,36 @@ def _ejecucion(x: recepcion.Ejecucion) -> EjecucionOut:
                 proveedor_id=f.adjudicado.proveedor_id,
                 nombre=f.adjudicado.nombre,
                 total=f.adjudicado.total,
-                remito=_remito(f.remito) if f.remito else None,
-                factura=_factura(f.factura) if f.factura else None,
+                plazo_entrega=f.sugerido.plazo_entrega,
+                lugar_entrega=f.sugerido.lugar_entrega,
+                forma_pago=f.sugerido.forma_pago,
+                orden=_orden_compra(f.orden) if f.orden else None,
             )
             for f in x.proveedores
         ],
+        ordenes_anuladas=[
+            OrdenAnuladaOut.model_validate(o, from_attributes=True) for o in x.ordenes_anuladas
+        ],
         remitos_anulados=[_remito(r) for r in x.remitos_anulados],
         facturas_anuladas=[_factura(f) for f in x.facturas_anuladas],
-        compromiso=CompromisoOut(
-            numero=c.numero,
-            anio=c.anio,
-            fecha=c.fecha,
-            importe=c.importe,
-            creado_por=c.creado_por,
-            lineas=[
-                LineaCompromisoOut(proveedor_nombre=linea.proveedor_nombre, importe=linea.importe)
-                for linea in x.lineas_compromiso
-            ],
-        )
-        if c
-        else None,
+        compromisos=[
+            CompromisoOut(
+                id=c.id,
+                numero=c.numero,
+                anio=c.anio,
+                fecha=c.fecha,
+                importe=c.importe,
+                creado_por=c.creado_por,
+                lineas=[
+                    LineaCompromisoOut(
+                        proveedor_nombre=linea.proveedor_nombre, importe=linea.importe
+                    )
+                    for linea in lineas
+                ],
+            )
+            for c, lineas in x.compromisos
+        ],
+        a_comprometer=x.a_comprometer,
         acciones=AccionesEjecucionOut(
             **{k: getattr(x.acciones, k) for k in AccionesEjecucionOut.model_fields}
         ),
@@ -685,16 +851,132 @@ async def decreto(
     return await estado(id_pedido, alcance, session)
 
 
-class RemitoIn(BaseModel):
+class OrdenCompraIn(BaseModel):
     proveedor_id: uuid.UUID
-    numero: str = Field(max_length=60)
-    fecha: date
+    modalidad: str = Field(default="entrega", max_length=10)
+    meses: int | None = None  # servicio mensual
+    primer_vencimiento: date | None = None
+    plazo_entrega: str = Field(default="", max_length=1000)
+    lugar_entrega: str = Field(default="", max_length=1000)
+    forma_pago: str = Field(default="", max_length=1000)
     observaciones: str = Field(default="", max_length=4000)
     fojas: int
 
 
+class CierreIn(BaseModel):
+    cerrar: bool  # False: se vuelve a esperar lo que falta
+    motivo: str = Field(max_length=2000)
+
+
+@router.post("/pedidos/{id_pedido}/ordenes-compra", response_model=EstadoOut)
+async def orden_compra(
+    id_pedido: uuid.UUID, cuerpo: OrdenCompraIn, alcance: AlcanceDep, session: SessionDep
+) -> EstadoOut:
+    try:
+        await recepcion.emitir_orden_compra(
+            session,
+            alcance,
+            id_pedido,
+            id_proveedor=cuerpo.proveedor_id,
+            modalidad=cuerpo.modalidad,
+            meses=cuerpo.meses,
+            primer_vencimiento=cuerpo.primer_vencimiento,
+            plazo_entrega=cuerpo.plazo_entrega,
+            lugar_entrega=cuerpo.lugar_entrega,
+            forma_pago=cuerpo.forma_pago,
+            observaciones=cuerpo.observaciones,
+            fojas=cuerpo.fojas,
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return await estado(id_pedido, alcance, session)
+
+
+@router.get("/pedidos/{id_pedido}/ordenes-compra/{id_orden}/pdf")
+async def orden_compra_pdf(
+    id_pedido: uuid.UUID, id_orden: uuid.UUID, alcance: AlcanceDep, session: SessionDep
+) -> Response:
+    try:
+        nombre, contenido = await recepcion.orden_compra_pdf(session, alcance, id_pedido, id_orden)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return Response(
+        content=contenido,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="{nombre}"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.post("/pedidos/{id_pedido}/ordenes-compra/{id_orden}/anular", response_model=EstadoOut)
+async def anular_orden_compra(
+    id_pedido: uuid.UUID,
+    id_orden: uuid.UUID,
+    cuerpo: MotivoIn,
+    alcance: AlcanceDep,
+    session: SessionDep,
+) -> EstadoOut:
+    try:
+        await recepcion.anular_orden_compra(
+            session, alcance, id_pedido, id_orden=id_orden, motivo=cuerpo.motivo
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return await estado(id_pedido, alcance, session)
+
+
+@router.post("/pedidos/{id_pedido}/ordenes-compra/{id_orden}/cierre", response_model=EstadoOut)
+async def cerrar_orden_compra(
+    id_pedido: uuid.UUID,
+    id_orden: uuid.UUID,
+    cuerpo: CierreIn,
+    alcance: AlcanceDep,
+    session: SessionDep,
+) -> EstadoOut:
+    try:
+        await recepcion.cerrar_orden_compra(
+            session,
+            alcance,
+            id_pedido,
+            id_orden=id_orden,
+            cerrar=cuerpo.cerrar,
+            motivo=cuerpo.motivo,
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return await estado(id_pedido, alcance, session)
+
+
+class LineaRemitoIn(BaseModel):
+    linea_id: uuid.UUID
+    cantidad: str = Field(default="0", max_length=30)
+    rechazada: str = Field(default="0", max_length=30)
+    motivo_rechazo: str = Field(default="", max_length=1000)
+
+
+class RemitoIn(BaseModel):
+    orden_id: uuid.UUID
+    numero: str = Field(default="", max_length=60)
+    fecha: date
+    lineas: list[LineaRemitoIn] = Field(default_factory=list, max_length=500)
+    vencimiento_id: uuid.UUID | None = None  # servicio mensual: qué mes se conforma
+    observaciones: str = Field(default="", max_length=4000)
+    fojas: int
+
+
+class LineaFacturaIn(BaseModel):
+    linea_id: uuid.UUID
+    cantidad: str = Field(max_length=30)
+    precio: str = Field(max_length=40)
+
+
 class FacturaIn(BaseModel):
-    proveedor_id: uuid.UUID
+    orden_id: uuid.UUID
+    remitos: list[uuid.UUID] = Field(max_length=100)
+    lineas: list[LineaFacturaIn] = Field(max_length=500)
     tipo: str = Field(max_length=2)
     punto_venta: int
     numero: int
@@ -713,9 +995,11 @@ async def remito(
             session,
             alcance,
             id_pedido,
-            id_proveedor=cuerpo.proveedor_id,
+            id_orden=cuerpo.orden_id,
             numero=cuerpo.numero,
             fecha=cuerpo.fecha,
+            lineas={x.linea_id: (x.cantidad, x.rechazada, x.motivo_rechazo) for x in cuerpo.lineas},
+            id_vencimiento=cuerpo.vencimiento_id,
             observaciones=cuerpo.observaciones,
             fojas=cuerpo.fojas,
         )
@@ -750,7 +1034,9 @@ async def factura(
             session,
             alcance,
             id_pedido,
-            id_proveedor=cuerpo.proveedor_id,
+            id_orden=cuerpo.orden_id,
+            remitos=cuerpo.remitos,
+            lineas={x.linea_id: (x.cantidad, x.precio) for x in cuerpo.lineas},
             tipo=cuerpo.tipo,
             punto_venta=cuerpo.punto_venta,
             numero=cuerpo.numero,

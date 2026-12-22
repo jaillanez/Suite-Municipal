@@ -7,7 +7,8 @@
  *
  * Todo con datos ficticios marcados PRUEBA-E2E (mismas oficinas, proveedor y partida ficticios que
  * la prueba del gasto, más una oficina de Tesorería de prueba). Por la pantalla, sin repetir los
- * controles que ya hace gasto.cjs: se lleva un pedido de $ 50.000 hasta el compromiso de gastos.
+ * controles que ya hace gasto.cjs: se lleva un pedido de $ 60.000 hasta el compromiso de gastos de
+ * su primera entrega ($ 50.000). Al final llega la segunda ($ 10.000), que se paga aparte.
  * Después: el administrador asigna la oficina de Tesorería; Tesorería carga dos retenciones con
  * alícuotas FICTICIAS (no son las del municipio), una cuenta y el CUIT de agente; Contaduría fija
  * su numeración y emite la orden de pago (y se ve para imprimir); Auditoría hace la intervención
@@ -101,7 +102,15 @@ function limpiar() {
   sql("DELETE FROM tesoreria.tipo_retencion WHERE nombre LIKE 'PRUEBA-E2E%'");
   sql("DELETE FROM tesoreria.cuenta WHERE banco LIKE 'PRUEBA-E2E%'");
   sql(`DELETE FROM gasto.compromiso_linea WHERE compromiso_id IN (SELECT id FROM gasto.compromiso WHERE preventiva_id IN (${prev}))`);
-  for (const tabla of ['compromiso', 'factura', 'remito', 'decreto', 'dictamen', 'intervencion', 'preventiva_linea']) {
+  const oc = `SELECT id FROM gasto.orden_compra WHERE preventiva_id IN (${prev})`;
+  for (const tabla of ['remito_linea', 'factura_linea']) {
+    sql(`DELETE FROM gasto.${tabla} WHERE linea_id IN (SELECT id FROM gasto.orden_compra_linea WHERE orden_id IN (${oc}))`);
+  }
+  sql(`DELETE FROM gasto.remito WHERE preventiva_id IN (${prev})`);
+  for (const tabla of ['orden_compra_vencimiento', 'orden_compra_linea']) {
+    sql(`DELETE FROM gasto.${tabla} WHERE orden_id IN (${oc})`);
+  }
+  for (const tabla of ['compromiso', 'factura', 'orden_compra', 'decreto', 'dictamen', 'intervencion', 'preventiva_linea']) {
     sql(`DELETE FROM gasto.${tabla} WHERE preventiva_id IN (${prev})`);
   }
   sql(`DELETE FROM gasto.preventiva WHERE pedido_id IN (${ped})`);
@@ -422,7 +431,7 @@ async function main() {
     await tesoreria.getByText('30999999997').waitFor();
     ok('Tesorería carga dos retenciones, una cuenta del municipio y el CUIT de agente (no cambia su oficina)');
 
-    // --- Pedido de $ 50.000 hasta el compromiso (los controles de esta parte están en gasto.cjs) ---
+    // --- Pedido de $ 60.000, con una entrega de $ 50.000, hasta el compromiso (los controles de esta parte están en gasto.cjs) ---
     const mesa = await nueva();
     await ingresar(mesa, 'mesa.prueba', 'Prueba-Mesa-2026');
     await mesa.goto(`${WEB}/expedientes`);
@@ -446,7 +455,7 @@ async function main() {
     urlPedido = pide.url().split('?')[0];
     d = await abrir(pide, 'Agregar artículo', 'Agregar artículo al pedido');
     await d.getByLabel('Qué se pide').fill('Harina PRUEBA-E2E');
-    await d.getByLabel('Cantidad').fill('50');
+    await d.getByLabel('Cantidad').fill('60');
     await d.getByLabel('Unidad de medida').fill('Kilogramo');
     await confirmar(pide, d, 'Agregar', 'Se agregó el artículo al pedido.');
     d = await abrir(pide, 'Confirmar pedido', /Confirmar el pedido/);
@@ -484,24 +493,34 @@ async function main() {
     d = await abrir(intendencia, 'Registrar decreto', 'Decreto que autoriza el gasto');
     await d.getByLabel('Número de decreto').fill('999463');
     await confirmar(intendencia, d, 'Registrar', 'Se registró el decreto: el gasto quedó autorizado.');
-    await pase('intendencia', 'suministro');
-    await suministro.goto(urlPedido);
-    d = await abrir(suministro, 'Agregar remito conformado', 'Remito conformado');
-    await d.getByLabel('Número de remito').fill('0001-00010288');
-    await confirmar(suministro, d, 'Agregar', 'Se agregó el remito conformado al expediente.');
-    await pase('suministro', 'compras');
+    await pase('intendencia', 'compras');
     await compras.goto(urlPedido);
-    d = await abrir(compras, 'Agregar factura', 'Factura del proveedor');
-    await d.getByLabel('Tipo').selectOption('A');
-    await d.getByLabel('Punto de venta').fill('13');
-    await d.getByLabel('Número', { exact: true }).fill('37005');
-    await confirmar(compras, d, 'Agregar', 'Se agregó la factura al expediente.');
-    await pase('compras', 'conta');
+    d = await abrir(compras, `Hacer la orden de compra de ${PROVEEDOR}`, /Orden de compra n\.º/);
+    await confirmar(compras, d, 'Hacer la orden', 'Se hizo la orden de compra');
+    await pase('compras', 'suministro');
+    /** Suministro recibe, Compras agrega la factura y el expediente llega a Contaduría. */
+    const entregarYFacturar = async (cantidad, remito, factura, importe) => {
+      await suministro.goto(urlPedido);
+      d = await abrir(suministro, `Registrar entrega de ${PROVEEDOR}`, `Entrega de ${PROVEEDOR}`);
+      await d.getByLabel('Número de remito').fill(remito);
+      await d.getByLabel(/^Recibido bien/).fill(cantidad);
+      await confirmar(suministro, d, 'Registrar', 'Se registró la entrega');
+      await pase('suministro', 'compras');
+      await compras.goto(urlPedido);
+      d = await abrir(compras, `Agregar factura de ${PROVEEDOR}`, `Factura de ${PROVEEDOR}`);
+      await d.getByLabel('Tipo').selectOption('A');
+      await d.getByLabel('Punto de venta').fill('13');
+      await d.getByLabel('Número', { exact: true }).fill(factura);
+      await d.getByLabel('Importe total').fill(importe);
+      await confirmar(compras, d, 'Agregar', 'La factura coincide');
+      await pase('compras', 'conta');
+    };
+    await entregarYFacturar('50', '0001-00010288', '37005', '50.000');
     await conta.goto(urlPedido);
     d = await abrir(conta, 'Emitir compromiso de gastos', 'Afectación presupuestaria: compromiso de gastos');
     await confirmar(conta, d, 'Emitir', 'Se emitió el compromiso de gastos');
     await conta.getByRole('status').filter({ hasText: 'Falta la orden de pago (Contaduría)' }).waitFor();
-    ok('pedido de $ 50.000 llevado hasta el compromiso: el pedido muestra que falta la orden de pago');
+    ok('pedido de $ 60.000 con una primera entrega de $ 50.000 llevada hasta el compromiso: el pedido muestra que falta la orden de pago');
 
     // --- Contaduría: numeración y orden de pago ---
     const usado = Number(sql(`SELECT COALESCE(max(numero), 0) FROM tesoreria.orden_pago WHERE anio = ${ANIO}`));
@@ -639,10 +658,47 @@ async function main() {
     assert.equal(enBase, `${numero}/1250.00/48750.00/0001-00000123/1`);
     ok('en la base: orden, pago con $ 1.250 retenidos, neto $ 48.750, recibo e intervención concomitante');
 
+    // --- Segunda entrega: lo que faltaba, con su compromiso, su orden de pago y su pago ---
+    await pase('tesoreria', 'suministro');
+    await suministro.goto(urlPedido);
+    await suministro.getByRole('status').filter({ hasText: 'Faltan entregas (Suministro)' }).waitFor();
+    await entregarYFacturar('10', '0001-00010299', '37006', '10.000');
+    await conta.goto(urlPedido);
+    d = await abrir(conta, 'Emitir compromiso de gastos', 'Afectación presupuestaria: compromiso de gastos');
+    await d.getByText('$ 10.000,00').waitFor();
+    await confirmar(conta, d, 'Emitir', 'Se emitió el compromiso de gastos');
+    const segunda = (p) => p.getByRole('region', { name: /Orden de pago y pago 2 de 2/ });
+    await segunda(conta).getByRole('status').filter({ hasText: 'Falta la orden de pago (Contaduría)' }).waitFor();
+    d = await abrir(conta, 'Emitir orden de pago', 'Afectación presupuestaria: orden de pago');
+    await d.getByText(`Se emite con el n.º ${numero + 1} por $ 10.000,00`).waitFor();
+    await d.getByLabel(new RegExp(PROVEEDOR)).selectOption('transferencia');
+    await confirmar(conta, d, 'Emitir', 'Se emitió la orden de pago');
+    await pase('conta', 'auditoria');
+    await auditoria.goto(urlPedido);
+    d = await abrir(auditoria, 'Registrar intervención concomitante', `Intervención concomitante sobre la orden n.º ${numero + 1}/${ANIO}`);
+    await d.getByLabel('Favorable', { exact: true }).check();
+    await confirmar(auditoria, d, 'Registrar', 'Se registró la intervención concomitante.');
+    await pase('auditoria', 'tesoreria');
+    await tesoreria.goto(urlPedido);
+    d = await abrir(tesoreria, `Registrar pago a ${PROVEEDOR}`, `Pago a ${PROVEEDOR}`);
+    await d.getByLabel('N.º de cheque o de transferencia').fill('TRF-0002');
+    await confirmar(tesoreria, d, 'Registrar pago', 'Se registró el pago');
+    d = await abrir(tesoreria, `Agregar recibo de ${PROVEEDOR}`, `Recibo de ${PROVEEDOR}`);
+    await d.getByLabel('Número del recibo').fill('0001-00000124');
+    await confirmar(tesoreria, d, 'Agregar', 'Se agregó el recibo al expediente.');
+    await segunda(tesoreria).getByRole('status').filter({ hasText: 'Pagado: listo para archivar' }).waitFor();
+    await tesoreria.screenshot({ path: path.join(CAPTURAS, 'orden-dos-pagos.png'), fullPage: true });
+    const pagado = sql(
+      "SELECT count(*) || '/' || sum(p.importe) FROM tesoreria.pago p JOIN tesoreria.orden_pago o ON o.id = p.orden_pago_id " +
+        "JOIN expedientes.expediente e ON e.id = o.expediente_id WHERE e.letra = 'ZZZ' AND NOT p.anulado",
+    );
+    assert.equal(pagado, '2/60000.00');
+    ok('la segunda entrega se factura y se paga aparte: dos pagos por $ 60.000, lo que autorizó el decreto');
+
     const m = await nueva({ ...devices['iPhone 13'], locale: 'es-AR' });
     await ingresar(m, 'hacienda.prueba', 'Prueba-Hacienda-2026');
     await m.goto(urlPedido);
-    await m.getByRole('heading', { name: 'Orden de pago y pago' }).waitFor();
+    await m.getByRole('heading', { name: 'Orden de pago y pago' }).first().waitFor();
     const ancho = await m.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     assert.ok(ancho <= 1, `la página no se desborda en celular (sobra ${ancho}px)`);
     await m.screenshot({ path: path.join(CAPTURAS, 'tesoreria-celular.png'), fullPage: true });

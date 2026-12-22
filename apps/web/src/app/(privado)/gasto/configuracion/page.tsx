@@ -14,10 +14,10 @@ export default async function Configuracion() {
   const resultado = await accesoGasto();
   if (!resultado.ok || !resultado.acceso.participa) return null;
   const { acceso } = resultado;
-  if (!(acceso.configura || acceso.es_contaduria || acceso.es_auditoria)) {
+  if (!(acceso.configura || acceso.es_contaduria || acceso.es_auditoria || acceso.es_compras)) {
     return (
       <p role="alert" className="rounded-md border border-borde bg-white p-4">
-        La configuración la ven Contaduría, Auditoría y los administradores.
+        La configuración la ven Contaduría, Auditoría, Compras y los administradores.
       </p>
     );
   }
@@ -63,6 +63,15 @@ export default async function Configuracion() {
               </div>
               {(acceso.es_contaduria || acceso.configura) && (
                 <EditarNumero tipo="compromiso" anio={acceso.anio} proximo={numeracion.compromiso} />
+              )}
+            </div>
+            <div className="flex items-center justify-between gap-2 rounded-md border border-borde p-3">
+              <div>
+                <dt className="text-suave">Próxima orden de compra</dt>
+                <dd className="text-lg font-medium">n.º {numeracion.orden_compra}</dd>
+              </div>
+              {(acceso.es_compras || acceso.configura) && (
+                <EditarNumero tipo="orden_compra" anio={acceso.anio} proximo={numeracion.orden_compra} />
               )}
             </div>
           </dl>

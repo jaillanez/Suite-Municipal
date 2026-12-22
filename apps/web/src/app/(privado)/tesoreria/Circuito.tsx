@@ -30,6 +30,11 @@ export function Circuito({
   const c = circuito;
   if (!c.etapa) return null;
   const etapa = c.etapa;
+  const compromiso = c.compromiso_id ?? '';
+  // Con varias entregas hay un compromiso (y una orden de pago) por cada tanda de facturas.
+  const n = c.compromisos.findIndex((x) => x.id === c.compromiso_id);
+  const actual = c.compromisos.length > 1 ? c.compromisos[n] : undefined;
+  const titulo = `t-pago-${compromiso}`;
   const of = (x: string) => nombreOficina(oficinas, x);
   const oficinaDe = {
     orden: acceso.oficina_contaduria,
@@ -42,10 +47,11 @@ export function Circuito({
   const numero = o ? `${o.numero}/${o.anio}` : '';
   const hayAccion = a.orden || a.intervencion || a.anular_orden;
   return (
-    <section aria-labelledby="t-pago" className="rounded-lg border border-borde bg-white p-4">
+    <section aria-labelledby={titulo} className="rounded-lg border border-borde bg-white p-4">
       <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between">
-        <h2 id="t-pago" className="font-semibold">
+        <h2 id={titulo} className="font-semibold">
           Orden de pago y pago
+          {actual && ` ${n + 1} de ${c.compromisos.length}: compromiso n.º ${actual.numero}/${actual.anio}, ${pesos(actual.importe)}`}
         </h2>
         <p
           role="status"
@@ -56,12 +62,12 @@ export function Circuito({
       </div>
 
       <ol className="mt-4 grid gap-2 sm:grid-cols-3">
-        {PASOS_PAGO.map((p, n) => {
+        {PASOS_PAGO.map((p, i) => {
           const e = estadoEtapaPago(p.etapa, etapa);
           return (
             <li key={p.etapa} className={`rounded-md border px-3 py-2 text-sm ${MARCA[e]}`}>
               <span className="block font-medium">
-                {n + 9}. {p.titulo}
+                {i + 10}. {p.titulo}
               </span>
               <span className="block text-xs">{of(oficinaDe[p.etapa])}</span>
               <span className="sr-only">
@@ -74,9 +80,9 @@ export function Circuito({
 
       {hayAccion && (
         <div className="mt-4 flex flex-wrap gap-2">
-          {a.orden && <EmitirOrden pedido={pedido} circuito={c} numero={numeroOrden} />}
-          {a.intervencion && o && <Intervenir pedido={pedido} numero={numero} />}
-          {a.anular_orden && o && <AnularOrden pedido={pedido} numero={numero} />}
+          {a.orden && <EmitirOrden pedido={pedido} compromiso={compromiso} circuito={c} numero={numeroOrden} />}
+          {a.intervencion && o && <Intervenir pedido={pedido} compromiso={compromiso} numero={numero} />}
+          {a.anular_orden && o && <AnularOrden pedido={pedido} compromiso={compromiso} numero={numero} />}
         </div>
       )}
       {!hayAccion && !a.pagar && !a.recibo && etapa !== 'pagada' && (
@@ -172,12 +178,12 @@ export function Circuito({
                           ))}
                         {a.anular_pago && !f.pago.recibo_numero && (
                           <span className="mt-1 block">
-                            <AnularPago pedido={pedido} pago={f.pago} />
+                            <AnularPago pedido={pedido} compromiso={compromiso} pago={f.pago} />
                           </span>
                         )}
                       </>
                     ) : a.pagar ? (
-                      <Pagar pedido={pedido} fila={f} circuito={c} />
+                      <Pagar pedido={pedido} compromiso={compromiso} fila={f} circuito={c} />
                     ) : (
                       <span className="text-suave">Falta</span>
                     )}
@@ -188,7 +194,7 @@ export function Circuito({
                         n.º {f.pago.recibo_numero} del {fechaCalendario(f.pago.recibo_fecha)}
                       </span>
                     ) : f.pago && a.recibo ? (
-                      <Recibo pedido={pedido} pago={f.pago} hoy={c.hoy} />
+                      <Recibo pedido={pedido} compromiso={compromiso} pago={f.pago} hoy={c.hoy} />
                     ) : (
                       <span className="text-suave">Falta</span>
                     )}

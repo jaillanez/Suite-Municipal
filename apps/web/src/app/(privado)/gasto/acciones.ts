@@ -127,27 +127,85 @@ export async function registrarDecreto(_a: EstadoAccion | null, datos: FormData)
   );
 }
 
-// --- Después del decreto: remito, factura y compromiso -----------------------------------------
+// --- Después del decreto: orden de compra, entregas, factura y compromiso -----------------------------------------
+
+export async function emitirOrdenCompra(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const f = fojas(datos);
+  if (f === null) return { ok: false, mensaje: 'Las fojas de la orden de compra van de 1 a 500.' };
+  const mensual = texto(datos, 'modalidad') === 'mensual';
+  const meses = Number(texto(datos, 'meses'));
+  if (mensual && !Number.isInteger(meses)) return { ok: false, mensaje: 'Escribí cuántos meses dura el servicio.' };
+  return ejecutar(
+    `${pedido(datos)}/ordenes-compra`,
+    'POST',
+    {
+      proveedor_id: texto(datos, 'proveedor'),
+      modalidad: mensual ? 'mensual' : 'entrega',
+      meses: mensual ? meses : null,
+      primer_vencimiento: mensual ? texto(datos, 'primer_vencimiento') || null : null,
+      plazo_entrega: texto(datos, 'plazo_entrega'),
+      lugar_entrega: texto(datos, 'lugar_entrega'),
+      forma_pago: texto(datos, 'forma_pago'),
+      observaciones: texto(datos, 'observaciones'),
+      fojas: f,
+    },
+    'Se hizo la orden de compra y quedó en el expediente. Descargala para mandársela al proveedor y dale pase a Suministro.',
+    'No pudimos hacer la orden de compra.',
+  );
+}
+
+const orden = (datos: FormData) => `${pedido(datos)}/ordenes-compra/${encodeURIComponent(texto(datos, 'orden'))}`;
+
+export async function anularOrdenCompra(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${orden(datos)}/anular`,
+    'POST',
+    { motivo: texto(datos, 'observacion') },
+    'Se anuló la orden de compra. Ya se puede hacer de nuevo.',
+    'No pudimos anular la orden de compra.',
+  );
+}
+
+export async function cerrarOrdenCompra(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const cerrar = texto(datos, 'cerrar') === 'si';
+  return ejecutar(
+    `${orden(datos)}/cierre`,
+    'POST',
+    { cerrar, motivo: texto(datos, 'observacion') },
+    cerrar ? 'La orden quedó cerrada con lo entregado.' : 'La orden volvió a esperar lo que falta entregar.',
+    'No pudimos cambiar la orden de compra.',
+  );
+}
+
+/** Junta los campos `<campo>_<renglón>` del formulario por renglón. */
+function porRenglon(datos: FormData, campo: string): string[] {
+  return [...datos.keys()].filter((k) => k.startsWith(`${campo}_`)).map((k) => k.slice(campo.length + 1));
+}
 
 export async function registrarRemito(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
   const f = fojas(datos);
   if (f === null) return { ok: false, mensaje: 'Las fojas del remito van de 1 a 500.' };
-  const proveedor = texto(datos, 'proveedor');
-  if (!proveedor) return { ok: false, mensaje: 'Elegí el proveedor.' };
-  const numero = texto(datos, 'numero');
-  if (!numero) return { ok: false, mensaje: 'Escribí el número del remito (por ejemplo, 0001-00010287).' };
   return ejecutar(
     `${pedido(datos)}/remitos`,
     'POST',
     {
-      proveedor_id: proveedor,
-      numero,
+      orden_id: texto(datos, 'orden'),
+      numero: texto(datos, 'numero'),
       fecha: texto(datos, 'fecha'),
+      vencimiento_id: texto(datos, 'vencimiento') || null,
+      lineas: porRenglon(datos, 'recibido')
+        .map((id) => ({
+          linea_id: id,
+          cantidad: texto(datos, `recibido_${id}`),
+          rechazada: texto(datos, `rechazado_${id}`),
+          motivo_rechazo: texto(datos, `motivo_${id}`),
+        }))
+        .filter((l) => l.cantidad || l.rechazada || l.motivo_rechazo),
       observaciones: texto(datos, 'observaciones'),
       fojas: f,
     },
-    'Se agregó el remito conformado al expediente.',
-    'No pudimos registrar el remito.',
+    'Se registró la entrega en el expediente. Ahora dale pase a Compras para la factura.',
+    'No pudimos registrar la entrega.',
   );
 }
 
@@ -164,8 +222,8 @@ export async function anularRemito(_a: EstadoAccion | null, datos: FormData): Pr
 export async function registrarFactura(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
   const f = fojas(datos);
   if (f === null) return { ok: false, mensaje: 'Las fojas de la factura van de 1 a 500.' };
-  const proveedor = texto(datos, 'proveedor');
-  if (!proveedor) return { ok: false, mensaje: 'Elegí el proveedor.' };
+  const remitos = datos.getAll('remito').map(String);
+  if (remitos.length === 0) return { ok: false, mensaje: 'Marcá qué entregas cubre la factura.' };
   const tipo = texto(datos, 'tipo');
   if (!tipo) return { ok: false, mensaje: 'Elegí el tipo de factura.' };
   const puntoVenta = Number(texto(datos, 'punto_venta'));
@@ -178,7 +236,13 @@ export async function registrarFactura(_a: EstadoAccion | null, datos: FormData)
     `${pedido(datos)}/facturas`,
     'POST',
     {
-      proveedor_id: proveedor,
+      orden_id: texto(datos, 'orden'),
+      remitos,
+      lineas: porRenglon(datos, 'cantidad').map((id) => ({
+        linea_id: id,
+        cantidad: texto(datos, `cantidad_${id}`),
+        precio: texto(datos, `precio_${id}`),
+      })),
       tipo,
       punto_venta: puntoVenta,
       numero,
@@ -187,7 +251,7 @@ export async function registrarFactura(_a: EstadoAccion | null, datos: FormData)
       cae: texto(datos, 'cae'),
       fojas: f,
     },
-    'Se agregó la factura al expediente.',
+    'La factura coincide con la orden y con lo recibido: quedó en el expediente. Ahora dale pase a Contaduría.',
     'No pudimos registrar la factura.',
   );
 }

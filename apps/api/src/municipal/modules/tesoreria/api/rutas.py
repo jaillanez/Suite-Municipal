@@ -962,7 +962,18 @@ class CuentaBreveOut(BaseModel):
     nombre: str
 
 
+class CompromisoBreveOut(BaseModel):
+    id: uuid.UUID
+    numero: int
+    anio: int
+    importe: Decimal
+    etapa: str
+    etapa_etiqueta: str
+
+
 class CircuitoOut(BaseModel):
+    compromiso_id: uuid.UUID | None
+    compromisos: list[CompromisoBreveOut]  # todos los de la compra
     etapa: str | None
     etapa_etiqueta: str | None
     hoy: date
@@ -1030,9 +1041,14 @@ async def _pago(
 
 
 @router.get("/pedidos/{id_pedido}", response_model=CircuitoOut)
-async def circuito(id_pedido: uuid.UUID, alcance: AlcanceDep, session: SessionDep) -> CircuitoOut:
+async def circuito(
+    id_pedido: uuid.UUID,
+    alcance: AlcanceDep,
+    session: SessionDep,
+    compromiso: uuid.UUID | None = None,
+) -> CircuitoOut:
     try:
-        c = await servicio.circuito(session, alcance, id_pedido)
+        c = await servicio.circuito(session, alcance, id_pedido, compromiso)
     except ERRORES as exc:
         raise _error(exc) from exc
     nombres = {f.linea.id: f.linea.proveedor_nombre for f in c.filas}
@@ -1054,6 +1070,18 @@ async def circuito(id_pedido: uuid.UUID, alcance: AlcanceDep, session: SessionDe
             )
         )
     return CircuitoOut(
+        compromiso_id=c.compromiso.id if c.compromiso else None,
+        compromisos=[
+            CompromisoBreveOut(
+                id=x.id,
+                numero=x.numero,
+                anio=x.anio,
+                importe=x.importe,
+                etapa=et.value,
+                etapa_etiqueta=ETIQUETA_ETAPA[et],
+            )
+            for x, et in c.compromisos
+        ],
         etapa=c.etapa.value if c.etapa else None,
         etapa_etiqueta=ETIQUETA_ETAPA[c.etapa] if c.etapa else None,
         hoy=_hoy(),
@@ -1086,17 +1114,23 @@ async def circuito(id_pedido: uuid.UUID, alcance: AlcanceDep, session: SessionDe
     )
 
 
-class OrdenIn(BaseModel):
+class DeCompromiso(BaseModel):
+    """Con entregas en partes una compra tiene varios compromisos: hay que decir cuál."""
+
+    compromiso_id: uuid.UUID | None = None
+
+
+class OrdenIn(DeCompromiso):
     medios: dict[uuid.UUID, str]
     vencimiento: date | None = None
     fojas: int
 
 
-class MotivoIn(BaseModel):
+class MotivoIn(DeCompromiso):
     motivo: str = Field(max_length=2000)
 
 
-class IntervencionIn(BaseModel):
+class IntervencionIn(DeCompromiso):
     resultado: str = Field(max_length=30)
     observaciones: str = Field(default="", max_length=8000)
     fojas: int
@@ -1107,7 +1141,7 @@ class EleccionIn(BaseModel):
     condicion_id: uuid.UUID | None = None
 
 
-class PagoIn(BaseModel):
+class PagoIn(DeCompromiso):
     linea_id: uuid.UUID
     fecha: date
     medio: str = Field(max_length=20)
@@ -1121,7 +1155,7 @@ class PagoIn(BaseModel):
     elecciones: dict[uuid.UUID, EleccionIn] = Field(default_factory=dict)
 
 
-class ReciboIn(BaseModel):
+class ReciboIn(DeCompromiso):
     numero: str = Field(max_length=80)
     fecha: date
     fojas: int
@@ -1139,10 +1173,11 @@ async def emitir_orden(
             medios=cuerpo.medios,
             vencimiento=cuerpo.vencimiento,
             fojas=cuerpo.fojas,
+            id_compromiso=cuerpo.compromiso_id,
         )
     except ERRORES as exc:
         raise _error(exc) from exc
-    return await circuito(id_pedido, alcance, session)
+    return await circuito(id_pedido, alcance, session, cuerpo.compromiso_id)
 
 
 @router.post("/pedidos/{id_pedido}/orden/anular", response_model=CircuitoOut)
@@ -1150,10 +1185,16 @@ async def anular_orden(
     id_pedido: uuid.UUID, cuerpo: MotivoIn, alcance: AlcanceDep, session: SessionDep
 ) -> CircuitoOut:
     try:
-        await servicio.anular_orden(session, alcance, id_pedido, motivo=cuerpo.motivo)
+        await servicio.anular_orden(
+            session,
+            alcance,
+            id_pedido,
+            motivo=cuerpo.motivo,
+            id_compromiso=cuerpo.compromiso_id,
+        )
     except ERRORES as exc:
         raise _error(exc) from exc
-    return await circuito(id_pedido, alcance, session)
+    return await circuito(id_pedido, alcance, session, cuerpo.compromiso_id)
 
 
 @router.post("/pedidos/{id_pedido}/intervencion", response_model=CircuitoOut)
@@ -1168,10 +1209,11 @@ async def intervencion(
             resultado=cuerpo.resultado,
             observaciones=cuerpo.observaciones,
             fojas=cuerpo.fojas,
+            id_compromiso=cuerpo.compromiso_id,
         )
     except ERRORES as exc:
         raise _error(exc) from exc
-    return await circuito(id_pedido, alcance, session)
+    return await circuito(id_pedido, alcance, session, cuerpo.compromiso_id)
 
 
 @router.post("/pedidos/{id_pedido}/pagos", response_model=CircuitoOut)
@@ -1193,10 +1235,11 @@ async def pagar(
             fojas=cuerpo.fojas,
             importe_sin_iva=cuerpo.importe_sin_iva,
             elecciones={t: (e.concepto_id, e.condicion_id) for t, e in cuerpo.elecciones.items()},
+            id_compromiso=cuerpo.compromiso_id,
         )
     except ERRORES as exc:
         raise _error(exc) from exc
-    return await circuito(id_pedido, alcance, session)
+    return await circuito(id_pedido, alcance, session, cuerpo.compromiso_id)
 
 
 def _leer_elecciones(valores: list[str]) -> dict[uuid.UUID, servicio.Eleccion]:
@@ -1253,11 +1296,16 @@ async def anular_pago(
 ) -> CircuitoOut:
     try:
         await servicio.anular_pago(
-            session, alcance, id_pedido, id_pago=id_pago, motivo=cuerpo.motivo
+            session,
+            alcance,
+            id_pedido,
+            id_pago=id_pago,
+            motivo=cuerpo.motivo,
+            id_compromiso=cuerpo.compromiso_id,
         )
     except ERRORES as exc:
         raise _error(exc) from exc
-    return await circuito(id_pedido, alcance, session)
+    return await circuito(id_pedido, alcance, session, cuerpo.compromiso_id)
 
 
 @router.post("/pedidos/{id_pedido}/pagos/{id_pago}/recibo", response_model=CircuitoOut)
@@ -1277,10 +1325,11 @@ async def recibo(
             numero=cuerpo.numero,
             fecha=cuerpo.fecha,
             fojas=cuerpo.fojas,
+            id_compromiso=cuerpo.compromiso_id,
         )
     except ERRORES as exc:
         raise _error(exc) from exc
-    return await circuito(id_pedido, alcance, session)
+    return await circuito(id_pedido, alcance, session, cuerpo.compromiso_id)
 
 
 # --- Listados y documentos ---------------------------------------------------------------------

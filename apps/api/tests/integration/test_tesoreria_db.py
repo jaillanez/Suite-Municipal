@@ -17,12 +17,13 @@ from tests.integration.test_gasto_db import (
     API,
     EXP,
     HOY,
-    PARTIDA,
     _admin,
+    _autorizado,
     _de,
-    _forma,
+    _factura,
+    _ordenar,
     _pase,
-    _pedido_adjudicado,
+    _remito,
     _seguimiento,
     _sql,
     cliente,  # noqa: F401 (fixture)
@@ -34,61 +35,17 @@ BAN = "/api/v1/bancos"
 
 def _comprometido(c: TestClient) -> tuple[str, str]:
     """Pedido de $ 50.000 con decreto, remito, factura y compromiso; el expediente en Contaduría."""
-    exp_id, pedido = _pedido_adjudicado(c, 99971)
+    exp_id, pedido, estado = _autorizado(c)
     url = f"{API}/pedidos/{pedido}"
-    r = c.post(
-        f"{url}/preventiva",
-        json={
-            "forma_id": _forma(c),
-            "lineas": [{"partida": PARTIDA, "importe": "50000"}],
-            "fojas": 1,
-        },
-        headers=_de("conta"),
-    )
+    orden = _ordenar(c, url, estado["ejecucion"]["proveedores"][0]["proveedor_id"])
+    _pase(c, exp_id, "compras", "suministro")
+    r = c.post(f"{url}/remitos", json=_remito(orden, "0001-1", "50"), headers=_de("suministro"))
     assert r.status_code == 200, r.text
-    _pase(c, exp_id, "conta", "hacienda")
-    assert c.post(f"{url}/factibilidad", json={"fojas": 0}, headers=_de("hacienda")).is_success
-    _pase(c, exp_id, "hacienda", "auditor")
-    r = c.post(
-        f"{url}/intervencion",
-        json={"resultado": "favorable", "observaciones": "", "fojas": 1},
-        headers=_de("auditor"),
-    )
-    assert r.status_code == 200, r.text
-    _pase(c, exp_id, "auditor", "legal")
-    r = c.post(
-        f"{url}/dictamen",
-        json={"conforme": True, "texto": "PRUEBA-Conforme la normativa.", "fojas": 1},
-        headers=_de("legal"),
-    )
-    assert r.status_code == 200, r.text
-    _pase(c, exp_id, "legal", "intendencia")
-    r = c.post(
-        f"{url}/decreto",
-        json={"numero": 999462, "fecha": HOY.isoformat(), "fojas": 1},
-        headers=_de("intendencia"),
-    )
-    assert r.status_code == 200, r.text
-    prov = r.json()["ejecucion"]["proveedores"][0]["proveedor_id"]
-    _pase(c, exp_id, "intendencia", "suministro")
-    r = c.post(
-        f"{url}/remitos",
-        json={"proveedor_id": prov, "numero": "0001-1", "fecha": HOY.isoformat(), "fojas": 1},
-        headers=_de("suministro"),
-    )
-    assert r.status_code == 200, r.text
+    orden = r.json()["ejecucion"]["proveedores"][0]["orden"]
     _pase(c, exp_id, "suministro", "compras")
     r = c.post(
         f"{url}/facturas",
-        json={
-            "proveedor_id": prov,
-            "tipo": "A",
-            "punto_venta": 13,
-            "numero": 99937005,
-            "fecha": HOY.isoformat(),
-            "importe": "50000",
-            "fojas": 1,
-        },
+        json={**_factura(orden, 99937005, "50", "50000"), "tipo": "A", "punto_venta": 13},
         headers=_de("compras"),
     )
     assert r.status_code == 200, r.text
