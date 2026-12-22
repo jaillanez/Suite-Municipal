@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 
 import { ErrorApi, llamarApi } from '@/lib/api';
 import type { AsientoMovimientoApi, BoletaLeidaApi } from '@/lib/bancos';
-import type { EstadoAccion } from '@/lib/presupuesto';
+import { pesos, type EstadoAccion } from '@/lib/presupuesto';
 
 const BANCOS = '/api/v1/bancos';
 const CAJA = '/api/v1/caja';
@@ -259,7 +259,7 @@ export async function importarRenglones(_a: EstadoAccion | null, datos: FormData
 }
 
 export async function conciliarAutomatico(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
-  return ejecutar<{ pares: number; comisiones: number; casi_iguales: number; comisiones_del_mes: number }>(
+  return ejecutar<{ pares: number; comisiones: number; casi_iguales: number; comisiones_del_mes: number; con_comision: number }>(
     `${ext(datos)}/automatico`,
     'POST',
     undefined,
@@ -270,9 +270,12 @@ export async function conciliarAutomatico(_a: EstadoAccion | null, datos: FormDa
         r.comisiones_del_mes > 0
           ? `${r.comisiones_del_mes} comisión(es) e IVA por el total del mes, sin agregarlas al libro`
           : '',
+        r.con_comision > 0
+          ? `${r.con_comision} cobro(s) de empresas que descuentan, con su comisión registrada`
+          : '',
         r.casi_iguales > 0 ? `${r.casi_iguales} pareja(s) casi iguales con su ajuste` : '',
       ].filter(Boolean);
-      return `Se conciliaron ${r.pares} renglón(es)${detalle.length ? ` (entre ellos, ${detalle.join(' y ')})` : ''}. Revisá los que quedan.`;
+      return `Se conciliaron ${r.pares} renglón(es)${detalle.length ? ` (entre ellos, ${detalle.join('; ')})` : ''}. Revisá los que quedan.`;
     },
     'No pudimos conciliar.',
   );
@@ -364,11 +367,14 @@ export async function conciliarElegidos(_a: EstadoAccion | null, datos: FormData
   if (renglones.length === 0 || movimientos.length === 0) {
     return { ok: false, mensaje: 'Marcá al menos un lote del banco y un cobro del libro.' };
   }
-  return ejecutar<{ nombre: string; renglones: number; movimientos: number }>(
+  const comision = texto(datos, 'es_comision') === 'si';
+  return ejecutar<{ nombre: string; renglones: number; movimientos: number; diferencia: string }>(
     `${ext(datos)}/canales/${id(datos, 'canal')}/elegidos`,
     'POST',
-    { renglones, movimientos },
-    (r) => `Se concilió ${r.nombre}: ${r.renglones} lote(s) del banco con ${r.movimientos} cobro(s) del libro.`,
+    { renglones, movimientos, es_comision: comision },
+    (r) =>
+      `Se concilió ${r.nombre}: ${r.renglones} lote(s) del banco con ${r.movimientos} cobro(s) del libro.` +
+      (comision ? ` Se registró la comisión de ${pesos(r.diferencia)}.` : ''),
     'No pudimos conciliar los marcados.',
   );
 }
@@ -394,6 +400,7 @@ export async function guardarCanal(_a: EstadoAccion | null, datos: FormData): Pr
       frases_comision: texto(datos, 'frases_comision'),
       frases_libro: texto(datos, 'frases_libro'),
       acredita: texto(datos, 'acredita'),
+      porcentaje: texto(datos, 'porcentaje'),
       activo: texto(datos, 'activa') !== 'no',
     },
     'Se guardó el canal de recaudación.',

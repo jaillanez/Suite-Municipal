@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { CampoMes } from '@/components/CampoFecha';
-import { leerMes, type ComisionesApi } from '@/lib/bancos';
+import { leerMes, porcentajeTexto, type ComisionesApi } from '@/lib/bancos';
 import { fechaCalendario } from '@/lib/fechas';
 import { pesos } from '@/lib/presupuesto';
 
@@ -70,8 +70,8 @@ export default async function Comisiones({ searchParams }: { searchParams: Promi
         </div>
         <p className="mt-1 text-sm text-suave">
           Lo que cobró cada canal en el mes, para armar el expediente de gasto: las comisiones (e IVA) que el banco
-          debitó aparte y las que descontó de lo acreditado (bruto menos neto). Sale de los movimientos del libro banco
-          registrados como recaudación por canal.
+          debitó aparte y las que descontó de lo acreditado (bruto menos neto). Sale de la conciliación
+          de cada cuenta.
         </p>
         <form method="get" className="mt-3 flex flex-wrap items-end gap-2 print:hidden">
           <div>
@@ -107,10 +107,17 @@ export default async function Comisiones({ searchParams }: { searchParams: Promi
               ).
             </p>
           )}
+          {r.datos.sin_registrar > 0 && (
+            <p role="status" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+              Hay {r.datos.sin_registrar} conciliación(es) de empresas que descuentan, con una diferencia que no se
+              registró como comisión: no están en este listado. Si era la comisión, deshacé esa conciliación y volvé a
+              hacerla en «Ver el día» marcando que es la comisión.
+            </p>
+          )}
           {r.datos.canales.length === 0 ? (
             <p className="rounded-md border border-borde bg-white p-4 text-sm text-suave">
               No hay comisiones registradas en {MESES[mes - 1]} de {anio}. Se registran desde la conciliación, con
-              «Registrar recaudación».
+              «Conciliar automáticamente» o «Ver el día».
             </p>
           ) : (
             <section className="space-y-4 rounded-lg border border-borde bg-white p-4 text-sm">
@@ -163,6 +170,79 @@ export default async function Comisiones({ searchParams }: { searchParams: Promi
                 <span>Total del mes</span>
                 <span className="whitespace-nowrap">{pesos(r.datos.total)}</span>
               </p>
+            </section>
+          )}
+          {(r.datos.control.length > 0 || r.datos.cargadas.length > 0) && (
+            <section
+              aria-labelledby="t-control"
+              className="space-y-3 rounded-lg border border-borde bg-white p-4 text-sm"
+            >
+              <h3 id="t-control" className="font-semibold">
+                Control con el libro del sistema anterior
+              </h3>
+              <p className="text-suave">
+                Ese libro ya trae las comisiones, juntas a fin de mes. Por eso acá no se agrega ningún movimiento: sirve
+                para ver si lo que cargaron es lo que descontó cada empresa.
+              </p>
+              {r.datos.control.length > 0 && (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[42rem]">
+                    <caption className="sr-only">Comisión del mes por empresa</caption>
+                    <thead className="bg-fondo text-left text-xs">
+                      <tr>
+                        <th scope="col" className="px-2 py-1">
+                          Empresa
+                        </th>
+                        <th scope="col" className="px-2 py-1 text-right">
+                          Cobrado según el libro
+                        </th>
+                        <th scope="col" className="px-2 py-1 text-right">
+                          Comisión por el porcentaje
+                        </th>
+                        <th scope="col" className="px-2 py-1 text-right">
+                          Registrada al conciliar
+                        </th>
+                        <th scope="col" className="px-2 py-1 text-right">
+                          Cargada en ese libro
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-borde">
+                      {r.datos.control.map((c) => (
+                        <tr key={c.canal}>
+                          <td className="px-2 py-1">{c.canal}</td>
+                          <td className="px-2 py-1 text-right whitespace-nowrap">{pesos(c.cobrado)}</td>
+                          <td className="px-2 py-1 text-right whitespace-nowrap">
+                            {c.esperada !== null && c.porcentaje !== null
+                              ? `${pesos(c.esperada)} (${porcentajeTexto(c.porcentaje)} %)`
+                              : 'Sin porcentaje'}
+                          </td>
+                          <td className="px-2 py-1 text-right whitespace-nowrap">{pesos(c.registrada)}</td>
+                          <td className="px-2 py-1 text-right whitespace-nowrap">
+                            {c.cargada !== null ? pesos(c.cargada) : 'No se reconoce'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {r.datos.cargadas.length > 0 && (
+                <div>
+                  <h4 className="font-medium">«Comisiones Bancarias» de ese libro en el mes</h4>
+                  <ul className="mt-1 divide-y divide-borde">
+                    {r.datos.cargadas.map((x, i) => (
+                      <li key={i} className="flex flex-wrap justify-between gap-2 py-1">
+                        <span>
+                          {fechaCalendario(x.fecha)} · {x.banco}
+                          {x.canal ? ` · coincide con ${x.canal}` : ''}
+                        </span>
+                        <span className="whitespace-nowrap">{pesos(x.importe)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </section>
           )}
         </>

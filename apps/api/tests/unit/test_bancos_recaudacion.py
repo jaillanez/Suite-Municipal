@@ -6,7 +6,7 @@ importes son **ficticios**.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -23,10 +23,14 @@ from municipal.modules.bancos.domain.recaudacion import (
     Canal,
     Clase,
     RenglonBanco,
+    aparear_por_porcentaje,
     canal_del_concepto,
     clasificar,
+    coincide_comision,
+    comision_esperada,
     leer_bruto,
     leer_frases,
+    leer_porcentaje,
     validar_nombre,
 )
 from municipal.modules.bancos.domain.reglas import BancoInvalido, Tipo, transferencia_propia
@@ -208,3 +212,40 @@ def test_iva_con_el_comprobante_de_la_comision_aunque_no_este_debajo() -> None:
     hallados = clasificar(renglones, CANALES)
     assert (hallados["3"].canal, hallados["3"].clase) == (PLUS, Clase.COMISION)
     assert "2" not in hallados and "4" not in hallados
+
+
+def test_porcentaje_de_la_empresa() -> None:
+    assert leer_porcentaje("4,84 %", Acredita.NETO) == Decimal("4.84")
+    assert leer_porcentaje("", Acredita.BRUTO) is None
+    for malo in ("0", "100", "4,84123", "cuatro", "-2"):
+        with pytest.raises(BancoInvalido):
+            leer_porcentaje(malo, Acredita.NETO)
+    with pytest.raises(BancoInvalido):
+        leer_porcentaje("4,84", Acredita.BRUTO)
+
+    p = Decimal("4.84")
+    assert comision_esperada(Decimal("10000"), p) == Decimal("484.00")
+    assert coincide_comision(Decimal("10000"), Decimal("484.90"), p)  # redondeo cobro por cobro
+    assert not coincide_comision(Decimal("10000"), Decimal("485.01"), p)
+    assert coincide_comision(Decimal("1000000"), Decimal("48450"), p)  # 0,005 % de lo cobrado
+    assert not coincide_comision(Decimal("1000000"), Decimal("48450.01"), p)
+    assert not coincide_comision(Decimal("10000"), Decimal("484"), None)
+    assert not coincide_comision(Decimal("10000"), Decimal("0"), p)
+
+
+def test_aparear_por_porcentaje_solo_sin_dudas() -> None:
+    d = date(2026, 5, 4)
+    p = Decimal("4.84")
+    libro = [
+        ("a", d + timedelta(days=1), Decimal("10000")),
+        ("lejos", d + timedelta(days=11), Decimal("20000")),
+        ("b1", d, Decimal("5000")),
+        ("b2", d, Decimal("5000")),
+    ]
+    banco = [
+        ("A", d, Decimal("9516")),
+        ("LEJOS", d, Decimal("19032")),
+        ("B", d, Decimal("4758")),
+        ("NADA", d, Decimal("123")),
+    ]
+    assert aparear_por_porcentaje(banco, libro, p) == [("A", "a")]

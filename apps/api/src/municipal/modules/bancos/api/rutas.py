@@ -573,6 +573,7 @@ class RenglonOut(BaseModel):
     # libro − banco (los movimientos no se repiten en cada renglón).
     canal_del_grupo: str = ""
     diferencia_del_grupo: Decimal | None = None
+    es_comision: bool = False  # esa diferencia es la comisión que descontó la empresa
     # Pistas (solo si está suelto): lo más parecido del libro y lo del canal ese día.
     parecido: MovimientoOut | None = None
     diferencia_parecido: Decimal | None = None  # banco − libro
@@ -759,6 +760,7 @@ async def _detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UU
                 canal=f.canal.canal.nombre if f.canal else None,
                 canal_del_grupo=f.canal_del_grupo,
                 diferencia_del_grupo=(f.grupo.diferencia if f.grupo else None),
+                es_comision=bool(f.grupo and f.grupo.es_comision),
                 parecido=_movimiento(f.parecido) if f.parecido else None,
                 diferencia_parecido=f.diferencia_parecido,
                 dia=_dia(f.dia),
@@ -939,6 +941,7 @@ class AutomaticoOut(BaseModel):
     comisiones: int = 0  # de ellos, comisiones e IVA registradas en el libro
     casi_iguales: int = 0  # de ellos, parejas casi iguales con su ajuste
     comisiones_del_mes: int = 0  # de ellos, comisiones conciliadas por total, sin tocar el libro
+    con_comision: int = 0  # de ellos, cobros conciliados por el porcentaje de la empresa
 
 
 @router.post("/conciliaciones/{id_extracto}/automatico", response_model=AutomaticoOut)
@@ -954,6 +957,7 @@ async def automatico(
         comisiones=a.comisiones,
         casi_iguales=a.casi_iguales,
         comisiones_del_mes=a.comisiones_del_mes,
+        con_comision=a.con_comision,
     )
 
 
@@ -1216,6 +1220,7 @@ class CanalOut(BaseModel):
     frases_libro: str
     acredita: str
     acredita_etiqueta: str
+    porcentaje: Decimal | None  # lo que descuenta la empresa, con IVA
     activo: bool
     actualizado_por: str
     actualizado_en: str
@@ -1238,6 +1243,7 @@ class CanalIn(BaseModel):
     frases_comision: str = Field(default="", max_length=1000)
     frases_libro: str | None = Field(default=None, max_length=1000)  # None: no se cambia
     acredita: str = Field(max_length=20)
+    porcentaje: str | None = Field(default=None, max_length=20)  # None: no se cambia
     activo: bool = True
 
 
@@ -1251,6 +1257,7 @@ def _canal(c: CanalModel) -> CanalOut:
         frases_libro=c.frases_libro,
         acredita=modo.value,
         acredita_etiqueta=ETIQUETA_ACREDITA[modo],
+        porcentaje=c.porcentaje,
         activo=c.activo,
         actualizado_por=c.actualizado_por,
         actualizado_en=c.actualizado_en.isoformat(),
@@ -1283,6 +1290,7 @@ async def _guardar_canal(
             frases_comision=cuerpo.frases_comision,
             frases_libro=cuerpo.frases_libro,
             acredita=cuerpo.acredita,
+            porcentaje=cuerpo.porcentaje,
             activo=cuerpo.activo,
         )
     except ERRORES as exc:
@@ -1370,6 +1378,7 @@ async def conciliar_con_ajuste(
 class ElegidosIn(BaseModel):
     renglones: list[uuid.UUID] = Field(max_length=500)
     movimientos: list[uuid.UUID] = Field(max_length=500)
+    es_comision: bool = False  # la diferencia es la comisión de la empresa
 
 
 @router.post(
@@ -1385,7 +1394,13 @@ async def conciliar_canal_elegidos(
     """Los lotes del banco y los cobros del libro de un canal que se marcaron en «Ver el día»."""
     try:
         c = await conciliacion.conciliar_canal_elegidos(
-            session, alcance, id_extracto, id_canal, cuerpo.renglones, cuerpo.movimientos
+            session,
+            alcance,
+            id_extracto,
+            id_canal,
+            cuerpo.renglones,
+            cuerpo.movimientos,
+            cuerpo.es_comision,
         )
     except ERRORES as exc:
         raise _error(exc) from exc
@@ -1457,12 +1472,31 @@ class ComisionCanalOut(BaseModel):
     filas: list[FilaComisionOut]
 
 
+class ControlCanalOut(BaseModel):
+    canal: str
+    porcentaje: Decimal | None
+    cobrado: Decimal
+    esperada: Decimal | None
+    registrada: Decimal
+    cargada: Decimal | None
+
+
+class ComisionCargadaOut(BaseModel):
+    fecha: date
+    banco: str
+    importe: Decimal
+    canal: str
+
+
 class ComisionesOut(BaseModel):
     desde: date
     hasta: date
     canales: list[ComisionCanalOut]
     total: Decimal
     sin_bruto: int
+    sin_registrar: int
+    control: list[ControlCanalOut]
+    cargadas: list[ComisionCargadaOut]
 
 
 async def _comisiones(
@@ -1506,6 +1540,22 @@ async def comisiones(
         ],
         total=r.total,
         sin_bruto=r.sin_bruto,
+        sin_registrar=r.sin_registrar,
+        control=[
+            ControlCanalOut(
+                canal=c.canal,
+                porcentaje=c.porcentaje,
+                cobrado=c.cobrado,
+                esperada=c.esperada,
+                registrada=c.registrada,
+                cargada=c.cargada,
+            )
+            for c in r.control
+        ],
+        cargadas=[
+            ComisionCargadaOut(fecha=x.fecha, banco=x.banco, importe=x.importe, canal=x.canal)
+            for x in r.cargadas
+        ],
     )
 
 

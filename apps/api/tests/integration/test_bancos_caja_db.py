@@ -922,6 +922,7 @@ def test_resumen_pdf_y_libro_anterior(cliente: TestClient) -> None:  # noqa: F81
         "comisiones": 0,
         "casi_iguales": 0,
         "comisiones_del_mes": 1,
+        "con_comision": 0,
     }, r.text
     d = c.get(url, headers=_de("tesoreria")).json()
     sueltos = [x for x in d["renglones"] if x["grupo_id"] is None]

@@ -41,12 +41,15 @@ from municipal.modules.bancos.domain.libro_anterior import es_comision_bancaria
 from municipal.modules.bancos.domain.pdf import texto_pdf
 from municipal.modules.bancos.domain.planilla import leer_planilla
 from municipal.modules.bancos.domain.recaudacion import (
+    Acredita,
     Canal,
     Clase,
     Clasificado,
     RenglonBanco,
+    aparear_por_porcentaje,
     canal_del_libro,
     clasificar,
+    coincide_comision,
     leer_bruto,
 )
 from municipal.modules.bancos.domain.reglas import (
@@ -732,18 +735,97 @@ class Automatico:
     comisiones: int  # comisiones e IVA de los canales registradas en el libro
     casi_iguales: int  # parejas casi iguales conciliadas con su ajuste
     comisiones_del_mes: int = 0  # comisiones e IVA conciliadas por total, sin tocar el libro
+    con_comision: int = 0  # cobros de empresas que descuentan, por su porcentaje
 
     @property
     def total(self) -> int:
-        return self.pares + self.comisiones + self.casi_iguales + self.comisiones_del_mes
+        return (
+            self.pares
+            + self.comisiones
+            + self.casi_iguales
+            + self.comisiones_del_mes
+            + self.con_comision
+        )
+
+
+async def _con_comision(
+    session: AsyncSession, alcance: Alcance, ext: ExtractoModel, lib: LibroModel
+) -> int:
+    """Concilia los cobros de las empresas que descuentan un porcentaje conocido: cada acreditación
+    con el cobro del libro del que se descontó justo eso, si no hay dudas. La diferencia queda
+    registrada como comisión de la empresa, sin agregar nada al libro."""
+    canales = await canales_activos(session)
+    renglones = await _renglones(session, ext)
+    clases = _clasificar(renglones, canales, await _cuit_municipio(session))
+    libres = await _del_periodo(session, ext, await _libres(session, ext, lib))
+    firma = _firma(alcance.actor)
+    ahora = ahora_utc()
+    total = 0
+    for c in canales:
+        if c.porcentaje is None or c.acredita != Acredita.NETO:
+            continue
+        assert isinstance(c.id, uuid.UUID)
+        rs = {
+            r.id: r
+            for r in renglones
+            if r.grupo_id is None
+            and r.importe > 0
+            and (h := clases.get(r.id)) is not None
+            and h.canal.id == c.id
+        }
+        ms = {
+            m.id: m
+            for m in libres
+            if m.sentido == Sentido.INGRESO.value
+            and (hallado := canal_del_libro(m.concepto, canales)) is not None
+            and hallado.id == c.id
+        }
+        parejas = aparear_por_porcentaje(
+            [(r.id, r.fecha, r.importe) for r in rs.values()],
+            [(m.id, m.fecha, m.importe) for m in ms.values()],
+            c.porcentaje,
+        )
+        comision = CERO
+        for id_r, id_m in parejas:
+            r, m = rs[id_r], ms[id_m]  # type: ignore[index]
+            grupo = GrupoModel(
+                id=uuid.uuid4(),
+                extracto_id=ext.id,
+                automatico=True,
+                conciliado_por=firma,
+                conciliado_en=ahora,
+                canal_id=c.id,
+                diferencia=m.importe - r.importe,
+                es_comision=True,
+            )
+            session.add(grupo)
+            r.grupo_id = m.grupo_id = grupo.id
+            comision += m.importe - r.importe
+        if parejas:
+            _evento(
+                session,
+                alcance.actor,
+                "bancos.conciliacion.con_comision",
+                "extracto",
+                str(ext.id),
+                {
+                    "canal": str(c.id),
+                    "cobros": len(parejas),
+                    "porcentaje": str(c.porcentaje),
+                    "comision": str(comision),
+                },
+            )
+        total += len(parejas)
+    await session.flush()
+    return total
 
 
 async def conciliar_automatico(
     session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUID
 ) -> Automatico:
     """Todo lo seguro de una vez: pares y agrupamientos sin dudas, las comisiones (e IVA) de los
-    canales reconocidos y las parejas casi iguales sin dudas, cada una con su ajuste. Lo dudoso
-    queda para Tesorería.
+    canales reconocidos, los cobros de empresas que descuentan un porcentaje conocido y las parejas
+    casi iguales sin dudas, cada una con su ajuste. Lo dudoso queda para Tesorería.
 
     Las comisiones se registran en el libro solo si no viene del sistema anterior: ese las carga
     juntas, después, y registrarlas acá las duplicaría (ver `_comisiones_del_mes`)."""
@@ -789,6 +871,8 @@ async def conciliar_automatico(
         str(ext.id),
         {"renglones": conciliados, "grupos": len(grupos), "pares": len(pares)},
     )
+    await session.flush()
+    con_comision = await _con_comision(session, alcance, ext, lib)
     registradas = del_mes = 0
     if await _comisiones_en_libro_anterior(session, ext):
         await session.flush()
@@ -812,7 +896,7 @@ async def conciliar_automatico(
             {"parejas": len(parejas), "automatico": True},
         )
     await session.commit()
-    return Automatico(conciliados, registradas, len(parejas), del_mes)
+    return Automatico(conciliados, registradas, len(parejas), del_mes, con_comision)
 
 
 async def conciliar(
@@ -1498,7 +1582,9 @@ def _pistas(
             actual = p.parecido_m.get(m.id)
             if actual is None or abs(r.importe - _signo(m)) < abs(actual[1]):
                 p.parecido_m[m.id] = (r, r.importe - _signo(m))
-    con_libro = {c.id: c for c in canales if c.frases_libro}
+    # Los que descuentan la comisión también, aunque el libro no los nombre: en «Ver el día» se
+    # eligen a mano entre los demás cobros.
+    con_libro = {c.id: c for c in canales if c.frases_libro or c.acredita == Acredita.NETO}
     banco: dict[tuple[object, date], list[RenglonModel]] = {}
     for r in sueltos:
         h = clases.get(r.id)
@@ -1884,6 +1970,11 @@ async def conciliar_canal(
         conciliado_en=ahora,
         canal_id=hallado.canal_id,
         diferencia=hallado.diferencia,
+        es_comision=coincide_comision(
+            hallado.total_libro,
+            hallado.diferencia,
+            next((c.porcentaje for c in canales if c.id == id_canal), None),
+        ),
     )
     session.add(grupo)
     for r in hallado.renglones:
@@ -1903,6 +1994,7 @@ async def conciliar_canal(
             "total_banco": str(hallado.total_banco),
             "total_libro": str(hallado.total_libro),
             "diferencia": str(hallado.diferencia),
+            "es_comision": grupo.es_comision,
             "fecha": fecha.isoformat() if fecha else None,
         },
     )
@@ -1917,10 +2009,14 @@ async def conciliar_canal_elegidos(
     id_canal: uuid.UUID,
     ids_renglones: list[uuid.UUID],
     ids_movimientos: list[uuid.UUID],
+    es_comision: bool = False,
 ) -> CanalDelMes:
     """Concilia los cobros de un canal que la persona marcó en «Ver el día»: los lotes del
     banco con los cobros del libro, aunque no sumen lo mismo (la diferencia libro − banco queda
-    en el resumen, como en «Conciliar el día»)."""
+    en el resumen, como en «Conciliar el día»).
+
+    Con ``es_comision``, la diferencia queda registrada como la comisión que descontó la empresa.
+    Si la empresa descuenta, también se admiten cobros que el libro no le atribuye a nadie."""
     ext, lib = await _abierto(session, alcance, id_extracto)
     if not ids_renglones or not ids_movimientos:
         raise BancoInvalido("Marcá al menos un lote del banco y un cobro del libro.")
@@ -1938,9 +2034,20 @@ async def conciliar_canal_elegidos(
     elegidos_m = await _movimientos_libres(session, ext, lib, ids_movimientos)
     for m in elegidos_m:
         hallado = canal_del_libro(m.concepto, canales)
-        if m.sentido != Sentido.INGRESO.value or hallado is None or hallado.id != id_canal:
+        propio = hallado is not None and hallado.id == id_canal
+        sin_empresa = hallado is None and canal.acredita == Acredita.NETO
+        if m.sentido != Sentido.INGRESO.value or not (propio or sin_empresa):
             raise BancoInvalido(f"El movimiento «{m.concepto}» no es un cobro de {canal.nombre}.")
     hallado_mes = CanalDelMes(id_canal, canal.nombre, elegidos_r, elegidos_m, CERO)
+    if es_comision and canal.acredita != Acredita.NETO:
+        raise BancoInvalido(
+            f"{canal.nombre} acredita el total cobrado: la comisión la debita el banco aparte."
+        )
+    if es_comision and hallado_mes.diferencia <= 0:
+        raise BancoInvalido(
+            "No hay comisión para registrar: el banco acreditó lo mismo o más que lo marcado del "
+            "libro."
+        )
     firma = _firma(alcance.actor)
     grupo = GrupoModel(
         id=uuid.uuid4(),
@@ -1950,6 +2057,7 @@ async def conciliar_canal_elegidos(
         conciliado_en=ahora_utc(),
         canal_id=id_canal,
         diferencia=hallado_mes.diferencia,
+        es_comision=es_comision,
     )
     session.add(grupo)
     for r in elegidos_r:
@@ -1969,6 +2077,7 @@ async def conciliar_canal_elegidos(
             "total_banco": str(hallado_mes.total_banco),
             "total_libro": str(hallado_mes.total_libro),
             "diferencia": str(hallado_mes.diferencia),
+            "es_comision": es_comision,
         },
     )
     await session.commit()

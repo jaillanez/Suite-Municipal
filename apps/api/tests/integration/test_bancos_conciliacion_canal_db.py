@@ -116,6 +116,7 @@ def test_casi_iguales_y_canal_por_mes(cliente: TestClient) -> None:  # noqa: F81
         "comisiones": 0,
         "casi_iguales": 1,
         "comisiones_del_mes": 0,
+        "con_comision": 0,
     }, r.text
     d = c.get(url, headers=t).json()
     assert d["casi_iguales"] == []
@@ -271,7 +272,13 @@ def test_comisiones_con_libro_del_sistema_anterior(cliente: TestClient) -> None:
     r = c.post(f"{urls[0]}/comisiones", headers=t)
     assert r.status_code == 422 and "duplicaría" in r.json()["mensaje"], r.text
 
-    esperado = {"pares": 3, "comisiones": 0, "casi_iguales": 0, "comisiones_del_mes": 2}
+    esperado = {
+        "pares": 3,
+        "comisiones": 0,
+        "casi_iguales": 0,
+        "comisiones_del_mes": 2,
+        "con_comision": 0,
+    }
     r = c.post(f"{urls[0]}/automatico", headers=t)
     assert r.json() == esperado, r.text
     d = c.get(urls[0], headers=t).json()
@@ -307,3 +314,133 @@ def test_comisiones_con_libro_del_sistema_anterior(cliente: TestClient) -> None:
     assert d["resumen"]["diferencias_canal"] == "0.00"
     assert d["resumen"]["diferencia"] == "0.00" and d["pendientes"] == []
     assert c.post(f"{urls[1]}/cerrar", headers=t).status_code == 200
+
+
+def test_comision_por_empresa(cliente: TestClient) -> None:  # noqa: F811
+    """Una empresa que descuenta: con el porcentaje cargado el automático aparea lo acreditado con
+    lo cobrado y registra la comisión; sin porcentaje, la marca la persona. El listado del mes la
+    suma por empresa y la compara con lo que cargó el sistema anterior, sin agregar movimientos."""
+    c = cliente
+    _integrantes()
+    t = _de("tesoreria")
+    canal = {
+        "nombre": "PRUEBA-Empresa con porcentaje",
+        "frases_credito": "PRUEBA CR EMPRESA",
+        "frases_libro": "PRUEBA LIBRO EMPRESA",
+        "acredita": "bruto",
+        "porcentaje": "4,84",
+    }
+    assert c.post(f"{BAN}/canales", json=canal, headers=t).status_code == 422  # acredita el total
+    canal["acredita"] = "neto"
+    for malo in ("cuatro", "0", "-1", "100", "4,84123"):
+        r = c.post(f"{BAN}/canales", json=canal | {"porcentaje": malo}, headers=t)
+        assert r.status_code == 422, (malo, r.text)
+    r = c.post(f"{BAN}/canales", json=canal, headers=t)
+    assert r.status_code == 201 and r.json()["porcentaje"] == "4.8400", r.text
+    con = r.json()["id"]
+    # Sin mandar el porcentaje, no se cambia.
+    r = c.put(
+        f"{BAN}/canales/{con}",
+        json={k: v for k, v in canal.items() if k != "porcentaje"},
+        headers=t,
+    )
+    assert r.json()["porcentaje"] == "4.8400", r.text
+    otra = {"nombre": "PRUEBA-Tarjeta", "frases_credito": "PRUEBA CR TARJETA", "acredita": "neto"}
+    r = c.post(f"{BAN}/canales", json=otra, headers=t)
+    assert r.status_code == 201 and r.json()["porcentaje"] is None, r.text
+    sin = r.json()["id"]
+
+    cta = _cuenta(c, "PRUEBA-Banco Comision Empresa", "999-5")
+    # Todo dentro de un mes ya terminado, para mirar el listado de ese mes.
+    fin = HOY.replace(day=1) - timedelta(days=1)
+    dia = fin.replace(day=10)
+    inicio = fin.replace(day=1)
+    libro = {"fecha_inicio": inicio.isoformat(), "saldo_inicial": "0"}
+    assert c.put(f"{BAN}/cuentas/{cta}/libro", json=libro, headers=t).status_code == 204
+    for tipo, corrido, importe, concepto in (
+        ("transferencia_recibida", 1, "10000", "PRUEBA LIBRO EMPRESA uno"),  # neto 9516,00
+        ("transferencia_recibida", 0, "6000", "PRUEBA LIBRO EMPRESA dos"),  # sin acreditar justo
+        ("transferencia_recibida", 0, "1000", "PRUEBA COBROS VARIOS"),  # no dice de quién es
+        ("debito_bancario", 5, "774,40", "Comisiones Bancarias · PRUEBA TESORERIA"),
+    ):
+        mov = {
+            "tipo": tipo,
+            "fecha": (dia + timedelta(days=corrido)).isoformat(),
+            "importe": importe,
+            "concepto": concepto,
+        }
+        r = c.post(f"{BAN}/cuentas/{cta}/movimientos", json=mov, headers=t)
+        assert r.status_code == 201, r.text
+    _sql([("UPDATE bancos.movimiento SET origen = 'importado' WHERE cuenta_id = :c", {"c": cta})])
+    ext = {
+        "cuenta_id": cta,
+        "desde": inicio.isoformat(),
+        "hasta": fin.isoformat(),
+        "saldo_inicial": "0",
+        "saldo_final": "16000,00",
+    }
+    r = c.post(f"{BAN}/conciliaciones", json=ext, headers=t)
+    assert r.status_code == 201, r.text
+    url = f"{BAN}/conciliaciones/{r.json()['id']}"
+    f = dia.strftime("%d/%m/%Y")
+    filas = [
+        "Fecha;Concepto;Comprobante;Importe",
+        f"{f};PRUEBA CR EMPRESA;1;9516,00",
+        f"{f};PRUEBA CR EMPRESA;2;5500,00",
+        f"{f};PRUEBA CR TARJETA;3;984,00",
+    ]
+    r = c.post(f"{url}/importar", json={"texto": "\n".join(filas)}, headers=t)
+    assert r.status_code == 200, r.text
+
+    r = c.post(f"{url}/automatico", headers=t)
+    assert r.json()["con_comision"] == 1 and r.json()["casi_iguales"] == 0, r.text
+    d = c.get(url, headers=t).json()
+    por = {x["comprobante"]: x for x in d["renglones"]}
+    assert por["1"]["es_comision"] and por["1"]["diferencia_del_grupo"] == "484.00"
+    assert por["2"]["grupo_id"] is None  # no coincide con el porcentaje: queda para la persona
+    assert por["3"]["dia"]["movimientos"] == 0  # el libro no nombra a la tarjeta
+    movs = {m["concepto"]: m["id"] for m in d["pendientes"]}
+
+    # La tarjeta, a mano, con un cobro que el libro no le atribuye a nadie.
+    marcados = {
+        "renglones": [por["3"]["id"]],
+        "movimientos": [movs["PRUEBA LIBRO EMPRESA dos"]],
+        "es_comision": True,
+    }
+    r = c.post(f"{url}/canales/{sin}/elegidos", json=marcados, headers=t)
+    assert r.status_code == 422, r.text  # es un cobro de otra empresa
+    marcados["movimientos"] = [movs["PRUEBA COBROS VARIOS"]]
+    r = c.post(f"{url}/canales/{sin}/elegidos", json=marcados, headers=_de("conta"))
+    assert r.status_code == 403
+    r = c.post(f"{url}/canales/{sin}/elegidos", json=marcados, headers=t)
+    assert r.status_code == 200 and r.json()["diferencia"] == "16.00", r.text
+    # La otra se concilia sin decir que es comisión: no entra en el total, pero se avisa.
+    marcados = {
+        "renglones": [por["2"]["id"]],
+        "movimientos": [movs["PRUEBA LIBRO EMPRESA dos"]],
+    }
+    r = c.post(f"{url}/canales/{con}/elegidos", json=marcados, headers=t)
+    assert r.status_code == 200 and r.json()["diferencia"] == "500.00", r.text
+
+    r = c.get(f"{BAN}/comisiones?anio={fin.year}&mes={fin.month}", headers=t)
+    assert r.status_code == 200, r.text
+    mes = r.json()
+    totales = {x["canal"]: x["total"] for x in mes["canales"]}
+    assert totales["PRUEBA-Empresa con porcentaje"] == "484.00"
+    assert totales["PRUEBA-Tarjeta"] == "16.00"
+    assert mes["sin_registrar"] == 1
+    control = {x["canal"]: x for x in mes["control"]}
+    empresa = control["PRUEBA-Empresa con porcentaje"]
+    assert empresa["cobrado"] == "16000.00" and empresa["esperada"] == "774.40"
+    assert empresa["registrada"] == "484.00" and empresa["cargada"] == "774.40"
+    assert control["PRUEBA-Tarjeta"]["esperada"] is None
+    assert [x["canal"] for x in mes["cargadas"]] == ["PRUEBA-Empresa con porcentaje"]
+    r = c.get(f"{BAN}/comisiones.csv?anio={fin.year}&mes={fin.month}", headers=t)
+    assert "Descontada de lo acreditado;484,00" in r.text
+
+    # No se agregó ningún movimiento, y al deshacer la comisión sale del listado.
+    r = c.post(f"{url}/renglones/{por['1']['id']}/desvincular", headers=t)
+    assert r.status_code == 200, r.text
+    assert r.json()["resumen"]["saldo_libro"] == "16225.60"  # 17000 − 774,40
+    mes = c.get(f"{BAN}/comisiones?anio={fin.year}&mes={fin.month}", headers=t).json()
+    assert "PRUEBA-Empresa con porcentaje" not in {x["canal"] for x in mes["canales"]}

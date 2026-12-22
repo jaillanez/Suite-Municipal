@@ -460,6 +460,13 @@ Bancos y Conciliaciones). Migraciones `0012_bancos` y `0013_caja`.
   resumen resta la suma acumulada de esas diferencias de la cuenta hasta el período
   (`extracto.diferencias_canal` la guarda al cerrar). Si el período tiene movimientos importados
   del sistema anterior, «Registrar recaudación» se rechaza (duplicaría los cobros).
+- Comisión por empresa (migración `0058_comision_por_canal`): `canal.porcentaje` (con IVA, solo si
+  acredita el neto; vacío = varía o no se sabe) y `grupo.es_comision` (la `diferencia` del grupo es
+  la comisión). `aparear_por_porcentaje` junta acreditación y cobro uno con uno, sin otro candidato,
+  a no más de 10 días y con un margen de $ 1 o 0,005 % de lo cobrado (la empresa redondea cobro por
+  cobro; `coincideComision` repite la regla en la pantalla). `GET /comisiones` suma los grupos por el
+  mes del cobro en el libro y, si ese libro es importado, los compara con sus «Comisiones
+  Bancarias» (`control`, `cargadas`), sin crear movimientos.
 - Lectura del extracto (`bancos/domain/reglas.leer_extracto` y `planilla.leer_xlsx`): busca la fila
   de títulos en las primeras 40, saltea saldos y totales sueltos, y si hay columna «Saldo» controla
   que cada saldo sea el anterior más el importe (si no, no carga nada). El Excel se lee con la

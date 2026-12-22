@@ -23,19 +23,24 @@ from municipal.modules.bancos.application.servicio import (
     exigir_opera,
     exigir_ve,
 )
+from municipal.modules.bancos.domain.libro_anterior import es_comision_bancaria
 from municipal.modules.bancos.domain.recaudacion import (
     Acredita,
     Canal,
     Clase,
     RenglonBanco,
+    canal_del_libro,
     clasificar,
+    coincide_comision,
+    comision_esperada,
     leer_acredita,
     leer_bruto,
     leer_frases,
+    leer_porcentaje,
     unir_frases,
     validar_nombre,
 )
-from municipal.modules.bancos.domain.reglas import BancoInvalido, Tipo
+from municipal.modules.bancos.domain.reglas import BancoInvalido, Origen, Sentido, Tipo
 from municipal.modules.bancos.infrastructure.models import (
     CanalModel,
     ExtractoModel,
@@ -48,6 +53,7 @@ from municipal.modules.contabilidad.infrastructure.models import AsientoModel
 from municipal.modules.expedientes.application.servicio import Alcance
 from municipal.modules.gasto.application.servicio import _evento, _firma
 from municipal.modules.tesoreria.infrastructure.models import CuentaModel
+from municipal.shared.domain.dinero import formatear_pesos
 from municipal.shared.domain.tiempo import ahora_utc
 
 
@@ -59,6 +65,7 @@ def a_dominio(c: CanalModel) -> Canal:
         frases_comision=leer_frases(c.frases_comision, obligatorio=False),
         acredita=Acredita(c.acredita),
         frases_libro=leer_frases(c.frases_libro, obligatorio=False),
+        porcentaje=c.porcentaje,
     )
 
 
@@ -108,8 +115,11 @@ async def guardar(
     acredita: str,
     activo: bool,
     frases_libro: str | None = None,
+    porcentaje: str | None = None,
 ) -> CanalModel:
-    """Alta (sin id) o cambio de un canal. Los canales no se borran: se dan de baja."""
+    """Alta (sin id) o cambio de un canal. Los canales no se borran: se dan de baja.
+
+    ``frases_libro`` y ``porcentaje`` en None no se cambian; el porcentaje vacío se borra."""
     a = await acceso(session, alcance)
     if not a.administra:
         raise SinPermisoBancos(
@@ -120,6 +130,7 @@ async def guardar(
     comision = leer_frases(frases_comision, obligatorio=False)
     del_libro = leer_frases(frases_libro, obligatorio=False) if frases_libro is not None else None
     modo = leer_acredita(acredita)
+    descuento = leer_porcentaje(porcentaje, modo)
     mismo_nombre = select(CanalModel.id).where(func.lower(CanalModel.nombre) == limpio.lower())
     if id_canal is not None:
         mismo_nombre = mismo_nombre.where(CanalModel.id != id_canal)
@@ -144,6 +155,7 @@ async def guardar(
             "frases_comision": c.frases_comision,
             "frases_libro": c.frases_libro,
             "acredita": c.acredita,
+            "porcentaje": str(c.porcentaje) if c.porcentaje is not None else None,
             "activo": c.activo,
         }
     c.nombre = limpio
@@ -154,6 +166,8 @@ async def guardar(
     elif id_canal is None:
         c.frases_libro = ""
     c.acredita = modo.value
+    if porcentaje is not None or modo != Acredita.NETO:
+        c.porcentaje = descuento
     c.activo = bool(activo)
     c.actualizado_en = ahora
     c.actualizado_por = firma
@@ -171,6 +185,7 @@ async def guardar(
             "frases_comision": c.frases_comision,
             "frases_libro": c.frases_libro,
             "acredita": c.acredita,
+            "porcentaje": str(c.porcentaje) if c.porcentaje is not None else None,
             "activo": c.activo,
         },
     )
@@ -251,12 +266,39 @@ class ComisionCanal:
 
 
 @dataclass(frozen=True, slots=True)
+class ControlCanal:
+    """La comisión de una empresa en el mes: lo que tendría que dar según su porcentaje, lo que
+    se registró al conciliar y lo que cargó el sistema anterior, si se reconoce por el importe."""
+
+    canal: str
+    porcentaje: Decimal | None
+    cobrado: Decimal  # lo que dice el libro del mes para esa empresa
+    esperada: Decimal | None
+    registrada: Decimal
+    cargada: Decimal | None
+
+
+@dataclass(frozen=True, slots=True)
+class ComisionCargada:
+    """Una «Comisiones Bancarias» del libro del sistema anterior."""
+
+    fecha: date
+    banco: str
+    importe: Decimal
+    canal: str  # la empresa cuyo total coincide; vacío si no se reconoce
+
+
+@dataclass(frozen=True, slots=True)
 class Comisiones:
     desde: date
     hasta: date
     canales: list[ComisionCanal]
     total: Decimal
     sin_bruto: int  # recaudaciones de canales que acreditan el neto sin el bruto cargado
+    # Conciliaciones de empresas que descuentan, con diferencia no registrada como comisión.
+    sin_registrar: int
+    control: list[ControlCanal]
+    cargadas: list[ComisionCargada]
 
 
 def _mes(anio: int, mes: int) -> tuple[date, date]:
@@ -325,13 +367,143 @@ async def _debitos_por_total(
     return salida
 
 
+async def _descontadas(
+    session: AsyncSession, desde: date, hasta: date
+) -> tuple[list[tuple[CanalModel, FilaComision]], int]:
+    """Las comisiones registradas al conciliar cobros por canal, en el mes del cobro en el libro.
+    Además, cuántas conciliaciones del mes tienen una diferencia sin registrar como comisión."""
+    filas = (
+        await session.execute(
+            select(GrupoModel, CanalModel, CuentaModel)
+            .join(CanalModel, CanalModel.id == GrupoModel.canal_id)
+            .join(ExtractoModel, ExtractoModel.id == GrupoModel.extracto_id)
+            .join(CuentaModel, CuentaModel.id == ExtractoModel.cuenta_id)
+            .where(
+                CanalModel.acredita == Acredita.NETO.value,
+                GrupoModel.diferencia > 0,
+                select(func.max(MovimientoModel.fecha))
+                .where(MovimientoModel.grupo_id == GrupoModel.id)
+                .scalar_subquery()
+                .between(desde, hasta),
+            )
+        )
+    ).tuples()
+    grupos = {g.id: (g, c, cuenta) for g, c, cuenta in filas}
+    if not grupos:
+        return [], 0
+    renglones: dict[uuid.UUID, list[RenglonModel]] = {}
+    for r in await session.scalars(
+        select(RenglonModel)
+        .where(RenglonModel.grupo_id.in_(grupos))
+        .order_by(RenglonModel.fecha, RenglonModel.orden)
+    ):
+        assert r.grupo_id is not None
+        renglones.setdefault(r.grupo_id, []).append(r)
+    movimientos: dict[uuid.UUID, list[MovimientoModel]] = {}
+    for m in await session.scalars(
+        select(MovimientoModel).where(MovimientoModel.grupo_id.in_(grupos))
+    ):
+        assert m.grupo_id is not None
+        movimientos.setdefault(m.grupo_id, []).append(m)
+    salida = []
+    sin_registrar = 0
+    for id_grupo, (g, c, cuenta) in grupos.items():
+        rs, ms = renglones.get(id_grupo, []), movimientos.get(id_grupo, [])
+        if not g.es_comision:
+            sin_registrar += 1
+            continue
+        if not rs or not ms or g.diferencia is None:
+            continue
+        cobrado = sum((m.importe for m in ms), CERO)
+        acreditado = sum((r.importe for r in rs), CERO)
+        salida.append(
+            (
+                c,
+                FilaComision(
+                    max(m.fecha for m in ms),
+                    f"{cuenta.banco} n.º {cuenta.numero}",
+                    f"Cobrado {formatear_pesos(cobrado)}, acreditado {formatear_pesos(acreditado)}",
+                    rs[0].comprobante if len(rs) == 1 else "",
+                    g.diferencia,
+                    "Descontada de lo acreditado",
+                    rs[0].id,
+                ),
+            )
+        )
+    salida.sort(key=lambda x: (x[0].orden, x[1].fecha))
+    return salida, sin_registrar
+
+
+async def _control(
+    session: AsyncSession, desde: date, hasta: date, registradas: dict[uuid.UUID, Decimal]
+) -> tuple[list[ControlCanal], list[ComisionCargada]]:
+    """Compara, por empresa, con lo que cargó el sistema anterior. Es solo un control: no agrega
+    movimientos, porque ese libro ya trae las comisiones."""
+    importados = list(
+        (
+            await session.execute(
+                select(MovimientoModel, CuentaModel)
+                .join(CuentaModel, CuentaModel.id == MovimientoModel.cuenta_id)
+                .where(
+                    MovimientoModel.anulado.is_(False),
+                    MovimientoModel.origen == Origen.IMPORTADO.value,
+                    MovimientoModel.fecha >= desde,
+                    MovimientoModel.fecha <= hasta,
+                )
+                .order_by(MovimientoModel.fecha, MovimientoModel.creado_en)
+            )
+        ).tuples()
+    )
+    if not importados:
+        return [], []
+    netos = [c for c in await activos(session) if c.acredita == Acredita.NETO]
+    cobros: dict[object, list[Decimal]] = {}
+    for m, _ in importados:
+        if m.sentido == Sentido.INGRESO.value and (c := canal_del_libro(m.concepto, netos)):
+            cobros.setdefault(c.id, []).append(m.importe)
+    cargadas = [
+        (m, cuenta)
+        for m, cuenta in importados
+        if m.sentido == Sentido.EGRESO.value and es_comision_bancaria(m.concepto)
+    ]
+    control = []
+    reconocidas: dict[uuid.UUID, str] = {}
+    for c in netos:
+        assert isinstance(c.id, uuid.UUID)
+        cobrado = sum(cobros.get(c.id, []), CERO)
+        registrada = registradas.get(c.id, CERO)
+        if cobrado == 0 and registrada == 0:
+            continue
+        esperada = hallada = None
+        if c.porcentaje is not None:
+            esperada = sum((comision_esperada(x, c.porcentaje) for x in cobros.get(c.id, [])), CERO)
+            iguales = [
+                m
+                for m, _ in cargadas
+                if m.id not in reconocidas and coincide_comision(cobrado, m.importe, c.porcentaje)
+            ]
+            if len(iguales) == 1:
+                hallada = iguales[0].importe
+                reconocidas[iguales[0].id] = c.nombre
+        control.append(ControlCanal(c.nombre, c.porcentaje, cobrado, esperada, registrada, hallada))
+    return control, [
+        ComisionCargada(
+            m.fecha,
+            f"{cuenta.banco} n.º {cuenta.numero}",
+            m.importe,
+            reconocidas.get(m.id, ""),
+        )
+        for m, cuenta in cargadas
+    ]
+
+
 async def comisiones(session: AsyncSession, alcance: Alcance, anio: int, mes: int) -> Comisiones:
     """Comisiones de todos los canales en el mes, para armar el expediente de gasto.
 
-    Suma lo que el banco debitó como comisión (e IVA) y lo que descontó de lo acreditado (bruto
-    menos neto). Movimientos vigentes, de todas las cuentas bancarias. Si las comisiones están
-    conciliadas por el total del mes (libro del sistema anterior), se listan los débitos del
-    extracto.
+    Suma lo que el banco debitó como comisión (e IVA) y lo que la empresa descontó de lo
+    acreditado: bruto menos neto, o la diferencia registrada como comisión al conciliar.
+    Movimientos vigentes, de todas las cuentas bancarias. Si las comisiones están conciliadas por
+    el total del mes (libro del sistema anterior), se listan los débitos del extracto.
     """
     await exigir_ve(session, alcance)
     desde, hasta = _mes(anio, mes)
@@ -376,8 +548,23 @@ async def comisiones(session: AsyncSession, alcance: Alcance, anio: int, mes: in
                 r.id,
             )
         )
+    descontadas, sin_registrar = await _descontadas(session, desde, hasta)
+    registradas: dict[uuid.UUID, Decimal] = {}
+    for c, fila in descontadas:
+        por_canal.setdefault(c.id, (c.nombre, []))[1].append(fila)
+        registradas[c.id] = registradas.get(c.id, CERO) + fila.importe
+    control, cargadas = await _control(session, desde, hasta, registradas)
     canales = [
         ComisionCanal(nombre, sum((f.importe for f in lista), CERO), lista)
         for nombre, lista in por_canal.values()
     ]
-    return Comisiones(desde, hasta, canales, sum((c.total for c in canales), CERO), sin_bruto)
+    return Comisiones(
+        desde,
+        hasta,
+        canales,
+        sum((x.total for x in canales), CERO),
+        sin_bruto,
+        sin_registrar,
+        control,
+        cargadas,
+    )

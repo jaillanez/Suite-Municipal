@@ -5,6 +5,9 @@ import {
   agruparPorDia,
   tamanio,
   aCentavos,
+  coincideComision,
+  comisionEsperada,
+  porcentajeTexto,
   claseSentido,
   deCentavos,
   fechaValida,
@@ -270,5 +273,23 @@ describe('cuentas para una conciliación nueva', () => {
     expect(situacionConciliacion(cuenta({ conciliada_hasta: '2026-01-31', conciliaciones_abiertas: abiertas }))).toBe(
       'conciliada hasta el 31/01/2026; en curso: febrero de 2026, 01/03/2026 al 15/03/2026',
     );
+  });
+});
+
+describe('comisión de la empresa', () => {
+  it('muestra el porcentaje sin ceros de más', () => {
+    expect(porcentajeTexto('4.8400')).toBe('4,84');
+    expect(porcentajeTexto('3.5695')).toBe('3,5695');
+    expect(porcentajeTexto('5.0000')).toBe('5');
+  });
+
+  it('reconoce la comisión con el mismo margen que el servidor', () => {
+    expect(comisionEsperada(1_000_000n, '4.8400')).toBe(48_400n);
+    expect(coincideComision(1_000_000n, 48_490n, '4.8400')).toBe(true);
+    expect(coincideComision(1_000_000n, 48_501n, '4.8400')).toBe(false);
+    expect(coincideComision(100_000_000n, 4_845_000n, '4.8400')).toBe(true);
+    expect(coincideComision(100_000_000n, 4_845_001n, '4.8400')).toBe(false);
+    expect(coincideComision(1_000_000n, 48_400n, null)).toBe(false);
+    expect(coincideComision(1_000_000n, -48_400n, '4.8400')).toBe(false);
   });
 });
