@@ -409,6 +409,7 @@ class OrdenCompraOut(BaseModel):
     estado: str
     estado_etiqueta: str
     plazo_entrega: str
+    entregar_antes: date | None
     lugar_entrega: str
     forma_pago: str
     observaciones: str
@@ -514,6 +515,7 @@ def _orden_compra(x: recepcion.FilaOrden) -> OrdenCompraOut:
         estado=x.estado.value,
         estado_etiqueta=ETIQUETA_ORDEN[x.estado],
         plazo_entrega=o.plazo_entrega,
+        entregar_antes=o.entregar_antes,
         lugar_entrega=o.lugar_entrega,
         forma_pago=o.forma_pago,
         observaciones=o.observaciones,
@@ -857,6 +859,7 @@ class OrdenCompraIn(BaseModel):
     meses: int | None = None  # servicio mensual
     primer_vencimiento: date | None = None
     plazo_entrega: str = Field(default="", max_length=1000)
+    entregar_antes: date | None = None  # solo por entregas; permite medir si cumplió
     lugar_entrega: str = Field(default="", max_length=1000)
     forma_pago: str = Field(default="", max_length=1000)
     observaciones: str = Field(default="", max_length=4000)
@@ -882,6 +885,7 @@ async def orden_compra(
             meses=cuerpo.meses,
             primer_vencimiento=cuerpo.primer_vencimiento,
             plazo_entrega=cuerpo.plazo_entrega,
+            entregar_antes=cuerpo.entregar_antes,
             lugar_entrega=cuerpo.lugar_entrega,
             forma_pago=cuerpo.forma_pago,
             observaciones=cuerpo.observaciones,

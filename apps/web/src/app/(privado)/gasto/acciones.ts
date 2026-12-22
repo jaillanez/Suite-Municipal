@@ -144,6 +144,7 @@ export async function emitirOrdenCompra(_a: EstadoAccion | null, datos: FormData
       meses: mensual ? meses : null,
       primer_vencimiento: mensual ? texto(datos, 'primer_vencimiento') || null : null,
       plazo_entrega: texto(datos, 'plazo_entrega'),
+      entregar_antes: mensual ? null : texto(datos, 'entregar_antes') || null,
       lugar_entrega: texto(datos, 'lugar_entrega'),
       forma_pago: texto(datos, 'forma_pago'),
       observaciones: texto(datos, 'observaciones'),

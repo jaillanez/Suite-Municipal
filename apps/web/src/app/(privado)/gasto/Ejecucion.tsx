@@ -56,6 +56,7 @@ function Orden({
   const sinFacturar = orden.entregas.some((e) => e.factura_id === null);
   const condiciones = [
     orden.plazo_entrega && `Entrega: ${orden.plazo_entrega}`,
+    orden.entregar_antes && `Entregar antes del ${fechaCalendario(orden.entregar_antes)}`,
     orden.lugar_entrega && `Lugar: ${orden.lugar_entrega}`,
     orden.forma_pago && `Pago: ${orden.forma_pago}`,
   ].filter(Boolean);
@@ -298,7 +299,7 @@ export function Ejecucion({
             ) : (
               <div className="mt-2">
                 {a.orden_compra ? (
-                  <HacerOrdenCompra estado={estado} fila={f} numero={numeroOrdenCompra} />
+                  <HacerOrdenCompra estado={estado} fila={f} numero={numeroOrdenCompra} hoy={hoy} />
                 ) : (
                   <p className="text-sm text-suave">Falta la orden de compra.</p>
                 )}

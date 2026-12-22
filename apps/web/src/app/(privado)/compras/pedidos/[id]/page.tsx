@@ -3,19 +3,22 @@ import Link from 'next/link';
 
 import { ErrorApi, llamarApi } from '@/lib/api';
 import {
+  cambioLegible,
   cantidadLegible,
   claseEstadoPedido,
   columna,
   precioLegible,
+  type ContratacionApi,
   type CotizacionApi,
   type NecesidadBreveApi,
   type PedidoApi,
   type ProveedorBreveApi,
   type RubroApi,
   type SeguimientoApi,
+  type UltimosPreciosApi,
 } from '@/lib/compras';
 import { nombreOficina, type DetalleExpedienteApi } from '@/lib/expedientes';
-import { fechaCalendario, fechaHora } from '@/lib/fechas';
+import { fechaCalendario, fechaHora, hoySanJuan } from '@/lib/fechas';
 import type { AccesoGastoApi, EstadoGastoApi, FormaApi, NumeracionApi, SaldoApi } from '@/lib/gasto';
 import { pesos } from '@/lib/presupuesto';
 import type { AccesoTesoreriaApi, CircuitoApi, NumeracionTesoreriaApi } from '@/lib/tesoreria';
@@ -24,6 +27,7 @@ import { Ejecucion } from '../../../gasto/Ejecucion';
 import { Tramite } from '../../../gasto/Tramite';
 import { Circuito } from '../../../tesoreria/Circuito';
 import { accesoCompras, oficinas } from '../../datos';
+import { Contratacion } from './Contratacion';
 import { PedidoDePrecios } from './Cotizacion';
 import { Seguimiento } from './Seguimiento';
 import {
@@ -37,15 +41,10 @@ import {
   QuitarItem,
   QuitarPresupuesto,
   Reabrir,
+  UltimoPagado,
 } from './Formularios';
 
 export const metadata: Metadata = { title: 'Pedido de compra' };
-
-function hoySanJuan(): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Argentina/San_Juan',
-  }).format(new Date());
-}
 
 export default async function Pedido({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -106,6 +105,19 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
           () => null,
         );
 
+  const contratacion = await llamarApi<ContratacionApi>(
+    `/api/v1/compras/pedidos/${encodeURIComponent(pedido.id)}/contratacion`,
+  ).catch(() => null);
+
+  // Qué se pagó antes por lo mismo: sirve mientras se cotiza y para revisar lo adjudicado.
+  const antecedentes =
+    pedido.estado === 'borrador'
+      ? null
+      : await llamarApi<UltimosPreciosApi>(
+          `/api/v1/compras/pedidos/${encodeURIComponent(pedido.id)}/ultimos-precios`,
+        ).catch(() => null);
+  const ultimos = antecedentes?.precios ?? [];
+
   // Autorización del gasto (etapa 8): solo con el cuadro adjudicado.
   let gasto: { estado: EstadoGastoApi; acceso: AccesoGastoApi } | null = null;
   let formas: FormaApi[] = [];
@@ -131,6 +143,9 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
       gasto = null; // si falla, el cuadro se sigue viendo; la sección avisa abajo
     }
   }
+  // La preventiva lleva el tipo que eligió Compras, aunque después se haya dado de baja.
+  const elegida = contratacion?.elegida;
+  if (elegida) formas = [{ id: elegida.id, nombre: elegida.nombre, activa: true }];
   // Orden de pago y pago: uno por cada compromiso de gastos (una compra en partes tiene varios).
   let pago: { circuitos: CircuitoApi[]; acceso: AccesoTesoreriaApi; numeroOrden: number } | null = null;
   let errorPago = false;
@@ -249,9 +264,15 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
           )}
           {acciones.confirmar && <ConfirmarPedido pedido={pedido} proximaFoja={proximaFoja} />}
           {cotizando && (
-            <CargarPresupuesto pedido={pedido} proveedores={proveedores} hoy={hoy} maximo={acceso.max_presupuestos} />
+            <CargarPresupuesto
+              pedido={pedido}
+              proveedores={proveedores}
+              ultimos={ultimos}
+              hoy={hoy}
+              maximo={acceso.max_presupuestos}
+            />
           )}
-          {acciones.adjudicar && <Adjudicar pedido={pedido} proximaFoja={proximaFoja} />}
+          {acciones.adjudicar && <Adjudicar pedido={pedido} contratacion={contratacion} proximaFoja={proximaFoja} />}
           {acciones.reabrir && <Reabrir pedido={pedido} />}
         </div>
       </section>
@@ -261,6 +282,14 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
       ) : (
         <p role="alert" className="rounded-md border border-borde bg-white p-4 text-error">
           No pudimos cargar el recorrido de la compra. Probá de nuevo en unos minutos.
+        </p>
+      )}
+
+      {contratacion ? (
+        <Contratacion pedido={pedido} datos={contratacion} hoy={hoy} />
+      ) : (
+        <p role="alert" className="rounded-md border border-borde bg-white p-4 text-error">
+          No pudimos cargar el tipo de contratación. Probá de nuevo en unos minutos.
         </p>
       )}
 
@@ -313,7 +342,9 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
                 </tr>
               </thead>
               <tbody className="divide-y divide-borde">
-                {pedido.items.map((i) => (
+                {pedido.items.map((i) => {
+                  const ultimo = ultimos.find((u) => u.item_id === i.id);
+                  return (
                   <tr key={i.id}>
                     <td className="px-3 py-2">
                       <span className="block">
@@ -324,6 +355,7 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
                           Cód. {i.articulo.codigo} · {i.articulo.descripcion}
                         </span>
                       )}
+                      <UltimoPagado ultimo={ultimo} />
                       {i.motivo_adjudicacion && (
                         <span className="block text-xs text-amber-900">
                           No es el menor precio: {i.motivo_adjudicacion}
@@ -337,12 +369,21 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
                       const precio = p.precios[i.id];
                       const esMenor = i.con_menor_precio.includes(p.id);
                       const ganador = i.adjudicado_a === p.id;
+                      const cambio = ultimo?.cambios.find((c) => c.presupuesto_id === p.id);
                       return (
                         <td
                           key={p.id}
                           className={`px-3 py-2 text-right whitespace-nowrap ${esMenor ? 'bg-green-50 font-medium' : ''} ${ganador ? 'outline outline-2 -outline-offset-2 outline-exito' : ''}`}
                         >
                           {precio ? precioLegible(precio) : <span className="text-suave">—</span>}
+                          {cambio && (
+                            <span
+                              className={`block text-xs font-normal ${cambio.alto ? 'text-amber-900' : 'text-suave'}`}
+                            >
+                              {cambio.alto && '⚠ '}
+                              {cambioLegible(cambio.variacion_pct)}
+                            </span>
+                          )}
                           {ganador && <span className="block text-xs text-exito">Adjudicado</span>}
                         </td>
                       );
@@ -367,7 +408,8 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
                       </td>
                     )}
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
               {conPresupuestos && (
                 <tfoot className="bg-fondo font-medium">
@@ -388,6 +430,12 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
             </table>
           </div>
         )}
+        {conPresupuestos && ultimos.length > 0 && (
+          <p className="mt-2 text-xs text-suave">
+            Debajo de cada precio, cuánto cambió respecto del último pagado por el mismo artículo y unidad.
+            {antecedentes?.aviso_suba_pct != null && ` ⚠ marca las subas de más de ${antecedentes.aviso_suba_pct} %.`}
+          </p>
+        )}
       </section>
 
       {conPresupuestos && (
@@ -400,7 +448,10 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
               <li key={p.id} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <p className="font-medium">
-                    {columna(p.columna)}: {p.proveedor_nombre}
+                    {columna(p.columna)}:{' '}
+                    <Link href={`/compras/informes/proveedores/${p.proveedor_id}`} className="text-marca-700 underline">
+                      {p.proveedor_nombre}
+                    </Link>
                   </p>
                   <p className="text-xs text-suave">
                     Presupuesto del {fechaCalendario(p.fecha)} · cargado por {p.cargado_por}
@@ -428,7 +479,7 @@ export default async function Pedido({ params }: { params: Promise<{ id: string 
                   {adjudicado && <span className="font-medium">{pesos(p.total_adjudicado)}</span>}
                   {cotizando && (
                     <>
-                      {!p.del_proveedor && <CorregirPresupuesto pedido={pedido} presupuesto={p} hoy={hoy} />}
+                      {!p.del_proveedor && <CorregirPresupuesto pedido={pedido} presupuesto={p} ultimos={ultimos} hoy={hoy} />}
                       <QuitarPresupuesto pedido={pedido} presupuesto={p} />
                     </>
                   )}

@@ -63,7 +63,10 @@ Actualizado: 01/12/2026 (registro de proveedores, contabilidad, presupuesto, exp
 | Compras: mandar el pedido de precios por correo | Implementado y probado con un correo simulado. Apagado: lo prende un administrador |
 | Compras: adjudicación por artículo (otro que el menor precio exige motivo), cuadro al expediente, reapertura con motivo | Implementado y probado contra PostgreSQL y de punta a punta |
 | Catálogo de artículos con código | Salió de las pantallas de Compras (21/12/2026): va a ser parte de Patrimonio. Los datos cargados y la API se conservan |
-| Compras: montos de compra directa / concurso / licitación y mínimo de presupuestos (norma 3322/2022) | Pendiente: falta el texto de la norma; hoy no se controla |
+| Compras: tipos de contratación con tope, mínimo de presupuestos, pliego y garantías por fecha de vigencia; tipo sugerido y motivo si se elige otro o falta algo | Implementado y probado contra PostgreSQL y de punta a punta con valores ficticios. Vienen **vacíos** hasta tener la norma 3322/2022: sin ellos no se controla |
+| Compras: pliegos que baja el proveedor con su enlace, garantías recibidas y devueltas, aviso de pedidos parecidos de la misma oficina | Implementado y probado contra PostgreSQL y de punta a punta |
+| Compras: último precio pagado al cargar un presupuesto y en el cuadro, con aviso de suba configurable | Implementado y probado contra PostgreSQL y de punta a punta |
+| Compras: informes de gasto (proveedor, rubro, oficina y mes, con Excel), demora de cada paso y ficha del proveedor | Implementado y probado contra PostgreSQL y de punta a punta. La entrega a tiempo se mide solo en órdenes con fecha «Entregar antes del» |
 | Gasto: imputación preventiva con número correlativo, una o varias partidas, control de saldo (crédito vigente − afectado antes del sistema − preventivas) | Implementado y probado contra PostgreSQL y de punta a punta |
 | Gasto: factibilidad financiera de Hacienda, intervención de Auditoría (favorable, con salvedades u observada), dictamen de Asesoría Letrada y decreto | Implementado y probado contra PostgreSQL y de punta a punta |
 | Gasto: anulación de la preventiva con motivo (libera el saldo); qué oficina hace cada paso, formas de contratación y numeración configurables | Implementado y probado contra PostgreSQL y de punta a punta |
@@ -73,7 +76,7 @@ Actualizado: 01/12/2026 (registro de proveedores, contabilidad, presupuesto, exp
 | Gasto: factura controlada renglón por renglón contra la orden y lo recibido; un compromiso, una orden de pago y un pago por cada tanda de facturas | Implementado y probado contra PostgreSQL y de punta a punta (dos entregas, dos pagos) |
 | Gasto: liberar la preventiva que sobra al cerrar una orden con menos de lo pedido, y servicios que cruzan de año | Pendiente: falta definir cómo lo hace Contaduría |
 | Gasto: anulación con motivo de la orden (sin entregas), del remito (sin factura) y de la factura (sin compromiso) | Implementado y probado contra PostgreSQL |
-| Compras: norma 3322/2022 (montos por tipo de compra) | Pendiente: no está publicada en internet; se busca en el Boletín Oficial de San Juan (las ordenanzas 3305 a 3315 salieron en febrero de 2023) |
+| Compras: valores de la norma 3322/2022 (montos por tipo de compra) | Pendiente: no está publicada en internet; se busca en el Boletín Oficial de San Juan (las ordenanzas 3305 a 3315 salieron en febrero de 2023) |
 | Tesorería: orden de pago desde el compromiso (Contaduría), con numeración propia que sigue la actual (por ejemplo, 4487), importe en letras, cheque o transferencia por beneficiario y vencimiento | Implementado y probado contra PostgreSQL y de punta a punta |
 | Tesorería: orden de pago imprimible para firmar (Contador, Secretario de Hacienda, Intendente) | Implementado y probado de punta a punta; la firma es en papel |
 | Tesorería: intervención concomitante de Auditoría sobre la orden de pago (misma numeración que la preventiva) | Implementado y probado contra PostgreSQL y de punta a punta |

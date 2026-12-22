@@ -75,6 +75,8 @@ class AccesoOut(BaseModel):
     max_presupuestos: int
     datos_obligatorios: list[str]
     invitar_por_correo: bool
+    dias_repetidos: int | None
+    aviso_suba_pct: int | None
 
 
 @router.get("/acceso", response_model=AccesoOut)
@@ -88,6 +90,8 @@ async def acceso(alcance: AlcanceDep, session: SessionDep) -> AccesoOut:
         max_presupuestos=a.max_presupuestos,
         datos_obligatorios=a.datos_obligatorios,
         invitar_por_correo=a.invitar_por_correo,
+        dias_repetidos=a.dias_repetidos,
+        aviso_suba_pct=a.aviso_suba_pct,
     )
 
 
@@ -97,6 +101,8 @@ class ConfiguracionIn(BaseModel):
     # Datos que se exigen para confirmar un pedido; ausente = no se cambian.
     datos_obligatorios: list[str] | None = Field(default=None, max_length=20)
     invitar_por_correo: bool | None = None  # ausente = no se cambia
+    dias_repetidos: int | None = None  # ausente = no se cambia; null = no avisar
+    aviso_suba_pct: int | None = None  # ausente = no se cambia; null = no avisar
 
 
 @router.put("/configuracion", response_model=AccesoOut)
@@ -111,6 +117,10 @@ async def configurar(
             max_presupuestos=cuerpo.max_presupuestos,
             datos_obligatorios=cuerpo.datos_obligatorios,
             invitar_por_correo=cuerpo.invitar_por_correo,
+            dias_repetidos=cuerpo.dias_repetidos,
+            cambia_repetidos="dias_repetidos" in cuerpo.model_fields_set,
+            aviso_suba_pct=cuerpo.aviso_suba_pct,
+            cambia_suba="aviso_suba_pct" in cuerpo.model_fields_set,
         )
     except ERRORES as exc:
         raise _error(exc) from exc
@@ -702,13 +712,17 @@ async def archivo_presupuesto(
         a = await servicio.archivo_presupuesto(session, alcance, id_pedido, id_presupuesto)
     except ERRORES as exc:
         raise _error(exc) from exc
+    return responder_archivo(a.nombre, a.tipo, a.contenido)
+
+
+def responder_archivo(nombre: str, tipo: str, contenido: bytes) -> Response:
     # Solo ASCII en el encabezado; el nombre completo se ve en la pantalla.
-    nombre = a.nombre.encode("ascii", "ignore").decode().replace('"', "") or "presupuesto"
+    simple = nombre.encode("ascii", "ignore").decode().replace('"', "") or "archivo"
     return Response(
-        content=a.contenido,
-        media_type=a.tipo,
+        content=contenido,
+        media_type=tipo,
         headers={
-            "Content-Disposition": f'inline; filename="{nombre}"',
+            "Content-Disposition": f'inline; filename="{simple}"',
             "X-Content-Type-Options": "nosniff",
             "Cache-Control": "no-store",
         },
@@ -723,6 +737,8 @@ class EleccionIn(BaseModel):
 class AdjudicarIn(BaseModel):
     elecciones: dict[uuid.UUID, EleccionIn] = Field(default_factory=dict, max_length=200)
     desiertos: list[uuid.UUID] = Field(default_factory=list, max_length=200)
+    # Si la compra no cumple algo de lo que pide su tipo de contratación.
+    motivo_tipo: str = Field(default="", max_length=2000)
     fojas: int = 1
 
 
@@ -737,6 +753,7 @@ async def adjudicar(
             id_pedido,
             elecciones={k: (v.presupuesto_id, v.motivo) for k, v in cuerpo.elecciones.items()},
             desiertos=set(cuerpo.desiertos),
+            motivo_tipo=cuerpo.motivo_tipo,
             fojas=cuerpo.fojas,
         )
         return await _respuesta(session, alcance, id_pedido)

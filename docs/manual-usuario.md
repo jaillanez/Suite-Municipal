@@ -525,10 +525,46 @@ Cuando el expediente llega a la oficina de Compras y lo recibe, en el pedido apa
   un aviso: no impide adjudicar.
 - El **cuadro comparativo** marca en verde el menor precio de cada artículo y muestra el total de
   cada presupuesto.
+- **Último pagado**: al cargar un presupuesto y en el cuadro se ve el último precio que se pagó por el
+  mismo artículo en la misma unidad, cuándo y a quién. Si un precio subió más de lo configurado
+  (viene en 20 %), aparece un aviso. No impide adjudicar. Solo compara artículos escritos igual (no
+  importan mayúsculas ni acentos) y compras que podés ver.
 - **Adjudicar**: cada artículo va al menor precio; si elegís otro presupuesto, escribí el motivo.
   Si nadie cotizó un artículo, marcá **Declararlo desierto**: queda fuera de esta compra y se adjudica
   el resto. Indicá las fojas: el cuadro con el total por proveedor queda en el expediente.
 - **Reabrir cuadro**: para corregir después de adjudicar, con un motivo que queda en el expediente.
+
+### Tipo de contratación, pliego y garantías
+
+En cada compra, la sección **Tipo de contratación** es de la oficina de Compras:
+
+- **Elegir tipo**: si hay topes cargados, el sistema sugiere el tipo según el importe (el adjudicado;
+  si no hay, el valor estimado; si no, la suma de los menores precios). Para elegir otro hay que
+  escribir el motivo. Valen los topes que regían el día en que se eligió.
+- Con topes cargados hay que elegir el tipo antes de adjudicar. Si falta algo que el tipo pide (pasa el
+  tope, faltan presupuestos, pliego o garantía de oferta del ganador), se puede adjudicar igual, pero
+  con un motivo que queda en el expediente. Sin topes cargados no se controla nada.
+- **Pliego**: si el tipo lo lleva, se sube antes de pedir precios. Después de pedirlos no se puede
+  quitar: solo se agregan aclaraciones. Cada proveedor lo baja con su enlace personal.
+- **Garantías**: **Registrar garantía** anota la de oferta o la de cumplimiento, con su importe y
+  vencimiento; **Devolver**, la fecha en que se devolvió. Si falta la de cumplimiento o hay una
+  vencida, el sistema avisa pero no frena la compra.
+- **Pedidos parecidos**: avisa si la misma oficina pidió algo del mismo rubro, o el mismo artículo, en
+  pocos días. Es solo un aviso.
+
+### Informes
+
+En **Compras → Informes**. Cada persona ve las compras de los expedientes que pasaron por su oficina.
+
+- **Cuánto se gastó**: por proveedor, rubro, oficina o mes, con **Descargar en Excel**. Cada importe
+  cuenta en su fecha: lo ordenado, en la de la orden de compra; lo facturado, en la de la factura; lo
+  pagado, en la del pago (incluye las retenciones). Lo anulado no cuenta, y de una orden cerrada solo
+  cuenta lo entregado. De entrada muestra desde el 1 de enero hasta hoy.
+- **Cuánto se tarda**: los días corridos de cada paso, desde que terminó el anterior (incluyen los
+  pases), la compra que más tardó y cuántas esperan hoy. Si se entrega en partes, cuenta la primera.
+- **Ficha del proveedor**: tocá su nombre en el informe. Muestra qué ganó, si entregó a tiempo y qué se
+  le rechazó. Si entregó a tiempo se sabe solo cuando la orden de compra tiene la fecha **Entregar
+  antes del**.
 
 ### El proveedor
 
@@ -542,6 +578,13 @@ En **Compras → Configuración** se elige cuál es la oficina de Compras y cuá
 máximo lleva un cuadro comparativo (de 1 a 12). También, qué datos son obligatorios para confirmar un
 pedido (de entrada, solo para qué se necesita), y si Compras puede mandar los pedidos de precios por
 correo. Viene **apagado**: al prenderlo, cada **Mandar por correo** es un correo real al proveedor.
+Ahí se fija también en cuántos días se avisa de pedidos parecidos (viene en 30; se puede apagar) y a
+partir de qué porcentaje de suba avisa el último precio pagado (viene en 20; se puede apagar).
+
+En **Tipos de contratación**, con **Agregar tipo** y **Cargar valores** se cargan el tope, el mínimo de
+presupuestos, si lleva pliego, los porcentajes de garantía y desde qué fecha rigen. Cuando cambian los
+montos se cargan valores nuevos con su fecha: los anteriores quedan para las compras ya empezadas.
+Vienen vacíos hasta tener la norma 3322/2022.
 
 ## Gasto
 
@@ -550,7 +593,7 @@ los cinco pasos. Cada oficina ve el botón de su paso cuando tiene el expediente
 terminar, le da el pase a la oficina siguiente. El menú **Gasto** muestra las preventivas del año.
 
 1. **Contaduría: Emitir preventiva.** Elegí la forma de contratación, la partida (se ve su saldo)
-   y el importe. Con **Agregar otra partida** se reparte en varias; los importes tienen que sumar lo
+   y el importe. Si Compras ya eligió el tipo de contratación, va ese. Con **Agregar otra partida** se reparte en varias; los importes tienen que sumar lo
    adjudicado. Indicá las fojas. Si la partida no tiene saldo, el sistema no deja emitirla.
 2. **Hacienda: Dar factibilidad financiera.** Por defecto 0 fojas, porque va sobre la misma hoja
    de la preventiva.
@@ -568,7 +611,8 @@ por proveedor donde se ve, renglón por renglón, lo pedido, lo recibido, lo que
 
 6. **Compras: Hacer la orden de compra.** Una por proveedor, con los renglones y precios que ganó y
    número propio por año. Plazo, lugar y forma de pago vienen del pedido y del presupuesto, y se
-   pueden cambiar. **Ver la orden en PDF** la baja para mandársela al proveedor (el sistema no la
+   pueden cambiar. **Entregar antes del** es opcional: con esa fecha se puede medir si el proveedor
+   entregó a tiempo. **Ver la orden en PDF** la baja para mandársela al proveedor (el sistema no la
    manda). Si es un **servicio mensual**, se indican los meses y el primer vencimiento: la cantidad
    se reparte en partes iguales (por ejemplo, 12 meses de alquiler, 1 por mes).
 7. **Suministro: Registrar entrega.** Número y fecha del remito, y cuánto llegó bien de cada
@@ -599,7 +643,8 @@ puede emitir otra.
   por partida lo que ya tenía afectado en su sistema anterior (es opcional).
 - **Gasto → Configuración**: Contaduría fija el próximo número de preventiva y de compromiso,
   Auditoría el de intervención y Compras el de orden de compra, para seguir su numeración (por ejemplo, el compromiso 3300). Los
-  administradores eligen qué oficina hace cada paso y las formas de contratación.
+  administradores eligen qué oficina hace cada paso. Las formas de contratación se cargan en
+  **Compras → Configuración**.
 
 ## Tesorería: orden de pago, intervención y pago
 

@@ -138,6 +138,7 @@ def test_pdf_de_la_orden() -> None:
             proveedor="PRUEBA Ñandú S.A.",
             cuit="30-99999999-1",
             plazo_entrega="10 días",
+            entregar_antes=date(2027, 1, 5),
             lugar_entrega="Depósito",
             forma_pago="30 días",
             observaciones="",

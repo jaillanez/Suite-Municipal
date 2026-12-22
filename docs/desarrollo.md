@@ -241,6 +241,12 @@ El pedido de precios, con los mismos cuidados (no manda correos):
 node apps/web/e2e/cotizacion.cjs
 ```
 
+Los tipos de contratación, con topes ficticios, pliego y garantías:
+
+```bash
+node apps/web/e2e/contratacion.cjs
+```
+
 Y la autorización del gasto:
 
 ```bash
@@ -266,6 +272,9 @@ Y la orden de pago con Tesorería:
 ```bash
 node apps/web/e2e/tesoreria.cjs
 ```
+
+También prueba los informes de Compras: gasto y su Excel, demoras, ficha del proveedor y último precio
+pagado con el aviso de suba.
 
 Usa las mismas oficinas de prueba que `gasto.cjs` y agrega `PRBI` («PRUEBA-E2E Tesorería», con
 `hacienda.prueba`, que también está en Hacienda). Lleva un pedido de $ 60.000 hasta el compromiso de su

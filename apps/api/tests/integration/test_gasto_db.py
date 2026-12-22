@@ -95,6 +95,7 @@ def _limpiar() -> None:
     asientos = "SELECT id FROM contabilidad.asiento WHERE creado_por LIKE 'PRUEBA%'"
     _sql(
         [
+            (f"DELETE FROM compras.contratacion WHERE pedido_id IN ({ped})", {}),
             # Libro diario: los asientos los registran usuarios de prueba («PRUEBA …»).
             (f"DELETE FROM contabilidad.asiento_linea WHERE asiento_id IN ({asientos})", {}),
             (

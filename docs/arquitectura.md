@@ -243,7 +243,26 @@ Etapa 7 del circuito del expediente de compra. Código en `modules/compras`; pan
 - **Correo**: además de `MUNICIPAL_CORREO_MODO`, hace falta `configuracion.invitar_por_correo`
   (apagado de entrada; lo prende un administrador).
 - **Renglón desierto** (`pedido_item.desierto`): solo si nadie lo cotizó; reabrir el cuadro lo limpia.
-- Pendiente de la norma 3322/2022: montos por tipo de compra y mínimo de presupuestos.
+- **Tipos de contratación** (`domain/contratacion.py`, `application/contratacion.py`, migración
+  `0055_tipos_contratacion`): la lista es la misma `gasto.forma_contratacion` de la preventiva.
+  `tipo_regla` guarda los valores por tipo y fecha «rigen desde»; `contratacion`, el tipo elegido en
+  cada pedido, con el motivo si no es el sugerido. Rige la versión vigente el día de la elección.
+  La preventiva tiene que llevar el tipo que eligió Compras.
+- **Controles**: con algún tope cargado, adjudicar exige tipo; lo que no se cumple pide un motivo y no
+  bloquea. Sin topes no se controla nada. No hay importes precargados.
+- **Pliegos** (`pliego`): archivo con SHA-256 y constancia en el expediente. Obligatorio antes de pedir
+  precios si el tipo lo lleva; después solo se agregan aclaraciones. El proveedor lo baja con su token.
+- **Garantías** (`garantia`): de oferta o cumplimiento; las registra y devuelve Compras aunque el
+  expediente esté en otra oficina.
+- **Pedidos parecidos**: misma oficina y mismo rubro o artículo en `configuracion.dias_repetidos` días.
+  Solo entre pedidos que la persona puede ver.
+- **Informes** (`domain/informes.py`, `application/informes.py`, `api/informes.py`, migración
+  `0056_compras_informes`): gasto, demoras, ficha del proveedor y último precio pagado se calculan al
+  consultar, sin tablas propias, y solo con los expedientes que la persona puede ver. La migración suma
+  `configuracion.aviso_suba_pct` y `gasto.orden_compra.entregar_antes` (opcional; las órdenes
+  anteriores quedan sin medir).
+- **Excel**: `shared/domain/excel.py` arma los .xlsx; lo usan los informes y el libro banco.
+- Pendiente de la norma 3322/2022: cargar los valores y confirmar estas reglas.
 
 ## Gasto: preventiva, intervenciones y decreto
 
@@ -269,7 +288,7 @@ Etapa 8 del circuito del expediente de compra. Código en `modules/gasto`; panta
   El número de decreto lo escribe Intendencia (lo da el registro de decretos).
 - **Anulación**: Contaduría anula con motivo antes del decreto; libera el saldo y deja una
   constancia sin fojas. Compras no puede reabrir un cuadro con preventiva vigente.
-- Pendiente: los montos de la norma 3322/2022. La «Cuenta 617301-0032 RIVADAVIA CAPACITA» de la
+- La «Cuenta 617301-0032 RIVADAVIA CAPACITA» de la
   preventiva real es el código de la partida en el sistema contable actual: no se registra aparte.
 
 ## Gasto: orden de compra, entregas, facturas y compromiso

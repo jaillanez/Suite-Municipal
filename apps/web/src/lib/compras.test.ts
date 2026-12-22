@@ -3,13 +3,18 @@ import { describe, expect, it } from 'vitest';
 import {
   adjudicadosPorPresupuesto,
   condicionesDeFormulario,
+  cambioLegible,
   cantidadLegible,
+  consultaInforme,
+  diasLegibles,
   consultaTablero,
   espera,
   precioLegible,
   precioParaCampo,
   preciosDeFormulario,
   type PedidoApi,
+  resumenRegla,
+  type ReglaTipoApi,
 } from './compras';
 import { paraCampoFechaHora } from './fechas';
 
@@ -92,5 +97,62 @@ describe('pedido de precios', () => {
     expect(paraCampoFechaHora('2026-12-30T02:30:00Z')).toBe('2026-12-29T23:30');
     expect(paraCampoFechaHora('2026-12-30T03:05:00Z')).toBe('2026-12-30T00:05');
     expect(paraCampoFechaHora('')).toBe('');
+  });
+});
+
+describe('resumenRegla', () => {
+  const vacia: ReglaTipoApi = {
+    vigente_desde: '2026-01-01',
+    tope: null,
+    sin_tope: false,
+    minimo_presupuestos: null,
+    lleva_pliego: false,
+    garantia_oferta: false,
+    garantia_oferta_pct: null,
+    garantia_cumplimiento: false,
+    garantia_cumplimiento_pct: null,
+  };
+
+  it('dice solo lo que el tipo pide', () => {
+    expect(resumenRegla(vacia)).toEqual([]);
+    expect(resumenRegla({ ...vacia, tope: '1500000.00', minimo_presupuestos: 1 })).toEqual([
+      'Hasta $ 1.500.000,00',
+      'Al menos 1 presupuesto',
+    ]);
+    expect(
+      resumenRegla({
+        ...vacia,
+        sin_tope: true,
+        minimo_presupuestos: 3,
+        lleva_pliego: true,
+        garantia_oferta: true,
+        garantia_oferta_pct: '2.50',
+        garantia_cumplimiento: true,
+      }),
+    ).toEqual([
+      'Para cualquier importe',
+      'Al menos 3 presupuestos',
+      'Lleva pliego',
+      'Garantía de oferta del 2,5 %',
+      'Garantía de cumplimiento',
+    ]);
+  });
+});
+
+describe('informes', () => {
+  it('dice cuánto cambió un precio', () => {
+    expect(cambioLegible('25.0')).toBe('25 % más');
+    expect(cambioLegible('-33.3')).toBe('33,3 % menos');
+    expect(cambioLegible('0.0')).toBe('igual');
+    expect(cambioLegible('1250.5')).toBe('1.250,5 % más');
+  });
+  it('escribe los días con su palabra', () => {
+    expect(diasLegibles('1.0')).toBe('1 día');
+    expect(diasLegibles('1.7')).toBe('1,7 días');
+    expect(diasLegibles(0)).toBe('0 días');
+  });
+  it('arma la consulta solo con lo que tiene valor', () => {
+    expect(consultaInforme({ desde: '2026-01-01', oficina: '' }, { por: 'mes' })).toBe('?por=mes&desde=2026-01-01');
+    expect(consultaInforme({})).toBe('');
   });
 });

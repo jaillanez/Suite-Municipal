@@ -35,6 +35,7 @@ class CotizacionPdf:
     fecha_necesaria: date | None
     condiciones: str
     renglones: tuple[RenglonPdf, ...]
+    pliegos: tuple[str, ...] = ()
 
 
 class _Pdf(FPDF):
@@ -78,6 +79,12 @@ def cotizacion_pdf(c: CotizacionPdf) -> bytes:
         linea(f"Se necesita para el {formatear_fecha(c.fecha_necesaria)}")
     if c.condiciones:
         linea(f"Condiciones: {c.condiciones}")
+    if c.pliegos:
+        linea(
+            "Este pedido lleva pliego: "
+            + "; ".join(c.pliegos)
+            + f". Se baja con el enlace personal o se retira en {c.oficina}."
+        )
     pdf.ln(3)
 
     pdf.set_font("Helvetica", size=9)

@@ -187,6 +187,8 @@ class OrdenCompraModel(Base):
     importe: Mapped[Decimal] = mapped_column(Importe)
     modalidad: Mapped[str] = mapped_column(String(10))  # Modalidad
     plazo_entrega: Mapped[str] = mapped_column(String(200))
+    # Para saber si entregó a tiempo. Vacío: no se mide.
+    entregar_antes: Mapped[date | None] = mapped_column(Date)
     lugar_entrega: Mapped[str] = mapped_column(String(200))
     forma_pago: Mapped[str] = mapped_column(String(200))
     observaciones: Mapped[str] = mapped_column(Text)
