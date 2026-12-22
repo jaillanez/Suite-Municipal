@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { CampoFecha } from "@/components/CampoFecha";
 import type {
   AsientosApi,
   CanalApi,
@@ -470,10 +471,9 @@ export default async function Conciliacion({
             <label htmlFor="fc-desde" className="block text-sm font-medium">
               Fecha desde
             </label>
-            <input
+            <CampoFecha
               id="fc-desde"
               name="desde"
-              type="date"
               defaultValue={filtro.desde || d.desde}
               className={CAMPO}
             />
@@ -482,10 +482,9 @@ export default async function Conciliacion({
             <label htmlFor="fc-hasta" className="block text-sm font-medium">
               Fecha hasta
             </label>
-            <input
+            <CampoFecha
               id="fc-hasta"
               name="hasta"
-              type="date"
               defaultValue={filtro.hasta || d.hasta}
               className={CAMPO}
             />

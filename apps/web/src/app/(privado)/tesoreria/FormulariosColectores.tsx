@@ -7,7 +7,7 @@ import { type ColectorApi, type OpcionTarjetaApi, leerCentavos, porcentaje } fro
 import { pesos } from "@/lib/presupuesto";
 
 import { Accion } from "../presupuesto/Accion";
-import { Opciones, Texto } from "./FormulariosTarjetas";
+import { Fecha, Opciones, Texto } from "./FormulariosTarjetas";
 import { anularRendicion, guardarColector, registrarRendicion } from "./acciones-fondos";
 
 const ETIQUETA = "mt-4 block text-sm font-medium";
@@ -149,7 +149,7 @@ export function CargarRendicion({
               ))}
             </select>
           </div>
-          <Texto id="re-fecha" nombre="fecha" etiqueta="Fecha" type="date" max={hoy} valor={fecha} cambiar={setFecha} />
+          <Fecha id="re-fecha" nombre="fecha" etiqueta="Fecha" max={hoy} valor={fecha} cambiar={setFecha} />
           <Opciones id="re-ramo" nombre="ramo" etiqueta="Ramo" opciones={ramos} valor={ramo} cambiar={setRamo} />
           <div className="sm:col-span-2">
             <Opciones

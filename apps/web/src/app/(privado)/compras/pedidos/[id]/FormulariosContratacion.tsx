@@ -2,6 +2,8 @@
 
 import { useState } from 'react';
 
+import { CampoArchivo } from '@/components/CampoArchivo';
+import { CampoFecha } from '@/components/CampoFecha';
 import { CLASE_CAMPO } from '@/components/Modal';
 import { resumenRegla, type ContratacionApi, type GarantiaApi, type PedidoApi, type PliegoApi } from '@/lib/compras';
 import { pesos } from '@/lib/presupuesto';
@@ -95,13 +97,11 @@ export function AgregarPliego({ pedido, primero }: { pedido: string; primero: bo
       <label htmlFor="pl-archivo" className={ETIQUETA}>
         Archivo <span className="font-normal text-suave">(PDF, JPG o PNG)</span>
       </label>
-      <input
+      <CampoArchivo
         id="pl-archivo"
         name="archivo"
-        type="file"
         required
         accept="application/pdf,image/jpeg,image/png"
-        className={CLASE_CAMPO}
       />
     </Accion>
   );
@@ -175,13 +175,13 @@ export function RecibirGarantia({ pedido, datos, hoy }: { pedido: string; datos:
           <label htmlFor="ga-recibida" className={ETIQUETA}>
             Recibida el
           </label>
-          <input id="ga-recibida" name="recibida_el" type="date" required defaultValue={hoy} max={hoy} className={CLASE_CAMPO} />
+          <CampoFecha id="ga-recibida" name="recibida_el" required defaultValue={hoy} max={hoy} className={CLASE_CAMPO} />
         </div>
         <div>
           <label htmlFor="ga-vence" className={ETIQUETA}>
             Vence el <span className="font-normal text-suave">(opcional)</span>
           </label>
-          <input id="ga-vence" name="vence_el" type="date" className={CLASE_CAMPO} />
+          <CampoFecha id="ga-vence" name="vence_el" className={CLASE_CAMPO} />
         </div>
       </div>
     </Accion>
@@ -204,10 +204,9 @@ export function DevolverGarantia({ pedido, garantia, hoy }: { pedido: string; ga
       <label htmlFor={`de-${garantia.id}`} className={ETIQUETA}>
         Devuelta el
       </label>
-      <input
+      <CampoFecha
         id={`de-${garantia.id}`}
         name="fecha"
-        type="date"
         required
         defaultValue={hoy}
         min={garantia.recibida_el}

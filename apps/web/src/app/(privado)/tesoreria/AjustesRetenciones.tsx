@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 
+import { CampoFecha } from '@/components/CampoFecha';
 import { CLASE_CAMPO } from '@/components/Modal';
 import { importeParaCampo } from '@/lib/gasto';
 import {
@@ -596,13 +597,13 @@ export function FormularioExclusion({
           <label htmlFor={`${id}-desde`} className={ETIQUETA}>
             Vale desde
           </label>
-          <input id={`${id}-desde`} name="desde" type="date" required defaultValue={hoy} className={CLASE_CAMPO} />
+          <CampoFecha id={`${id}-desde`} name="desde" required defaultValue={hoy} className={CLASE_CAMPO} />
         </div>
         <div>
           <label htmlFor={`${id}-hasta`} className={ETIQUETA}>
             Hasta <span className="font-normal text-suave">(vacío = sin fecha de fin)</span>
           </label>
-          <input id={`${id}-hasta`} name="hasta" type="date" className={CLASE_CAMPO} />
+          <CampoFecha id={`${id}-hasta`} name="hasta" className={CLASE_CAMPO} />
         </div>
       </div>
       <label htmlFor={`${id}-obs`} className={ETIQUETA}>

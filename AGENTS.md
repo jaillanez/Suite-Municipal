@@ -6,6 +6,9 @@
   (`municipal.shared.infrastructure.tipos.Importe`). Nunca `float`.
 - Fechas: instantes en `timestamptz` (UTC); fechas calendario con los helpers de
   `municipal.shared.domain.tiempo` y la zona `America/Argentina/San_Juan`. Formato visible dd/mm/aaaa.
+- Formularios: usar `CampoFecha`, `CampoHora`, `CampoFechaHora`, `CampoMes` y `CampoArchivo`
+  (`apps/web/src/components`), nunca `type="date"` ni `type="file"` sueltos: el navegador los muestra en
+  el idioma del equipo (en inglés, mes/día/año). ESLint lo controla.
 - Cada módulo tiene su esquema de PostgreSQL y sus carpetas `domain`, `application`, `infrastructure`.
   El dominio no importa SQLAlchemy ni FastAPI.
 - Toda acción que cambie datos registra un evento con `registrar_evento`, en la misma transacción.

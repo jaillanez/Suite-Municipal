@@ -46,7 +46,7 @@ consola de Keycloak → realm `rivadavia` → Users → el usuario → desbloque
 
 ### Correo de recuperación de contraseña
 
-La recuperación la hace Keycloak: en la pantalla de ingreso, "¿Has olvidado tu contraseña?", se
+La recuperación la hace Keycloak: en la pantalla de ingreso, "¿Olvidaste tu contraseña?", se
 escribe el usuario o el correo y Keycloak responde siempre el mismo mensaje (no revela si la cuenta
 existe). El correo llega a **Mailpit**: abrir `http://localhost:8025`, abrir el mensaje y seguir el
 enlace. El enlace es de un solo uso y vence a los 30 minutos (`actionTokenGeneratedByUserLifespan` del realm). La nueva
@@ -55,6 +55,11 @@ las 3 anteriores. Keycloak la guarda con hash; nunca se ve ni se registra en tex
 
 En producción se configura el SMTP real del realm (servidor, usuario y contraseña) desde la consola
 de Keycloak o por variables del despliegue, nunca en este repositorio.
+
+Los textos del ingreso y de los correos de Keycloak están en castellano rioplatense en
+`localizationTexts` del realm. Para cambiarlos: editar `infra/keycloak/realm-rivadavia.json` y correr
+`python3 infra/pruebas/preparar_realm.py`. En desarrollo hay que volver a importar el realm; en el
+servidor los carga `instalar.sh` en cada actualización, sin tocar usuarios ni claves.
 
 ### Correos del registro de proveedores
 
@@ -126,6 +131,9 @@ Con los servicios, la API (`:8000`) y el frontend (`:3000`) levantados:
 ```bash
 node apps/web/e2e/recorrido.cjs
 ```
+
+Idioma, con el navegador en inglés (fechas día/mes/año, adjuntos, avisos e ingreso en castellano;
+recorre las pantallas del menú y no guarda nada): `node apps/web/e2e/idioma.cjs`.
 
 El asistente de IA se prueba con un servicio FALSO (nunca con el real): un servidor local que
 responda como `/chat/completions` (por ejemplo en `127.0.0.1:8099`) y la API arrancada con

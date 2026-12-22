@@ -112,6 +112,7 @@ Actualizado: 01/12/2026 (registro de proveedores, contabilidad, presupuesto, exp
 | Vínculos contables con partidas de recursos y de gastos (además de cuentas patrimoniales), decidido el 04/12/2026 | Implementado y probado contra PostgreSQL y de punta a punta |
 | Datos personales en los renglones del PDF (nombre y CUIT de quien transfiere) | Se guardan en el concepto del renglón y no van a los logs. Antes de producción: revisar acceso y conservación según la Ley 25.326 |
 | Caja: boletas de Rentas con lector de código de barras (importe y vencimiento desde el código, sin cobrar dos veces), cobro con tarjeta en un posnet (pasa a Tarjetas) o por transferencia | Implementado y probado contra PostgreSQL y de punta a punta (`e2e/caja-boletas.cjs`) |
+| Idioma: fechas día/mes/año, adjuntos, avisos de validación, ingreso y correos de recuperación en castellano, iguales en cualquier equipo aunque el navegador esté en inglés | Implementado y probado de punta a punta (`e2e/idioma.cjs`) |
 | Caja: integración de los posnet (Clover Mini de Fiserv, Getnet) para mandar el importe y recibir la aprobación | Pendiente: necesita el alta como integrador en Fiserv y Getnet y sus credenciales |
 | Caja: vínculo de los conceptos con las partidas de recursos | Pendiente: no hay datos de recursos todavía |
 | Conciliación: reabrir una conciliación cerrada | Pendiente; hoy queda cerrada |

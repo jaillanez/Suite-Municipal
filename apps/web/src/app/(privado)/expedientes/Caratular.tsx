@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 
+import { CampoFecha } from '@/components/CampoFecha';
 import { Dictado } from '@/components/Dictado';
 import { CLASE_CAMPO } from '@/components/Modal';
 import type { OficinaApi, TipoTramiteApi } from '@/lib/expedientes';
@@ -128,10 +129,9 @@ export function Caratular({
           <label htmlFor="c-fecha" className="mt-4 block text-sm font-medium">
             Fecha de la carátula
           </label>
-          <input
+          <CampoFecha
             id="c-fecha"
             name="fecha_caratula"
-            type="date"
             required
             max={hoy}
             defaultValue={hoy}

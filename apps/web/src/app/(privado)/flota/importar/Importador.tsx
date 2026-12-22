@@ -2,6 +2,7 @@
 
 import { useId, useState, useTransition } from 'react';
 
+import { CampoArchivo } from '@/components/CampoArchivo';
 import { CLASE_CAMPO } from '@/components/Modal';
 import type { PreviaImportacionApi, ResultadoImportacionApi } from '@/lib/flota';
 
@@ -89,13 +90,11 @@ export function Importador({ tipo, titulo, descripcion }: { tipo: Tipo; titulo: 
             <label htmlFor={`${id}-a`} className="block text-sm font-medium">
               Planilla (.xlsx, .xls o .csv, hasta 10 MB)
             </label>
-            <input
+            <CampoArchivo
               id={`${id}-a`}
               name="archivo"
-              type="file"
               required
               accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"
-              className="mt-1 block text-sm"
             />
           </div>
           <button

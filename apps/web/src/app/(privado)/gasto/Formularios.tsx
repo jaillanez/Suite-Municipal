@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 
+import { CampoFecha } from '@/components/CampoFecha';
 import { CLASE_BOTON_SECUNDARIO, CLASE_CAMPO } from '@/components/Modal';
 import { centavos, importeParaCampo, RESULTADOS, type EstadoGastoApi, type FormaApi, type SaldoApi } from '@/lib/gasto';
 import { pesos } from '@/lib/presupuesto';
@@ -311,7 +312,7 @@ export function RegistrarDecreto({ estado, hoy }: { estado: EstadoGastoApi; hoy:
           <label htmlFor="de-fecha" className={ETIQUETA}>
             Fecha
           </label>
-          <input id="de-fecha" name="fecha" type="date" required max={hoy} defaultValue={hoy} className={CLASE_CAMPO} />
+          <CampoFecha id="de-fecha" name="fecha" required max={hoy} defaultValue={hoy} className={CLASE_CAMPO} />
         </div>
       </div>
       <Fojas id="de-fojas" />

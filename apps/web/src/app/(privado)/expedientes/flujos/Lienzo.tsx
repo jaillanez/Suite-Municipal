@@ -161,6 +161,25 @@ function CajaDecision({ data, selected }: NodeProps<Caja>) {
   );
 }
 
+/** Textos de los botones del lienzo y de los lectores de pantalla (la biblioteca los trae en inglés). */
+const TEXTOS_LIENZO = {
+  'node.a11yDescription.default':
+    'Tocá Enter o espacio para elegir una caja. Después podés moverla con las flechas, quitarla con Suprimir o cancelar con Escape.',
+  'node.a11yDescription.keyboardDisabled':
+    'Tocá Enter o espacio para elegir una caja. Se quita con Suprimir y se cancela con Escape.',
+  'node.a11yDescription.ariaLiveMessage': ({ x, y }: { x: number; y: number }) =>
+    `Se movió la caja. Nueva posición: x ${x}, y ${y}.`,
+  'edge.a11yDescription.default':
+    'Tocá Enter o espacio para elegir una flecha. Se quita con Suprimir y se cancela con Escape.',
+  'controls.ariaLabel': 'Controles del lienzo',
+  'controls.zoomIn.ariaLabel': 'Acercar',
+  'controls.zoomOut.ariaLabel': 'Alejar',
+  'controls.fitView.ariaLabel': 'Ver todo el recorrido',
+  'controls.interactive.ariaLabel': 'Permitir o bloquear cambios',
+  'minimap.ariaLabel': 'Mapa del recorrido',
+  'handle.ariaLabel': 'Punto para unir',
+};
+
 const TIPOS_CAJA = { inicio: CajaOvalo, fin: CajaOvalo, paso: CajaPaso, decision: CajaDecision };
 
 function centro(n: Caja) {
@@ -468,6 +487,7 @@ function LienzoInterno({ codigo, version, dibujo, oficinas, requisitos, editable
             fitView
             fitViewOptions={{ padding: 0.08, minZoom: 0.45 }}
             minZoom={0.2}
+            ariaLabelConfig={TEXTOS_LIENZO}
             proOptions={{ hideAttribution: true }}
           >
             <Background gap={20} color="#e6e9f2" />

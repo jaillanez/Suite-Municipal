@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { startTransition, useActionState, useRef } from 'react';
 
+import { CampoArchivo } from '@/components/CampoArchivo';
 import { CLASE_BOTON_PRINCIPAL, CLASE_CAMPO } from '@/components/Modal';
 import type { OpcionesFlotaApi } from '@/lib/flota';
 import { ETIQUETA_CRITICIDAD } from '@/lib/flota';
@@ -194,13 +195,11 @@ export function FormularioAlta({ opciones }: { opciones: OpcionesFlotaApi }) {
               <label htmlFor={`a-foto-${t}`} className={ETIQUETA}>
                 {e}
               </label>
-              <input
+              <CampoArchivo
                 id={`a-foto-${t}`}
                 name={`foto_${t}`}
-                type="file"
                 accept="image/jpeg,image/png,image/webp"
                 capture="environment"
-                className="mt-1 block w-full text-sm"
               />
             </div>
           ))}

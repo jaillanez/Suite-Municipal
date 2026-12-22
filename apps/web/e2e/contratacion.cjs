@@ -218,7 +218,7 @@ async function enlaceDe(pagina, proveedor) {
 function plazo(dias) {
   const f = new Date(Date.now() + dias * 86400000);
   const dia = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/San_Juan' }).format(f);
-  return { campo: `${dia}T12:30`, texto: `${dia.split('-').reverse().join('/')} 12:30` };
+  return { dia, texto: `${dia.split('-').reverse().join('/')} 12:30` };
 }
 
 async function main() {
@@ -316,10 +316,11 @@ async function main() {
     ok('un tipo puede no dejar pasar el tope, y se cargan los valores del año que viene sin tocar los de hoy');
 
     // --- Pliego ---
-    const { campo } = plazo(3);
+    const { dia } = plazo(3);
     const pedir = `Pedir precios para el pedido n.º 99904/${ANIO}`;
     d = await abrir(compras, 'Pedir precios', pedir);
-    await d.getByLabel('Se reciben presupuestos hasta').fill(campo);
+    await d.getByLabel('Se reciben presupuestos hasta').fill(dia);
+    await d.getByLabel('Hora', { exact: true }).fill('12:30');
     for (const p of [PROV.a, PROV.b]) await d.getByLabel(p).check();
     await d.getByRole('button', { name: 'Guardar', exact: true }).click();
     await d.getByText('lleva pliego: cargalo antes de pedir precios').waitFor();
@@ -331,7 +332,8 @@ async function main() {
     const interno = await compras.getByRole('link', { name: 'Pliego de condiciones PRUEBA-E2E' }).getAttribute('href');
     assert.equal((await (await compras.request.get(`${WEB}${interno}`)).body()).toString(), '%PDF-1.4 PRUEBA-E2E');
     d = await abrir(compras, 'Pedir precios', pedir);
-    await d.getByLabel('Se reciben presupuestos hasta').fill(campo);
+    await d.getByLabel('Se reciben presupuestos hasta').fill(dia);
+    await d.getByLabel('Hora', { exact: true }).fill('12:30');
     for (const p of [PROV.a, PROV.b]) {
       if (!(await d.getByLabel(p).isChecked())) await d.getByLabel(p).check();
     }

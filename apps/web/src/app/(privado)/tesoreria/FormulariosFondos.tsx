@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 
+import { CampoArchivo } from "@/components/CampoArchivo";
+import { CampoFecha } from "@/components/CampoFecha";
 import { CLASE_CAMPO } from "@/components/Modal";
 import {
   aCentavos,
@@ -79,6 +81,7 @@ function Campo({
   etiqueta,
   ayuda,
   opcional = false,
+  fecha,
   ...resto
 }: {
   id: string;
@@ -86,20 +89,35 @@ function Campo({
   etiqueta: string;
   ayuda?: string;
   opcional?: boolean;
+  /** Campo de fecha (día/mes/año), con sus límites en `aaaa-mm-dd`. */
+  fecha?: { inicial?: string; min?: string; max?: string };
 } & React.InputHTMLAttributes<HTMLInputElement>) {
   return (
     <>
       <label htmlFor={id} className={ETIQUETA}>
         {etiqueta} {opcional && OPCIONAL}
       </label>
-      <input
-        id={id}
-        name={nombre}
-        required={!opcional}
-        aria-describedby={ayuda ? `${id}-ayuda` : undefined}
-        className={CLASE_CAMPO}
-        {...resto}
-      />
+      {fecha ? (
+        <CampoFecha
+          id={id}
+          name={nombre}
+          required={!opcional}
+          aria-describedby={ayuda ? `${id}-ayuda` : undefined}
+          className={resto.className ?? CLASE_CAMPO}
+          defaultValue={fecha.inicial}
+          min={fecha.min}
+          max={fecha.max}
+        />
+      ) : (
+        <input
+          id={id}
+          name={nombre}
+          required={!opcional}
+          aria-describedby={ayuda ? `${id}-ayuda` : undefined}
+          className={CLASE_CAMPO}
+          {...resto}
+        />
+      )}
       {ayuda && (
         <p id={`${id}-ayuda`} className={AYUDA}>
           {ayuda}
@@ -162,9 +180,7 @@ export function AbrirLibro({
         id={`lb-fecha-${k}`}
         nombre="fecha_inicio"
         etiqueta="Fecha desde la que se lleva el libro"
-        type="date"
-        max={hoy}
-        defaultValue={cuenta.fecha_inicio ?? `${hoy.slice(0, 7)}-01`}
+        fecha={{ inicial: cuenta.fecha_inicio ?? `${hoy.slice(0, 7)}-01`, max: hoy }}
         className={`${CLASE_CAMPO} max-w-56`}
       />
       <Importe
@@ -192,13 +208,11 @@ export function ImportarLibro({ cuenta }: { cuenta: string }) {
       <label htmlFor="il-archivo" className={ETIQUETA}>
         Libro banco (Excel)
       </label>
-      <input
+      <CampoArchivo
         id="il-archivo"
         name="archivo"
-        type="file"
         required
         accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
-        className="mt-1 text-sm"
       />
       <p className={AYUDA}>
         Los movimientos tienen que ser desde la fecha en que se abrió el libro
@@ -253,9 +267,7 @@ export function NuevoMovimiento({
             id="mv-fecha"
             nombre="fecha"
             etiqueta="Fecha"
-            type="date"
-            max={hoy}
-            defaultValue={hoy}
+            fecha={{ inicial: hoy, max: hoy }}
           />
         </div>
         <div>
@@ -356,9 +368,7 @@ export function Transferencia({
             id="tr-fecha"
             nombre="fecha"
             etiqueta="Fecha"
-            type="date"
-            max={hoy}
-            defaultValue={hoy}
+            fecha={{ inicial: hoy, max: hoy }}
           />
         </div>
         <div>
@@ -551,8 +561,7 @@ export function NuevaConciliacion({
             id="cn-desde"
             nombre="desde"
             etiqueta="Desde"
-            type="date"
-            max={hoy}
+            fecha={{ max: hoy }}
           />
         </div>
         <div>
@@ -560,8 +569,7 @@ export function NuevaConciliacion({
             id="cn-hasta"
             nombre="hasta"
             etiqueta="Hasta"
-            type="date"
-            max={hoy}
+            fecha={{ max: hoy }}
           />
         </div>
         <div>
@@ -642,10 +650,7 @@ export function AgregarRenglon({
             id="ar-fecha"
             nombre="fecha"
             etiqueta="Fecha"
-            type="date"
-            min={desde}
-            max={hasta}
-            defaultValue={hasta}
+            fecha={{ inicial: hasta, min: desde, max: hasta }}
           />
         </div>
         <div>
@@ -714,12 +719,10 @@ export function ImportarRenglones({ extracto }: { extracto: string }) {
         O el archivo del banco (resumen en PDF del Banco San Juan o del BBVA,
         Excel .xlsx o .xls, CSV o texto) {OPCIONAL}
       </label>
-      <input
+      <CampoArchivo
         id="im-archivo"
         name="archivo"
-        type="file"
         accept=".pdf,.xlsx,.xls,.csv,.txt,application/pdf,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
-        className="mt-1 text-sm"
       />
       <p className={AYUDA}>
         Si elegís un archivo, se usa el archivo y no lo pegado. Puede traer

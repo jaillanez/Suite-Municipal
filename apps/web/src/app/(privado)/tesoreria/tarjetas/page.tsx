@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
+import { CampoFecha } from '@/components/CampoFecha';
 import { type LiquidacionTarjetaApi, type TarjetasApi, fechaValida, primeroDelMes, sumar } from '@/lib/bancos';
 import { fechaCalendario } from '@/lib/fechas';
 import { pesos } from '@/lib/presupuesto';
@@ -151,9 +152,8 @@ export default async function Tarjetas({
             <label htmlFor="tj-desde" className="block text-sm font-medium">
               Desde
             </label>
-            <input
+            <CampoFecha
               id="tj-desde"
-              type="date"
               name="desde"
               defaultValue={desde}
               required
@@ -164,9 +164,8 @@ export default async function Tarjetas({
             <label htmlFor="tj-hasta" className="block text-sm font-medium">
               Hasta
             </label>
-            <input
+            <CampoFecha
               id="tj-hasta"
-              type="date"
               name="hasta"
               defaultValue={hasta}
               required

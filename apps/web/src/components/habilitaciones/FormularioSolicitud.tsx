@@ -4,6 +4,7 @@ import { CheckCircle2, FileUp, Send } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition, type FormEvent } from 'react';
 
+import { CampoArchivo } from '@/components/CampoArchivo';
 import type { RequisitosHabilitacionApi } from '@/lib/habilitaciones';
 import { cargarSolicitudManual, presentarSolicitud, type EstadoEnvio } from '@/lib/habilitaciones-acciones';
 
@@ -242,13 +243,11 @@ export function FormularioSolicitud({ requisitos, manual = false }: { requisitos
                   <span className="text-sm font-normal text-suave">({d.obligatorio && !manual ? 'obligatorio' : 'opcional'})</span>
                 </label>
                 {d.descripcion && <p className="text-sm text-suave">{d.descripcion}</p>}
-                <input
+                <CampoArchivo
                   id={`archivo-${d.id}`}
                   name={`archivo:${d.id}`}
-                  type="file"
                   accept="application/pdf,image/jpeg,image/png,image/webp"
                   required={d.obligatorio && !manual}
-                  className="mt-2 block w-full text-sm"
                 />
               </li>
             ))}

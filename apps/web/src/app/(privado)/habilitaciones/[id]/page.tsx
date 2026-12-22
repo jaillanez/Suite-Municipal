@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
+import { CampoArchivo } from '@/components/CampoArchivo';
+import { CampoFecha } from '@/components/CampoFecha';
 import { CLASE_CAMPO } from '@/components/Modal';
 import { fechaCalendario, fechaHora } from '@/lib/fechas';
 import { ETIQUETA_HABILITACION, claseAlerta, claseEstado, type FichaHabilitacionApi } from '@/lib/habilitaciones';
@@ -36,7 +38,7 @@ function CamposDecreto({ prefijo, hoy, firmante }: { prefijo: string; hoy: strin
         <label htmlFor={`${prefijo}-fecha`} className={ETIQUETA}>
           Fecha del decreto
         </label>
-        <input id={`${prefijo}-fecha`} name="fecha" type="date" required max={hoy} defaultValue={hoy} className={CLASE_CAMPO} />
+        <CampoFecha id={`${prefijo}-fecha`} name="fecha" required max={hoy} defaultValue={hoy} className={CLASE_CAMPO} />
       </div>
       <div className="sm:col-span-2">
         <label htmlFor={`${prefijo}-firm`} className={ETIQUETA}>
@@ -124,7 +126,7 @@ export default async function FichaHabilitacion({ params }: { params: Promise<{ 
                       <label htmlFor="i-fecha" className={ETIQUETA}>
                         Fecha de la inspección
                       </label>
-                      <input id="i-fecha" name="fecha" type="date" required max={hoy} min={f.provisoria_en} defaultValue={hoy} className={CLASE_CAMPO} />
+                      <CampoFecha id="i-fecha" name="fecha" required max={hoy} min={f.provisoria_en} defaultValue={hoy} className={CLASE_CAMPO} />
                     </div>
                     <div>
                       <label htmlFor="i-insp" className={ETIQUETA}>
@@ -145,7 +147,7 @@ export default async function FichaHabilitacion({ params }: { params: Promise<{ 
                   <label htmlFor="i-acta" className={ETIQUETA}>
                     Acta escaneada <span className="font-normal text-suave">(opcional, PDF o foto)</span>
                   </label>
-                  <input id="i-acta" name="acta" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" className="mt-1 block w-full text-sm" />
+                  <CampoArchivo id="i-acta" name="acta" accept="application/pdf,image/jpeg,image/png,image/webp" />
                 </Accion>
                 {f.prorroga === null && (
                   <Accion

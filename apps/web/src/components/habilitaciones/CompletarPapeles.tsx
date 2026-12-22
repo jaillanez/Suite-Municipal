@@ -4,6 +4,7 @@ import { CheckCircle2, Send } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition, type FormEvent } from 'react';
 
+import { CampoArchivo } from '@/components/CampoArchivo';
 import type { DocumentoPedidoApi } from '@/lib/habilitaciones';
 import { completarSolicitud, type EstadoEnvio } from '@/lib/habilitaciones-acciones';
 
@@ -60,12 +61,10 @@ export function CompletarPapeles({
               {d.nombre}
             </label>
             {d.descripcion && <p className="text-sm text-suave">{d.descripcion}</p>}
-            <input
+            <CampoArchivo
               id={`c-${d.id}`}
               name={`archivo:${d.id}`}
-              type="file"
               accept="application/pdf,image/jpeg,image/png,image/webp"
-              className="mt-2 block w-full text-sm"
             />
           </li>
         ))}
