@@ -840,8 +840,8 @@ transferencias entre cuentas del municipio.
    la caja acreditado en dos renglones). Si hay varios del mismo importe, desempata el nombre de
    quién cobra (aunque el banco lo corte: «AHUMAD» es «AHUMADA») y, entre pagos iguales a la misma
    persona, el de fecha más cercana. Si el banco pagó a una persona y el libro nombra a otra, no
-   los junta aunque el importe sea el mismo. Además registra en el libro, ya conciliadas, las
-   comisiones del banco y su IVA (ver «Recaudación por canal») y concilia las parejas **casi
+   los junta aunque el importe sea el mismo. Además resuelve las comisiones del banco y su IVA (ver
+   «Recaudación por canal») y concilia las parejas **casi
    iguales**: mismo día, importe que difiere en unos centavos o pesos (por ejemplo, el banco
    $ 22.868,94 y el libro $ 22.868,04, un error de tipeo), cada una con un **ajuste de
    conciliación** en el libro por la diferencia. Si se deshace la pareja, su ajuste se anula. La
@@ -886,12 +886,18 @@ asiento siempre **por el bruto**, con la comisión aparte.
    que viene justo después.
 2. En **Cuentas contables → Vincular cuentas contables** aparecen, por cada canal, «Recaudación …»
    (el recurso) y «Comisión …» (el gasto).
-3. En la conciliación, cada renglón reconocido muestra su canal. **Conciliar automáticamente** agrega al
-   libro, ya conciliadas, las comisiones reconocidas y su IVA (el libro del sistema anterior carga
-   el total del día pero no las comisiones del banco). Los cobros no los carga, para no
-   duplicarlos. **Registrar recaudación** agrega además los cobros: es para cuando el libro no los
-   tiene; si el libro del período viene del sistema anterior, no aparece y el sistema no lo deja
-   usar. Ninguno carga renglones con fecha anterior al inicio del libro.
+3. En la conciliación, cada renglón reconocido muestra su canal. **Conciliar automáticamente** resuelve
+   las comisiones reconocidas y su IVA de una de estas dos formas:
+   - **Si el libro se lleva en 1908**, las agrega al libro, ya conciliadas.
+   - **Si el libro viene del sistema anterior**, no agrega nada, porque ese sistema las carga juntas
+     («Comisiones Bancarias», a fin de mes o meses después). Las concilia por el total del mes y la
+     diferencia pasa de mes en mes hasta que el libro las trae. Por ejemplo, si el banco cobró
+     $ 1.000 en enero y el libro los carga en mayo, enero queda con una diferencia de $ 1.000 y mayo
+     la compensa. Si después se importa el libro del período, hay que volver a apretar el botón.
+   Los cobros no los carga, para no duplicarlos. **Registrar recaudación** agrega además los cobros:
+   es para cuando el libro no los tiene; si el libro del período viene del sistema anterior, no
+   aparece y el sistema no lo deja usar. Ninguno carga renglones con fecha anterior al inicio del
+   libro.
    **Cobros por canal, por día.** Cuando el libro carga lo cobrado cada día (por ejemplo, «PLUS
    PAGOS») y el banco acredita por lote, otro día y a veces neto, renglón por renglón no coinciden.
    Si el canal tiene cargado **cómo figura el cobro en el libro banco** (vienen cargados Plus Pago,

@@ -259,7 +259,7 @@ export async function importarRenglones(_a: EstadoAccion | null, datos: FormData
 }
 
 export async function conciliarAutomatico(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
-  return ejecutar<{ pares: number; comisiones: number; casi_iguales: number }>(
+  return ejecutar<{ pares: number; comisiones: number; casi_iguales: number; comisiones_del_mes: number }>(
     `${ext(datos)}/automatico`,
     'POST',
     undefined,
@@ -267,6 +267,9 @@ export async function conciliarAutomatico(_a: EstadoAccion | null, datos: FormDa
       if (r.pares === 0) return 'No se encontraron pares seguros: revisá las listas y las pistas de cada renglón.';
       const detalle = [
         r.comisiones > 0 ? `${r.comisiones} comisión(es) e IVA registradas en el libro` : '',
+        r.comisiones_del_mes > 0
+          ? `${r.comisiones_del_mes} comisión(es) e IVA por el total del mes, sin agregarlas al libro`
+          : '',
         r.casi_iguales > 0 ? `${r.casi_iguales} pareja(s) casi iguales con su ajuste` : '',
       ].filter(Boolean);
       return `Se conciliaron ${r.pares} renglón(es)${detalle.length ? ` (entre ellos, ${detalle.join(' y ')})` : ''}. Revisá los que quedan.`;

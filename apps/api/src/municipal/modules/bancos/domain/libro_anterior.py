@@ -50,6 +50,12 @@ class MovimientoLeido:
     comprobante: str
 
 
+def es_comision_bancaria(concepto: str) -> bool:
+    """Si el movimiento es de tipo «Comisiones Bancarias»: así carga ese sistema, juntas y con
+    fecha posterior, las comisiones e IVA que el banco debita día por día."""
+    return _normalizar(concepto).startswith("comisiones bancarias")
+
+
 def _texto(valor: str) -> str:
     """Las celdas numéricas llegan como «10000864565.00»: los números enteros, sin decimales."""
     limpio = " ".join(valor.split())

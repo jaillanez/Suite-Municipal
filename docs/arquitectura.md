@@ -438,7 +438,10 @@ Bancos y Conciliaciones). Migraciones `0012_bancos` y `0013_caja`.
   partes entre no más de 25 candidatos, solo si hay una única combinación posible.
 - «Conciliar automáticamente» (`conciliar_automatico`) hace en una transacción: pares y grupos,
   comisiones e IVA de los canales (`_registrar_canales(solo_comisiones=True)`) y parejas casi
-  iguales. La pantalla usa solo ese botón; las rutas `registrar-comisiones` y `casi-iguales`
+  iguales. Si el libro viene del sistema anterior (`_comisiones_en_libro_anterior`), las comisiones
+  no se registran, porque ese libro las trae juntas más tarde («Comisiones Bancarias»): van a un
+  grupo por período con `diferencia` y sin `canal_id` (`_comisiones_del_mes`), que se arrastra en
+  `diferencias_canal` hasta compensarse. La pantalla usa solo ese botón; las rutas `registrar-comisiones` y `casi-iguales`
   siguen en la API.
 - Parejas casi iguales (migración `0049_conciliacion_canal`, `proponer_casi_iguales`): mismo día y
   signo, diferencia hasta `configuracion.tolerancia_importe`, sin dudas en ningún lado; al

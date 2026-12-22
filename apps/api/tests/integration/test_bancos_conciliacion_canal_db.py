@@ -111,7 +111,12 @@ def test_casi_iguales_y_canal_por_mes(cliente: TestClient) -> None:  # noqa: F81
     # El automático hace todo lo seguro: el par exacto y la pareja casi igual con su ajuste.
     assert c.post(f"{url}/automatico", headers=_de("conta")).status_code == 403
     r = c.post(f"{url}/automatico", headers=t)
-    assert r.json() == {"pares": 2, "comisiones": 0, "casi_iguales": 1}, r.text
+    assert r.json() == {
+        "pares": 2,
+        "comisiones": 0,
+        "casi_iguales": 1,
+        "comisiones_del_mes": 0,
+    }, r.text
     d = c.get(url, headers=t).json()
     assert d["casi_iguales"] == []
     juan = next(x for x in d["renglones"] if x["comprobante"] == "1")
@@ -205,3 +210,100 @@ def test_casi_iguales_y_canal_por_mes(cliente: TestClient) -> None:  # noqa: F81
     d = r.json()
     assert d["cerrado"] and d["resumen"]["diferencias_canal"] == "30.00"
     assert d["casi_iguales"] == [] and d["canales_mes"] == []
+
+
+def test_comisiones_con_libro_del_sistema_anterior(cliente: TestClient) -> None:  # noqa: F811
+    """El libro del sistema anterior carga las comisiones del banco juntas y más tarde: el
+    automático no las agrega (las duplicaría), las concilia por el total del mes y la diferencia
+    pasa al período siguiente, donde el libro las trae y se compensa."""
+    c = cliente
+    _integrantes()
+    t = _de("tesoreria")
+    cta = _cuenta(c, "PRUEBA-Banco Comisiones Anterior", "999-6")
+    d1, d2 = HOY - timedelta(days=20), HOY - timedelta(days=11)
+    d3, d4 = HOY - timedelta(days=10), HOY - timedelta(days=1)
+    libro = {"fecha_inicio": d1.isoformat(), "saldo_inicial": "1000"}
+    assert c.put(f"{BAN}/cuentas/{cta}/libro", json=libro, headers=t).status_code == 204
+    for tipo, dia, importe, concepto in (
+        ("transferencia_recibida", d1, "500", "PRUEBA COBRO UNO"),
+        ("transferencia_recibida", d3, "700", "PRUEBA COBRO DOS"),
+        # Trae lo del período 1 (12,10) y lo del 2 (24,20).
+        ("debito_bancario", d4, "36,30", "Comisiones Bancarias · PRUEBA TESORERIA"),
+    ):
+        mov = {"tipo": tipo, "fecha": dia.isoformat(), "importe": importe, "concepto": concepto}
+        r = c.post(f"{BAN}/cuentas/{cta}/movimientos", json=mov, headers=t)
+        assert r.status_code == 201, r.text
+    _sql([("UPDATE bancos.movimiento SET origen = 'importado' WHERE cuenta_id = :c", {"c": cta})])
+
+    urls = []
+    for desde, hasta, ini, fin, cobro, com, iva in (
+        (d1, d2, "1000,00", "1487,90", "500,00", "-10,00", "-2,10"),
+        (d3, d4, "1487,90", "2163,70", "700,00", "-20,00", "-4,20"),
+    ):
+        ext = {
+            "cuenta_id": cta,
+            "desde": desde.isoformat(),
+            "hasta": hasta.isoformat(),
+            "saldo_inicial": ini,
+            "saldo_final": fin,
+        }
+        r = c.post(f"{BAN}/conciliaciones", json=ext, headers=t)
+        assert r.status_code == 201, r.text
+        url = f"{BAN}/conciliaciones/{r.json()['id']}"
+        f = desde.strftime("%d/%m/%Y")
+        filas = [
+            "Fecha;Concepto;Comprobante;Importe",
+            f"{f};CR PRUEBA COBRO;1;{cobro}",
+            f"{f};DB COMICION BOTON DE PAGO;77;{com}",
+            f"{f};I.V.A.;77;{iva}",
+        ]
+        r = c.post(f"{url}/importar", json={"texto": "\n".join(filas)}, headers=t)
+        assert r.status_code == 200 and r.json()["cantidad"] == 3, r.text
+        urls.append(url)
+
+    def movimientos() -> list[dict[str, object]]:
+        q = {"desde": d1.isoformat(), "hasta": HOY.isoformat()}
+        r = c.get(f"{BAN}/cuentas/{cta}/libro", params=q, headers=t)
+        assert r.status_code == 200, r.text
+        return list(r.json()["movimientos"])
+
+    antes = len(movimientos())
+    r = c.post(f"{urls[0]}/comisiones", headers=t)
+    assert r.status_code == 422 and "duplicaría" in r.json()["mensaje"], r.text
+
+    esperado = {"pares": 3, "comisiones": 0, "casi_iguales": 0, "comisiones_del_mes": 2}
+    r = c.post(f"{urls[0]}/automatico", headers=t)
+    assert r.json() == esperado, r.text
+    d = c.get(urls[0], headers=t).json()
+    assert len(movimientos()) == antes  # el libro no cambia
+    assert d["resumen"]["saldo_libro"] == "1500.00"
+    assert d["resumen"]["diferencias_canal"] == "12.10"
+    assert d["resumen"]["diferencia"] == "0.00"
+    com = next(x for x in d["renglones"] if x["concepto"] == "I.V.A.")
+    assert com["canal_del_grupo"] == "Comisiones del banco"
+    assert com["diferencia_del_grupo"] == "12.10" and com["movimientos"] == []
+
+    # Se puede deshacer y volver a hacer, sin rastros en el libro.
+    r = c.post(f"{urls[0]}/renglones/{com['id']}/desvincular", headers=t)
+    assert r.status_code == 200 and r.json()["resumen"]["diferencias_canal"] == "0.00", r.text
+    r = c.post(f"{urls[0]}/automatico", headers=t)
+    assert r.json()["comisiones_del_mes"] == 2, r.text
+    assert len(movimientos()) == antes
+
+    # El listado del mes las sigue mostrando, sacadas del extracto.
+    q2 = {"anio": d1.year, "mes": d1.month}
+    lista = c.get(f"{BAN}/comisiones", params=q2, headers=t).json()
+    propias = [
+        x["importe"] for k in lista["canales"] for x in k["filas"] if x["banco"].endswith("999-6")
+    ]
+    assert {"10.00", "2.10"} <= set(propias)
+
+    assert c.post(f"{urls[0]}/cerrar", headers=t).status_code == 200
+
+    # Período 2: el libro trae las de los dos y la diferencia queda en cero.
+    r = c.post(f"{urls[1]}/automatico", headers=t)
+    assert r.json() == esperado, r.text
+    d = c.get(urls[1], headers=t).json()
+    assert d["resumen"]["diferencias_canal"] == "0.00"
+    assert d["resumen"]["diferencia"] == "0.00" and d["pendientes"] == []
+    assert c.post(f"{urls[1]}/cerrar", headers=t).status_code == 200

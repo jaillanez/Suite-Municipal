@@ -758,7 +758,7 @@ async def _detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UU
                 canal_id=f.canal.canal.id if f.canal else None,  # type: ignore[arg-type]
                 canal=f.canal.canal.nombre if f.canal else None,
                 canal_del_grupo=f.canal_del_grupo,
-                diferencia_del_grupo=(f.grupo.diferencia if f.grupo and f.grupo.canal_id else None),
+                diferencia_del_grupo=(f.grupo.diferencia if f.grupo else None),
                 parecido=_movimiento(f.parecido) if f.parecido else None,
                 diferencia_parecido=f.diferencia_parecido,
                 dia=_dia(f.dia),
@@ -938,6 +938,7 @@ class AutomaticoOut(BaseModel):
     pares: int  # total de renglones conciliados
     comisiones: int = 0  # de ellos, comisiones e IVA registradas en el libro
     casi_iguales: int = 0  # de ellos, parejas casi iguales con su ajuste
+    comisiones_del_mes: int = 0  # de ellos, comisiones conciliadas por total, sin tocar el libro
 
 
 @router.post("/conciliaciones/{id_extracto}/automatico", response_model=AutomaticoOut)
@@ -948,7 +949,12 @@ async def automatico(
         a = await conciliacion.conciliar_automatico(session, alcance, id_extracto)
     except ERRORES as exc:
         raise _error(exc) from exc
-    return AutomaticoOut(pares=a.total, comisiones=a.comisiones, casi_iguales=a.casi_iguales)
+    return AutomaticoOut(
+        pares=a.total,
+        comisiones=a.comisiones,
+        casi_iguales=a.casi_iguales,
+        comisiones_del_mes=a.comisiones_del_mes,
+    )
 
 
 class VincularIn(BaseModel):

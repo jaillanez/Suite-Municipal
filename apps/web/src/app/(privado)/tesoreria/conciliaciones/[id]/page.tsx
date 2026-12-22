@@ -403,7 +403,7 @@ export default async function Conciliacion({
                 />
                 {Number(res.diferencias_canal) !== 0 && (
                   <Fila
-                    etiqueta="Cobros por canal conciliados por día"
+                    etiqueta="Cobros por canal y comisiones conciliados por total"
                     valor={pesos(res.diferencias_canal)}
                   />
                 )}
