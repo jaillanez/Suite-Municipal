@@ -812,6 +812,12 @@ transferencias entre cuentas del municipio.
    se pueden elegir, por ejemplo un cheque de enero que se debitó en febrero, y en enero queda como
    registrado por el banco en un período posterior. Después de cerrar enero, conviene volver a
    apretar «Conciliar automáticamente» en febrero.
+   **Corregir saldo del libro**: si el libro arrancó con un saldo inicial equivocado, se escribe el
+   saldo correcto al final del período y el motivo. Cambia el saldo inicial del libro, así que
+   **todos los meses de la cuenta se mueven por igual** (la ventana dice cuánto antes de guardar) y
+   queda registrado quién lo hizo. Lo hace Tesorería o un administrador, mientras la cuenta no tenga
+   ninguna conciliación cerrada. Si lo que falta es un movimiento, no se corrige el saldo: se
+   registra en el libro banco.
 2. **Pegar o subir renglones**: subir el archivo del banco (PDF del Banco San Juan o del BBVA, el
    Excel «Últimos movimientos» del Santander o del Banco Nación, otro Excel o CSV)
    tal como llega, o copiar sus filas. Del PDF del San Juan se toman los resúmenes del período (por

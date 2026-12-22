@@ -416,6 +416,9 @@ Bancos y Conciliaciones). Migraciones `0012_bancos` y `0013_caja`.
   pendientes guardadas al cerrar).
 - Esquema `caja`: `caja`, `concepto`, `numerador` (recibo por año), `sesion` (una abierta por caja y
   una por caja y día), `cobro` y `cobro_linea`, `deposito`.
+- `PUT /conciliaciones/{id}/saldo-libro` corrige el saldo del libro al cierre del período moviendo el
+  saldo inicial del libro (evento `bancos.libro.saldo_corregido`, con motivo); no se puede con una
+  conciliación cerrada.
 - El saldo inicial es el del **banco**; los cheques emitidos antes y no debitados se cargan como
   «cheque emitido antes del sistema». Así la primera conciliación cierra.
 - Conciliación: saldo del libro − ingresos pendientes + egresos pendientes = saldo del extracto, y
