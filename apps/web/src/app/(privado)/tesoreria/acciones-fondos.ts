@@ -483,6 +483,7 @@ export async function guardarCanal(_a: EstadoAccion | null, datos: FormData): Pr
       frases_libro: texto(datos, 'frases_libro'),
       acredita: texto(datos, 'acredita'),
       porcentaje: texto(datos, 'porcentaje'),
+      tasas_comision: texto(datos, 'tasas_comision'),
       activo: texto(datos, 'activa') !== 'no',
     },
     'Se guardó el canal de recaudación.',

@@ -25,6 +25,7 @@ from municipal.modules.bancos.application import (
     servicio,
     tarjetas,
 )
+from municipal.modules.bancos.application.comision_lotes import ComisionLote
 from municipal.modules.bancos.application.servicio import NoExiste, SinPermisoBancos
 from municipal.modules.bancos.domain import exportar_libro
 from municipal.modules.bancos.domain.asientos import Asiento
@@ -550,6 +551,32 @@ async def crear(cuerpo: ExtractoIn, alcance: AlcanceDep, session: SessionDep) ->
     return Creado(id=e.id)
 
 
+class ComisionLoteOut(BaseModel):
+    """La comisión que el banco debitó aparte y de qué depósito es (ver `domain/comision_lotes`)."""
+
+    importe: Decimal  # sin IVA
+    iva: Decimal
+    lotes: int  # cuántos depósitos junta; 0 si no se reconoce
+    total_lotes: Decimal
+    tasa: Decimal | None
+    esperada: Decimal | None
+    coincide: bool
+
+
+def _comision_lote(x: ComisionLote | None) -> ComisionLoteOut | None:
+    if x is None:
+        return None
+    return ComisionLoteOut(
+        importe=x.importe,
+        iva=x.iva,
+        lotes=len(x.lotes),
+        total_lotes=x.total_lotes,
+        tasa=x.tasa,
+        esperada=x.esperada,
+        coincide=x.coincide,
+    )
+
+
 class RenglonOut(BaseModel):
     id: uuid.UUID
     fecha: date
@@ -578,6 +605,7 @@ class RenglonOut(BaseModel):
     parecido: MovimientoOut | None = None
     diferencia_parecido: Decimal | None = None  # banco − libro
     dia: DiaCanalOut | None = None
+    comision: ComisionLoteOut | None = None  # la que debitó el banco por ese depósito
     primero_del_dia: bool = False
 
 
@@ -764,6 +792,7 @@ async def _detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UU
                 parecido=_movimiento(f.parecido) if f.parecido else None,
                 diferencia_parecido=f.diferencia_parecido,
                 dia=_dia(f.dia),
+                comision=_comision_lote(f.comision),
                 primero_del_dia=f.primero_del_dia,
             )
             for f in d.renglones
@@ -1221,6 +1250,7 @@ class CanalOut(BaseModel):
     acredita: str
     acredita_etiqueta: str
     porcentaje: Decimal | None  # lo que descuenta la empresa, con IVA
+    tasas_comision: str  # de la comisión debitada aparte, sin IVA
     activo: bool
     actualizado_por: str
     actualizado_en: str
@@ -1244,6 +1274,7 @@ class CanalIn(BaseModel):
     frases_libro: str | None = Field(default=None, max_length=1000)  # None: no se cambia
     acredita: str = Field(max_length=20)
     porcentaje: str | None = Field(default=None, max_length=20)  # None: no se cambia
+    tasas_comision: str | None = Field(default=None, max_length=60)  # None: no se cambia
     activo: bool = True
 
 
@@ -1258,6 +1289,7 @@ def _canal(c: CanalModel) -> CanalOut:
         acredita=modo.value,
         acredita_etiqueta=ETIQUETA_ACREDITA[modo],
         porcentaje=c.porcentaje,
+        tasas_comision=c.tasas_comision,
         activo=c.activo,
         actualizado_por=c.actualizado_por,
         actualizado_en=c.actualizado_en.isoformat(),
@@ -1291,6 +1323,7 @@ async def _guardar_canal(
             frases_libro=cuerpo.frases_libro,
             acredita=cuerpo.acredita,
             porcentaje=cuerpo.porcentaje,
+            tasas_comision=cuerpo.tasas_comision,
             activo=cuerpo.activo,
         )
     except ERRORES as exc:
@@ -1466,6 +1499,7 @@ class FilaComisionOut(BaseModel):
     importe: Decimal
     como: str
     movimiento_id: uuid.UUID
+    lote: ComisionLoteOut | None = None
 
 
 class ComisionCanalOut(BaseModel):
@@ -1534,6 +1568,7 @@ async def comisiones(
                         importe=f.importe,
                         como=f.como,
                         movimiento_id=f.movimiento_id,
+                        lote=_comision_lote(f.lote),
                     )
                     for f in c.filas
                 ],
@@ -1589,6 +1624,9 @@ async def comisiones_csv(
             "Comprobante",
             "Cómo",
             "Importe",
+            "Depósito",
+            "Porcentaje",
+            "Comisión según el porcentaje",
         ]
     ]
     for c in r.canales:
@@ -1602,6 +1640,15 @@ async def comisiones_csv(
                     f.comprobante,
                     f.como,
                     f"{f.importe:.2f}".replace(".", ","),
+                    *(
+                        [
+                            f"{f.lote.total_lotes:.2f}".replace(".", ","),
+                            f"{f.lote.tasa.normalize():f}".replace(".", ","),
+                            f"{f.lote.esperada:.2f}".replace(".", ","),
+                        ]
+                        if f.lote and f.lote.tasa is not None
+                        else ["", "", ""]
+                    ),
                 ]
             )
         filas.append([f"Total {c.canal}", "", "", "", "", "", f"{c.total:.2f}".replace(".", ",")])

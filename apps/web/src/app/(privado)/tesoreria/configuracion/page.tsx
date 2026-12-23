@@ -460,6 +460,11 @@ export default async function Configuracion() {
                                 : "Sin porcentaje"}
                             </span>
                           )}
+                          {c.tasas_comision && (
+                            <span className="block text-xs text-suave">
+                              Comisión aparte: {c.tasas_comision} %
+                            </span>
+                          )}
                         </td>
                         <td className="px-2 py-1.5 text-right align-top">
                           {canales.datos.puede_editar && (

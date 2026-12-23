@@ -932,6 +932,13 @@ asiento siempre **por el bruto**, con la comisión aparte.
      el que corresponde es el de $ 10.000, con $ 484 de comisión.
    - Si la empresa no tiene porcentaje, elegí comisión solo si la liquidación dice que lo es. Si el libro no dice de qué empresa es el cobro, tildá «Ver también los cobros del
      libro que no dicen de qué empresa son».
+   **La comisión que el banco debita aparte** (Plus Pago y Rentas). Es un porcentaje del depósito del
+   mismo día: 1,15 % o 2,15 % en Plus Pago y 4 % en Rentas, sin IVA (comprobado con los extractos de
+   2026; se cambian en Configuración). **Ver el día** muestra al lado de cada depósito la comisión que
+   le corresponde, y **Comisiones**, de qué depósito es cada una. A veces una sola comisión junta
+   varios depósitos seguidos. Si no da el porcentaje, avisa cuánto falta: por ejemplo, un depósito de
+   $ 40.000 con una comisión de $ 830, cuando al 2,15 % serían $ 860. Sirve para saber qué revisar en
+   la liquidación; no concilia ni agrega nada al libro.
 6. **Tesorería → Comisiones**: el total del mes por empresa (lo debitado y lo descontado), para armar
    el expediente de gasto. **Descargar para Excel** baja el mismo listado. Lo descontado va en el mes
    del cobro en el libro. Si el libro viene del sistema anterior, abajo aparece el **control**: lo que

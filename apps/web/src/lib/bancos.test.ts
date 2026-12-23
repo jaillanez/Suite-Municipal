@@ -9,6 +9,7 @@ import {
   comisionEsperada,
   explicarDiferenciaCanal,
   restoDiferencia,
+  avisoComisionLote,
   porcentajeTexto,
   proponerCombinacion,
   claseSentido,
@@ -351,5 +352,24 @@ describe('restoDiferencia', () => {
     expect(restoDiferencia('15300.00', [{ importe: '15000.00', es_banco: true }])).toBe('300.00');
     expect(restoDiferencia('15300.00', [{ importe: '-15300.00', es_banco: false }])).toBe('0.00');
     expect(restoDiferencia('-20.00', [{ importe: '-20.00', es_banco: true }])).toBe('0.00');
+  });
+});
+
+describe('comisión debitada junto a su depósito', () => {
+  const c = {
+    importe: '830.00', iva: '174.30', lotes: 1, total_lotes: '40000.00', tasa: '2.1500', esperada: '860.00', coincide: false,
+  };
+
+  it('dice cuánto falta y qué importe quedaría sin comisión', () => {
+    const texto = avisoComisionLote(c)?.replace(/\u00a0/g, ' ');
+    expect(texto).toBe(
+      'No da el porcentaje: al 2,15 % serían $ 860,00. El banco cobró $ 30,00 de menos, como si unos $ 1.395,00 no hubieran pagado comisión.',
+    );
+    expect(avisoComisionLote({ ...c, importe: '870.00' })).toMatch(/10,00 de más\.$/);
+  });
+
+  it('no avisa si coincide o si no se sabe de qué depósito es', () => {
+    expect(avisoComisionLote({ ...c, coincide: true })).toBeNull();
+    expect(avisoComisionLote({ ...c, tasa: null, esperada: null, lotes: 0 })).toBeNull();
   });
 });

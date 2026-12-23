@@ -23,6 +23,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from municipal.modules.bancos.application import registro
 from municipal.modules.bancos.application.canales import activos as canales_activos
 from municipal.modules.bancos.application.canales import canal_activo
+from municipal.modules.bancos.application.comision_lotes import (
+    ComisionLote,
+    comisiones_por_lote,
+)
 from municipal.modules.bancos.application.servicio import (
     CERO,
     NoExiste,
@@ -1165,6 +1169,7 @@ class FilaRenglon:
     parecido: MovimientoModel | None = None  # importe casi igual en el libro
     diferencia_parecido: Decimal | None = None  # banco − libro
     dia: DiaCanal | None = None  # lo del canal ese día en el banco y en el libro
+    comision: ComisionLote | None = None  # la que el banco debitó por ese depósito
     primero_del_dia: bool = False  # el primer renglón de ese canal y día (lleva el botón)
 
 
@@ -1449,6 +1454,7 @@ async def detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUI
         if m.sentido == Sentido.INGRESO.value and (c := canal_del_libro(m.concepto, canales)):
             assert isinstance(c.id, uuid.UUID)
             canal_libro[m.id] = c.id
+    comision_de = {i: x for x in comisiones_por_lote(renglones, clases) for i in x.lotes}
     filas = []
     for r in renglones:
         g = grupos.get(r.grupo_id) if r.grupo_id else None
@@ -1469,6 +1475,7 @@ async def detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUI
                 parecido[0] if parecido else None,
                 parecido[1] if parecido else None,
                 dia,
+                comision_de.get(r.id),
                 r.id in pistas.primeros,
             )
         )
