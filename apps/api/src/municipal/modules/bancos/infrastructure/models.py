@@ -107,6 +107,8 @@ class CanalModel(Base):
     acredita: Mapped[str] = mapped_column(String(10))
     # Cuánto descuenta la empresa, con IVA (solo si acredita el neto). Vacío: varía o no se sabe.
     porcentaje: Mapped[Decimal | None] = mapped_column(Numeric(7, 4))
+    # Porcentajes de la comisión que se debita aparte, sin IVA («1,15; 2,15»). Vacío: sin control.
+    tasas_comision: Mapped[str] = mapped_column(String(60))
     orden: Mapped[int] = mapped_column(Integer)
     activo: Mapped[bool] = mapped_column(Boolean)
     actualizado_en: Mapped[datetime] = mapped_column(TS)

@@ -33,7 +33,9 @@ import {
   coincideComision,
   comisionEsperada,
   explicarDiferenciaCanal,
+  avisoComisionLote,
   porcentajeTexto,
+  type ComisionLoteApi,
   proponerCombinacion,
   porGrupo,
   situacionConciliacion,
@@ -1374,6 +1376,19 @@ function VistaPrevia({
   );
 }
 
+/** La comisión que el banco debitó aparte por un depósito, con aviso si no da el porcentaje. */
+function ComisionDelLote({ comision: c }: { comision: ComisionLoteApi }) {
+  const aviso = avisoComisionLote(c);
+  return (
+    <span className="block text-xs text-suave">
+      Comisión del banco: {pesos(c.importe)}
+      {c.coincide && c.tasa ? ` (${porcentajeTexto(c.tasa)} %)` : ""}, más {pesos(c.iva)} de IVA
+      {c.lotes > 1 ? `, por ${c.lotes} depósitos juntos (${pesos(c.total_lotes)})` : ""}.
+      {aviso && <span className="block text-amber-900">{aviso}</span>}
+    </span>
+  );
+}
+
 function CamposDia({
   dia,
   lotes,
@@ -1591,6 +1606,7 @@ function CamposDia({
                     {r.concepto}
                     {r.comprobante ? ` · Comprobante ${r.comprobante}` : ""}
                   </span>
+                  {r.comision && <ComisionDelLote comision={r.comision} />}
                 </span>
               </label>
             ))}
@@ -2683,6 +2699,7 @@ export function FormularioCanal({
   const [comision, setComision] = useState(canal?.frases_comision ?? "");
   const [libro, setLibro] = useState(canal?.frases_libro ?? "");
   const [modo, setModo] = useState<string>(canal?.acredita ?? "");
+  const [tasas, setTasas] = useState(canal?.tasas_comision ?? "");
   const [porcentaje, setPorcentaje] = useState(
     canal?.porcentaje ? porcentajeTexto(canal.porcentaje) : "",
   );
@@ -2807,6 +2824,27 @@ export function FormularioCanal({
             Con el porcentaje, la conciliación reconoce sola la comisión y avisa
             si no coincide. Si varía o no lo sabés, dejalo vacío: la comisión se
             registra a mano.
+          </p>
+        </>
+      )}
+      {modo === "bruto" && (
+        <>
+          <label htmlFor={`cn-tasas-${k}`} className={ETIQUETA}>
+            Porcentajes de la comisión que debita aparte, sin IVA {OPCIONAL}
+          </label>
+          <input
+            id={`cn-tasas-${k}`}
+            name="tasas_comision"
+            maxLength={60}
+            value={tasas}
+            onChange={(e) => setTasas(e.target.value)}
+            placeholder="1,15; 2,15"
+            className={`${CLASE_CAMPO} max-w-60`}
+            aria-describedby={`cn-tasas-ayuda-${k}`}
+          />
+          <p id={`cn-tasas-ayuda-${k}`} className={AYUDA}>
+            Uno o varios, separados por punto y coma. Sirven para mostrar cada comisión junto a su
+            depósito y avisar cuando no da. Vacío: no se controla.
           </p>
         </>
       )}

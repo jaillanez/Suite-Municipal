@@ -15,6 +15,10 @@ from decimal import Decimal
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from municipal.modules.bancos.application.comision_lotes import (
+    ComisionLote,
+    comisiones_por_lote,
+)
 from municipal.modules.bancos.application.servicio import (
     CERO,
     NoExiste,
@@ -23,6 +27,7 @@ from municipal.modules.bancos.application.servicio import (
     exigir_opera,
     exigir_ve,
 )
+from municipal.modules.bancos.domain.comision_lotes import leer_tasas, unir_tasas
 from municipal.modules.bancos.domain.libro_anterior import es_comision_bancaria
 from municipal.modules.bancos.domain.recaudacion import (
     Acredita,
@@ -66,6 +71,7 @@ def a_dominio(c: CanalModel) -> Canal:
         acredita=Acredita(c.acredita),
         frases_libro=leer_frases(c.frases_libro, obligatorio=False),
         porcentaje=c.porcentaje,
+        tasas_comision=leer_tasas(c.tasas_comision, Acredita(c.acredita)),
     )
 
 
@@ -116,10 +122,12 @@ async def guardar(
     activo: bool,
     frases_libro: str | None = None,
     porcentaje: str | None = None,
+    tasas_comision: str | None = None,
 ) -> CanalModel:
     """Alta (sin id) o cambio de un canal. Los canales no se borran: se dan de baja.
 
-    ``frases_libro`` y ``porcentaje`` en None no se cambian; el porcentaje vacío se borra."""
+    ``frases_libro``, ``porcentaje`` y ``tasas_comision`` en None no se cambian; los porcentajes
+    vacíos se borran."""
     a = await acceso(session, alcance)
     if not a.administra:
         raise SinPermisoBancos(
@@ -131,6 +139,11 @@ async def guardar(
     del_libro = leer_frases(frases_libro, obligatorio=False) if frases_libro is not None else None
     modo = leer_acredita(acredita)
     descuento = leer_porcentaje(porcentaje, modo)
+    tasas = unir_tasas(leer_tasas(tasas_comision, modo))
+    if tasas and not comision:
+        raise BancoInvalido(
+            "Para controlar la comisión, escribí también cómo figura en el extracto."
+        )
     mismo_nombre = select(CanalModel.id).where(func.lower(CanalModel.nombre) == limpio.lower())
     if id_canal is not None:
         mismo_nombre = mismo_nombre.where(CanalModel.id != id_canal)
@@ -156,6 +169,7 @@ async def guardar(
             "frases_libro": c.frases_libro,
             "acredita": c.acredita,
             "porcentaje": str(c.porcentaje) if c.porcentaje is not None else None,
+            "tasas_comision": c.tasas_comision,
             "activo": c.activo,
         }
     c.nombre = limpio
@@ -168,6 +182,10 @@ async def guardar(
     c.acredita = modo.value
     if porcentaje is not None or modo != Acredita.NETO:
         c.porcentaje = descuento
+    if tasas_comision is not None or modo != Acredita.BRUTO or not comision:
+        c.tasas_comision = tasas
+    elif id_canal is None:
+        c.tasas_comision = ""
     c.activo = bool(activo)
     c.actualizado_en = ahora
     c.actualizado_por = firma
@@ -186,6 +204,7 @@ async def guardar(
             "frases_libro": c.frases_libro,
             "acredita": c.acredita,
             "porcentaje": str(c.porcentaje) if c.porcentaje is not None else None,
+            "tasas_comision": c.tasas_comision,
             "activo": c.activo,
         },
     )
@@ -256,6 +275,7 @@ class FilaComision:
     importe: Decimal
     como: str  # «debitada por el banco» o «descontada de lo acreditado»
     movimiento_id: uuid.UUID  # o el renglón del extracto, si no tiene movimiento propio
+    lote: ComisionLote | None = None  # de qué depósito es, si el canal tiene porcentajes
 
 
 @dataclass(frozen=True, slots=True)
@@ -365,6 +385,37 @@ async def _debitos_por_total(
             ):
                 salida.append((r, h.canal, cuenta))
     return salida
+
+
+async def _lotes_del_mes(
+    session: AsyncSession, desde: date, hasta: date
+) -> tuple[dict[uuid.UUID, ComisionLote], dict[uuid.UUID, ComisionLote]]:
+    """De qué depósito es cada comisión debitada en el mes: por renglón y por grupo conciliado
+    (para las que tienen su movimiento en el libro)."""
+    canales = await activos(session)
+    if not any(c.tasas_comision for c in canales):
+        return {}, {}
+    por_extracto: dict[uuid.UUID, list[RenglonModel]] = {}
+    for r in await session.scalars(
+        select(RenglonModel)
+        .where(RenglonModel.fecha >= desde, RenglonModel.fecha <= hasta)
+        .order_by(RenglonModel.extracto_id, RenglonModel.fecha, RenglonModel.orden)
+    ):
+        por_extracto.setdefault(r.extracto_id, []).append(r)
+    por_renglon: dict[uuid.UUID, ComisionLote] = {}
+    por_grupo: dict[uuid.UUID, ComisionLote] = {}
+    for rs in por_extracto.values():
+        clases = clasificar(
+            [RenglonBanco(r.id, r.fecha, r.concepto, r.importe, r.comprobante) for r in rs],
+            canales,
+        )
+        grupos = {r.id: r.grupo_id for r in rs}
+        for x in comisiones_por_lote(rs, clases):
+            por_renglon[x.comision_id] = x
+            grupo = grupos[x.comision_id]
+            if grupo is not None:
+                por_grupo[grupo] = x
+    return por_renglon, por_grupo
 
 
 async def _descontadas(
@@ -524,12 +575,17 @@ async def comisiones(session: AsyncSession, alcance: Alcance, anio: int, mes: in
             .order_by(CanalModel.orden, MovimientoModel.fecha, MovimientoModel.creado_en)
         )
     ).tuples()
+    lote_de, lote_del_grupo = await _lotes_del_mes(session, desde, hasta)
     por_canal: dict[uuid.UUID, tuple[str, list[FilaComision]]] = {}
     sin_bruto = 0
     for m, c, cuenta in filas:
         banco = f"{cuenta.banco} n.º {cuenta.numero}"
+        lote = None
         if m.tipo == Tipo.COMISION_RECAUDACION.value:
             importe, como = m.importe, "Debitada por el banco"
+            lote = lote_del_grupo.get(m.grupo_id) if m.grupo_id else None
+            if lote is not None and lote.importe != m.importe:
+                lote = None  # el grupo junta varias
         elif m.bruto is not None and m.bruto > m.importe:
             importe, como = m.bruto - m.importe, "Descontada de lo acreditado"
         else:
@@ -537,7 +593,7 @@ async def comisiones(session: AsyncSession, alcance: Alcance, anio: int, mes: in
                 sin_bruto += 1
             continue
         por_canal.setdefault(c.id, (c.nombre, []))[1].append(
-            FilaComision(m.fecha, banco, m.concepto, m.comprobante, importe, como, m.id)
+            FilaComision(m.fecha, banco, m.concepto, m.comprobante, importe, como, m.id, lote)
         )
     for r, canal, cuenta in await _debitos_por_total(session, desde, hasta):
         assert isinstance(canal.id, uuid.UUID)
@@ -550,6 +606,7 @@ async def comisiones(session: AsyncSession, alcance: Alcance, anio: int, mes: in
                 -r.importe,
                 "Debitada por el banco",
                 r.id,
+                lote_de.get(r.id),
             )
         )
     descontadas, sin_registrar = await _descontadas(session, desde, hasta)

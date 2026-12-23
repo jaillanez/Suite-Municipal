@@ -512,3 +512,75 @@ def test_automatico_suma_lotes_dentro_del_canal(cliente: TestClient) -> None:  #
     assert por["1"]["diferencia_del_grupo"] is None  # suma exacto: no deja diferencia
     assert por["100"]["grupo_id"] is None
     assert [m["importe"] for m in d["pendientes"]] == ["5000.00"]
+
+
+def test_cada_comision_debitada_con_su_deposito(cliente: TestClient) -> None:  # noqa: F811
+    """La comisión que el banco debita aparte se muestra con su depósito; si no da el porcentaje,
+    avisa. No concilia ni agrega movimientos."""
+    c = cliente
+    _integrantes()
+    t = _de("tesoreria")
+    canal = {
+        "nombre": "PRUEBA-Canal con comisión",
+        "frases_credito": "PRUEBA CR DEBITA",
+        "frases_comision": "PRUEBA DB COMISION",
+        "acredita": "bruto",
+        "tasas_comision": "1,15; 2,15",
+    }
+    for malo in ({"acredita": "neto"}, {"tasas_comision": "x"}, {"frases_comision": ""}):
+        assert c.post(f"{BAN}/canales", json=canal | malo, headers=t).status_code == 422
+    r = c.post(f"{BAN}/canales", json=canal, headers=t)
+    assert r.status_code == 201 and r.json()["tasas_comision"] == "1,15; 2,15", r.text
+    # Sin mandarlas no se cambian.
+    sin = {k: v for k, v in canal.items() if k != "tasas_comision"}
+    r = c.put(f"{BAN}/canales/{r.json()['id']}", json=sin, headers=t)
+    assert r.json()["tasas_comision"] == "1,15; 2,15", r.text
+    cta = _cuenta(c, "PRUEBA-Banco Debita", "999-5")
+    dia = HOY - timedelta(days=3)
+    inicio = dia.replace(day=1)
+    libro = {"fecha_inicio": inicio.isoformat(), "saldo_inicial": "0"}
+    assert c.put(f"{BAN}/cuentas/{cta}/libro", json=libro, headers=t).status_code == 204
+    f = dia.strftime("%d/%m/%Y")
+    filas = [
+        "Fecha;Concepto;Comprobante;Importe",
+        f"{f};PRUEBA CR DEBITA;100;10000,00",
+        f"{f};PRUEBA CR DEBITA;205;40000,00",
+        f"{f};PRUEBA DB COMISION;900;-115,00",
+        f"{f};I.V.A.;900;-24,15",
+        f"{f};PRUEBA DB COMISION;901;-830,00",
+        f"{f};I.V.A.;901;-174,30",
+    ]
+    ext = {
+        "cuenta_id": cta,
+        "desde": inicio.isoformat(),
+        "hasta": HOY.isoformat(),
+        "saldo_inicial": "0",
+        "saldo_final": "48856,55",
+    }
+    r = c.post(f"{BAN}/conciliaciones", json=ext, headers=t)
+    assert r.status_code == 201, r.text
+    url = f"{BAN}/conciliaciones/{r.json()['id']}"
+    r = c.post(f"{url}/importar", json={"texto": "\n".join(filas)}, headers=t)
+    assert r.status_code == 200, r.text
+    d = c.get(url, headers=t).json()
+    por = {(x["comprobante"], x["concepto"]): x for x in d["renglones"]}
+    bien = por["100", "PRUEBA CR DEBITA"]["comision"]
+    assert (bien["importe"], bien["iva"], bien["tasa"]) == ("115.00", "24.15", "1.1500")
+    assert bien["coincide"] is True and bien["lotes"] == 1
+    mal = por["205", "PRUEBA CR DEBITA"]["comision"]
+    assert (mal["importe"], mal["esperada"], mal["coincide"]) == ("830.00", "860.00", False)
+    assert por["900", "PRUEBA DB COMISION"]["comision"] is None
+    assert all(x["grupo_id"] is None for x in d["renglones"])
+
+    # Registradas en el libro, el listado del mes dice de qué depósito es cada una.
+    r = c.post(f"{url}/comisiones", headers=t)
+    assert r.status_code == 200, r.text
+    mes = {"anio": dia.year, "mes": dia.month}
+    r = c.get(f"{BAN}/comisiones", params=mes, headers=t).json()
+    filas_canal = next(x for x in r["canales"] if x["canal"] == canal["nombre"])["filas"]
+    lotes = {x["importe"]: x["lote"] for x in filas_canal}
+    assert lotes["115.00"]["total_lotes"] == "10000.00" and lotes["115.00"]["coincide"]
+    assert lotes["830.00"]["total_lotes"] == "40000.00" and not lotes["830.00"]["coincide"]
+    assert lotes["24.15"] is None  # el IVA va con su comisión
+    csv = c.get(f"{BAN}/comisiones.csv", params=mes, headers=t).text
+    assert ";115,00;10000,00;1,15;115,00" in csv

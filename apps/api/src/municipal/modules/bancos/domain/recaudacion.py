@@ -68,6 +68,8 @@ class Canal:
     # el libro del sistema anterior), para conciliar el canal por el total del mes.
     frases_libro: tuple[str, ...] = ()
     porcentaje: Decimal | None = None
+    # Porcentajes de la comisión que el banco debita aparte, sin IVA (ver `comision_lotes.py`).
+    tasas_comision: tuple[Decimal, ...] = ()
 
 
 class Clase(StrEnum):
@@ -193,6 +195,10 @@ def _contiene(texto: str, frase: str) -> bool:
 
 def _es_iva(texto: str) -> bool:
     return texto.startswith("i v a") or texto.startswith("iva ") or texto == "iva"
+
+
+def es_iva(concepto: str) -> bool:
+    return _es_iva(_normalizar(concepto))
 
 
 def canal_del_concepto(concepto: str, importe: Decimal, canales: list[Canal]) -> Clasificado | None:

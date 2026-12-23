@@ -465,6 +465,10 @@ Bancos y Conciliaciones). Migraciones `0012_bancos` y `0013_caja`.
   la cuenta entera hay más de 25 candidatos por fecha y no se prueban sumas. En la pantalla,
   `proponerCombinacion` elige lo que «Ver el día» deja marcado; la suma aproximada nunca se marca
   sola: con los datos de 2026, importes al azar encuentran una a menos de $ 1.000 casi siempre.
+- Comisión debitada junto a su depósito (migración `0060_comision_debitada`): `canal.tasas_comision`
+  (sin IVA, solo si acredita el bruto). `domain/comision_lotes.py` busca, por día y canal, el depósito
+  o el tramo de comprobantes consecutivos que da el porcentaje, con $ 0,50 de margen y solo sin
+  dudas. Se calcula al leer: no guarda nada, no concilia y no toca el libro.
 - Comisión por empresa (migración `0058_comision_por_canal`): `canal.porcentaje` (con IVA, solo si
   acredita el neto; vacío = varía o no se sabe) y `grupo.es_comision` (la `diferencia` del grupo es
   la comisión). `aparear_por_porcentaje` junta acreditación y cobro uno con uno, sin otro candidato,

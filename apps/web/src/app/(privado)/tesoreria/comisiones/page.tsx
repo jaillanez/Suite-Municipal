@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { CampoMes } from '@/components/CampoFecha';
-import { leerMes, porcentajeTexto, type ComisionesApi } from '@/lib/bancos';
+import { avisoComisionLote, leerMes, porcentajeTexto, type ComisionesApi } from '@/lib/bancos';
 import { fechaCalendario } from '@/lib/fechas';
 import { pesos } from '@/lib/presupuesto';
 
@@ -159,6 +159,18 @@ export default async function Comisiones({ searchParams }: { searchParams: Promi
                                 {f.banco}
                                 {f.comprobante ? ` · ${f.comprobante}` : ''}
                               </span>
+                              {f.lote && (
+                                <span className="block text-xs text-suave">
+                                  {f.lote.lotes === 0
+                                    ? 'No se reconoce de qué depósito es.'
+                                    : `${f.lote.lotes === 1 ? 'Del depósito de' : `De ${f.lote.lotes} depósitos por`} ${pesos(f.lote.total_lotes)}${
+                                        f.lote.coincide && f.lote.tasa ? ` · ${porcentajeTexto(f.lote.tasa)} %` : ''
+                                      }`}
+                                  {avisoComisionLote(f.lote) && (
+                                    <span className="block text-amber-900">{avisoComisionLote(f.lote)}</span>
+                                  )}
+                                </span>
+                              )}
                             </td>
                             <td className="px-2 py-1">{f.como}</td>
                             <td className="px-2 py-1 text-right whitespace-nowrap">{pesos(f.importe)}</td>

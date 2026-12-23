@@ -1,4 +1,5 @@
 import { fechaCalendario } from "./fechas";
+import { pesos } from "./presupuesto";
 
 /** Tipos de la API de Bancos (libro banco y conciliación) y de Caja, y funciones puras (se prueban
  *  sin servidor). */
@@ -122,6 +123,19 @@ export function situacionConciliacion(c: CuentaBancoApi): string {
   return partes.join("; ");
 }
 
+/** La comisión que el banco debitó aparte y de qué depósito es. Solo informa: no concilia. */
+export interface ComisionLoteApi {
+  /** Sin IVA. */
+  importe: string;
+  iva: string;
+  /** Cuántos depósitos junta; 0 si no se reconoce de cuál es. */
+  lotes: number;
+  total_lotes: string;
+  tasa: string | null;
+  esperada: string | null;
+  coincide: boolean;
+}
+
 export interface RenglonApi {
   id: string;
   fecha: string;
@@ -153,6 +167,8 @@ export interface RenglonApi {
   /** Banco − libro. */
   diferencia_parecido: string | null;
   dia: DiaCanalApi | null;
+  /** La comisión que el banco debitó por ese depósito. */
+  comision: ComisionLoteApi | null;
   /** El primer renglón de ese canal y día (lleva el botón «Conciliar el día»). */
   primero_del_dia: boolean;
 }
@@ -214,6 +230,18 @@ export function porcentajeTexto(valor: string): string {
   const [entero = "", decimales = ""] = valor.split(".");
   const limpios = decimales.replace(/0+$/, "");
   return limpios ? `${entero},${limpios}` : entero;
+}
+
+/** Qué le falta o le sobra a una comisión que no da su porcentaje; null si coincide o si no se
+ * sabe de qué depósito es. */
+export function avisoComisionLote(c: ComisionLoteApi): string | null {
+  if (c.coincide || c.tasa === null || c.esperada === null) return null;
+  const falta = aCentavos(c.esperada) - aCentavos(c.importe);
+  const cuanto = pesos(formatearCentavos(falta < 0n ? -falta : falta));
+  const base = `No da el porcentaje: al ${porcentajeTexto(c.tasa)} % serían ${pesos(c.esperada)}. El banco cobró ${cuanto} ${falta < 0n ? "de más" : "de menos"}`;
+  if (falta < 0n) return `${base}.`;
+  const sinComision = Math.round(Number(falta) / Number(c.tasa));
+  return `${base}, como si unos ${pesos(`${sinComision}.00`)} no hubieran pagado comisión.`;
 }
 
 /** Comisión de un bruto, en centavos, con el porcentaje de la empresa («4.8400»). */
@@ -676,6 +704,8 @@ export interface CanalApi {
   acredita_etiqueta: string;
   /** Lo que descuenta la empresa, con IVA («4.8400»); null si varía o no se sabe. */
   porcentaje: string | null;
+  /** De la comisión que se debita aparte, sin IVA («1,15; 2,15»); vacío si no se controla. */
+  tasas_comision: string;
   activo: boolean;
   actualizado_por: string;
   actualizado_en: string;
@@ -695,6 +725,8 @@ export interface FilaComisionApi {
   importe: string;
   como: string;
   movimiento_id: string;
+  /** De qué depósito es, si el canal tiene porcentajes cargados. */
+  lote: ComisionLoteApi | null;
 }
 
 export interface ComisionesApi {
