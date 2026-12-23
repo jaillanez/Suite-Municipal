@@ -7,6 +7,7 @@ import {
   aCentavos,
   coincideComision,
   comisionEsperada,
+  dondeEsta,
   explicarDiferenciaCanal,
   restoDiferencia,
   avisoComisionLote,
@@ -371,5 +372,14 @@ describe('comisión debitada junto a su depósito', () => {
   it('no avisa si coincide o si no se sabe de qué depósito es', () => {
     expect(avisoComisionLote({ ...c, coincide: true })).toBeNull();
     expect(avisoComisionLote({ ...c, tasa: null, esperada: null, lotes: 0 })).toBeNull();
+  });
+});
+
+describe('partes de un cobro armado', () => {
+  const parte = { id: '1', fecha: '2025-12-12', comprobante: '', importe: '10.00' };
+  it('dice en qué período está cada depósito, si no es el que se mira', () => {
+    expect(dondeEsta({ ...parte, desde: null, hasta: null }, '2026-01-01')).toBe('antes del comienzo del libro');
+    expect(dondeEsta({ ...parte, desde: '2026-02-01', hasta: '2026-02-28' }, '2026-01-01')).toBe('en febrero de 2026');
+    expect(dondeEsta({ ...parte, desde: '2026-01-01', hasta: '2026-01-31' }, '2026-01-01')).toBe('');
   });
 });

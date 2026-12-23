@@ -833,7 +833,7 @@ export function Automatico({
       ocultos={{ extracto }}
       texto="Conciliar automáticamente"
       titulo="Conciliar automáticamente"
-      descripcion={`Hace todo lo seguro de una vez: empareja cada renglón con el movimiento del libro del mismo importe y fecha a no más de ${dias} día(s) si no hay dudas, concilia las comisiones e IVA del banco (si el libro viene del sistema anterior, sin agregarlas), concilia los cobros de las empresas que descuentan un porcentaje conocido y registra su comisión, y concilia las parejas del mismo día con unos centavos de diferencia, con un ajuste. Lo dudoso queda en las listas, con pistas. Se puede deshacer renglón por renglón.`}
+      descripcion={`Hace todo lo seguro de una vez: concilia cada pago anulado con su anulación (mismo importe y expediente, dentro del libro), empareja cada renglón con el movimiento del libro del mismo importe y fecha a no más de ${dias} día(s) si no hay dudas, concilia las comisiones e IVA del banco (si el libro viene del sistema anterior, sin agregarlas), concilia los cobros de las empresas que descuentan un porcentaje conocido y registra su comisión, y concilia las parejas del mismo día con unos centavos de diferencia, con un ajuste. Lo dudoso queda en las listas, con pistas. Se puede deshacer renglón por renglón.`}
       textoConfirmar="Conciliar"
       variante="exito"
     />
@@ -1045,7 +1045,11 @@ export function Desvincular({
       texto="Desconciliar"
       accesible={renglon.concepto}
       titulo="Desconciliar renglón"
-      descripcion="El renglón y el movimiento del libro quedan sueltos otra vez."
+      descripcion={
+        renglon.en_un_cobro
+          ? "Se deshace el cobro entero, con todos sus depósitos, también los de otros meses."
+          : "El renglón y el movimiento del libro quedan sueltos otra vez."
+      }
       textoConfirmar="Desconciliar"
     />
   );
@@ -1077,10 +1081,15 @@ export function RegistrarRenglon({
   renglon,
   tipos,
   canales,
+  cobro,
+  libroImportado,
 }: {
   extracto: string;
   renglon: RenglonApi;
   tipos: OpcionTipoApi[];
+  /** El cobro del libro que ya incluye este depósito, si el sistema lo pudo armar. */
+  cobro?: MovimientoApi;
+  libroImportado: boolean;
   /** Canales activos, para la recaudación y sus comisiones. */
   canales: CanalApi[];
 }) {
@@ -1116,6 +1125,33 @@ export function RegistrarRenglon({
           entra en las dos cuentas) y después conciliá este renglón con «Elegir
           del libro».
         </p>
+      )}
+      {cobro ? (
+        <div
+          role="alert"
+          className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900"
+        >
+          <p>
+            Este depósito ya está dentro del cobro del{" "}
+            {fechaCalendario(cobro.fecha)} por {pesos(cobro.importe)}: si lo
+            registrás, queda dos veces en el libro. Concilialo desde «Cobros
+            armados».
+          </p>
+          <label className="mt-2 flex gap-2">
+            <input type="checkbox" name="ya_revisado" value="si" required />
+            Ya lo revisé: no es parte de ese cobro
+          </label>
+        </div>
+      ) : (
+        libroImportado &&
+        renglon.canal_id !== null &&
+        Number(renglon.importe) > 0 && (
+          <p className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">
+            El libro viene del sistema anterior y suele traer los cobros de{" "}
+            {renglon.canal}, a veces varios depósitos juntos. Antes de
+            registrarlo, revisá que no esté dentro de otro cobro.
+          </p>
+        )
       )}
       <label htmlFor={`rr-tipo-${renglon.id}`} className={ETIQUETA}>
         Tipo

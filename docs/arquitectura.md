@@ -443,6 +443,16 @@ Bancos y Conciliaciones). Migraciones `0012_bancos` y `0013_caja`.
   grupo por período con `diferencia` y sin `canal_id` (`_comisiones_del_mes`), que se arrastra en
   `diferencias_canal` hasta compensarse. La pantalla usa solo ese botón; las rutas `registrar-comisiones` y `casi-iguales`
   siguen en la API.
+- Grupos con **especie** (migración `0061_cobros_armados`, `bancos.grupo.especie`), lo que no es un
+  renglón contra un movimiento:
+  - `anulacion`: un movimiento del libro y su anulación, sin renglones (`domain/anulaciones.py`:
+    mismo importe y expediente; el comprobante desempata).
+  - `cobro`: un cobro con depósitos de varios períodos (`domain/cobros_armados.py`). Hay un grupo por
+    conciliación, unidos por `cobro_id`; las diferencias de cada uno se compensan entre sí. Los
+    depósitos anteriores al libro se guardan en `bancos.deposito_anterior`: no son renglones ni
+    cambian saldos. Solo para canales que acreditan el total y tienen dos o más `tasas_comision`.
+  - `repetido`: un cobro cargado dos veces; su diferencia es todo el importe y va a Diferencias.
+  - Volver atrás la 0061 pide deshacer antes estos grupos: se niega si queda alguno.
 - Parejas casi iguales (migración `0049_conciliacion_canal`, `proponer_casi_iguales`): mismo día y
   signo, diferencia hasta `configuracion.tolerancia_importe`, sin dudas en ningún lado; al
   conciliar se agrega un movimiento `ajuste_ingreso`/`ajuste_egreso` (origen extracto) al grupo, que

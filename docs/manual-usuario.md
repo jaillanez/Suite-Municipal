@@ -771,8 +771,8 @@ libro con el período y los filtros elegidos.
 
 **Conciliar**: arriba, tres números: **Saldo según el libro**, **Saldo según el extracto** y la
 **Diferencia**, y debajo de qué se compone esa diferencia. Abajo, dos listas para encontrar la falla
-movimiento por movimiento, en pestañas: **Está en el banco y no en el libro**, **Está en el libro y
-no en el banco** y **Asientos propuestos**. Cada lista está agrupada por día, como el libro banco:
+movimiento por movimiento, en pestañas: **Extracto bancario** (lo del banco que falta conciliar), **Libro banco** (lo del
+libro que falta conciliar) y **Asientos propuestos**. Cada lista está agrupada por día, como el libro banco:
 la flecha abre el día (con lo que entra y lo que sale) y **Expandir todo** los abre a todos (el
 navegador lo recuerda). Al imprimir salen las tres listas abiertas. La primera muestra por defecto solo lo **sin conciliar**; en «Mostrar» se eligen los
 conciliados o todos. Las fechas arrancan con el período (por ejemplo, 01/01/2026 al 31/01/2026);
@@ -866,6 +866,26 @@ transferencias entre cuentas del municipio.
    registró algo que el libro no tiene (comisión, intereses), con **Registrar en el libro**: el
    sistema propone el tipo según lo que dice el banco. Si el banco dice que es una transferencia
    entre cuentas propias, no la registres como ingreso: cargala con «Transferir entre cuentas».
+   **Anulaciones dentro del libro**: si un pago se anuló, el libro tiene dos movimientos que se
+   compensan (por ejemplo, «Transferencia · Exp. 99992025» por −$ 123.886,36 y
+   «Anul.Transferencia · Exp. 99992025» por $ 123.886,36). **Conciliar automáticamente** los concilia
+   entre sí cuando coinciden el importe y el expediente. Si hay varios iguales, usa el comprobante; si
+   ni así se distinguen, los deja en la lista.
+   **Cobros armados**: Plus Pago liquida un día en partes: el débito entra al banco a los dos días y
+   el crédito casi un mes después, pero el libro carga todo junto. El sistema busca qué depósitos
+   suman cada cobro, aunque sean de meses distintos, y los muestra arriba de las pestañas. Si están
+   bien, **Conciliar** (uno) o **Conciliar los N** (todos). Ejemplo: un cobro de $ 1.944.461,20 con
+   un crédito de $ 551.231,47 de enero y dos depósitos de diciembre. Los centavos de diferencia son
+   porque el libro importado trae los importes grandes sin todos los decimales.
+   - Solo propone un cobro si hay una única combinación de depósitos que da su importe.
+   - **Subir el extracto anterior**: para los primeros cobros del libro hacen falta los depósitos del
+     mes anterior. Se toman solo esos depósitos: no se crea una conciliación ni cambia ningún saldo.
+   - **Registrar en el libro** avisa si el depósito ya está dentro de un cobro, para no duplicarlo.
+   **Cargado dos veces**: en **Libro banco**, si un cobro tiene otro igual a pocos días, aparece este
+   botón. El repetido pasa a **Tesorería → Diferencias**, y desde ahí **Pasar al libro** hace la
+   contrapartida. Si el libro viene del sistema anterior, hacela también en ese sistema. Que haya
+   otro igual no siempre es un error: revisalo antes.
+   Todo esto queda al final de la pantalla, en **También conciliado**, con **Deshacer**.
 4. Cuando todo está conciliado y el libro coincide con el banco, **Cerrar conciliación** e imprimir.
    Los cheques no debitados y depósitos en tránsito quedan como partidas pendientes.
 

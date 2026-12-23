@@ -3,6 +3,7 @@ import Link from "next/link";
 
 import { CampoFecha } from "@/components/CampoFecha";
 import type {
+  ArmadosApi,
   AsientosApi,
   CanalApi,
   CanalesApi,
@@ -44,6 +45,7 @@ import {
 import { parametro, type Parametros } from "../../../expedientes/datos";
 import { Imprimir } from "../../Imprimir";
 import { accesoBancos, leer } from "../../datos";
+import { Apartados, CobrosArmados, MarcarRepetido } from "./CobrosArmados";
 import { DiaPlegable, ExpandirTodo } from "./Dias";
 
 /** Agrupa por fecha (en el orden en que vienen) con lo que entra y lo que sale cada día. */
@@ -173,7 +175,7 @@ export default async function Conciliacion({
       ]),
     ),
   );
-  const [r, acceso, municipio, asientos, listaCanales] = await Promise.all([
+  const [r, acceso, municipio, asientos, listaCanales, armados] = await Promise.all([
     leer<ConciliacionApi>(
       `/api/v1/bancos/conciliaciones/${encodeURIComponent(id)}`,
       "No pudimos cargar la conciliación.",
@@ -187,6 +189,10 @@ export default async function Conciliacion({
     leer<CanalesApi>(
       "/api/v1/bancos/canales",
       "No pudimos cargar los canales de recaudación.",
+    ),
+    leer<ArmadosApi>(
+      `/api/v1/bancos/conciliaciones/${encodeURIComponent(id)}/armados`,
+      "No pudimos armar los cobros con sus depósitos.",
     ),
   ]);
   if (!r.ok) {
@@ -249,6 +255,22 @@ export default async function Conciliacion({
   const sinEmpresa = d.pendientes.filter(
     (m) => m.sentido === "ingreso" && !d.canal_libro[m.id],
   );
+  // Cobros del libro que el banco acreditó en varios depósitos, y movimientos con otro igual.
+  const cobroDe = new Map(
+    armados.ok
+      ? armados.datos.propuestas.flatMap((x) =>
+          x.partes.map((y) => [y.id, x.cobro] as const),
+        )
+      : [],
+  );
+  // Lo que ya separaba al libro del banco cuando empezó el libro.
+  const previo =
+    armados.ok && Number(armados.datos.antes_del_libro ?? 0) !== 0
+      ? armados.datos.antes_del_libro
+      : null;
+  const repetidos = new Map(
+    armados.ok ? armados.datos.repetidos.map((x) => [x.movimiento_id, x]) : [],
+  );
   const renglones = filtrarRenglones(d.renglones, filtro);
   const pendientes = filtrarPendientes(d.pendientes, filtro);
   const buscando = Boolean(
@@ -277,7 +299,7 @@ export default async function Conciliacion({
             <>
               <ImportarRenglones extracto={d.id} />
               <AgregarRenglon extracto={d.id} desde={d.desde} hasta={d.hasta} />
-              {sueltos > 0 && (
+              {(sueltos > 0 || d.pendientes.length > 0) && (
                 <Automatico extracto={d.id} dias={d.tolerancia_dias} />
               )}
               {conCanal > 0 && !d.libro_importado && (
@@ -438,11 +460,13 @@ export default async function Conciliacion({
               ? "El libro y el banco coinciden."
               : faltaExtracto
                 ? "Falta subir el extracto de este período: usá «Pegar o subir renglones». Hasta entonces, la diferencia no indica un error."
+                : sinExplicar !== "0.00" && sinExplicar === previo
+                  ? `Los ${pesos(sinExplicar)} «Sin explicar» vienen de antes del ${fechaCalendario(d.fecha_inicio_libro)}, cuando empezó el libro: el libro y el banco ya arrancaron con saldos distintos. No salen de este período.`
                 : sinExplicar !== "0.00" && antes
-                  ? `«Sin explicar» incluye lo que falta conciliar de antes: ${antes}. Cuando esté conciliado, tiene que quedar en $ 0,00.`
+                  ? `«Sin explicar» incluye lo que falta conciliar de antes: ${antes}. Cuando esté conciliado, tiene que quedar en ${pesos(previo ?? "0.00")}${previo ? `, que viene de antes del ${fechaCalendario(d.fecha_inicio_libro)}` : ""}.`
                   : sinExplicar !== "0.00"
                     ? `Hay ${pesos(sinExplicar)} que no aparecen en ninguna de las dos listas: revisá el saldo inicial del libro y del extracto, o si falta cargar algún renglón.`
-                : "Revisá las dos listas de abajo: es lo que falta conciliar."}
+                : "Revisá «Extracto bancario» y «Libro banco», más abajo: es lo que falta conciliar."}
           </p>
           {faltaExtracto && antes && (
             <p className="mt-2 max-w-xl rounded-md bg-amber-50 px-3 py-2 text-amber-900">
@@ -462,6 +486,18 @@ export default async function Conciliacion({
             </p>
           )}
         </section>
+
+        {armados.ok ? (
+          <CobrosArmados
+            extracto={d.id}
+            desde={d.desde}
+            datos={armados.datos}
+          />
+        ) : (
+          <p role="alert" className="text-error print:hidden">
+            {armados.mensaje}
+          </p>
+        )}
 
         <form
           aria-label="Filtrar renglones y partidas pendientes"
@@ -553,11 +589,8 @@ export default async function Conciliacion({
         >
           {(
             [
-              ["banco", `Está en el banco y no en el libro (${sueltos})`],
-              [
-                "libro",
-                `Está en el libro y no en el banco (${d.pendientes.length})`,
-              ],
+              ["banco", `Extracto bancario (${sueltos})`],
+              ["libro", `Libro banco (${d.pendientes.length})`],
               ["asientos", "Asientos propuestos"],
             ] as const
           ).map(([clave, texto]) => (
@@ -593,9 +626,7 @@ export default async function Conciliacion({
           className={vista === "banco" ? "" : "hidden print:block"}
         >
           <h3 id="t-renglones" className="font-semibold">
-            {filtro.estado === "sin_conciliar"
-              ? "Está en el banco y no en el libro"
-              : "Renglones del extracto"}{" "}
+            Extracto bancario{" "}
             {renglones.length === d.renglones.length
               ? `(${d.renglones.length})`
               : `(${renglones.length} de ${d.renglones.length}${
@@ -606,6 +637,12 @@ export default async function Conciliacion({
                       : ""
                 })`}
           </h3>
+          {filtro.estado === "sin_conciliar" && (
+            <p className="mt-1 text-xs text-suave">
+              Renglones del banco que todavía no están conciliados con el
+              libro.
+            </p>
+          )}
           {d.renglones.length === 0 ? (
             <p className="mt-2 text-suave">
               Todavía no hay renglones. Pegalos desde la planilla del banco o
@@ -680,7 +717,9 @@ export default async function Conciliacion({
                                 <span className="block text-exito">
                                   Conciliado
                                   {x.automatico ? " (automático)" : ""}
-                                  {x.canal_del_grupo
+                                  {x.canal_del_grupo && x.en_un_cobro
+                                    ? ` dentro de un cobro de ${x.canal_del_grupo}`
+                                    : x.canal_del_grupo
                                     ? `${x.es_comision ? ` con lo cobrado por ${x.canal_del_grupo}` : ` por total: ${x.canal_del_grupo}`}${x.renglones_del_grupo > 1 ? `, junto con otros ${x.renglones_del_grupo - 1} renglón(es)` : ""}`
                                     : x.movimientos.length > 1
                                       ? ` con ${x.movimientos.length} movimientos`
@@ -690,6 +729,7 @@ export default async function Conciliacion({
                                     ` junto con otros ${x.renglones_del_grupo - 1} renglón(es)`}
                                 </span>
                                 {x.canal_del_grupo &&
+                                  !x.en_un_cobro &&
                                   x.diferencia_del_grupo !== null && (
                                     <span className="block text-xs text-suave">
                                       {x.es_comision
@@ -781,6 +821,8 @@ export default async function Conciliacion({
                                         : tipos.egreso
                                     }
                                     canales={activos}
+                                    cobro={cobroDe.get(x.id)}
+                                    libroImportado={d.libro_importado}
                                   />
                                   <QuitarRenglon extracto={d.id} renglon={x} />
                                 </span>
@@ -802,7 +844,7 @@ export default async function Conciliacion({
           className={vista === "libro" ? "" : "hidden print:block"}
         >
           <h3 id="t-pend" className="font-semibold">
-            Está en el libro y no en el banco{" "}
+            Libro banco{" "}
             {pendientes.length === d.pendientes.length
               ? `(${d.pendientes.length})`
               : `(${pendientes.length} de ${d.pendientes.length})`}
@@ -880,6 +922,13 @@ export default async function Conciliacion({
                                 </>
                               );
                             })()}
+                            {armados.ok && opera && m.sentido === "ingreso" && (
+                              <MarcarRepetido
+                                extracto={d.id}
+                                m={m}
+                                igual={repetidos.get(m.id)}
+                              />
+                            )}
                           </span>
                         </td>
                         <td
@@ -895,6 +944,14 @@ export default async function Conciliacion({
             </div>
           )}
         </section>
+
+        {armados.ok && (
+          <Apartados
+            extracto={d.id}
+            desde={d.desde}
+            lista={armados.datos.apartados}
+          />
+        )}
 
         <section
           aria-labelledby="t-asientos"

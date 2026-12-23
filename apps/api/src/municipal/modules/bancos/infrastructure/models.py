@@ -174,6 +174,37 @@ class GrupoModel(Base):
         UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.grupo.id")
     )
     nota: Mapped[str] = mapped_column(String(200), default="")
+    # Conciliaciones que no son «banco contra libro» (ver `domain/especies.py`). Un cobro armado con
+    # depósitos de varios períodos tiene un grupo en cada uno, con el mismo `cobro_id`.
+    especie: Mapped[str | None] = mapped_column(String(12))
+    cobro_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.grupo.id")
+    )
+
+
+class DepositoAnteriorModel(Base):
+    """Depósito de una empresa de cobro anterior al comienzo del libro, tomado del extracto. Solo
+    sirve para armar los cobros que el libro cargó después (ver `domain/cobros_armados.py`)."""
+
+    __tablename__ = "deposito_anterior"
+    __table_args__ = {"schema": ESQUEMA}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    cuenta_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tesoreria.cuenta.id")
+    )
+    canal_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.canal.id")
+    )
+    fecha: Mapped[date] = mapped_column(Date)
+    concepto: Mapped[str] = mapped_column(String(200))
+    comprobante: Mapped[str] = mapped_column(String(40))
+    importe: Mapped[Decimal] = mapped_column(Importe)
+    grupo_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.grupo.id")
+    )
+    creado_por: Mapped[str] = mapped_column(String(120))
+    creado_en: Mapped[datetime] = mapped_column(TS)
 
 
 class RenglonModel(Base):

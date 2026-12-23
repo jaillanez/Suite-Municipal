@@ -241,8 +241,8 @@ async function main() {
     await tes.getByText('· falta el bruto de la liquidación').waitFor();
     await tes.getByRole('link', { name: 'Asientos propuestos' }).click();
     await tes.getByText(/Falta el bruto de la liquidación de PRUEBA-E2E Canal neto/).waitFor();
-    await tes.getByRole('link', { name: /^Está en el banco y no en el libro/ }).click();
-    await tes.getByRole('link', { name: /^Está en el banco y no en el libro/ }).and(tes.locator('[aria-current="page"]')).waitFor();
+    await tes.getByRole('link', { name: /^Extracto bancario/ }).click();
+    await tes.getByRole('link', { name: /^Extracto bancario/ }).and(tes.locator('[aria-current="page"]')).waitFor();
     ok('registra de una vez la recaudación y sus comisiones, conciliadas; avisa que falta el bruto');
 
     d = await abrir(tes, tes.getByRole('button', { name: /^Cargar bruto.*PRUEBA LIQ NETO/ }), 'Bruto de la liquidación');

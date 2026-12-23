@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from municipal.config import get_settings
 from municipal.modules.bancos.application import (
+    armados,
     canales,
     colectores,
     conciliacion,
@@ -601,6 +602,7 @@ class RenglonOut(BaseModel):
     canal_del_grupo: str = ""
     diferencia_del_grupo: Decimal | None = None
     es_comision: bool = False  # esa diferencia es la comisión que descontó la empresa
+    en_un_cobro: bool = False  # es parte de un cobro armado con varios depósitos
     # Pistas (solo si está suelto): lo más parecido del libro y lo del canal ese día.
     parecido: MovimientoOut | None = None
     diferencia_parecido: Decimal | None = None  # banco − libro
@@ -789,6 +791,7 @@ async def _detalle(session: AsyncSession, alcance: Alcance, id_extracto: uuid.UU
                 canal_del_grupo=f.canal_del_grupo,
                 diferencia_del_grupo=(f.grupo.diferencia if f.grupo else None),
                 es_comision=bool(f.grupo and f.grupo.es_comision),
+                en_un_cobro=bool(f.grupo and f.grupo.cobro_id),
                 parecido=_movimiento(f.parecido) if f.parecido else None,
                 diferencia_parecido=f.diferencia_parecido,
                 dia=_dia(f.dia),
@@ -971,6 +974,7 @@ class AutomaticoOut(BaseModel):
     casi_iguales: int = 0  # de ellos, parejas casi iguales con su ajuste
     comisiones_del_mes: int = 0  # de ellos, comisiones conciliadas por total, sin tocar el libro
     con_comision: int = 0  # de ellos, cobros conciliados por el porcentaje de la empresa
+    anulaciones: int = 0  # aparte: movimientos del libro conciliados con su anulación
 
 
 @router.post("/conciliaciones/{id_extracto}/automatico", response_model=AutomaticoOut)
@@ -987,6 +991,7 @@ async def automatico(
         casi_iguales=a.casi_iguales,
         comisiones_del_mes=a.comisiones_del_mes,
         con_comision=a.con_comision,
+        anulaciones=a.anulaciones,
     )
 
 
@@ -1059,6 +1064,7 @@ class RegistrarRenglonIn(BaseModel):
     concepto: str = Field(default="", max_length=400)
     canal: str = Field(default="", max_length=40)  # recaudación o comisión por canal
     bruto: str = Field(default="", max_length=40)  # recaudación: bruto de la liquidación
+    ya_revisado: bool = False  # aunque el depósito parezca parte de un cobro del libro
 
 
 @router.post(
@@ -1072,6 +1078,8 @@ async def registrar_renglon(
     session: SessionDep,
 ) -> DetalleOut:
     try:
+        if not cuerpo.ya_revisado:
+            await armados.exigir_fuera_de_un_cobro(session, alcance, id_extracto, id_renglon)
         await conciliacion.registrar_desde_renglon(
             session,
             alcance,

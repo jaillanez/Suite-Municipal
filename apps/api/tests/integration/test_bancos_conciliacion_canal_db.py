@@ -117,6 +117,7 @@ def test_casi_iguales_y_canal_por_mes(cliente: TestClient) -> None:  # noqa: F81
         "casi_iguales": 1,
         "comisiones_del_mes": 0,
         "con_comision": 0,
+        "anulaciones": 0,
     }, r.text
     d = c.get(url, headers=t).json()
     assert d["casi_iguales"] == []
@@ -281,6 +282,7 @@ def test_comisiones_con_libro_del_sistema_anterior(cliente: TestClient) -> None:
         "casi_iguales": 0,
         "comisiones_del_mes": 2,
         "con_comision": 0,
+        "anulaciones": 0,
     }
     r = c.post(f"{urls[0]}/automatico", headers=t)
     assert r.json() == esperado, r.text

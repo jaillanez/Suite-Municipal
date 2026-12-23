@@ -259,11 +259,14 @@ export async function importarRenglones(_a: EstadoAccion | null, datos: FormData
 }
 
 export async function conciliarAutomatico(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
-  return ejecutar<{ pares: number; comisiones: number; casi_iguales: number; comisiones_del_mes: number; con_comision: number }>(
+  return ejecutar<{ pares: number; comisiones: number; casi_iguales: number; comisiones_del_mes: number; con_comision: number; anulaciones: number }>(
     `${ext(datos)}/automatico`,
     'POST',
     undefined,
     (r) => {
+      const anuladas =
+        r.anulaciones > 0 ? `Se conciliaron ${r.anulaciones} pago(s) del libro con su anulación. ` : '';
+      if (r.pares === 0 && anuladas) return `${anuladas}No se encontraron otros pares seguros.`;
       if (r.pares === 0) return 'No se encontraron pares seguros: revisá las listas y las pistas de cada renglón.';
       const detalle = [
         r.comisiones > 0 ? `${r.comisiones} comisión(es) e IVA registradas en el libro` : '',
@@ -275,7 +278,7 @@ export async function conciliarAutomatico(_a: EstadoAccion | null, datos: FormDa
           : '',
         r.casi_iguales > 0 ? `${r.casi_iguales} pareja(s) casi iguales con su ajuste` : '',
       ].filter(Boolean);
-      return `Se conciliaron ${r.pares} renglón(es)${detalle.length ? ` (entre ellos, ${detalle.join('; ')})` : ''}. Revisá los que quedan.`;
+      return `${anuladas}Se conciliaron ${r.pares} renglón(es)${detalle.length ? ` (entre ellos, ${detalle.join('; ')})` : ''}. Revisá los que quedan.`;
     },
     'No pudimos conciliar.',
   );
@@ -325,6 +328,7 @@ export async function registrarRenglon(_a: EstadoAccion | null, datos: FormData)
       concepto: texto(datos, 'concepto'),
       canal: texto(datos, 'canal'),
       bruto: texto(datos, 'bruto'),
+      ya_revisado: texto(datos, 'ya_revisado') === 'si',
     },
     'Se registró en el libro y quedó conciliado.',
     'No pudimos registrar el movimiento.',
@@ -380,6 +384,54 @@ export async function conciliarElegidos(_a: EstadoAccion | null, datos: FormData
           ? ` La diferencia de ${pesos(r.diferencia)} quedó en Tesorería → Diferencias para revisar.`
           : ''),
     'No pudimos conciliar los marcados.',
+  );
+}
+
+// --- Cobros armados y repetidos -----------------------------------------------------------------
+
+export async function conciliarArmados(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar<{ cantidad: number }>(
+    `${ext(datos)}/armados`,
+    'POST',
+    { cobros: texto(datos, 'cobros').split(',').filter(Boolean) },
+    (r) => (r.cantidad === 1 ? 'Se concilió el cobro con sus depósitos.' : `Se conciliaron ${r.cantidad} cobros con sus depósitos.`),
+    'No pudimos conciliar los cobros.',
+  );
+}
+
+export async function subirAnterior(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const archivo = datos.get('archivo');
+  if (!(archivo instanceof File) || archivo.size === 0) return { ok: false, mensaje: 'Elegí el PDF del extracto.' };
+  if (archivo.size > 10_000_000) return { ok: false, mensaje: 'El PDF es demasiado grande (hasta 10 MB).' };
+  return ejecutar<{ nuevos: number; repetidos: number }>(
+    `${ext(datos)}/depositos-anteriores`,
+    'POST',
+    { pdf: Buffer.from(await archivo.arrayBuffer()).toString('base64') },
+    (r) =>
+      r.nuevos === 0
+        ? 'Los depósitos de ese extracto ya estaban cargados.'
+        : `Se tomaron ${r.nuevos} depósito(s) del extracto anterior. Revisá los cobros armados.`,
+    'No pudimos leer el extracto.',
+  );
+}
+
+export async function marcarRepetido(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${ext(datos)}/repetidos`,
+    'POST',
+    { movimiento: texto(datos, 'movimiento'), nota: texto(datos, 'nota') },
+    'Quedó en Tesorería → Diferencias, para hacer la contrapartida.',
+    'No pudimos marcarlo como repetido.',
+  );
+}
+
+export async function deshacerApartado(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${ext(datos)}/apartados/${id(datos, 'grupo')}/deshacer`,
+    'POST',
+    undefined,
+    'Se deshizo: queda sin conciliar otra vez.',
+    'No pudimos deshacerlo.',
   );
 }
 
