@@ -341,6 +341,7 @@ async def _debitos_por_total(
             .where(
                 GrupoModel.canal_id.is_(None),
                 GrupoModel.diferencia.is_not(None),
+                GrupoModel.especie.is_(None),
                 RenglonModel.fecha >= desde,
                 RenglonModel.fecha <= hasta,
             )
@@ -433,6 +434,7 @@ async def _descontadas(
                 CanalModel.acredita == Acredita.NETO.value,
                 GrupoModel.diferencia > 0,
                 GrupoModel.revision.is_(None),
+                GrupoModel.especie.is_(None),
                 select(func.max(MovimientoModel.fecha))
                 .where(MovimientoModel.grupo_id == GrupoModel.id)
                 .scalar_subquery()

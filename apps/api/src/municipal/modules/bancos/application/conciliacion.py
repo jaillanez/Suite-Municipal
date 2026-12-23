@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import case, func, select
+from sqlalchemy import case, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from municipal.modules.bancos.application import registro
@@ -41,8 +41,10 @@ from municipal.modules.bancos.application.servicio import (
     exigir_ve,
     saldo_al,
 )
+from municipal.modules.bancos.domain.anulaciones import Asiento, aparear_anulaciones
 from municipal.modules.bancos.domain.correo import INICIO_ADJUNTO, tipo_real
 from municipal.modules.bancos.domain.diferencias import leer_nota
+from municipal.modules.bancos.domain.especies import Especie
 from municipal.modules.bancos.domain.libro_anterior import es_comision_bancaria
 from municipal.modules.bancos.domain.pdf import texto_pdf
 from municipal.modules.bancos.domain.planilla import leer_planilla
@@ -91,6 +93,7 @@ from municipal.modules.bancos.infrastructure.models import (
     CanalModel,
     CorreoAdjuntoModel,
     CorreoMensajeModel,
+    DepositoAnteriorModel,
     ExtractoModel,
     GrupoModel,
     LibroModel,
@@ -746,6 +749,7 @@ class Automatico:
     casi_iguales: int  # parejas casi iguales conciliadas con su ajuste
     comisiones_del_mes: int = 0  # comisiones e IVA conciliadas por total, sin tocar el libro
     con_comision: int = 0  # cobros de empresas que descuentan, por su porcentaje
+    anulaciones: int = 0  # movimientos del libro conciliados con su anulación
 
     @property
     def total(self) -> int:
@@ -756,6 +760,49 @@ class Automatico:
             + self.comisiones_del_mes
             + self.con_comision
         )
+
+
+async def _conciliar_anulaciones(
+    session: AsyncSession, alcance: Alcance, ext: ExtractoModel, lib: LibroModel
+) -> int:
+    """Concilia entre sí cada movimiento del libro y su anulación. Quedan en el período del último
+    de los dos: si el pago es de un mes y la anulación del siguiente, al fin del primero el pago
+    todavía era una partida pendiente."""
+    libres = {m.id: m for m in await _libres(session, ext, lib)}
+    propios = {m.id for m in await _del_periodo(session, ext, list(libres.values()))}
+    firma = _firma(alcance.actor)
+    ahora = ahora_utc()
+    ids = []
+    for a, b in aparear_anulaciones(
+        Asiento(m.id, m.fecha, _signo(m), m.concepto, m.comprobante) for m in libres.values()
+    ):
+        par = [libres[a], libres[b]]  # type: ignore[index]
+        if max(par, key=lambda m: m.fecha).id not in propios:
+            continue
+        grupo = GrupoModel(
+            id=uuid.uuid4(),
+            extracto_id=ext.id,
+            automatico=True,
+            conciliado_por=firma,
+            conciliado_en=ahora,
+            especie=Especie.ANULACION.value,
+        )
+        session.add(grupo)
+        await session.flush()
+        for m in par:
+            m.grupo_id = grupo.id
+        ids.append(str(grupo.id))
+    if ids:
+        _evento(
+            session,
+            alcance.actor,
+            "bancos.conciliacion.anulaciones",
+            "extracto",
+            str(ext.id),
+            {"grupos": ids},
+        )
+    await session.flush()
+    return len(ids)
 
 
 async def _exactos_por_canal(
@@ -901,7 +948,8 @@ async def _con_comision(
 async def conciliar_automatico(
     session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUID
 ) -> Automatico:
-    """Todo lo seguro de una vez: pares y agrupamientos sin dudas (en toda la cuenta y después
+    """Todo lo seguro de una vez: los movimientos del libro con su anulación, pares y agrupamientos
+    sin dudas (en toda la cuenta y después
     dentro de cada canal), las comisiones (e IVA) de los
     canales reconocidos, los cobros de empresas que descuentan un porcentaje conocido y las parejas
     casi iguales sin dudas, cada una con su ajuste. Lo dudoso queda para Tesorería.
@@ -909,6 +957,8 @@ async def conciliar_automatico(
     Las comisiones se registran en el libro solo si no viene del sistema anterior: ese las carga
     juntas, después, y registrarlas acá las duplicaría (ver `_comisiones_del_mes`)."""
     ext, lib = await _abierto(session, alcance, id_extracto)
+    # Antes que nada: un pago anulado no pasó por el banco y no tiene que competir con los demás.
+    anulaciones = await _conciliar_anulaciones(session, alcance, ext, lib)
     tolerancia = (await configuracion(session)).tolerancia_dias
     todos_r = {r.id: r for r in await _renglones(session, ext) if r.grupo_id is None}
     propios = await _del_periodo(session, ext, await _libres(session, ext, lib))
@@ -983,7 +1033,7 @@ async def conciliar_automatico(
             {"parejas": len(parejas), "automatico": True},
         )
     await session.commit()
-    return Automatico(conciliados, registradas, len(parejas), del_mes, con_comision)
+    return Automatico(conciliados, registradas, len(parejas), del_mes, con_comision, anulaciones)
 
 
 async def conciliar(
@@ -1024,6 +1074,9 @@ async def desvincular(
         raise BancoInvalido("El renglón no está conciliado.")
     grupo = await session.get(GrupoModel, r.grupo_id, with_for_update=True)
     assert grupo is not None
+    if grupo.especie is not None:
+        await _deshacer_especie(session, alcance, grupo)
+        return
     if grupo.revision is not None or grupo.revisado_en_id is not None:
         raise BancoInvalido(
             "Su diferencia ya se revisó: primero deshacé esa revisión en Tesorería → Diferencias."
@@ -1068,6 +1121,64 @@ async def desvincular(
     )
     await session.delete(grupo)
     await session.commit()
+
+
+async def _deshacer_especie(session: AsyncSession, alcance: Alcance, grupo: GrupoModel) -> None:
+    """Deshace una anulación, un cobro armado (en todos sus períodos) o un cobro repetido."""
+    if grupo.revisado_en_id is not None:
+        raise BancoInvalido(
+            "Su diferencia ya se revisó: primero deshacé esa revisión en Tesorería → Diferencias."
+        )
+    condicion = (
+        GrupoModel.cobro_id == grupo.cobro_id if grupo.cobro_id else GrupoModel.id == grupo.id
+    )
+    filas = (
+        await session.execute(
+            select(GrupoModel.id, ExtractoModel)
+            .join(ExtractoModel, ExtractoModel.id == GrupoModel.extracto_id)
+            .where(condicion)
+            .order_by(ExtractoModel.desde)
+        )
+    ).all()
+    for _, ext in filas:
+        if ext.cerrado:
+            raise BancoInvalido(
+                f"Una parte está en la conciliación {_periodo(ext)}, que ya está cerrada: no se "
+                "modifica."
+            )
+    ids = [i for i, _ in filas]
+    sueltos: dict[str, list[str]] = {}
+    for nombre, modelo in (
+        ("renglones", RenglonModel),
+        ("movimientos", MovimientoModel),
+        ("depositos_anteriores", DepositoAnteriorModel),
+    ):
+        x: RenglonModel | MovimientoModel | DepositoAnteriorModel
+        for x in await session.scalars(select(modelo).where(modelo.grupo_id.in_(ids))):  # type: ignore[assignment]
+            x.grupo_id = None
+            sueltos.setdefault(nombre, []).append(str(x.id))
+    await session.flush()
+    _evento(
+        session,
+        alcance.actor,
+        f"bancos.conciliacion.{grupo.especie}.deshecha",
+        "grupo",
+        str(grupo.cobro_id or grupo.id),
+        dict(sueltos),
+    )
+    # Todos juntos: los de un cobro se nombran entre sí.
+    await session.execute(delete(GrupoModel).where(GrupoModel.id.in_(ids)))
+    await session.commit()
+
+
+async def deshacer_especie(
+    session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUID, id_grupo: uuid.UUID
+) -> None:
+    await _abierto(session, alcance, id_extracto)
+    grupo = await session.get(GrupoModel, id_grupo, with_for_update=True, populate_existing=True)
+    if grupo is None or grupo.extracto_id != id_extracto or grupo.especie is None:
+        raise NoExiste("La conciliación ya se deshizo: actualizá la página.")
+    await _deshacer_especie(session, alcance, grupo)
 
 
 async def registrar_desde_renglon(
@@ -1598,6 +1709,7 @@ async def _comisiones_del_mes(
             GrupoModel.canal_id.is_(None),
             GrupoModel.diferencia.is_not(None),
             GrupoModel.revision.is_(None),
+            GrupoModel.especie.is_(None),
             GrupoModel.revisado_en_id.is_(None),  # ya revisada: no se le suma nada
         )
         .limit(1)

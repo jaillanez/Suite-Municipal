@@ -378,7 +378,8 @@ function CamposLibro({ marcadas, total }: { marcadas: DiferenciaApi[]; total: st
   const [juntas, setJuntas] = useState(true);
   const r = useOpciones(marcadas, '');
   const ultima = marcadas.reduce((a, x) => (x.fecha > a ? x.fecha : a), '');
-  const cargadas = r?.ok ? r.datos.comisiones_cargadas : [];
+  const repetidos = marcadas.every((x) => x.clase === 'repetido');
+  const cargadas = r?.ok && !repetidos ? r.datos.comisiones_cargadas : [];
   const que = (valor: string) => `${Number(valor) > 0 ? 'un egreso' : 'un ingreso'} de ${pesos(valor.replace('-', ''))}`;
   return (
     <div className="mt-3 space-y-3 text-sm">
@@ -428,7 +429,13 @@ function CamposLibro({ marcadas, total }: { marcadas: DiferenciaApi[]; total: st
       {r?.ok && r.datos.libro_anterior && (
         <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-900">
           <p className="font-medium">El libro de esos meses viene del sistema anterior.</p>
-          {cargadas.length > 0 ? (
+          {repetidos ? (
+            <p>
+              Esto agrega la contrapartida del cobro cargado dos veces. Si ya la hicieron en ese sistema y está en el
+              libro, no la agregues: conciliá la diferencia con ese movimiento. Si no, hacela también ahí, para que los
+              dos libros sigan iguales.
+            </p>
+          ) : cargadas.length > 0 ? (
             <>
               <p>Ese sistema ya cargó estas comisiones. Si la diferencia está incluida ahí, no la agregues de nuevo:</p>
               <ul className="mt-1 max-h-40 list-disc overflow-y-auto pl-5">
@@ -444,7 +451,7 @@ function CamposLibro({ marcadas, total }: { marcadas: DiferenciaApi[]; total: st
           )}
           <label className="mt-2 flex gap-2">
             <input type="checkbox" name="ya_revisado" value="si" required />
-            Ya revisé que no está cargado en el libro
+            {repetidos ? 'Ya revisé que la contrapartida no está en el libro' : 'Ya revisé que no está cargado en el libro'}
           </label>
         </div>
       )}

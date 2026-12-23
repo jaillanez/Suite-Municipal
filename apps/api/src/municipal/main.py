@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from municipal.config import Settings, get_settings
 from municipal.modules.asistente.api.rutas import router as asistente_router
+from municipal.modules.bancos.api.armados import router as armados_router
 from municipal.modules.bancos.api.correo import router as correo_router
 from municipal.modules.bancos.api.diferencias import router as diferencias_router
 from municipal.modules.bancos.api.rutas import router as bancos_router
@@ -104,6 +105,7 @@ def crear_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(asistente_router)
     app.include_router(bancos_router)
     app.include_router(diferencias_router)
+    app.include_router(armados_router)
     app.include_router(correo_router)
     app.include_router(caja_router)
     app.include_router(flota_router)

@@ -36,6 +36,7 @@ class ClaseDiferencia(StrEnum):
     COMISION = "comision"
     COMISIONES_BANCO = "comisiones_banco"
     RESTO = "resto"
+    REPETIDO = "repetido"
 
 
 ETIQUETA_CLASE: dict[ClaseDiferencia, str] = {
@@ -43,6 +44,7 @@ ETIQUETA_CLASE: dict[ClaseDiferencia, str] = {
     ClaseDiferencia.COMISION: "Comisión de la empresa",
     ClaseDiferencia.COMISIONES_BANCO: "Comisiones debitadas por el banco",
     ClaseDiferencia.RESTO: "Resto de una revisión",
+    ClaseDiferencia.REPETIDO: "Cobro cargado dos veces",
 }
 
 

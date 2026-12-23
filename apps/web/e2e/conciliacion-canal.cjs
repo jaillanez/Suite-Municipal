@@ -258,8 +258,8 @@ async function main() {
       'con el libro del sistema anterior no se ofrece registrar la recaudación (la duplicaría)',
     );
     assert.equal(await tes.getByText(/Cargada por/).count(), 0, 'sin la leyenda de quién la cargó');
-    await tes.getByRole('heading', { name: 'Está en el banco y no en el libro (4)' }).waitFor();
-    await tes.getByRole('link', { name: 'Está en el libro y no en el banco (5)' }).waitFor();
+    await tes.getByRole('heading', { name: 'Extracto bancario (4)' }).waitFor();
+    await tes.getByRole('link', { name: 'Libro banco (5)' }).waitFor();
     // Por día: sin «Expandir todo» el día se abre con su flecha.
     await tes.getByLabel(/Expandir todo/).uncheck();
     const juan = tes.locator('section[aria-labelledby="t-renglones"]').getByRole('cell', { name: /^CR POR DEBIN PRUEBA JUAN/ });

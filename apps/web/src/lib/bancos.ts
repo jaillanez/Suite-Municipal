@@ -161,6 +161,8 @@ export interface RenglonApi {
   diferencia_del_grupo: string | null;
   /** Esa diferencia es la comisión que descontó la empresa. */
   es_comision: boolean;
+  /** Es una parte de un cobro armado con varios depósitos (puede cruzar de un mes a otro). */
+  en_un_cobro: boolean;
   /** Pistas (solo si está suelto): el movimiento del libro de importe casi igual y lo del
    * canal ese día en el banco y en el libro. */
   parecido: MovimientoApi | null;
@@ -171,6 +173,58 @@ export interface RenglonApi {
   comision: ComisionLoteApi | null;
   /** El primer renglón de ese canal y día (lleva el botón «Conciliar el día»). */
   primero_del_dia: boolean;
+}
+
+/** Un depósito del banco dentro de un cobro armado. Sin período: es anterior al comienzo del libro. */
+export interface ParteCobroApi {
+  id: string;
+  fecha: string;
+  comprobante: string;
+  importe: string;
+  desde: string | null;
+  hasta: string | null;
+}
+
+/** Un cobro del libro con los depósitos que lo forman, para conciliar con un botón. */
+export interface PropuestaCobroApi {
+  cobro: MovimientoApi;
+  canal: string;
+  partes: ParteCobroApi[];
+  /** Libro − banco: solo centavos. */
+  diferencia: string;
+}
+
+/** Lo conciliado que no se ve como un renglón contra un movimiento. */
+export interface ApartadoApi {
+  grupo_id: string;
+  especie: "anulacion" | "cobro" | "repetido";
+  canal: string;
+  movimientos: MovimientoApi[];
+  partes: ParteCobroApi[];
+  nota: string;
+  automatico: boolean;
+  conciliado_por: string;
+  deshacible: boolean;
+  revisado: boolean;
+}
+
+export interface ArmadosApi {
+  propuestas: PropuestaCobroApi[];
+  apartados: ApartadoApi[];
+  /** Movimientos sueltos con otro igual en el libro. `canal`: es un cobro de una empresa. */
+  repetidos: { movimiento_id: string; otro: MovimientoApi; canal: boolean }[];
+  /** Falta el extracto anterior al comienzo del libro para armar los primeros cobros. */
+  pide_anterior: boolean;
+  depositos_anteriores: number;
+  /** Libro − banco que ya había al empezar el libro, sin los depósitos anteriores ya conciliados. */
+  antes_del_libro: string | null;
+  opera: boolean;
+}
+
+/** Dónde está un depósito respecto de la conciliación que se mira: «en diciembre de 2025». */
+export function dondeEsta(p: ParteCobroApi, desde: string): string {
+  if (p.desde === null || p.hasta === null) return "antes del comienzo del libro";
+  return p.desde === desde ? "" : `en ${nombrePeriodo(p.desde, p.hasta)}`;
 }
 
 /** Los cobros sueltos de un canal en un día: lotes del banco y lo que carga el libro. */
@@ -1211,7 +1265,7 @@ export interface DiferenciaApi {
   periodo_cerrado: boolean;
   fecha: string;
   canal: string;
-  clase: "revisar" | "comision" | "comisiones_banco" | "resto";
+  clase: "revisar" | "comision" | "comisiones_banco" | "resto" | "repetido";
   clase_etiqueta: string;
   importe: string;
   puede_ser_comision: boolean;

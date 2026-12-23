@@ -45,6 +45,7 @@ from municipal.modules.bancos.domain.diferencias import (
     resto_al_cruzar,
     tipo_en_el_libro,
 )
+from municipal.modules.bancos.domain.especies import Especie
 from municipal.modules.bancos.domain.libro_anterior import es_comision_bancaria
 from municipal.modules.bancos.domain.recaudacion import Acredita
 from municipal.modules.bancos.domain.reglas import (
@@ -69,6 +70,7 @@ from municipal.modules.tesoreria.infrastructure.models import CuentaModel
 from municipal.shared.domain.tiempo import ahora_utc, formatear_fecha
 
 MAXIMO_CANDIDATOS = 40
+SIN_EMPRESA = "Otros cobros"
 MAXIMO_MARCADAS = 500
 
 
@@ -143,6 +145,8 @@ def _valor(g: GrupoModel) -> Decimal:
 def _clase(g: GrupoModel) -> ClaseDiferencia:
     if g.revision is not None:
         return ClaseDiferencia.RESTO
+    if g.especie == Especie.REPETIDO.value:
+        return ClaseDiferencia.REPETIDO
     if g.canal_id is None:
         return ClaseDiferencia.COMISIONES_BANCO
     return ClaseDiferencia.COMISION if g.es_comision else ClaseDiferencia.REVISAR
@@ -187,6 +191,11 @@ async def _diferencias(session: AsyncSession, *filtros: object) -> list[Diferenc
             .outerjoin(CanalModel, CanalModel.id == GrupoModel.canal_id)
             .where(
                 func.coalesce(GrupoModel.resto, GrupoModel.diferencia, 0) != 0,
+                # Las partes de un cobro armado se compensan entre períodos: no hay qué revisar.
+                or_(
+                    GrupoModel.especie.is_(None),
+                    GrupoModel.especie == Especie.REPETIDO.value,
+                ),
                 *filtros,  # type: ignore[arg-type]
             )
         )
@@ -200,6 +209,8 @@ async def _diferencias(session: AsyncSession, *filtros: object) -> list[Diferenc
         clase = _clase(g)
         if canal is not None:
             nombre = canal.nombre
+        elif clase == ClaseDiferencia.REPETIDO:
+            nombre = SIN_EMPRESA
         else:
             nombre = "Varias" if clase == ClaseDiferencia.RESTO else COMISIONES_DEL_MES
         salida.append(
@@ -610,6 +621,8 @@ async def pasar_al_libro(
         ext = await _periodo_abierto(session, id_cuenta, cuando)
         canales = ", ".join(sorted({d.canal for d in tanda}))
         que = "Comisión" if tipo == Tipo.COMISION_RECAUDACION else "Diferencia de conciliación"
+        if all(d.clase == ClaseDiferencia.REPETIDO for d in tanda):
+            que = "Contrapartida por carga repetida"
         detalle = (
             f"cobro del {formatear_fecha(tanda[0].fecha)}"
             if len(tanda) == 1
