@@ -203,12 +203,21 @@ export interface InformeApi extends RevisionInformeApi {
 
 export interface ResumenContribuyentesApi {
   inmuebles: number;
+  /** Inmuebles con su cuenta corriente subida: los únicos con el detalle de cuotas. */
+  cuentas: number;
   planes: number;
   planes_con_impagas: number;
 }
 
 export interface BusquedaApi {
-  filas: { nomenclatura: string; titular: string; domicilio: string; planes: number; impagas: number }[];
+  filas: {
+    nomenclatura: string;
+    titular: string;
+    domicilio: string;
+    planes: number;
+    impagas: number;
+    con_cuenta: boolean;
+  }[];
   hay_mas: boolean;
 }
 

@@ -1257,7 +1257,8 @@ los usan. Los ven Rentas, las oficinas de consulta y los administradores.
 - **Buscar**: por nombre, nomenclatura, domicilio, DNI o CUIT. Por DNI aparece solo quien firmó un plan
   de pago, porque el padrón no lo trae.
 - **El inmueble**: titular y domicilio, sus planes de pago y su cuenta corriente año por año. Si no se
-  subió su cuenta corriente, la pantalla lo dice: no significa que no deba. «Sin fecha de pago» es lo
+  subió su cuenta corriente, no se ve el detalle de las cuotas y la pantalla lo dice: no significa que
+  no deba. **Ver los que tienen el detalle de cuotas**, en Buscar, lista los que sí la tienen. «Sin fecha de pago» es lo
   que figura en el informe.
 - **Planes de pago**: los que tienen cuotas impagas, primero los que más deben. **Ver todos los
   planes** suma los que están al día.

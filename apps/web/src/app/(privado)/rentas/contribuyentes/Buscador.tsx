@@ -3,26 +3,29 @@
 import Link from 'next/link';
 import { useState, useTransition } from 'react';
 
-import { CLASE_BOTON_PRINCIPAL, CLASE_CAMPO } from '@/components/Modal';
+import { CLASE_BOTON_PRINCIPAL, CLASE_BOTON_SECUNDARIO, CLASE_CAMPO } from '@/components/Modal';
 import type { BusquedaApi } from '@/lib/rentas';
 
 import { buscarContribuyentes } from '../acciones';
 import { Impagas } from './Impagas';
 
 /** El texto no va en la dirección de la página: puede ser un nombre o un DNI. */
-export function Buscador() {
+export function Buscador({ cuentas }: { cuentas: number }) {
   const [resultado, setResultado] = useState<BusquedaApi | null>(null);
   const [error, setError] = useState('');
   const [buscando, buscar] = useTransition();
 
-  function enviar(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const texto = String(new FormData(e.currentTarget).get('texto') ?? '');
+  function pedir(texto: string, soloConCuenta = false) {
     buscar(async () => {
-      const r = await buscarContribuyentes(texto);
+      const r = await buscarContribuyentes(texto, soloConCuenta);
       setError(r.ok ? '' : r.mensaje);
       setResultado(r.ok ? r.resultado : null);
     });
+  }
+
+  function enviar(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    pedir(String(new FormData(e.currentTarget).get('texto') ?? ''));
   }
 
   return (
@@ -41,6 +44,11 @@ export function Buscador() {
         <button type="submit" disabled={buscando} className={CLASE_BOTON_PRINCIPAL}>
           {buscando ? 'Buscando…' : 'Buscar'}
         </button>
+        {cuentas > 0 && (
+          <button type="button" disabled={buscando} onClick={() => pedir('', true)} className={CLASE_BOTON_SECUNDARIO}>
+            Ver los que tienen el detalle de cuotas
+          </button>
+        )}
         <p className="basis-full text-xs text-suave">
           Por DNI se encuentra solo a quien firmó un plan de pago: el padrón no lo trae.
         </p>
@@ -70,11 +78,14 @@ export function Buscador() {
                     <p className="text-suave">{f.domicilio}</p>
                     <p className="text-xs text-suave">Nomenclatura {f.nomenclatura}</p>
                   </div>
-                  {f.planes > 0 && (
-                    <p className="flex items-center gap-2">
-                      {f.planes === 1 ? '1 plan' : `${f.planes} planes`} <Impagas n={f.impagas} />
-                    </p>
-                  )}
+                  <div className="space-y-1 sm:text-right">
+                    {f.con_cuenta && <p className="font-medium">Con el detalle de cuotas</p>}
+                    {f.planes > 0 && (
+                      <p>
+                        {f.planes === 1 ? '1 plan' : `${f.planes} planes`} <Impagas n={f.impagas} />
+                      </p>
+                    )}
+                  </div>
                 </li>
               ))}
             </ul>

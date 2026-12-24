@@ -185,12 +185,17 @@ async function main() {
     await rentas.getByLabel(/^Nombre, DNI o CUIT/).fill('9900-0000-0100');
     await rentas.getByLabel(/^Nombre, DNI o CUIT/).press('Enter');
     await rentas.getByRole('link', { name: 'PRUEBA-E2E HUGO' }).waitFor({ state: 'detached' });
+    await rentas.getByRole('button', { name: 'Ver los que tienen el detalle de cuotas' }).click();
+    await rentas.getByRole('button', { name: 'Buscar', exact: true }).waitFor();
     await rentas.getByRole('link', { name: 'PRUEBA-E2E ABRIL' }).click();
     await rentas.getByRole('heading', { name: 'PRUEBA-E2E ABRIL' }).waitFor();
     await rentas.getByText('2 cuotas al 02/10/2026. Hay 1 sin fecha de pago.').waitFor();
     await rentas.getByText('Plan 907001, de 11 cuotas').waitFor();
     await rentas.getByText('$ 8.250,00').waitFor();
     await foto(rentas, 'inmueble');
+    await rentas.goto(`${WEB}/rentas/contribuyentes/990000000101`);
+    await rentas.getByText(/Falta subir la cuenta corriente de este inmueble/).waitFor();
+    await foto(rentas, 'sin-cuenta');
     ok('busca por nombre y nomenclatura, y ve el inmueble con sus planes y su cuenta');
 
     // --- Planes con cuotas impagas ---

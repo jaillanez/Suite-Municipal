@@ -42,12 +42,13 @@ export default async function Contribuyentes() {
   }
   const datos: [string, number][] = [
     ['Inmuebles', r.datos.inmuebles],
+    ['Con el detalle de cuotas', r.datos.cuentas],
     ['Planes de pago', r.datos.planes],
     ['Planes con cuotas impagas', r.datos.planes_con_impagas],
   ];
   return (
     <>
-      <dl className="grid gap-3 sm:grid-cols-3">
+      <dl className="grid gap-3 grid-cols-2 lg:grid-cols-4">
         {datos.map(([etiqueta, n]) => (
           <div key={etiqueta} className="flex flex-col-reverse rounded-lg border border-borde bg-white p-4">
             <dt className="text-sm text-suave">{etiqueta}</dt>
@@ -55,7 +56,7 @@ export default async function Contribuyentes() {
           </div>
         ))}
       </dl>
-      <Buscador />
+      <Buscador cuentas={r.datos.cuentas} />
     </>
   );
 }

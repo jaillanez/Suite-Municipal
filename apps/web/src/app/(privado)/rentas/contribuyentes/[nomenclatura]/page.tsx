@@ -73,11 +73,16 @@ export default async function Inmueble({ params }: { params: Promise<{ nomenclat
         {planes.length === 0 ? (
           <p className="mt-2 text-sm">No figura en los informes de planes subidos.</p>
         ) : (
-          <ul className="mt-2 divide-y divide-borde text-sm">
-            {planes.map((p) => (
-              <Plan key={p.numero} plan={p} />
-            ))}
-          </ul>
+          <>
+            <ul className="mt-2 divide-y divide-borde text-sm">
+              {planes.map((p) => (
+                <Plan key={p.numero} plan={p} />
+              ))}
+            </ul>
+            <p className="mt-3 text-xs text-suave">
+              El informe de planes dice cuántas cuotas están impagas, pero no cuáles son ni sus importes.
+            </p>
+          </>
         )}
       </section>
       <section aria-labelledby="t-cuenta" className={CAJA}>
@@ -85,7 +90,24 @@ export default async function Inmueble({ params }: { params: Promise<{ nomenclat
           Cuenta corriente
         </h2>
         {cuenta_al === null ? (
-          <p className="mt-2 text-sm">No se subió la cuenta corriente de este inmueble: no se sabe si tiene cuotas impagas.</p>
+          <div className="mt-2 space-y-2 text-sm">
+            <p>Falta subir la cuenta corriente de este inmueble. Por eso no se ve el detalle de sus cuotas.</p>
+            <p>
+              Es el informe «vista completa» de la cuenta corriente, del sistema actual de Rentas, para la nomenclatura{' '}
+              {r.datos.nomenclatura}.{' '}
+              {acceso.datos.opera ? (
+                <>
+                  Se sube en{' '}
+                  <Link href="/rentas/contribuyentes/informes" className="text-marca-700 underline">
+                    Informes subidos
+                  </Link>
+                  .
+                </>
+              ) : (
+                'Lo sube la oficina de Rentas.'
+              )}
+            </p>
+          </div>
         ) : (
           <Cuenta cuotas={cuotas} al={cuenta_al} />
         )}

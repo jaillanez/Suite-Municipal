@@ -97,6 +97,21 @@ def test_informes_de_contribuyentes(cliente: TestClient) -> None:
     assert buscar("PRUEBA nadie") == {}
     assert buscar("100%") == {}
 
+    # Se distingue cuál tiene la cuenta corriente, y se pueden pedir solo esos.
+    def con_cuenta(texto: str) -> dict[str, bool]:
+        cuerpo = {"texto": texto, "solo_con_cuenta": True}
+        r = c.post(f"{API}/contribuyentes/buscar", json=cuerpo, headers=consulta)
+        return {x["nomenclatura"]: x["con_cuenta"] for x in r.json()["filas"]}
+
+    r = c.post(f"{API}/contribuyentes/buscar", json={"texto": "vecino"}, headers=consulta)
+    marcas = {x["nomenclatura"]: x["con_cuenta"] for x in r.json()["filas"]}
+    assert (marcas[uno], marcas[dos]) == (True, False)
+    assert con_cuenta("vecino") == con_cuenta("20-00000001-9") == {uno: True}
+    assert con_cuenta("dos y otro") == {}
+    assert con_cuenta("").get(uno) is True and dos not in con_cuenta("")
+    r = c.get(f"{API}/contribuyentes/resumen", headers=consulta)
+    assert r.json()["cuentas"] >= 1
+
     f = c.get(f"{API}/contribuyentes/inmuebles/{uno}", headers=consulta).json()
     assert f["inmueble"]["barrio"] == "PRUEBA" and f["inmueble"]["al"] == "2026-10-02"
     assert [(p["numero"], p["impagas"], p["al"]) for p in f["planes"]] == [

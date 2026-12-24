@@ -217,11 +217,12 @@ export async function anularLiquidacion(_a: EstadoAccion | null, datos: FormData
 
 export async function buscarContribuyentes(
   texto: string,
+  solo_con_cuenta = false,
 ): Promise<{ ok: true; resultado: BusquedaApi } | { ok: false; mensaje: string }> {
   try {
     const resultado = await llamarApi<BusquedaApi>(`${API}/contribuyentes/buscar`, {
       method: 'POST',
-      body: JSON.stringify({ texto: texto.slice(0, 100) }),
+      body: JSON.stringify({ texto: texto.slice(0, 100), solo_con_cuenta }),
     });
     return { ok: true, resultado };
   } catch (e) {

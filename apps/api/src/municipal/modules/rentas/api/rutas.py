@@ -708,12 +708,14 @@ class InformeOut(BaseModel):
 
 class ResumenOut(BaseModel):
     inmuebles: int
+    cuentas: int
     planes: int
     planes_con_impagas: int
 
 
 class BuscarIn(BaseModel):
     texto: str = Field(default="", max_length=100)
+    solo_con_cuenta: bool = False
 
 
 class EncontradoOut(BaseModel):
@@ -722,6 +724,7 @@ class EncontradoOut(BaseModel):
     domicilio: str
     planes: int
     impagas: int
+    con_cuenta: bool
 
 
 class BusquedaOut(BaseModel):
@@ -837,7 +840,9 @@ async def buscar_contribuyentes(
     datos: BuscarIn, alcance: AlcanceDep, session: SessionDep
 ) -> BusquedaOut:
     """Es un POST para que el nombre o el DNI no quede en la dirección ni en los registros."""
-    filas, hay_mas = await _hacer(informes.buscar(session, alcance, datos.texto))
+    filas, hay_mas = await _hacer(
+        informes.buscar(session, alcance, datos.texto, solo_con_cuenta=datos.solo_con_cuenta)
+    )
     return BusquedaOut(
         filas=[EncontradoOut.model_validate(x, from_attributes=True) for x in filas],
         hay_mas=hay_mas,
