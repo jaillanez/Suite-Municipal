@@ -212,7 +212,7 @@ async function main() {
     await ingresar(admin, 'admin.prueba', 'Prueba-Admin-2026');
     for (const ruta of ['', '/planes', '/informes', '/990000000100']) {
       await admin.goto(`${WEB}/rentas/contribuyentes${ruta}`);
-      await admin.getByText(/no para cobrar/).waitFor();
+      await admin.getByRole('navigation', { name: 'Secciones de Contribuyentes' }).waitFor();
       const sobra = await admin.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       assert.ok(sobra <= 0, `en el celular ${ruta || '/'} no se desplaza a lo ancho`);
     }
