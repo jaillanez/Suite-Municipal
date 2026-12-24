@@ -7,6 +7,8 @@ export interface AccesoRentasApi {
   ve: boolean;
   opera: boolean;
   configura: boolean;
+  /** Rubros de aranceles que puede liquidar. */
+  rubros: string[];
   hoy: string;
 }
 
@@ -15,6 +17,11 @@ export interface ConfigRentasApi {
   oficinas_consulta: string[];
   redondeo: 'al_final' | 'antes';
   orden_baldio: 'tope_primero' | 'mitad_primero';
+  /** Días para pagar una liquidación de aranceles. */
+  dias_vencimiento: number;
+  /** Rubro → oficinas que lo liquidan, además de Rentas. */
+  rubros: Record<string, string[]>;
+  nombres_rubros: Record<string, string>;
   oficinas: Record<string, string>;
   actualizado_en: string;
   actualizado_por: string;
@@ -76,6 +83,86 @@ export interface CalculoApi {
   avisos: string[];
   normas: string[];
   sin_confirmar: string[];
+}
+
+export type EstadoLiquidacion = 'pendiente' | 'cobrada' | 'vencida' | 'anulada';
+
+/** Sobre qué es el arancel. */
+export type ObjetoLiquidacion = 'inmueble' | 'comercio' | 'ninguno';
+
+export const ETIQUETA_OBJETO: Record<ObjetoLiquidacion, string> = {
+  inmueble: 'Nomenclatura catastral',
+  comercio: 'N.º de comercio',
+  ninguno: '',
+};
+
+export interface LiquidacionApi {
+  id: string;
+  numero: string;
+  fecha: string;
+  vence_el: string;
+  contribuyente: string;
+  documento: string;
+  objeto: ObjetoLiquidacion;
+  objeto_numero: string;
+  referencia: string;
+  importe: string;
+  estado: EstadoLiquidacion;
+  recibo: string | null;
+  creada_por: string;
+}
+
+export interface ListaLiquidacionesApi {
+  total: number;
+  por_pagina: number;
+  filas: LiquidacionApi[];
+}
+
+/** Lo pagado en la caja de 1908 y las liquidaciones que todavía se pueden pagar. */
+export interface HistorialApi {
+  /** El último nombre con que se cargó ese documento; vacío si no figura. */
+  nombre: string;
+  pagos: {
+    fecha: string;
+    recibo: string;
+    importe: string;
+    lineas: { concepto: string; detalle: string; importe: string }[];
+  }[];
+  hay_mas_pagos: boolean;
+  pendientes: LiquidacionApi[];
+  /** La oficina ve nada más que los aranceles que liquida. */
+  solo_propios: boolean;
+}
+
+export interface DetalleLiquidacionApi extends LiquidacionApi {
+  /** Propio de 1908: lo lee solo nuestra caja. */
+  codigo_barras: string;
+  normas: string;
+  motivo_anulacion: string;
+  anulada_por: string | null;
+  creada_en: string;
+  puede_anular: boolean;
+  lineas: { rubro: string; nombre: string; importe: string; pasos: CalculoApi['pasos'] }[];
+}
+
+export const ETIQUETA_ESTADO: Record<EstadoLiquidacion, string> = {
+  pendiente: 'Pendiente de pago',
+  cobrada: 'Cobrada',
+  vencida: 'Vencida',
+  anulada: 'Anulada',
+};
+
+export const CLASE_ESTADO: Record<EstadoLiquidacion, string> = {
+  pendiente: 'border-amber-300 bg-amber-50 text-amber-900',
+  cobrada: 'border-green-300 bg-green-50 text-green-900',
+  vencida: 'border-error/40 bg-white text-error',
+  anulada: 'border-borde bg-fondo text-suave',
+};
+
+/** Suma de importes de la API (`"1900.00"`), en centavos para no perder precisión. */
+export function sumar(importes: string[]): string {
+  const centavos = importes.reduce((acc, i) => acc + Math.round(Number(i) * 100), 0);
+  return (centavos / 100).toFixed(2);
 }
 
 export type EstadoCalculo = { ok: true; calculo: CalculoApi } | { ok: false; mensaje: string };

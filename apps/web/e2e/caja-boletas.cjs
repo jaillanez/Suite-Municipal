@@ -161,7 +161,7 @@ async function confirmar(pagina, dialogo, textoBoton, aviso) {
 
 /** Lo que hace el lector: escribe los 50 números y Enter. */
 async function pasarLector(dialogo, codigo) {
-  const campo = dialogo.getByLabel('Boleta de Rentas: código de barras');
+  const campo = dialogo.getByLabel(/^Código de barras/);
   await campo.pressSequentially(codigo.slice(0, 49), { delay: 2 });
   await campo.press(codigo.slice(49));
 }

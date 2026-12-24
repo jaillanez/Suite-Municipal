@@ -8,6 +8,7 @@ y Auditoría consultan. Todo queda en `auditoria.evento`, en la misma transacci�
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
@@ -61,8 +62,10 @@ from municipal.modules.caja.infrastructure.models import (
     CajaModel,
     CobroModel,
     ConceptoModel,
+    ConceptoRubroModel,
     DepositoModel,
     LineaCobroModel,
+    LiquidacionCobradaModel,
     NumeradorModel,
     PosnetModel,
     SesionModel,
@@ -70,6 +73,8 @@ from municipal.modules.caja.infrastructure.models import (
 from municipal.modules.expedientes.application.servicio import Alcance
 from municipal.modules.gasto.application.servicio import _evento, _firma, _hoy
 from municipal.modules.gasto.domain.reglas import NUMERO_MAXIMO, GastoInvalido, validar_motivo
+from municipal.modules.rentas.application import liquidaciones
+from municipal.modules.rentas.domain.catalogo import GRUPOS, GRUPOS_ARANCEL, RentasInvalida
 from municipal.modules.tesoreria.application import servicio as tesoreria
 from municipal.modules.tesoreria.infrastructure.models import CuentaModel
 from municipal.shared.domain.dinero import formatear_pesos
@@ -197,7 +202,9 @@ async def guardar_concepto(
     codigo_boleta: str | None = None,
     ramo: str | None = None,
     importe_boleta: str | None = None,
+    rubros: list[str] | None = None,
 ) -> ConceptoModel:
+    """`rubros` en None deja los que tenía."""
     await _exigir_administra(session, alcance)
     try:
         r = leer_ramo(ramo).value if (ramo or "").strip() else None
@@ -237,6 +244,10 @@ async def guardar_concepto(
         concepto.importe_boleta = datos["importe_boleta"]
     concepto.actualizado_en = ahora_utc()
     concepto.actualizado_por = _firma(alcance.actor)
+    if rubros is not None:
+        anterior["rubros"] = (await rubros_por_concepto(session)).get(concepto.id, [])
+        datos["rubros"] = sorted(set(rubros))
+        await _guardar_rubros(session, concepto, datos["rubros"])
     _evento(
         session,
         alcance.actor,
@@ -253,6 +264,40 @@ async def guardar_concepto(
             "Ya existe un concepto con ese nombre, con ese código de boleta o con ese importe fijo."
         ) from exc
     return concepto
+
+
+async def rubros_por_concepto(session: AsyncSession) -> dict[uuid.UUID, list[str]]:
+    filas = await session.scalars(select(ConceptoRubroModel).order_by(ConceptoRubroModel.grupo))
+    resultado: dict[uuid.UUID, list[str]] = {}
+    for f in filas.all():
+        resultado.setdefault(f.concepto_id, []).append(f.grupo)
+    return resultado
+
+
+async def _guardar_rubros(
+    session: AsyncSession, concepto: ConceptoModel, rubros: list[str]
+) -> None:
+    """Cada rubro de Rentas se cobra con un solo concepto."""
+    if not set(rubros) <= GRUPOS_ARANCEL:
+        raise CajaInvalida("Uno de los rubros de Rentas no existe.")
+    ocupados = (
+        await session.execute(
+            select(ConceptoRubroModel.grupo, ConceptoModel.nombre)
+            .join(ConceptoModel, ConceptoModel.id == ConceptoRubroModel.concepto_id)
+            .where(
+                ConceptoRubroModel.grupo.in_(rubros),
+                ConceptoRubroModel.concepto_id != concepto.id,
+            )
+        )
+    ).first()
+    if ocupados:
+        await session.rollback()
+        raise Repetido(f"«{GRUPOS[ocupados[0]]}» ya se cobra con el concepto «{ocupados[1]}».")
+    await session.flush()
+    await session.execute(
+        delete(ConceptoRubroModel).where(ConceptoRubroModel.concepto_id == concepto.id)
+    )
+    session.add_all(ConceptoRubroModel(grupo=g, concepto_id=concepto.id) for g in rubros)
 
 
 async def listar_posnets(session: AsyncSession) -> list[PosnetModel]:
@@ -367,6 +412,12 @@ async def _concepto_de_boleta(session: AsyncSession, b: Boleta) -> ConceptoModel
         ).scalar_one_or_none()
         if por_importe is not None:
             return por_importe
+        # Un sellado con el valor de la ordenanza vigente (cambia solo cuando cambia la OTA).
+        administrativos = (await _conceptos_de_rubros(session)).get("administrativos")
+        if administrativos is not None and b.importe_1 in await liquidaciones.importes_fijos(
+            session, "administrativos", _hoy()
+        ):
+            return administrativos
     return (
         await session.execute(
             select(ConceptoModel).where(
@@ -374,6 +425,67 @@ async def _concepto_de_boleta(session: AsyncSession, b: Boleta) -> ConceptoModel
             )
         )
     ).scalar_one_or_none()
+
+
+async def _conceptos_de_rubros(session: AsyncSession) -> dict[str, ConceptoModel]:
+    filas = await session.execute(
+        select(ConceptoRubroModel.grupo, ConceptoModel)
+        .join(ConceptoModel, ConceptoModel.id == ConceptoRubroModel.concepto_id)
+        .where(ConceptoModel.activo.is_(True))
+    )
+    return {grupo: concepto for grupo, concepto in filas}
+
+
+@dataclass(frozen=True, slots=True)
+class RenglonLiquidacion:
+    concepto: ConceptoModel
+    detalle: str
+    importe: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class LiquidacionLeida:
+    datos: liquidaciones.ParaCobrar
+    renglones: list[RenglonLiquidacion]
+
+
+async def _liquidacion(
+    session: AsyncSession, id_liquidacion: uuid.UUID, *, bloquear: bool
+) -> LiquidacionLeida:
+    try:
+        d = await liquidaciones.para_cobrar(session, id_liquidacion, bloquear=bloquear)
+    except RentasInvalida as exc:
+        raise CajaInvalida(str(exc)) from exc
+    de_rubro = await _conceptos_de_rubros(session)
+    faltan = [GRUPOS[g] for g, _ in d.por_rubro if g not in de_rubro]
+    if faltan:
+        raise CajaInvalida(
+            "Falta decir con qué concepto se cobra: "
+            f"{', '.join(faltan)}. Se elige en Tesorería → Configuración, en el concepto."
+        )
+    return LiquidacionLeida(
+        d,
+        [
+            RenglonLiquidacion(
+                de_rubro[g],
+                " · ".join(x for x in (f"Liquidación {d.numero}", GRUPOS[g], d.objeto) if x),
+                total,
+            )
+            for g, total in d.por_rubro
+        ],
+    )
+
+
+async def leer_liquidacion(
+    session: AsyncSession, alcance: Alcance, numero: str
+) -> LiquidacionLeida:
+    """Qué se cobra por una liquidación de aranceles de Rentas. No guarda nada."""
+    await _exigir_opera(session, alcance)
+    try:
+        id_liquidacion = await liquidaciones.id_por_numero(session, numero)
+    except RentasInvalida as exc:
+        raise CajaInvalida(str(exc)) from exc
+    return await _liquidacion(session, id_liquidacion, bloquear=False)
 
 
 async def leer_boleta(session: AsyncSession, alcance: Alcance, codigo: str) -> BoletaLeida:
@@ -781,12 +893,11 @@ async def cobrar(
     lineas: list[LineaIn],
     tarjeta: TarjetaIn | None = None,
     transferencia: TransferenciaIn | None = None,
+    ids_liquidaciones: Sequence[uuid.UUID] = (),
 ) -> CobroModel:
     sesion = await _sesion_abierta(session, alcance, id_sesion)
-    if not lineas:
+    if not lineas and not ids_liquidaciones:
         raise CajaInvalida("Agregá al menos un concepto con su importe.")
-    if len(lineas) > MAXIMO_LINEAS:
-        raise CajaInvalida(f"Un recibo lleva hasta {MAXIMO_LINEAS} conceptos.")
     hoy = _hoy()
     activos = {
         c.id: c
@@ -826,11 +937,19 @@ async def cobrar(
                     concepto, detalle, monto(x.importe, f"el importe del renglón {i}"), None, None
                 )
             )
+    numeros_liquidacion: list[str] = []
+    # En orden, para que dos cajas con las mismas liquidaciones no se bloqueen entre sí.
+    for id_liquidacion in sorted(set(ids_liquidaciones)):
+        liq = await _liquidacion(session, id_liquidacion, bloquear=True)
+        numeros_liquidacion.append(liq.datos.numero)
+        leidas += [_Leida(r.concepto, r.detalle, r.importe, None, None) for r in liq.renglones]
+    if len(leidas) > MAXIMO_LINEAS:
+        raise CajaInvalida(f"Un recibo lleva hasta {MAXIMO_LINEAS} conceptos.")
     # Quién paga va siempre (decidido el 24/12/2026: el código de barras no trae el titular).
     # Con boletas de Rentas, también su DNI o CUIT.
     nombre = validar_contribuyente(contribuyente)
     doc = validar_documento(documento)
-    if not doc and any(x.boleta is not None for x in leidas):
+    if not doc and (numeros_liquidacion or any(x.boleta is not None for x in leidas)):
         raise CajaInvalida("Escribí el DNI o CUIT de quien paga la boleta.")
     m = leer_medio(medio)
     banco, nro = validar_cheque(cheque_banco, cheque_numero) if m == Medio.CHEQUE else ("", "")
@@ -907,6 +1026,9 @@ async def cobrar(
         )
         if ln.boleta is not None:
             session.add(BoletaCobradaModel(boleta_numero=ln.boleta.numero, cobro_id=cobro.id))
+    session.add_all(
+        LiquidacionCobradaModel(liquidacion_id=x, cobro_id=cobro.id) for x in set(ids_liquidaciones)
+    )
     if m == Medio.TARJETA:
         # Pasa a Tesorería → Tarjetas (cuenta puente), un cobro por ramo.
         por_ramo: dict[str, Decimal] = {}
@@ -942,6 +1064,7 @@ async def cobrar(
             "importe": str(total),
             "medio": m.value,
             "boletas": sorted(boletas),
+            "liquidaciones": numeros_liquidacion,
         },
     )
     try:
@@ -949,7 +1072,8 @@ async def cobrar(
     except IntegrityError as exc:
         await session.rollback()
         raise Repetido(
-            "Una de las boletas se acaba de cobrar en otra caja. Revisá los recibos del día."
+            "Una de las boletas o liquidaciones se acaba de cobrar en otra caja. "
+            "Revisá los recibos del día."
         ) from exc
     return cobro
 
@@ -1000,6 +1124,9 @@ async def anular_cobro(
         x.anulado_por = cobro.anulado_por
         x.anulado_en = cobro.anulado_en
     await session.execute(delete(BoletaCobradaModel).where(BoletaCobradaModel.cobro_id == cobro.id))
+    await session.execute(
+        delete(LiquidacionCobradaModel).where(LiquidacionCobradaModel.cobro_id == cobro.id)
+    )
     _evento(
         session,
         alcance.actor,

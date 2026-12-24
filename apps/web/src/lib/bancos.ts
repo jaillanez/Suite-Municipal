@@ -569,6 +569,21 @@ export interface ItemCajaApi {
   ramo?: string | null;
   /** Solo conceptos: importe fijo de una boleta de un solo vencimiento (un sellado). */
   importe_boleta?: string | null;
+  /** Solo conceptos: rubros de aranceles de Rentas que se cobran con él. */
+  rubros?: string[];
+}
+
+/** Liquidación de aranceles de Rentas lista para cobrar (no guarda nada). */
+export interface LiquidacionLeidaApi {
+  id: string;
+  numero: string;
+  contribuyente: string;
+  documento: string;
+  /** «Nomenclatura catastral …», «N.º de comercio …» o vacío. */
+  objeto: string;
+  vence_el: string;
+  importe: string;
+  renglones: { concepto_id: string; concepto: string; detalle: string; importe: string }[];
 }
 
 /** Lo que dice el código de barras de una boleta de Rentas (no guarda nada). */

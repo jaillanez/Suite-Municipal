@@ -58,6 +58,18 @@ class ConceptoModel(Base):
     actualizado_por: Mapped[str] = mapped_column(String(120))
 
 
+class ConceptoRubroModel(Base):
+    """Con qué concepto se cobra cada rubro de aranceles de Rentas."""
+
+    __tablename__ = "concepto_rubro"
+    __table_args__ = {"schema": ESQUEMA}
+
+    grupo: Mapped[str] = mapped_column(String(20), primary_key=True)
+    concepto_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.concepto.id")
+    )
+
+
 class PosnetModel(Base):
     """Posnet de la caja (por ejemplo, «Clover Mini · Fiserv»). Lo carga Tesorería."""
 
@@ -187,6 +199,20 @@ class BoletaCobradaModel(Base):
     __table_args__ = {"schema": ESQUEMA}
 
     boleta_numero: Mapped[str] = mapped_column(String(12), primary_key=True)
+    cobro_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.cobro.id")
+    )
+
+
+class LiquidacionCobradaModel(Base):
+    """Una liquidación de aranceles se cobra una sola vez; al anular el cobro se libera."""
+
+    __tablename__ = "liquidacion_cobrada"
+    __table_args__ = {"schema": ESQUEMA}
+
+    liquidacion_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("rentas.liquidacion.id"), primary_key=True
+    )
     cobro_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey(f"{ESQUEMA}.cobro.id")
     )

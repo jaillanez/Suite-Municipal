@@ -4,6 +4,8 @@ Quién:
 - **Ve** los valores y usa la calculadora: la oficina de Rentas, las oficinas de consulta
   elegidas en la configuración y los administradores.
 - **Opera** (normas, valores y criterios de cálculo): la oficina de Rentas o un administrador.
+- **Liquida** (ver `liquidaciones`): Rentas, cualquier rubro; otra oficina, los que tenga asignados.
+  Esas oficinas también ven los valores y calculan.
 - **Elige** las oficinas: solo un administrador.
 
 La calculadora no guarda nada ni emite boletas. Todo cambio de valores deja un evento en
@@ -13,12 +15,12 @@ La calculadora no guarda nada ni emite boletas. Todo cambio de valores deja un e
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -49,6 +51,7 @@ from municipal.modules.rentas.infrastructure.models import (
     ConceptoModel,
     ConfiguracionModel,
     NormaModel,
+    RubroOficinaModel,
     ValorModel,
 )
 from municipal.shared.domain.tiempo import ahora_utc
@@ -86,6 +89,8 @@ class Acceso:
     ve: bool
     opera: bool
     configura: bool  # administrador: elige las oficinas
+    rubros: frozenset[str]  # los que puede liquidar
+    ve_todas: bool  # ve las liquidaciones de todos los rubros
 
 
 async def acceso(session: AsyncSession, alcance: Alcance) -> Acceso:
@@ -94,8 +99,24 @@ async def acceso(session: AsyncSession, alcance: Alcance) -> Acceso:
         raise NoExiste("Falta la configuración de Rentas.")
     admin = alcance.actor.puede(Permiso.CONFIGURAR)
     opera = admin or bool(cfg.oficina_rentas and cfg.oficina_rentas in alcance.oficinas)
-    ve = opera or bool(set(cfg.oficinas_consulta) & set(alcance.oficinas))
-    return Acceso(cfg, ve, opera, admin)
+    consulta = bool(set(cfg.oficinas_consulta) & set(alcance.oficinas))
+    if opera:
+        rubros = GRUPOS_ARANCEL
+    else:
+        propios = await session.scalars(
+            select(RubroOficinaModel.grupo).where(
+                RubroOficinaModel.oficina_codigo.in_(alcance.oficinas)
+            )
+        )
+        rubros = frozenset(propios.all())
+    return Acceso(
+        config=cfg,
+        ve=opera or consulta or bool(rubros),
+        opera=opera,
+        configura=admin,
+        rubros=rubros,
+        ve_todas=opera or consulta,
+    )
 
 
 async def _exigir_ve(session: AsyncSession, alcance: Alcance) -> Acceso:
@@ -114,15 +135,27 @@ async def _exigir_opera(session: AsyncSession, alcance: Alcance) -> Acceso:
 
 async def configuracion(
     session: AsyncSession, alcance: Alcance
-) -> tuple[ConfiguracionModel, dict[str, str]]:
-    """La configuración y las oficinas activas (código → nombre) para elegir."""
+) -> tuple[ConfiguracionModel, dict[str, str], dict[str, list[str]]]:
+    """La configuración, las oficinas activas (código → nombre) y las que liquidan cada rubro."""
     a = await _exigir_ve(session, alcance)
     filas = await session.execute(
         select(OficinaModel.codigo, OficinaModel.nombre)
         .where(OficinaModel.activa)
         .order_by(OficinaModel.nombre)
     )
-    return a.config, {codigo: nombre for codigo, nombre in filas}
+    return a.config, {codigo: nombre for codigo, nombre in filas}, await _rubros(session)
+
+
+async def _rubros(session: AsyncSession) -> dict[str, list[str]]:
+    filas = await session.scalars(
+        select(RubroOficinaModel).order_by(
+            RubroOficinaModel.grupo, RubroOficinaModel.oficina_codigo
+        )
+    )
+    rubros: dict[str, list[str]] = {}
+    for f in filas.all():
+        rubros.setdefault(f.grupo, []).append(f.oficina_codigo)
+    return rubros
 
 
 def _config_dict(cfg: ConfiguracionModel) -> dict[str, Any]:
@@ -131,6 +164,7 @@ def _config_dict(cfg: ConfiguracionModel) -> dict[str, Any]:
         "oficinas_consulta": list(cfg.oficinas_consulta),
         "redondeo": cfg.redondeo,
         "orden_baldio": cfg.orden_baldio,
+        "dias_vencimiento": cfg.dias_vencimiento,
     }
 
 
@@ -142,21 +176,41 @@ async def actualizar_configuracion(
     oficinas_consulta: Sequence[str],
     redondeo: Redondeo,
     orden_baldio: OrdenBaldio,
+    dias_vencimiento: int,
+    rubros: Mapping[str, Sequence[str]],
 ) -> None:
     a = await _exigir_opera(session, alcance)
     cfg = a.config
-    anterior = _config_dict(cfg)
+    rubros_antes = await _rubros(session)
+    anterior = _config_dict(cfg) | {"rubros": rubros_antes}
     oficina = oficina_rentas.strip()
     consulta = sorted({o.strip() for o in oficinas_consulta if o.strip()})
-    if oficina != cfg.oficina_rentas or consulta != sorted(cfg.oficinas_consulta):
+    rubros_nuevos = {g: sorted(set(o)) for g, o in sorted(rubros.items()) if o}
+    if not set(rubros_nuevos) <= GRUPOS_ARANCEL:
+        raise RentasInvalida("Uno de los rubros no existe.")
+    if not 0 <= dias_vencimiento <= 365:
+        raise RentasInvalida("Los días para pagar van de 0 a 365.")
+    if (
+        oficina != cfg.oficina_rentas
+        or consulta != sorted(cfg.oficinas_consulta)
+        or rubros_nuevos != rubros_antes
+    ):
         if not a.configura:
             raise SinPermisoRentas("Las oficinas de Rentas las elige un administrador.")
-        for codigo in ([oficina] if oficina else []) + consulta:
+        elegidas = {o for lista in rubros_nuevos.values() for o in lista}
+        for codigo in sorted({*([oficina] if oficina else []), *consulta, *elegidas}):
             of = await session.get(OficinaModel, codigo)
             if of is None or not of.activa:
                 raise RentasInvalida(f"La oficina {codigo} no existe o está inactiva.")
         cfg.oficina_rentas = oficina
         cfg.oficinas_consulta = consulta
+        await session.execute(delete(RubroOficinaModel))
+        session.add_all(
+            RubroOficinaModel(grupo=g, oficina_codigo=o)
+            for g, lista in rubros_nuevos.items()
+            for o in lista
+        )
+    cfg.dias_vencimiento = dias_vencimiento
     cfg.redondeo = redondeo.value
     cfg.orden_baldio = orden_baldio.value
     cfg.actualizado_en = ahora_utc()
@@ -167,7 +221,7 @@ async def actualizar_configuracion(
         "rentas.configuracion",
         "configuracion",
         "1",
-        {"anterior": anterior, "nueva": _config_dict(cfg)},
+        {"anterior": anterior, "nueva": _config_dict(cfg) | {"rubros": rubros_nuevos}},
     )
     await session.commit()
 
@@ -437,6 +491,12 @@ async def _preparar(
     session: AsyncSession, alcance: Alcance, fecha: date
 ) -> tuple[Tarifa, Criterios, list[str], list[str]]:
     a = await _exigir_ve(session, alcance)
+    return await _tarifa(session, a.config, fecha)
+
+
+async def _tarifa(
+    session: AsyncSession, config: ConfiguracionModel, fecha: date
+) -> tuple[Tarifa, Criterios, list[str], list[str]]:
     valores = await _vigentes(session, fecha)
     if "utm" not in valores:
         primera = await session.scalar(select(func.min(NormaModel.vigente_desde)))
@@ -448,7 +508,7 @@ async def _preparar(
         .order_by(NormaModel.vigente_desde.desc())
     )
     normas = list(filas.all())
-    criterios = Criterios(Redondeo(a.config.redondeo), OrdenBaldio(a.config.orden_baldio))
+    criterios = Criterios(Redondeo(config.redondeo), OrdenBaldio(config.orden_baldio))
     return (
         Tarifa(valores),
         criterios,
@@ -475,6 +535,13 @@ async def calcular_arancel(
     session: AsyncSession, alcance: Alcance, fecha: date, codigo: str, cantidades: Sequence[str]
 ) -> Calculo:
     t, _, normas, sin_confirmar = await _preparar(session, alcance, fecha)
+    _, r = await resolver_arancel(session, t, codigo, cantidades)
+    return Calculo(r, normas, sin_confirmar)
+
+
+async def resolver_arancel(
+    session: AsyncSession, t: Tarifa, codigo: str, cantidades: Sequence[str]
+) -> tuple[ConceptoModel, Resultado]:
     c = await _concepto(session, codigo)
     if c.grupo not in GRUPOS_ARANCEL:
         raise RentasInvalida("Ese valor no se liquida con la calculadora de aranceles.")
@@ -488,4 +555,4 @@ async def calcular_arancel(
     )
     if c.nota:
         r.avisos.append(c.nota)
-    return Calculo(r, normas, sin_confirmar)
+    return c, r

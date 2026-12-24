@@ -19,6 +19,7 @@ import {
   sumar,
   type CuentaBancoApi,
   type BoletaLeidaApi,
+  type LiquidacionLeidaApi,
   type ItemCajaApi,
   RAMOS_CONCEPTO,
   type JornadaApi,
@@ -73,6 +74,7 @@ import {
   guardarConcepto,
   guardarPosnet,
   leerBoleta,
+  leerLiquidacion,
   guardarCanal,
   importarRenglones,
   quitarRenglon,
@@ -1880,7 +1882,14 @@ export function FormularioCaja({ caja }: { caja?: ItemCajaApi }) {
   );
 }
 
-export function FormularioConcepto({ concepto }: { concepto?: ItemCajaApi }) {
+export function FormularioConcepto({
+  concepto,
+  rubros,
+}: {
+  concepto?: ItemCajaApi;
+  /** Rubros de aranceles de Rentas (código → nombre); null si no se pudieron cargar. */
+  rubros: Record<string, string> | null;
+}) {
   const k = concepto?.id ?? "nuevo";
   return (
     <Accion
@@ -1949,6 +1958,32 @@ export function FormularioConcepto({ concepto }: { concepto?: ItemCajaApi }) {
         Hace falta para cobrar este concepto con tarjeta: el cobro pasa a la
         cuenta puente de Tarjetas con este ramo.
       </p>
+      {rubros && (
+        <fieldset className="mt-4">
+          <legend className="text-sm font-medium">
+            Aranceles de Rentas que se cobran con este concepto {OPCIONAL}
+          </legend>
+          <input type="hidden" name="con_rubros" value="si" />
+          <div className="mt-1 grid gap-1 sm:grid-cols-2">
+            {Object.entries(rubros).map(([g, nombre]) => (
+              <label key={g} className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  name="rubros"
+                  value={g}
+                  defaultChecked={concepto?.rubros?.includes(g)}
+                  className="mt-1"
+                />
+                {nombre}
+              </label>
+            ))}
+          </div>
+          <p className={AYUDA}>
+            Al cobrar una liquidación de Rentas, el recibo usa el concepto de
+            cada rubro. Cada rubro va en un solo concepto.
+          </p>
+        </fieldset>
+      )}
       {concepto && (
         <Estado
           id={`co-estado-${k}`}
@@ -2085,7 +2120,7 @@ export function Cobrar({
       ocultos={{ dia }}
       texto="Nuevo cobro"
       titulo="Nuevo cobro"
-      descripcion="Pasá el lector por la boleta o cargá el concepto a mano. Se emite el recibo con el número que sigue."
+      descripcion="Pasá el lector por la boleta o la liquidación de aranceles, o cargá el concepto a mano. Se emite el recibo con el número que sigue."
       textoConfirmar="Cobrar"
       variante="principal"
       ancho="52rem"
@@ -2100,6 +2135,8 @@ export function Cobrar({
 }
 
 const LARGO_CODIGO_BOLETA = 50;
+/** El código de barras de una liquidación de aranceles de 1908; las boletas empiezan con 6404. */
+const esLiquidacion = (codigo: string) => /^1908\d{12}$/.test(codigo);
 
 /** Dentro de la ventana: se vuelve a armar vacío cada vez que se abre. */
 function CamposCobro({
@@ -2120,19 +2157,37 @@ function CamposCobro({
   const [aviso, setAviso] = useState<{ ok: boolean; texto: string } | null>(
     null,
   );
+  const [liquidaciones, setLiquidaciones] = useState<LiquidacionLeidaApi[]>([]);
+  const [numero, setNumero] = useState("");
+  const [buscando, setBuscando] = useState(false);
+  const [avisoLiq, setAvisoLiq] = useState<{
+    ok: boolean;
+    texto: string;
+  } | null>(null);
+  const deLiquidaciones = liquidaciones.reduce(
+    (acc, l) => acc + Math.round(Number(l.importe) * 100),
+    0,
+  );
   const total = renglones.reduce<number | null>((acc, r) => {
     if (acc === null) return null;
     if (!r.importe.trim()) return acc;
     const c = centavos(r.importe);
     return c === null ? null : acc + c;
-  }, 0);
-  const conBoleta = renglones.some((r) => r.boleta);
+  }, deLiquidaciones);
+  const conBoleta =
+    liquidaciones.length > 0 || renglones.some((r) => r.boleta);
   const siguiente = (todos: Renglon[]) =>
     Math.max(0, ...todos.map((x) => x.clave)) + 1;
 
   async function leer(valor: string) {
     const limpio = valor.replace(/\s/g, "");
     if (!limpio || leyendo) return;
+    if (esLiquidacion(limpio)) {
+      setCodigo("");
+      setAviso(null);
+      await buscar(limpio);
+      return;
+    }
     setLeyendo(true);
     setAviso(null);
     const r = await leerBoleta(limpio);
@@ -2182,11 +2237,49 @@ function CamposCobro({
     });
   }
 
+  async function buscar(texto: string) {
+    if (!texto.trim() || buscando) return;
+    setBuscando(true);
+    setAvisoLiq(null);
+    const r = await leerLiquidacion(texto);
+    setBuscando(false);
+    if (!r.ok) {
+      setAvisoLiq({ ok: false, texto: r.mensaje });
+      return;
+    }
+    const l = r.liquidacion;
+    if (liquidaciones.some((x) => x.id === l.id)) {
+      setAvisoLiq({
+        ok: false,
+        texto: `La liquidación ${l.numero} ya está en este cobro.`,
+      });
+      return;
+    }
+    setNumero("");
+    setLiquidaciones((todas) => [...todas, l]);
+    // El renglón vacío del principio ya no hace falta.
+    setRenglones((todos) =>
+      todos.filter((x) => x.boleta || x.concepto || x.importe.trim()),
+    );
+    // Quién paga viene en la liquidación; lo que ya se escribió no se pisa.
+    for (const [campo, valor] of [
+      ["cb-contrib", l.contribuyente],
+      ["cb-doc", l.documento],
+    ] as const) {
+      const el = document.getElementById(campo) as HTMLInputElement | null;
+      if (el && !el.value.trim()) el.value = valor;
+    }
+    setAvisoLiq({
+      ok: true,
+      texto: `Liquidación ${l.numero} de ${l.contribuyente}: ${pesos(l.importe)}.`,
+    });
+  }
+
   return (
     <>
       <div className="rounded-md border border-marca-200 bg-marca-50 p-3">
         <label htmlFor="cb-codigo" className="block text-sm font-medium">
-          Boleta de Rentas: código de barras
+          Código de barras: boleta de Rentas o liquidación de aranceles
         </label>
         <input
           id="cb-codigo"
@@ -2202,7 +2295,9 @@ function CamposCobro({
           onChange={(e) => {
             const v = e.target.value;
             setCodigo(v);
-            if (v.replace(/\s/g, "").length === LARGO_CODIGO_BOLETA) void leer(v);
+            const limpio = v.replace(/\s/g, "");
+            if (limpio.length === LARGO_CODIGO_BOLETA || esLiquidacion(limpio))
+              void leer(v);
           }}
           onKeyDown={(e) => {
             // El lector termina con Enter: no tiene que mandar el formulario.
@@ -2214,8 +2309,8 @@ function CamposCobro({
           className={`${CLASE_CAMPO} font-mono`}
         />
         <p id="cb-codigo-ayuda" className={AYUDA}>
-          El lector escribe los {LARGO_CODIGO_BOLETA} números solo. Sin lector,
-          escribilos y apretá Enter. El importe sale de la boleta según el
+          El lector escribe los números solo. Sin lector, escribilos (son{" "}
+          {LARGO_CODIGO_BOLETA} en la boleta) y apretá Enter. El importe sale de la boleta según el
           vencimiento del día.
         </p>
         <p
@@ -2225,6 +2320,46 @@ function CamposCobro({
           className={`mt-1 text-sm ${aviso ? (aviso.ok ? "text-green-800" : "text-error") : "sr-only"}`}
         >
           {leyendo ? "Leyendo la boleta…" : (aviso?.texto ?? "")}
+        </p>
+      </div>
+      <div className="mt-3 rounded-md border border-borde p-3">
+        <label htmlFor="cb-liq" className="block text-sm font-medium">
+          Liquidación de aranceles sin lector: número
+        </label>
+        <div className="flex items-start gap-2">
+          <input
+            id="cb-liq"
+            // Sin name: cada liquidación encontrada viaja aparte.
+            value={numero}
+            autoComplete="off"
+            maxLength={40}
+            placeholder="A-000012/2027"
+            aria-describedby="cb-liq-aviso"
+            onChange={(e) => setNumero(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                void buscar(numero);
+              }
+            }}
+            className={`${CLASE_CAMPO} max-w-56`}
+          />
+          <button
+            type="button"
+            disabled={buscando}
+            onClick={() => void buscar(numero)}
+            className="mt-1 rounded-md border border-borde bg-white px-3 py-2 text-sm"
+          >
+            {buscando ? "Buscando…" : "Agregar liquidación"}
+          </button>
+        </div>
+        <p
+          id="cb-liq-aviso"
+          role="status"
+          aria-live="polite"
+          className={`mt-1 text-sm ${avisoLiq ? (avisoLiq.ok ? "text-green-800" : "text-error") : "sr-only"}`}
+        >
+          {avisoLiq?.texto ?? ""}
         </p>
       </div>
       <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_14rem]">
@@ -2243,7 +2378,7 @@ function CamposCobro({
             nombre="documento"
             etiqueta="DNI o CUIT"
             opcional={!conBoleta}
-            ayuda={conBoleta ? "Con boletas de Rentas va siempre: el código de barras no trae el titular." : undefined}
+            ayuda={conBoleta ? "Con boletas o liquidaciones de Rentas va siempre." : undefined}
             maxLength={13}
             inputMode="numeric"
           />
@@ -2252,6 +2387,41 @@ function CamposCobro({
       <fieldset className="mt-4">
         <legend className="text-sm font-medium">Conceptos</legend>
         <div className="mt-2 space-y-2">
+          {liquidaciones.map((l) => (
+            <div
+              key={l.id}
+              className="flex items-start justify-between gap-3 rounded-md border border-borde bg-gray-50 p-2 text-sm"
+            >
+              <input type="hidden" name="liquidacion" value={l.id} />
+              <div>
+                <p className="font-medium">
+                  Liquidación {l.numero} · {l.contribuyente}
+                </p>
+                {l.objeto && <p className="text-suave">{l.objeto}</p>}
+                <ul>
+                  {l.renglones.map((x) => (
+                    <li key={x.detalle}>
+                      {x.concepto}: {pesos(x.importe)}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setLiquidaciones((todas) =>
+                    todas.filter((x) => x.id !== l.id),
+                  );
+                  setAvisoLiq(null);
+                  if (liquidaciones.length === 1 && renglones.length === 0)
+                    setRenglones([{ clave: 1, concepto: "", importe: "" }]);
+                }}
+                className="rounded-md border border-borde bg-white px-2 py-2"
+              >
+                Quitar<span className="sr-only"> liquidación {l.numero}</span>
+              </button>
+            </div>
+          ))}
           {renglones.map((r, i) => (
             <div
               key={r.clave}
@@ -2339,7 +2509,7 @@ function CamposCobro({
                   className={`${CLASE_CAMPO} text-right ${r.boleta ? "bg-gray-100" : ""}`}
                 />
               </div>
-              {renglones.length > 1 ? (
+              {renglones.length > 1 || liquidaciones.length > 0 ? (
                 <button
                   type="button"
                   onClick={() =>

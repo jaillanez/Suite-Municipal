@@ -38,6 +38,7 @@ from municipal.modules.expedientes.application import servicio as expedientes
 from municipal.modules.expedientes.application.servicio import Alcance
 from municipal.modules.gasto.application.servicio import _hoy
 from municipal.modules.identidad.api.deps import ActorDep
+from municipal.modules.rentas.domain.catalogo import GRUPOS, GRUPOS_ARANCEL
 from municipal.modules.tesoreria.domain.reglas import formatear_cuit
 from municipal.shared.infrastructure.database import get_session
 
@@ -98,6 +99,7 @@ class ConceptoOut(ItemOut):
     codigo_boleta: str | None = None
     ramo: str | None = None
     importe_boleta: Decimal | None = None
+    rubros: list[str] = []  # rubros de aranceles de Rentas que se cobran con este concepto
 
 
 class ItemIn(BaseModel):
@@ -109,13 +111,14 @@ class ConceptoIn(ItemIn):
     codigo_boleta: str = Field(default="", max_length=10)
     ramo: str = Field(default="", max_length=20)
     importe_boleta: str = Field(default="", max_length=30)
+    rubros: list[str] | None = Field(default=None, max_length=30)
 
 
 def _caja(c: CajaModel) -> ItemOut:
     return ItemOut(id=c.id, nombre=c.nombre, activo=c.activa)
 
 
-def _concepto(c: ConceptoModel) -> ConceptoOut:
+def _concepto(c: ConceptoModel, rubros: dict[uuid.UUID, list[str]]) -> ConceptoOut:
     return ConceptoOut(
         id=c.id,
         nombre=c.nombre,
@@ -123,6 +126,7 @@ def _concepto(c: ConceptoModel) -> ConceptoOut:
         codigo_boleta=c.codigo_boleta,
         ramo=c.ramo,
         importe_boleta=c.importe_boleta,
+        rubros=rubros.get(c.id, []),
     )
 
 
@@ -168,7 +172,15 @@ async def editar_caja(
 @router.get("/configuracion/conceptos", response_model=list[ConceptoOut])
 async def lista_conceptos(alcance: AlcanceDep, session: SessionDep) -> list[ConceptoOut]:
     await _exigir_ve(session, alcance)
-    return [_concepto(c) for c in await servicio.listar_conceptos(session)]
+    rubros = await servicio.rubros_por_concepto(session)
+    return [_concepto(c, rubros) for c in await servicio.listar_conceptos(session)]
+
+
+@router.get("/configuracion/rubros-rentas", response_model=dict[str, str])
+async def rubros_de_rentas(alcance: AlcanceDep, session: SessionDep) -> dict[str, str]:
+    """Los rubros de aranceles (código → nombre) para elegir con qué concepto se cobra cada uno."""
+    await _exigir_ve(session, alcance)
+    return {g: n for g, n in GRUPOS.items() if g in GRUPOS_ARANCEL}
 
 
 async def _guardar_concepto(
@@ -184,10 +196,11 @@ async def _guardar_concepto(
             codigo_boleta=cuerpo.codigo_boleta,
             ramo=cuerpo.ramo,
             importe_boleta=cuerpo.importe_boleta,
+            rubros=cuerpo.rubros,
         )
     except ERRORES as exc:
         raise _error(exc) from exc
-    return _concepto(c)
+    return _concepto(c, await servicio.rubros_por_concepto(session))
 
 
 @router.post("/configuracion/conceptos", response_model=ConceptoOut, status_code=201)
@@ -618,6 +631,58 @@ async def jornada(id_sesion: uuid.UUID, alcance: AlcanceDep, session: SessionDep
     return await _jornada(session, alcance, id_sesion)
 
 
+class LiquidacionIn(BaseModel):
+    numero: str = Field(max_length=40)
+
+
+class RenglonLiquidacionOut(BaseModel):
+    concepto_id: uuid.UUID
+    concepto: str
+    detalle: str
+    importe: Decimal
+
+
+class LiquidacionOut(BaseModel):
+    id: uuid.UUID
+    numero: str
+    contribuyente: str
+    documento: str
+    objeto: str  # «Nomenclatura catastral …», «N.º de comercio …» o vacío
+    vence_el: date
+    importe: Decimal
+    renglones: list[RenglonLiquidacionOut]
+
+
+@router.post("/liquidaciones/leer", response_model=LiquidacionOut)
+async def leer_liquidacion(
+    cuerpo: LiquidacionIn, alcance: AlcanceDep, session: SessionDep
+) -> LiquidacionOut:
+    """Busca una liquidación de aranceles por su número. No guarda nada."""
+    try:
+        r = await servicio.leer_liquidacion(session, alcance, cuerpo.numero)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    liq = r.datos.liquidacion
+    return LiquidacionOut(
+        id=liq.id,
+        numero=r.datos.numero,
+        contribuyente=liq.contribuyente,
+        documento=liq.documento,
+        objeto=r.datos.objeto,
+        vence_el=liq.vence_el,
+        importe=liq.importe,
+        renglones=[
+            RenglonLiquidacionOut(
+                concepto_id=x.concepto.id,
+                concepto=x.concepto.nombre,
+                detalle=x.detalle,
+                importe=x.importe,
+            )
+            for x in r.renglones
+        ],
+    )
+
+
 class LineaCobroIn(BaseModel):
     concepto_id: uuid.UUID
     detalle: str = Field(default="", max_length=400)
@@ -638,6 +703,7 @@ class CobroIn(BaseModel):
     transferencia_cuenta_id: uuid.UUID | None = None
     transferencia_referencia: str = Field(default="", max_length=80)
     lineas: list[LineaCobroIn] = Field(max_length=100)
+    liquidaciones: list[uuid.UUID] = Field(default_factory=list, max_length=30)
 
 
 class CobradoOut(BaseModel):
@@ -668,6 +734,7 @@ async def cobrar(
             transferencia=TransferenciaIn(
                 cuerpo.transferencia_cuenta_id, cuerpo.transferencia_referencia
             ),
+            ids_liquidaciones=cuerpo.liquidaciones,
         )
     except ERRORES as exc:
         raise _error(exc) from exc

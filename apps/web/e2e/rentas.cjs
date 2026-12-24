@@ -140,7 +140,7 @@ async function main() {
     await admin.goto(`${WEB}/rentas/configuracion`);
     let d = await abrir(admin, 'Modificar configuración', 'Configuración de Rentas');
     await d.getByLabel('Oficina de Rentas').selectOption('PRBA');
-    await d.getByLabel('PRUEBA-E2E Consulta (PRBB)').check();
+    await d.locator('input[name=oficinas_consulta][value=PRBB]').check();
     await confirmar(admin, d, 'Guardar', 'Se guardó la configuración');
     ok('el administrador elige la oficina de Rentas y la de consulta; antes no se veía nada');
 

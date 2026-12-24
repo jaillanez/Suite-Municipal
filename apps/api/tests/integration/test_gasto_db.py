@@ -158,10 +158,16 @@ def _limpiar() -> None:
             ("DELETE FROM bancos.correo_mensaje WHERE remitente LIKE '%prueba.test%'", {}),
             (f"DELETE FROM caja.cobro_linea WHERE cobro_id IN ({cobros})", {}),
             (f"DELETE FROM caja.boleta_cobrada WHERE cobro_id IN ({cobros})", {}),
+            (f"DELETE FROM caja.liquidacion_cobrada WHERE cobro_id IN ({cobros})", {}),
             (f"DELETE FROM caja.cobro WHERE sesion_id IN ({dias})", {}),
             (f"DELETE FROM caja.deposito WHERE sesion_id IN ({dias})", {}),
             (f"DELETE FROM caja.sesion WHERE caja_id IN ({cajas})", {}),
             ("DELETE FROM caja.caja WHERE nombre LIKE 'PRUEBA-%'", {}),
+            (
+                "DELETE FROM caja.concepto_rubro WHERE concepto_id IN "
+                "(SELECT id FROM caja.concepto WHERE nombre LIKE 'PRUEBA-%')",
+                {},
+            ),
             ("DELETE FROM caja.concepto WHERE nombre LIKE 'PRUEBA-%'", {}),
             ("DELETE FROM caja.posnet WHERE nombre LIKE 'PRUEBA-%'", {}),
             (

@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 
 import { ErrorApi, llamarApi } from '@/lib/api';
 import type { EstadoAccion } from '@/lib/presupuesto';
-import type { CalculoApi, EstadoCalculo } from '@/lib/rentas';
+import type { CalculoApi, EstadoCalculo, HistorialApi } from '@/lib/rentas';
 
 const API = '/api/v1/rentas';
 
@@ -150,6 +150,8 @@ export async function quitarValor(_a: EstadoAccion | null, datos: FormData): Pro
 }
 
 export async function guardarConfiguracion(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const dias = entero(texto(datos, 'dias_vencimiento'));
+  if (dias === null || dias === undefined) return { ok: false, mensaje: 'Escribí los días para pagar, por ejemplo 30.' };
   return ejecutar(
     `${API}/configuracion`,
     'PUT',
@@ -158,8 +160,55 @@ export async function guardarConfiguracion(_a: EstadoAccion | null, datos: FormD
       oficinas_consulta: datos.getAll('oficinas_consulta').map(String),
       redondeo: texto(datos, 'redondeo'),
       orden_baldio: texto(datos, 'orden_baldio'),
+      dias_vencimiento: dias,
+      rubros: Object.fromEntries(
+        datos.getAll('rubro').map((r) => [String(r), datos.getAll(`oficinas:${String(r)}`).map(String)]),
+      ),
     },
     'Se guardó la configuración.',
     'No pudimos guardar la configuración.',
+  );
+}
+
+// --- Liquidaciones de aranceles ----------------------------------------------------------------
+
+export async function buscarHistorial(
+  documento: string,
+): Promise<{ ok: true; historial: HistorialApi } | { ok: false; mensaje: string }> {
+  try {
+    const historial = await llamarApi<HistorialApi>(`${API}/personas/historial`, {
+      method: 'POST',
+      body: JSON.stringify({ documento }),
+    });
+    return { ok: true, historial };
+  } catch (e) {
+    return { ok: false, mensaje: e instanceof ErrorApi ? e.message : 'No pudimos buscar lo que ya pagó.' };
+  }
+}
+
+export async function emitirLiquidacion(datos: {
+  contribuyente: string;
+  documento: string;
+  objeto: string;
+  objeto_numero: string;
+  referencia: string;
+  renglones: { codigo: string; cantidades: string[] }[];
+}): Promise<{ ok: true; id: string } | { ok: false; mensaje: string }> {
+  try {
+    const r = await llamarApi<{ id: string }>(`${API}/liquidaciones`, { method: 'POST', body: JSON.stringify(datos) });
+    revalidatePath('/rentas', 'layout');
+    return { ok: true, id: r.id };
+  } catch (e) {
+    return { ok: false, mensaje: e instanceof ErrorApi ? e.message : 'No pudimos emitir la liquidación.' };
+  }
+}
+
+export async function anularLiquidacion(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${API}/liquidaciones/${ruta(datos, 'id')}/anular`,
+    'POST',
+    { motivo: texto(datos, 'observacion') },
+    'Se anuló la liquidación.',
+    'No pudimos anular la liquidación.',
   );
 }

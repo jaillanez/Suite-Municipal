@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 
 const PESTANAS = [
   { ruta: '/rentas', etiqueta: 'Calculadora' },
+  { ruta: '/rentas/liquidaciones', etiqueta: 'Liquidaciones' },
   { ruta: '/rentas/valores', etiqueta: 'Valores de la OTA' },
   { ruta: '/rentas/configuracion', etiqueta: 'Configuración' },
 ];
@@ -12,7 +13,7 @@ const PESTANAS = [
 export function Pestanas() {
   const ruta = usePathname();
   return (
-    <nav aria-label="Secciones de Rentas" className="mt-4 flex flex-wrap gap-2 border-b border-borde pb-3">
+    <nav aria-label="Secciones de Rentas" className="mt-4 flex print:hidden flex-wrap gap-2 border-b border-borde pb-3">
       {PESTANAS.map((p) => {
         const activa = p.ruta === '/rentas' ? ruta === p.ruta : ruta.startsWith(p.ruta);
         return (

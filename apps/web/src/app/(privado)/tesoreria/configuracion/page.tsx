@@ -64,6 +64,7 @@ export default async function Configuracion() {
     vinculos,
     canales,
     correo,
+    rubros,
   ] = await Promise.all([
     oficinas(),
     llamarApi<TipoRetencionApi[]>("/api/v1/tesoreria/retenciones/tipos").catch(
@@ -99,6 +100,9 @@ export default async function Configuracion() {
       "/api/v1/bancos/correo/config",
       "No pudimos cargar el correo de liquidaciones.",
     ),
+    llamarApi<Record<string, string>>(
+      "/api/v1/caja/configuracion/rubros-rentas",
+    ).catch(() => null),
   ]);
   const anioCaja = caja.ok ? Number(caja.datos.hoy.slice(0, 4)) : acceso.anio;
   return (
@@ -258,7 +262,7 @@ export default async function Configuracion() {
               <div className="rounded-md border border-borde p-3">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-sm font-medium">Conceptos de cobro</h3>
-                  <FormularioConcepto />
+                  <FormularioConcepto rubros={rubros} />
                 </div>
                 {!conceptos.ok ? (
                   <p role="alert" className="mt-2 text-sm text-error">
@@ -292,8 +296,14 @@ export default async function Configuracion() {
                               (dado de baja)
                             </span>
                           )}
+                          {rubros && Boolean(c.rubros?.length) && (
+                            <span className="block text-xs text-suave">
+                              Aranceles:{" "}
+                              {c.rubros?.map((g) => rubros[g] ?? g).join(", ")}
+                            </span>
+                          )}
                         </span>
-                        <FormularioConcepto concepto={c} />
+                        <FormularioConcepto concepto={c} rubros={rubros} />
                       </li>
                     ))}
                   </ul>

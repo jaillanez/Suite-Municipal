@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { Fragment } from 'react';
 
 import { CLASE_CAMPO } from '@/components/Modal';
 import { fechaHora } from '@/lib/fechas';
@@ -36,6 +37,8 @@ export default async function ConfiguracionRentas() {
   const c = r.datos;
   const oficinas = Object.entries(c.oficinas);
   const nombre = (codigo: string) => (c.oficinas[codigo] ? `${c.oficinas[codigo]} (${codigo})` : codigo);
+  const rubros = Object.entries(c.nombres_rubros);
+  const oficinasDe = (g: string) => (c.rubros[g]?.length ? c.rubros[g].map(nombre).join(', ') : 'solo Rentas');
   return (
     <section className="rounded-lg border border-borde bg-white p-4" aria-labelledby="t-config">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -72,7 +75,7 @@ export default async function ConfiguracionRentas() {
                 </select>
                 <fieldset className="mt-4">
                   <legend className="text-sm font-medium">
-                    Oficinas que solo consultan <span className="font-normal text-suave">(ven los valores y calculan)</span>
+                    Oficinas que solo consultan <span className="font-normal text-suave">(ven los valores y las liquidaciones, y calculan)</span>
                   </legend>
                   <div className="mt-1 grid gap-1 sm:grid-cols-2">
                     {oficinas.map(([codigo, n]) => (
@@ -88,6 +91,33 @@ export default async function ConfiguracionRentas() {
                     ))}
                   </div>
                 </fieldset>
+                <fieldset className="mt-4">
+                  <legend className="text-sm font-medium">
+                    Qué oficina liquida cada rubro{' '}
+                    <span className="font-normal text-suave">(Rentas puede liquidar todos)</span>
+                  </legend>
+                  {rubros.map(([g, n]) => (
+                    <details key={g} className="mt-1 rounded-md border border-borde px-3 py-2 text-sm">
+                      <summary className="cursor-pointer">
+                        {n}: <span className="text-suave">{oficinasDe(g)}</span>
+                      </summary>
+                      <input type="hidden" name="rubro" value={g} />
+                      <div className="mt-2 grid gap-1 sm:grid-cols-2">
+                        {oficinas.map(([codigo, o]) => (
+                          <label key={codigo} className="flex items-center gap-2">
+                            <input
+                              type="checkbox"
+                              name={`oficinas:${g}`}
+                              value={codigo}
+                              defaultChecked={c.rubros[g]?.includes(codigo)}
+                            />
+                            {o} ({codigo})
+                          </label>
+                        ))}
+                      </div>
+                    </details>
+                  ))}
+                </fieldset>
               </>
             ) : (
               <>
@@ -95,9 +125,29 @@ export default async function ConfiguracionRentas() {
                 {c.oficinas_consulta.map((o) => (
                   <input key={o} type="hidden" name="oficinas_consulta" value={o} />
                 ))}
+                {Object.entries(c.rubros).map(([g, lista]) => (
+                  <Fragment key={g}>
+                    <input type="hidden" name="rubro" value={g} />
+                    {lista.map((o) => (
+                      <input key={o} type="hidden" name={`oficinas:${g}`} value={o} />
+                    ))}
+                  </Fragment>
+                ))}
                 <p className="mt-3 text-sm text-suave">Las oficinas las elige un administrador.</p>
               </>
             )}
+            <label htmlFor="c-dias" className={ETIQUETA}>
+              Días para pagar una liquidación <span className="font-normal text-suave">(después vence y hay que hacer otra)</span>
+            </label>
+            <input
+              id="c-dias"
+              name="dias_vencimiento"
+              inputMode="numeric"
+              required
+              maxLength={3}
+              defaultValue={c.dias_vencimiento}
+              className={`${CLASE_CAMPO} max-w-24`}
+            />
             <Opciones
               nombre="redondeo"
               titulo="Cuándo se redondea a los $ 100 (artículo 3)"
@@ -119,11 +169,22 @@ export default async function ConfiguracionRentas() {
           titulo="Solo consultan"
           valor={c.oficinas_consulta.length ? c.oficinas_consulta.map(nombre).join(', ') : 'Ninguna'}
         />
+        <Dato
+          titulo="Oficinas que liquidan aranceles"
+          valor={
+            rubros
+              .filter(([g]) => c.rubros[g]?.length)
+              .map(([g, n]) => `${n}: ${oficinasDe(g)}`)
+              .join('; ') || 'Solo Rentas'
+          }
+        />
+        <Dato titulo="Días para pagar una liquidación" valor={String(c.dias_vencimiento)} />
         <Dato titulo="Cuándo se redondea a los $ 100 (artículo 3)" valor={REDONDEO[c.redondeo]} />
         <Dato titulo="Bonificaciones de un baldío (artículo 7)" valor={BALDIO[c.orden_baldio]} />
       </dl>
       <p className="mt-4 text-sm text-suave">
-        La ordenanza admite las dos lecturas en estos dos criterios. Los tiene que confirmar Rentas.
+        La ordenanza admite las dos lecturas en el redondeo y en los baldíos, y no fija cuántos días hay para pagar una
+        liquidación. Los tiene que confirmar Rentas.
       </p>
     </section>
   );
