@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest';
+
+import { fechaInicial, type NormaApi, numeroVisible, porGrupo, type ValorApi, valorVisible } from './rentas';
+
+const norma = (vigente_desde: string) => ({ vigente_desde }) as NormaApi;
+
+describe('valores de Rentas', () => {
+  it('muestra el número con miles y sin ceros de más', () => {
+    expect(numeroVisible('1550.00')).toBe('1.550');
+    expect(numeroVisible('0.25')).toBe('0,25');
+    expect(numeroVisible('82.50')).toBe('82,5');
+  });
+
+  it('agrega la unidad', () => {
+    expect(valorVisible('utm', '110.00')).toBe('110 UTM');
+    expect(valorVisible('porcentaje', '25.00')).toBe('25 %');
+    expect(valorVisible('pesos', '30000000.00')).toBe('$ 30.000.000,00');
+    expect(valorVisible('cantidad', '6.00')).toBe('6');
+  });
+
+  it('agrupa en orden y deja afuera los grupos vacíos', () => {
+    const v = (codigo: string, grupo: string) => ({ codigo, grupo }) as ValorApi;
+    const r = porGrupo({ a: 'Primero', b: 'Vacío', c: 'Último' }, [v('1', 'c'), v('2', 'a')]);
+    expect(r.map((g) => g.titulo)).toEqual(['Primero', 'Último']);
+  });
+});
+
+describe('fechaInicial', () => {
+  it('es hoy si ya rige alguna norma y, si no, el primer día con valores', () => {
+    expect(fechaInicial([norma('2028-01-01'), norma('2027-01-01')], '2027-03-05')).toBe('2027-03-05');
+    expect(fechaInicial([norma('2028-01-01'), norma('2027-01-01')], '2026-12-24')).toBe('2027-01-01');
+    expect(fechaInicial([], '2026-12-24')).toBe('2026-12-24');
+  });
+});
