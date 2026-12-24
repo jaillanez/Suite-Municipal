@@ -62,6 +62,7 @@ export const config = {
     '/habilitaciones/:path*',
     '/presupuesto/:path*',
     '/registro-proveedores/:path*',
+    '/rentas/:path*',
     '/tesoreria/:path*',
   ],
 };

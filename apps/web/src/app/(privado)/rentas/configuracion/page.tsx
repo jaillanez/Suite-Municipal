@@ -1,0 +1,163 @@
+import type { Metadata } from 'next';
+
+import { CLASE_CAMPO } from '@/components/Modal';
+import { fechaHora } from '@/lib/fechas';
+import type { ConfigRentasApi } from '@/lib/rentas';
+
+import { Accion } from '../../presupuesto/Accion';
+import { guardarConfiguracion } from '../acciones';
+import { accesoRentas, leer } from '../datos';
+
+export const metadata: Metadata = { title: 'Configuración · Rentas' };
+
+const ETIQUETA = 'mt-4 block text-sm font-medium';
+
+const REDONDEO: Record<ConfigRentasApi['redondeo'], string> = {
+  al_final: 'Al final, después de las bonificaciones. Ej.: $ 15.200 menos 30 % da $ 10.600',
+  antes: 'Antes de las bonificaciones. Ej.: $ 15.200 menos 30 % da $ 10.640',
+};
+const BALDIO: Record<ConfigRentasApi['orden_baldio'], string> = {
+  tope_primero: 'Primero el tope y después la mitad. Ej.: suman 50 %, tope 40 %, queda 20 %',
+  mitad_primero: 'Primero la mitad y después el tope. Ej.: suman 50 %, queda 25 %',
+};
+
+export default async function ConfiguracionRentas() {
+  const acceso = await accesoRentas();
+  if (!acceso.ok || !acceso.datos.ve) return null;
+  const { opera, configura } = acceso.datos;
+  const r = await leer<ConfigRentasApi>('/api/v1/rentas/configuracion', 'No pudimos cargar la configuración.');
+  if (!r.ok) {
+    return (
+      <p role="alert" className="rounded-md border border-borde bg-white p-4 text-error">
+        {r.mensaje}
+      </p>
+    );
+  }
+  const c = r.datos;
+  const oficinas = Object.entries(c.oficinas);
+  const nombre = (codigo: string) => (c.oficinas[codigo] ? `${c.oficinas[codigo]} (${codigo})` : codigo);
+  return (
+    <section className="rounded-lg border border-borde bg-white p-4" aria-labelledby="t-config">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 id="t-config" className="font-semibold">
+            Oficinas y criterios de cálculo
+          </h2>
+          <p className="mt-1 text-xs text-suave">
+            Último cambio: {fechaHora(c.actualizado_en)} ({c.actualizado_por})
+          </p>
+        </div>
+        {opera && (
+          <Accion
+            accion={guardarConfiguracion}
+            ocultos={{}}
+            texto="Modificar configuración"
+            titulo="Configuración de Rentas"
+            variante="principal"
+            textoConfirmar="Guardar"
+            ancho="44rem"
+          >
+            {configura ? (
+              <>
+                <label htmlFor="c-oficina" className={ETIQUETA}>
+                  Oficina de Rentas <span className="font-normal text-suave">(carga los valores)</span>
+                </label>
+                <select id="c-oficina" name="oficina_rentas" defaultValue={c.oficina_rentas} className={CLASE_CAMPO}>
+                  <option value="">Ninguna (solo administradores)</option>
+                  {oficinas.map(([codigo, n]) => (
+                    <option key={codigo} value={codigo}>
+                      {n} ({codigo})
+                    </option>
+                  ))}
+                </select>
+                <fieldset className="mt-4">
+                  <legend className="text-sm font-medium">
+                    Oficinas que solo consultan <span className="font-normal text-suave">(ven los valores y calculan)</span>
+                  </legend>
+                  <div className="mt-1 grid gap-1 sm:grid-cols-2">
+                    {oficinas.map(([codigo, n]) => (
+                      <label key={codigo} className="flex items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          name="oficinas_consulta"
+                          value={codigo}
+                          defaultChecked={c.oficinas_consulta.includes(codigo)}
+                        />
+                        {n} ({codigo})
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+              </>
+            ) : (
+              <>
+                <input type="hidden" name="oficina_rentas" value={c.oficina_rentas} />
+                {c.oficinas_consulta.map((o) => (
+                  <input key={o} type="hidden" name="oficinas_consulta" value={o} />
+                ))}
+                <p className="mt-3 text-sm text-suave">Las oficinas las elige un administrador.</p>
+              </>
+            )}
+            <Opciones
+              nombre="redondeo"
+              titulo="Cuándo se redondea a los $ 100 (artículo 3)"
+              opciones={REDONDEO}
+              elegida={c.redondeo}
+            />
+            <Opciones
+              nombre="orden_baldio"
+              titulo="Bonificaciones de un baldío (artículo 7)"
+              opciones={BALDIO}
+              elegida={c.orden_baldio}
+            />
+          </Accion>
+        )}
+      </div>
+      <dl className="mt-4 space-y-3 text-sm">
+        <Dato titulo="Oficina de Rentas" valor={c.oficina_rentas ? nombre(c.oficina_rentas) : 'Ninguna (solo administradores)'} />
+        <Dato
+          titulo="Solo consultan"
+          valor={c.oficinas_consulta.length ? c.oficinas_consulta.map(nombre).join(', ') : 'Ninguna'}
+        />
+        <Dato titulo="Cuándo se redondea a los $ 100 (artículo 3)" valor={REDONDEO[c.redondeo]} />
+        <Dato titulo="Bonificaciones de un baldío (artículo 7)" valor={BALDIO[c.orden_baldio]} />
+      </dl>
+      <p className="mt-4 text-sm text-suave">
+        La ordenanza admite las dos lecturas en estos dos criterios. Los tiene que confirmar Rentas.
+      </p>
+    </section>
+  );
+}
+
+function Dato({ titulo, valor }: { titulo: string; valor: string }) {
+  return (
+    <div>
+      <dt className="text-suave">{titulo}</dt>
+      <dd>{valor}</dd>
+    </div>
+  );
+}
+
+function Opciones({
+  nombre,
+  titulo,
+  opciones,
+  elegida,
+}: {
+  nombre: string;
+  titulo: string;
+  opciones: Record<string, string>;
+  elegida: string;
+}) {
+  return (
+    <fieldset className="mt-5">
+      <legend className="text-sm font-medium">{titulo}</legend>
+      {Object.entries(opciones).map(([valor, texto]) => (
+        <label key={valor} className="mt-2 flex items-start gap-2 text-sm">
+          <input type="radio" name={nombre} value={valor} defaultChecked={valor === elegida} className="mt-1" />
+          {texto}
+        </label>
+      ))}
+    </fieldset>
+  );
+}

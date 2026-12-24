@@ -1,7 +1,7 @@
 export interface ItemMenu {
   ruta: string;
   etiqueta: string;
-  icono: 'inicio' | 'expedientes' | 'compras' | 'gasto' | 'tesoreria' | 'proveedores' | 'contabilidad' | 'presupuesto' | 'flota' | 'habilitaciones' | 'configuracion';
+  icono: 'inicio' | 'expedientes' | 'compras' | 'gasto' | 'tesoreria' | 'proveedores' | 'contabilidad' | 'presupuesto' | 'flota' | 'habilitaciones' | 'rentas' | 'configuracion';
   permiso: string;
 }
 
@@ -24,6 +24,8 @@ export const MENU: ItemMenu[] = [
   { ruta: '/flota', etiqueta: 'Flota', icono: 'flota', permiso: 'ingresar' },
   // Lo ven todos: adentro se explica si la persona no integra la oficina de Comercio (o una de consulta).
   { ruta: '/habilitaciones', etiqueta: 'Habilitaciones', icono: 'habilitaciones', permiso: 'ingresar' },
+  // Lo ven todos: adentro se explica si la persona no integra la oficina de Rentas (o una de consulta).
+  { ruta: '/rentas', etiqueta: 'Rentas', icono: 'rentas', permiso: 'ingresar' },
   { ruta: '/configuracion', etiqueta: 'Configuración', icono: 'configuracion', permiso: 'ingresar' },
 ];
 

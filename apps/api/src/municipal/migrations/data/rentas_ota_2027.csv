@@ -1,0 +1,183 @@
+codigo;grupo;nombre;tipo;multiplicadores;articulo;valor;nota
+utm;generales;Valor de la UTM;pesos;;3;95;
+redondeo;generales;Redondeo hacia abajo al múltiplo de;pesos;;3;100;
+minimo_liquidacion;generales;Importe mínimo a liquidar;pesos;;3;100;
+interes:resarcitorio;intereses;Mora en el pago de tributos (anual);porcentaje;;5 a;25;
+interes:financiacion;intereses;Financiación de planes de pago (anual);porcentaje;;5 b;25;
+interes:mora_plan;intereses;Mora en cuotas de planes de pago (anual);porcentaje;;5 c;35;
+interes:punitorio;intereses;Punitorios desde la demanda de ejecución fiscal (anual);porcentaje;;5 d;30;
+bonif:responsable;bonificaciones;Vecino Responsable;porcentaje;;7 a;20;Sin deuda exigible al 31/12/2026.
+bonif:anual;bonificaciones;Pago anual anticipado;porcentaje;;7 b;10;Pagando todo el año hasta el 10/04/2027 inclusive.
+bonif:riva;bonificaciones;Adhesión a Tarjeta RIVA+;porcentaje;;7 c;10;
+bonif:semestral;bonificaciones;Pago semestral anticipado;porcentaje;;7 d;10;Pagando el primer semestre hasta el 10/04/2027 inclusive.
+bonif:electronico;bonificaciones;Pago por la página web del municipio;porcentaje;;7 e;10;
+bonif:tope;bonificaciones;Tope de las bonificaciones sumadas;porcentaje;;7;40;
+bonif:baldio;bonificaciones;Reducción de las bonificaciones en baldíos;porcentaje;;7;50;
+plan:contado;planes;Quita de intereses resarcitorios por pago de contado;porcentaje;;8 a;20;
+plan:debito_cuotas;planes;Cuotas máximas con débito automático, sin interés;cantidad;;8 b;6;
+plan:normal_cuotas;planes;Cuotas máximas del plan normal;cantidad;;8 c;24;
+inmueble:B;inmuebles;Categoría B, por mes;utm;;13;110;Barrios del IPV, villas, y Marquesado y La Bebida si no van en una categoría superior.
+inmueble:C;inmuebles;Categoría C, por mes;utm;;13;160;Loteos y barrios privados, barrios mixtos de sindicatos con el IPV y el resto de los frentistas.
+inmueble:D;inmuebles;Categoría D, por mes;utm;;13;240;Urbanizaciones semiprivadas, consorcios abiertos y complejos con servicios comunes.
+inmueble:E;inmuebles;Categoría E, por mes;utm;;13;320;Barrios cerrados y clubes de campo.
+inmueble:F;inmuebles;Categoría F, por mes;utm;;13;320;Centros comerciales, hipermercados y grandes superficies.
+inmueble:ph;inmuebles;Bonificación por propiedad horizontal;porcentaje;;15;25;
+inmueble:unidad_excedente;inmuebles;Adicional por cada unidad funcional excedente sin subdividir;porcentaje;;14 b;50;
+comercio:mono:A;comercio;Monotributo categoría A, por mes;utm;;20;100;
+comercio:mono:B;comercio;Monotributo categoría B, por mes;utm;;20;110;
+comercio:mono:C;comercio;Monotributo categoría C, por mes;utm;;20;120;
+comercio:mono:D;comercio;Monotributo categoría D, por mes;utm;;20;130;
+comercio:mono:E;comercio;Monotributo categoría E, por mes;utm;;20;140;
+comercio:mono:F;comercio;Monotributo categoría F, por mes;utm;;20;150;
+comercio:mono:G;comercio;Monotributo categoría G, por mes;utm;;20;185;
+comercio:mono:H;comercio;Monotributo categoría H, por mes;utm;;20;355;
+comercio:mono:I;comercio;Monotributo categoría I, por mes;utm;;20;435;
+comercio:mono:J;comercio;Monotributo categoría J, por mes;utm;;20;513;
+comercio:mono:K;comercio;Monotributo categoría K, por mes;utm;;20;680;
+comercio:mono:meses_exentos;comercio;Meses de exención de las altas nuevas de monotributo;cantidad;;19 a;6;
+comercio:tramo:I;comercio;Facturación mensual máxima de la Categoría I;pesos;;19;30000000;
+comercio:tramo:II;comercio;Facturación mensual máxima de la Categoría II;pesos;;19;100000000;
+comercio:tramo:III;comercio;Facturación mensual máxima de la Categoría III;pesos;;19;360000000;Por encima de este importe es Gran Contribuyente.
+comercio:general:I:A;comercio;Régimen General Categoría I, Zona A, por mes;utm;;20 b;700;
+comercio:general:I:B;comercio;Régimen General Categoría I, Zona B, por mes;utm;;20 b;680;
+comercio:general:II:A;comercio;Régimen General Categoría II, Zona A, por mes;utm;;20 b;900;
+comercio:general:II:B;comercio;Régimen General Categoría II, Zona B, por mes;utm;;20 b;850;
+comercio:general:III:A;comercio;Régimen General Categoría III, Zona A, por mes;utm;;20 b;1500;
+comercio:general:III:B;comercio;Régimen General Categoría III, Zona B, por mes;utm;;20 b;1100;
+comercio:general:IV:A;comercio;Régimen General Categoría IV, Zona A, por mes;utm;;20 b;1500;Seguros, aseguradoras de riesgos del trabajo y cobranzas no bancarias.
+comercio:general:IV:B;comercio;Régimen General Categoría IV, Zona B, por mes;utm;;20 b;1100;Seguros, aseguradoras de riesgos del trabajo y cobranzas no bancarias.
+comercio:general:V:A;comercio;Régimen General Categoría V, Zona A, por mes;utm;;20 b;2000;Entidades financieras y bancos.
+comercio:general:V:B;comercio;Régimen General Categoría V, Zona B, por mes;utm;;20 b;2000;Entidades financieras y bancos.
+comercio:grande:alicuota;comercio;Grandes Contribuyentes, sobre los ingresos brutos del mes;porcentaje;;20 c;1;
+comercio:grande:minimo;comercio;Grandes Contribuyentes, mínimo por mes;utm;;20 c;6000;
+comercio:anticipo_oficio;comercio;Anticipo mensual de oficio por no presentar la declaración jurada;utm;;19 b.4;1550;
+comercio:agropecuaria;comercio;Industria agropecuaria, sobre los ingresos brutos del mes;porcentaje;;21 a;0.25;
+comercio:frutas;comercio;Procesadoras de frutas, hortalizas y legumbres, sobre los ingresos brutos del mes;porcentaje;;21 b;0.40;
+comercio:minas;comercio;Minas, canteras e industria manufacturera, sobre los ingresos brutos del mes;porcentaje;;21 c;0.50;
+comercio:educativo:limite;comercio;Establecimientos educativos privados, alumnos del primer tramo;cantidad;;21 e;200;
+comercio:educativo:hasta;comercio;Establecimientos educativos privados hasta ese límite, por mes;utm;;21 e;1500;
+comercio:educativo:mas;comercio;Establecimientos educativos privados por encima de ese límite, por mes;utm;;21 e;2500;
+ambulante:sin_motor;ambulante;Venta ambulante sin motor;utm;Meses#;26 c.1;120;
+ambulante:con_motor;ambulante;Venta ambulante con vehículo motorizado;utm;Meses#;26 c.2;150;
+ambulante:evento;ambulante;Venta ambulante en eventos especiales;utm;Días#;26 c.3;50;
+kiosco:adjudicacion:A;ambulante;Kiosco en espacio público, adjudicación o renovación, Zona A;utm;;28.1;2280;
+kiosco:adjudicacion:B;ambulante;Kiosco en espacio público, adjudicación o renovación, Zona B;utm;;28.1;1600;
+kiosco:canon:A;ambulante;Kiosco en espacio público, canon, Zona A;utm;Meses#;28.3;150;
+kiosco:canon:B;ambulante;Kiosco en espacio público, canon, Zona B;utm;Meses#;28.3;100;
+publicidad:avisos;publicidad;Avisos simples, letreros con sponsor, salientes, marquesinas, toldos y banderas (por faz);utm;Metros cuadrados^|Faces#|Meses#;32 a.2;100;
+publicidad:totem;publicidad;Letreros o estructuras tipo tótem;utm;Metros cuadrados^|Meses#;32 a.3;200;
+publicidad:rutas;publicidad;Avisos en rutas, caminos, terminales y baldíos;utm;Metros cuadrados^|Meses#;32 a.4;70;
+publicidad:led;publicidad;Pantallas LED y soportes digitales;utm;Metros cuadrados^|Meses#;32 a.5;180;
+publicidad:edificio_4;publicidad;Carteles y murales sobre edificios, terrazas o cerramientos, hasta 4 m²;utm;Carteles#|Meses#;32 b.1;50;
+publicidad:edificio_10;publicidad;Carteles y murales sobre edificios, terrazas o cerramientos, hasta 10 m²;utm;Carteles#|Meses#;32 b.2;100;
+publicidad:edificio_mas;publicidad;Carteles y murales sobre edificios, terrazas o cerramientos, más de 10 m²;utm;Carteles#|Meses#;32 b.3;200;
+publicidad:campania;publicidad;Campañas promocionales en la vía pública;utm;Días#|Stands#;32 b.4;250;
+publicidad:otra;publicidad;Otra publicidad no prevista;utm;Unidades o metros cuadrados^|Meses#;32 b.5;100;
+publicidad:gran_porte;publicidad;Instalación de carteles de 6 metros de altura o más;porcentaje;Valor de la obra en pesos$;33;1;
+espectaculo:privada;espectaculos;Fiesta privada en salón o quinta, hasta 500 personas;utm;;35 a;1000;
+espectaculo:lucro_500;espectaculos;Evento con fines de lucro, hasta 500 personas;utm;;35 b;1200;
+espectaculo:lucro_mas;espectaculos;Evento con fines de lucro, más de 500 personas;utm;;35 c;3000;
+espectaculo:juegos;espectaculos;Parque de diversiones itinerante;utm;Juegos#|Meses#;35 c;400;La ordenanza repite el inciso c).
+espacio:redes_anual;espacio_publico;Redes de servicios, pago anual;utm;;37 a.1;30000;
+espacio:redes_semestral;espacio_publico;Redes de servicios, pago semestral;utm;;37 a.2;15000;
+espacio:redes_mensual;espacio_publico;Redes de servicios, pago mensual;utm;Meses#;37 a.3;2500;
+espacio:estacionamiento;espacio_publico;Reserva de estacionamiento, por box de 5 × 3 m;utm;Boxes#|Meses#;37 b;3000;Con 50 % de bonificación para comercios sin deuda municipal: usá el renglón siguiente.
+espacio:estacionamiento_bonif;espacio_publico;Reserva de estacionamiento, comercio sin deuda municipal;utm;Boxes#|Meses#;37 b;1500;Son las 3.000 UTM con el 50 % de bonificación.
+espacio:materiales;espacio_publico;Acopio de materiales, por 60 días corridos;utm;Períodos de 60 días#;37 c.1;250;
+espacio:vallado;espacio_publico;Vallado de obra sobre vereda;utm;Metros cuadrados|Días#;37 c.2;5;
+espacio:contenedor_20;espacio_publico;Contenedor de hasta 20 m²;utm;Contenedores#|Días#;37 c.3;10;
+espacio:contenedor_mas;espacio_publico;Contenedor de más de 20 m²;utm;Contenedores#|Días#;37 c.3;20;
+espacio:mesas;espacio_publico;Mesas y sillas;utm;Metros cuadrados|Meses#;37 d;40;
+via:no_urbanizada;via_publica;Remoción de calzada o vereda en vía no urbanizada;utm;Metros lineales;38.1;50;
+via:urbanizada;via_publica;Remoción de calzada o vereda en vía urbanizada;utm;Metros lineales;38.2;150;
+via:domiciliaria;via_publica;Inspección por remoción de calzada para conexión domiciliaria;utm;;45;150;Sin perjuicio de lo que corresponda por metro lineal.
+electrica:plano_mono;electricas;Plano original monofásico;utm;;39;250;
+electrica:plano_tri;electricas;Plano original trifásico;utm;;39;400;
+electrica:copia;electricas;Copia adicional de plano;utm;Copias#;39;100;
+electrica:mono_4;electricas;Instalación monofásica de hasta 4 circuitos;utm;;39;250;
+electrica:circuito_mono;electricas;Circuito monofásico siguiente;utm;Circuitos#;39;90;
+electrica:ampere;electricas;Intensidad de la llave general trifásica;utm;Amperes#;39;50;
+electrica:conforme;electricas;Plano conforme a obra;porcentaje;Arancel que corresponde en pesos$;39;50;
+electrica:sellado;electricas;Sellado de plano para otros organismos;utm;;39;330;
+electrica:pilar;electricas;Traslado de pilar de medición;utm;;39;460;
+electrica:viviendas;electricas;Planes habitacionales públicos, adicional por vivienda excedente;porcentaje;Arancel que corresponde en pesos$|Viviendas excedentes#;39;17;
+electrica:cert_mono;electricas;Certificado para entes públicos, monofásica;utm;;40 a.1;350;
+electrica:cert_10;electricas;Certificado para entes públicos, trifásica hasta 10 kW;utm;;40 a.2;700;
+electrica:cert_20;electricas;Certificado para entes públicos, de 10,01 a 20 kW;utm;;40 a.3;1150;
+electrica:cert_30;electricas;Certificado para entes públicos, de 20,01 a 30 kW;utm;;40 a.4;1700;
+electrica:cert_50;electricas;Certificado para entes públicos, de 30,01 a 50 kW;utm;;40 a.5;2270;
+electrica:cert_mas;electricas;Certificado para entes públicos, más de 50 kW;utm;;40 a.6;2750;
+electrica:cert_media;electricas;Certificado para entes públicos, media tensión;utm;;40 a.7;5700;
+electrica:cert_pileta;electricas;Certificado de libre energización de piletas;utm;;40 a.8;500;
+electrica:renov_mono;electricas;Renovación anual de certificación, monofásica;utm;;40 b.1;250;
+electrica:renov_tri;electricas;Renovación anual de certificación, trifásica;utm;;40 b.2;350;
+electrica:conexion_res;electricas;Conexión residencial monofásica, por boca, centro o toma;utm;Bocas, centros o tomas#;40 c;10;
+electrica:conexion_com;electricas;Conexión comercial o industrial, por boca, centro o toma;utm;Bocas, centros o tomas#;40 c;20;
+electrica:reconexion_res;electricas;Reconexión residencial, por boca, centro o toma;utm;Bocas, centros o tomas#;40 c;5;
+electrica:reconexion_com;electricas;Reconexión comercial o industrial, por boca, centro o toma;utm;Bocas, centros o tomas#;40 c;10;
+electrica:mbt_original;electricas;Plano de muy baja tensión, original;utm;;40 d;180;
+electrica:mbt_copia;electricas;Plano de muy baja tensión, copia;utm;Copias#;40 d;90;
+electrica:mbt_circuito;electricas;Plano de muy baja tensión, por circuito;utm;Circuitos#;40 d;90;
+electrica:motores;electricas;Motores, generadores, transformadores y equipos especiales;utm;HP o kW^;40 e;20;
+electrica:tablero;electricas;Tablero de prueba;utm;Tableros#;40 e;70;
+electrica:inspeccion_tecnica;electricas;Derecho de inspección técnica;utm;;40 e;230;
+electrica:inspeccion;electricas;Inspección de cañerías, bajada, cableado, final de obra o certificación;utm;Inspecciones#;40 f;230;
+electrica:infr_mono_10;electricas;Inspección por acta de infracción, monofásica hasta 10 bocas;utm;;40 g;580;
+electrica:infr_mono_20;electricas;Inspección por acta de infracción, monofásica de 11 a 20 bocas;utm;;40 g;820;
+electrica:infr_mono_aire;electricas;Inspección por acta de infracción, monofásica, aire acondicionado;utm;Equipos#;40 g;680;
+electrica:infr_mono_conducto;electricas;Inspección por acta de infracción, monofásica, conductos subterráneos;utm;;40 g;460;
+electrica:infr_mono_otros;electricas;Inspección por acta de infracción, monofásica, otros casos;utm;;40 g;680;
+electrica:infr_tri_10;electricas;Inspección por acta de infracción, trifásica hasta 10 bocas;utm;;40 g;1360;
+electrica:infr_tri_20;electricas;Inspección por acta de infracción, trifásica de 11 a 20 bocas;utm;;40 g;1910;
+electrica:infr_tri_aire;electricas;Inspección por acta de infracción, trifásica, aire acondicionado;utm;Equipos#;40 g;910;
+electrica:infr_tri_conducto;electricas;Inspección por acta de infracción, trifásica, conductos subterráneos;utm;;40 g;450;
+electrica:infr_tri_otros;electricas;Inspección por acta de infracción, trifásica, otros casos;utm;;40 g;840;
+antena:hab_torre;antenas;Habilitación de torre, monoposte o mástil;utm;Estructuras#;41.4 a;40000;
+antena:hab_vinculo;antenas;Habilitación de estructura tipo vínculo o celda de pedestal;utm;Estructuras#;41.4 b;25000;
+antena:hab_red;antenas;Habilitación de red de microtransceptores;utm;Redes#;41.4 c;15000;
+antena:anual_torre;antenas;Inspección anual, torre, monoposte o mástil sobre terreno;utm;Estructuras#;41.5 a;30000;Vence el 31/03/2027.
+antena:anual_azotea_mas;antenas;Inspección anual, monoposte o mástil de más de 5 m en azotea;utm;Estructuras#;41.5 b;24500;Vence el 31/03/2027.
+antena:anual_azotea;antenas;Inspección anual, monoposte o mástil de hasta 5 m en azotea;utm;Estructuras#;41.5 c;14500;Vence el 31/03/2027.
+antena:anual_vinculo;antenas;Inspección anual, estructura tipo vínculo o celda de pedestal;utm;Estructuras#;41.5 d;9000;Vence el 31/03/2027.
+antena:anual_micro;antenas;Inspección anual, microtransceptor sobre poste;utm;Equipos#;41.5 e;1000;Vence el 31/03/2027.
+obra:privada;construccion;Obra privada;porcentaje;Valor del m² del Colegio de Ingenieros Civiles$|Metros cuadrados;43 a;1;Exenta la primera y única vivienda de hasta 80 m² (art. 42).
+obra:antena;construccion;Estructura soporte de antenas;porcentaje;Presupuesto de la obra en pesos$;43 b;1;
+obra:publica;construccion;Obra pública contratada;porcentaje;Contrato actualizado en pesos$;43 c;1;
+arbol:poda;arbolado;Permiso de poda;utm;Árboles#;44.1;50;
+arbol:ramas;arbolado;Permiso de corte de ramas;utm;Árboles#;44.2;50;
+arbol:reinspeccion;arbolado;Reinspección;utm;;44.3;30;
+arbol:permiso_30;arbolado;Permiso de erradicación, hasta 0,30 m de diámetro;utm;Árboles#;44.4;130;
+arbol:permiso_60;arbolado;Permiso de erradicación, de 0,31 a 0,60 m de diámetro;utm;Árboles#;44.5;230;
+arbol:permiso_mas;arbolado;Permiso de erradicación, más de 0,60 m de diámetro;utm;Árboles#;44.6;410;
+arbol:erradicar_30_10;arbolado;Erradicación municipal, hasta 0,30 m de diámetro y 10 m de altura;utm;Árboles#;44 A.1;2670;
+arbol:erradicar_30_20;arbolado;Erradicación municipal, hasta 0,30 m de diámetro y de 10 a 20 m de altura;utm;Árboles#;44 A.2;3440;
+arbol:erradicar_60_10;arbolado;Erradicación municipal, de 0,31 a 0,60 m de diámetro y hasta 10 m de altura;utm;Árboles#;44 A.3;4270;
+arbol:erradicar_60_20;arbolado;Erradicación municipal, de 0,31 a 0,60 m de diámetro y de 10 a 20 m de altura;utm;Árboles#;44 A.4;5000;
+arbol:erradicar_mas_20;arbolado;Erradicación municipal, más de 0,60 m de diámetro y hasta 20 m de altura;utm;Árboles#;44 A.5;6000;
+arbol:erradicar_mas_30;arbolado;Erradicación municipal, más de 0,60 m de diámetro y de 20 a 30 m de altura;utm;Árboles#;44 A.6;7500;
+arbol:erradicar_mas_alto;arbolado;Erradicación municipal, más de 0,60 m de diámetro y más de 30 m de altura;utm;Árboles#;44 A.7;10000;
+admin:sellado;administrativos;Sellado general de actuación;utm;;45 a;20;
+admin:certificacion;administrativos;Certificación catastral, comercial o de libre deuda presencial;utm;;45 b.1;60;El libre deuda por la página web es gratuito.
+admin:conexion;administrativos;Autorización o certificado de conexión domiciliaria;utm;;45 b.2;30;
+admin:desarchivo;administrativos;Desarchivo de expediente;utm;;45 b.3;150;
+admin:desagote_sin:A;administrativos;Desagote de pozo sin red cloacal, categoría A;utm;Viajes#;45 c;250;
+admin:desagote_sin:B;administrativos;Desagote de pozo sin red cloacal, categoría B;utm;Viajes#;45 c;300;
+admin:desagote_sin:C;administrativos;Desagote de pozo sin red cloacal, categoría C;utm;Viajes#;45 c;350;
+admin:desagote_sin:D;administrativos;Desagote de pozo sin red cloacal, categoría D;utm;Viajes#;45 c;400;
+admin:desagote_con:A;administrativos;Desagote de pozo con red cloacal, categoría A;utm;Viajes#;45 c;500;
+admin:desagote_con:B;administrativos;Desagote de pozo con red cloacal, categoría B;utm;Viajes#;45 c;600;
+admin:desagote_con:C;administrativos;Desagote de pozo con red cloacal, categoría C;utm;Viajes#;45 c;700;
+admin:desagote_con:D;administrativos;Desagote de pozo con red cloacal, categoría D;utm;Viajes#;45 c;800;
+funerario:hab_cementerio;funerarios;Habilitación inicial de cementerio o parque privado;utm;;47;15000;
+funerario:renovacion;funerarios;Renovación anual del registro;utm;;47;5000;
+funerario:hab_crematorio;funerarios;Habilitación inicial de crematorio privado;utm;;47;5000;
+funerario:introduccion;funerarios;Introducción e inhumación de restos;utm;Actos#;48;500;
+funerario:exhumacion;funerarios;Exhumación o reducción de restos;utm;Actos#;48;1000;
+funerario:traslado;funerarios;Traslado de restos fuera del departamento;utm;Actos#;48;500;
+multa:ddjj_min;multas;No presentar la declaración jurada de Comercio, mínimo;utm;;20 d;5000;La aplica el Juzgado de Faltas.
+multa:ddjj_max;multas;No presentar la declaración jurada de Comercio, máximo;utm;;20 d;30000;La aplica el Juzgado de Faltas.
+multa:materiales;multas;Ocupación sin permiso con materiales, por día;utm;;37;100;
+multa:contenedores;multas;Ocupación sin permiso con contenedores, por día;utm;;37;120;
+multa:electrica;multas;Obra eléctrica sin planos ni inspecciones, por unidad habitacional;utm;;40 g;1000;
+multa:poda;multas;Poda o corte de ramas sin permiso, por ejemplar;utm;;44 c;2000;
+multa:tala;multas;Erradicación o tala no autorizada, por ejemplar;utm;;44 c;4000;

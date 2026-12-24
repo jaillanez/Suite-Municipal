@@ -15,6 +15,7 @@ describe('menuPara', () => {
       '/presupuesto',
       '/flota',
       '/habilitaciones',
+      '/rentas',
       '/configuracion',
     ]);
   });
@@ -31,6 +32,7 @@ describe('menuPara', () => {
       '/presupuesto',
       '/flota',
       '/habilitaciones',
+      '/rentas',
       '/configuracion',
     ]);
   });

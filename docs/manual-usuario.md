@@ -1195,6 +1195,39 @@ definitiva vence), si la inspección es obligatoria, el firmante sugerido y el t
 una vista de ejemplo). Las listas de **calles** (se puede pegar una lista entera), **rubros** con sus
 requisitos y **papeles que se piden**. Lo que ya se usó se desactiva, no se borra.
 
+## Rentas
+
+Menú **Rentas**. Entra la oficina de Rentas (carga los valores), las oficinas de consulta (ven los
+valores y calculan) y los administradores. Las oficinas las elige un administrador en **Rentas →
+Configuración → Modificar configuración**. Las boletas se siguen emitiendo en el sistema actual.
+
+### Calculadora
+
+1. Elegí la fecha: se usan los valores que rigen ese día.
+2. Elegí **Inmuebles**, **Comercio** o **Aranceles y otros derechos** y completá los datos.
+3. **Calcular** muestra el total, cada paso y el artículo de la ordenanza.
+
+No guarda nada ni emite boletas. Las bonificaciones las marca quien atiende: el sistema todavía no
+sabe si la cuenta tiene deuda. Si aparece «Es orientativo», la norma todavía no está confirmada.
+
+### Valores de la OTA
+
+- **Ver valores** muestra todos los importes de una norma. **Modificar** corrige uno.
+- Si un decreto sube la UTM a mitad de año: **Agregar norma**, con la fecha desde la que rige y
+  «Vacía», y adentro cargá solo la UTM. Los cálculos de fechas anteriores no cambian.
+- Para la OTA del año siguiente: **Agregar norma** copiando los valores de la actual, y corregí los
+  que cambian.
+- Cuando los valores estén controlados contra la norma sancionada, **Modificar** → cargá el número y
+  marcá **Confirmada**. Desde ahí no se pueden cambiar, salvo que se saque la confirmación.
+
+Los conceptos (por ejemplo, un arancel que no existía) no se agregan desde la pantalla: hay que pedirlo.
+
+### Configuración
+
+Además de las oficinas, dos criterios que la ordenanza no deja claros y que Rentas tiene que
+confirmar: si se redondea a los $ 100 antes o después de las bonificaciones, y si en un baldío se
+aplica primero el tope del 40 % o primero la reducción a la mitad.
+
 ## Salir
 
 Botón **Salir**, arriba a la derecha. Cierra la sesión en este sistema y en el ingreso único.

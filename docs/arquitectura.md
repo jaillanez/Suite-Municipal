@@ -585,3 +585,20 @@ Migración `0024_habilitaciones`.
   robots; los correos se mandan después de confirmar la transacción.
 - No se trajo: rutas de inspección ni app del inspector (siguen en suite-tarjeta).
 
+## Rentas (valores de la OTA y calculadora)
+
+Código en `modules/rentas`; pantallas en `app/(privado)/rentas`. Migración `0063_rentas_valores`, que
+siembra la OTA 2027 desde `migrations/data/rentas_ota_2027.csv`.
+
+- Esquema `rentas`: `configuracion` (fila única: oficinas y criterios de cálculo), `norma` (OTA o
+  decreto, con `vigente_desde` único), `concepto` (qué se fija y qué cantidades lleva; la app solo lo
+  lee) y `valor` (norma × concepto, con su artículo).
+- Vigencia: a una fecha rige, para cada concepto, el valor de la última norma que lo trae. Un decreto
+  que sube la UTM es una norma con un solo valor.
+- `concepto.multiplicadores`: nombres separados por `|`; el sufijo dice cómo se lee la cantidad (`#`
+  entera, `^` por fracción, `$` importe en pesos, sin sufijo con decimales).
+- Una norma confirmada exige número y no admite cambios de valores.
+- Interpretaciones pendientes de confirmar con Rentas: momento del redondeo y orden tope/mitad en
+  baldíos (configurables); lo calculado con porcentaje no se redondea a $ 100, porque el artículo 3
+  habla solo de UTM.
+- La calculadora no guarda datos ni consulta contribuyentes.
