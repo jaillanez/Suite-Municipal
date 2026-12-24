@@ -83,3 +83,16 @@ servidor al instalar.
 
 Datos reales, Keycloak compartido con suite-tarjeta, correo real, backups y dominio propio
 se definen aparte, con autorización.
+
+## Subir informes de Rentas desde el servidor
+
+Hace lo mismo que **Rentas → Contribuyentes → Informes subidos**, con los mismos controles, y se borra
+desde esa pantalla. Son datos reales de vecinos: el Excel entra por la entrada estándar y no queda copia
+en el servidor. Sin `--aplicar` solo dice qué trae.
+
+```bash
+docker compose exec -T m1908-api python -m municipal.modules.rentas.cargar_informe \
+  --por "Nombre de quien lo pidió" --aplicar < informe.xls
+```
+
+La cuenta corriente no trae su fecha: se agrega `--fecha AAAA-MM-DD`.

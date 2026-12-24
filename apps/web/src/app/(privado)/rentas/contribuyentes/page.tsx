@@ -1,0 +1,61 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+
+import type { ResumenContribuyentesApi } from '@/lib/rentas';
+
+import { accesoRentas, leer } from '../datos';
+import { Buscador } from './Buscador';
+
+export const metadata: Metadata = { title: 'Contribuyentes · Rentas' };
+
+export default async function Contribuyentes() {
+  const acceso = await accesoRentas();
+  if (!acceso.ok || !acceso.datos.ve_contribuyentes) return null;
+  const r = await leer<ResumenContribuyentesApi>(
+    '/api/v1/rentas/contribuyentes/resumen',
+    'No pudimos cargar los contribuyentes.',
+  );
+  if (!r.ok) {
+    return (
+      <p role="alert" className="rounded-md border border-borde bg-white p-4 text-error">
+        {r.mensaje}
+      </p>
+    );
+  }
+  if (r.datos.inmuebles === 0) {
+    return (
+      <p className="rounded-md border border-borde bg-white p-4 text-sm">
+        Todavía no hay contribuyentes.{' '}
+        {acceso.datos.opera ? (
+          <>
+            Subí el padrón, una cuenta corriente o los planes en{' '}
+            <Link href="/rentas/contribuyentes/informes" className="text-marca-700 underline">
+              Informes subidos
+            </Link>
+            .
+          </>
+        ) : (
+          'Los informes los sube la oficina de Rentas.'
+        )}
+      </p>
+    );
+  }
+  const datos: [string, number][] = [
+    ['Inmuebles', r.datos.inmuebles],
+    ['Planes de pago', r.datos.planes],
+    ['Planes con cuotas impagas', r.datos.planes_con_impagas],
+  ];
+  return (
+    <>
+      <dl className="grid gap-3 sm:grid-cols-3">
+        {datos.map(([etiqueta, n]) => (
+          <div key={etiqueta} className="flex flex-col-reverse rounded-lg border border-borde bg-white p-4">
+            <dt className="text-sm text-suave">{etiqueta}</dt>
+            <dd className="text-2xl font-semibold tabular-nums">{n.toLocaleString('es-AR')}</dd>
+          </div>
+        ))}
+      </dl>
+      <Buscador />
+    </>
+  );
+}
