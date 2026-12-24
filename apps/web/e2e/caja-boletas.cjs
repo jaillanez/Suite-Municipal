@@ -217,8 +217,10 @@ async function main() {
     // Un código mal leído no agrega nada.
     await pasarLector(d, `${b1.slice(0, 49)}${(Number(b1[49]) + 1) % 10}`);
     await d.getByText('no coinciden los dígitos verificadores').waitFor();
+    await d.getByLabel('Quién paga').fill('PRUEBA-E2E Vecino Ficticio');
+    await d.getByLabel('DNI o CUIT').fill('20000000001');
     await confirmar(p, d, 'Cobrar', 'Se registró el cobro con el recibo');
-    ok('Dos boletas leídas con el lector y cobradas en efectivo (importe de la boleta, sin escribir quién paga)');
+    ok('Dos boletas leídas con el lector y cobradas en efectivo (importe de la boleta)');
 
     // La misma boleta no se cobra dos veces.
     d = await abrir(p, 'Nuevo cobro', 'Nuevo cobro');
@@ -235,6 +237,8 @@ async function main() {
     await d.getByLabel('Tarjeta', { exact: true }).fill('Visa');
     await d.getByLabel('N.º de cupón del ticket').fill('0042');
     await d.screenshot({ path: path.join(CAPTURAS, 'caja-boletas-tarjeta.png') });
+    await d.getByLabel('Quién paga').fill('PRUEBA-E2E Vecino Ficticio');
+    await d.getByLabel('DNI o CUIT').fill('20000000001');
     await confirmar(p, d, 'Cobrar', 'Se registró el cobro con el recibo');
     ok('Boleta cobrada con tarjeta de débito (posnet único elegido solo)');
 
