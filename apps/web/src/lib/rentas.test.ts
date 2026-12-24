@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { fechaInicial, type NormaApi, numeroVisible, porGrupo, type ValorApi, valorVisible } from './rentas';
+import { fechaInicial, type NormaApi, numeroVisible, porGrupo, sumar, type ValorApi, valorVisible } from './rentas';
 
 const norma = (vigente_desde: string) => ({ vigente_desde }) as NormaApi;
 
@@ -30,5 +30,10 @@ describe('fechaInicial', () => {
     expect(fechaInicial([norma('2028-01-01'), norma('2027-01-01')], '2027-03-05')).toBe('2027-03-05');
     expect(fechaInicial([norma('2028-01-01'), norma('2027-01-01')], '2026-12-24')).toBe('2027-01-01');
     expect(fechaInicial([], '2026-12-24')).toBe('2026-12-24');
+  });
+
+  it('suma importes sin perder centavos', () => {
+    expect(sumar(['0.10', '0.20', '1900.00'])).toBe('1900.30');
+    expect(sumar([])).toBe('0.00');
   });
 });

@@ -6,17 +6,10 @@ import { CampoFecha } from '@/components/CampoFecha';
 import { CLASE_BOTON_PRINCIPAL, CLASE_CAMPO } from '@/components/Modal';
 import { fechaCalendario } from '@/lib/fechas';
 import { pesos } from '@/lib/presupuesto';
-import {
-  type CalculoApi,
-  ETIQUETA_MODO,
-  type EstadoCalculo,
-  porGrupo,
-  type RegimenApi,
-  type ValorApi,
-  valorVisible,
-} from '@/lib/rentas';
+import type { CalculoApi, EstadoCalculo, RegimenApi, ValorApi } from '@/lib/rentas';
 
 import { calcularArancel, calcularComercio, calcularInmueble } from './acciones';
+import { CamposArancel } from './CamposArancel';
 
 const ETIQUETA = 'mt-4 block text-sm font-medium';
 const CASILLA = 'mt-2 flex items-start gap-2 text-sm';
@@ -367,69 +360,9 @@ function Comercio({ fecha, regimenes }: { fecha: string; regimenes: RegimenApi[]
 }
 
 function Arancel({ fecha, grupos, aranceles }: { fecha: string; grupos: Record<string, string>; aranceles: ValorApi[] }) {
-  const lista = porGrupo(grupos, aranceles);
-  const [grupo, setGrupo] = useState(lista[0]?.titulo ?? '');
-  const [codigo, setCodigo] = useState('');
-  const elegido = aranceles.find((a) => a.codigo === codigo);
   return (
     <Formulario fecha={fecha} accion={calcularArancel}>
-      <label htmlFor="r-grupo" className="block text-sm font-medium">
-        Rubro
-      </label>
-      <select
-        id="r-grupo"
-        value={grupo}
-        onChange={(e) => {
-          setGrupo(e.target.value);
-          setCodigo('');
-        }}
-        className={CLASE_CAMPO}
-      >
-        {lista.map((g) => (
-          <option key={g.titulo}>{g.titulo}</option>
-        ))}
-      </select>
-      <label htmlFor="r-codigo" className={ETIQUETA}>
-        Arancel
-      </label>
-      <select
-        id="r-codigo"
-        name="codigo"
-        required
-        value={codigo}
-        onChange={(e) => setCodigo(e.target.value)}
-        className={CLASE_CAMPO}
-      >
-        <option value="">Elegí uno</option>
-        {lista
-          .find((g) => g.titulo === grupo)
-          ?.valores.map((a) => (
-            <option key={a.codigo} value={a.codigo}>
-              {a.nombre}
-            </option>
-          ))}
-      </select>
-      {elegido && (
-        <p className="mt-2 text-sm text-suave">
-          {elegido.valor !== null && valorVisible(elegido.tipo, elegido.valor)}
-          {elegido.multiplicadores.length > 0 && ` × ${elegido.multiplicadores.map((m) => m.nombre.toLowerCase()).join(' × ')}`}
-          {elegido.articulo && ` (art. ${elegido.articulo})`}
-        </p>
-      )}
-      {elegido?.multiplicadores.map((m, i) => (
-        <div key={`${codigo}-${i}`}>
-          <label htmlFor={`r-cantidad-${i}`} className={ETIQUETA}>
-            {m.nombre} <span className="font-normal text-suave">({ETIQUETA_MODO[m.modo]})</span>
-          </label>
-          <input
-            id={`r-cantidad-${i}`}
-            name="cantidad"
-            required
-            inputMode={m.modo === 'entera' ? 'numeric' : 'decimal'}
-            className={CLASE_CAMPO}
-          />
-        </div>
-      ))}
+      <CamposArancel grupos={grupos} aranceles={aranceles} />
     </Formulario>
   );
 }

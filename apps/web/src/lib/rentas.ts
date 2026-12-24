@@ -7,6 +7,8 @@ export interface AccesoRentasApi {
   ve: boolean;
   opera: boolean;
   configura: boolean;
+  /** Rubros de aranceles que puede liquidar. */
+  rubros: string[];
   hoy: string;
 }
 
@@ -15,6 +17,11 @@ export interface ConfigRentasApi {
   oficinas_consulta: string[];
   redondeo: 'al_final' | 'antes';
   orden_baldio: 'tope_primero' | 'mitad_primero';
+  /** Días para pagar una liquidación de aranceles. */
+  dias_vencimiento: number;
+  /** Rubro → oficinas que lo liquidan, además de Rentas. */
+  rubros: Record<string, string[]>;
+  nombres_rubros: Record<string, string>;
   oficinas: Record<string, string>;
   actualizado_en: string;
   actualizado_por: string;
@@ -76,6 +83,57 @@ export interface CalculoApi {
   avisos: string[];
   normas: string[];
   sin_confirmar: string[];
+}
+
+export type EstadoLiquidacion = 'pendiente' | 'cobrada' | 'vencida' | 'anulada';
+
+export interface LiquidacionApi {
+  id: string;
+  numero: string;
+  fecha: string;
+  vence_el: string;
+  contribuyente: string;
+  documento: string;
+  referencia: string;
+  importe: string;
+  estado: EstadoLiquidacion;
+  recibo: string | null;
+  creada_por: string;
+}
+
+export interface ListaLiquidacionesApi {
+  total: number;
+  por_pagina: number;
+  filas: LiquidacionApi[];
+}
+
+export interface DetalleLiquidacionApi extends LiquidacionApi {
+  normas: string;
+  motivo_anulacion: string;
+  anulada_por: string | null;
+  creada_en: string;
+  puede_anular: boolean;
+  lineas: { rubro: string; nombre: string; importe: string; pasos: CalculoApi['pasos'] }[];
+}
+
+export const ETIQUETA_ESTADO: Record<EstadoLiquidacion, string> = {
+  pendiente: 'Pendiente de pago',
+  cobrada: 'Cobrada',
+  vencida: 'Vencida',
+  anulada: 'Anulada',
+};
+
+export const CLASE_ESTADO: Record<EstadoLiquidacion, string> = {
+  pendiente: 'border-amber-300 bg-amber-50 text-amber-900',
+  cobrada: 'border-green-300 bg-green-50 text-green-900',
+  vencida: 'border-error/40 bg-white text-error',
+  anulada: 'border-borde bg-fondo text-suave',
+};
+
+/** Suma de importes de la API (`"1900.00"`), en centavos para no perder precisión. */
+export function sumar(importes: string[]): string {
+  const centavos = importes.reduce((acc, i) => acc + Math.round(Number(i) * 100), 0);
+  return (centavos / 100).toFixed(2);
 }
 
 export type EstadoCalculo = { ok: true; calculo: CalculoApi } | { ok: false; mensaje: string };

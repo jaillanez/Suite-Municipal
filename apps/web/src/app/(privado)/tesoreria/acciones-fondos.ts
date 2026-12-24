@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 
 import { ErrorApi, llamarApi } from '@/lib/api';
-import type { AsientoMovimientoApi, BoletaLeidaApi, OpcionesDiferenciaApi } from '@/lib/bancos';
+import type { AsientoMovimientoApi, BoletaLeidaApi, LiquidacionLeidaApi, OpcionesDiferenciaApi } from '@/lib/bancos';
 import { pesos, type EstadoAccion } from '@/lib/presupuesto';
 
 const BANCOS = '/api/v1/bancos';
@@ -571,6 +571,8 @@ export async function guardarConcepto(_a: EstadoAccion | null, datos: FormData):
       codigo_boleta: texto(datos, 'codigo_boleta'),
       ramo: texto(datos, 'ramo'),
       importe_boleta: texto(datos, 'importe_boleta'),
+      // Si los rubros no se pudieron mostrar, quedan como estaban.
+      rubros: datos.has('con_rubros') ? datos.getAll('rubros').map(String) : null,
     },
     clave ? 'Se guardó el concepto.' : 'Se agregó el concepto.',
     'No pudimos guardar el concepto.',
@@ -601,6 +603,21 @@ export async function leerBoleta(
     return { ok: true, boleta };
   } catch (e) {
     return { ok: false, mensaje: e instanceof ErrorApi ? e.message : 'No pudimos leer la boleta.' };
+  }
+}
+
+/** Busca una liquidación de aranceles por su número. No guarda nada. */
+export async function leerLiquidacion(
+  numero: string,
+): Promise<{ ok: true; liquidacion: LiquidacionLeidaApi } | { ok: false; mensaje: string }> {
+  try {
+    const liquidacion = await llamarApi<LiquidacionLeidaApi>(`${CAJA}/liquidaciones/leer`, {
+      method: 'POST',
+      body: JSON.stringify({ numero }),
+    });
+    return { ok: true, liquidacion };
+  } catch (e) {
+    return { ok: false, mensaje: e instanceof ErrorApi ? e.message : 'No pudimos buscar la liquidación.' };
   }
 }
 
@@ -656,6 +673,7 @@ export async function cobrar(_a: EstadoAccion | null, datos: FormData): Promise<
       transferencia_cuenta_id: texto(datos, 'transferencia_cuenta') || null,
       transferencia_referencia: texto(datos, 'transferencia_referencia'),
       lineas,
+      liquidaciones: datos.getAll('liquidacion').map(String),
     },
     (r) => `Se registró el cobro con el recibo n.º ${r.recibo}. Podés imprimirlo desde la lista.`,
     'No pudimos registrar el cobro.',

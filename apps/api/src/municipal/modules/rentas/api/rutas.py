@@ -19,7 +19,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from municipal.modules.expedientes.application import servicio as expedientes
 from municipal.modules.expedientes.application.servicio import Alcance
 from municipal.modules.identidad.api.deps import ActorDep
-from municipal.modules.rentas.application import servicio
+from municipal.modules.rentas.application import liquidaciones, servicio
+from municipal.modules.rentas.application.liquidaciones import POR_PAGINA, Fila, RenglonIn
 from municipal.modules.rentas.application.servicio import (
     Calculo,
     DatosNorma,
@@ -43,7 +44,9 @@ from municipal.modules.rentas.domain.catalogo import (
     leer_multiplicadores,
     leer_numero,
 )
+from municipal.modules.rentas.domain.liquidacion import Estado, numero_visible
 from municipal.modules.rentas.infrastructure.models import ConceptoModel, NormaModel
+from municipal.modules.tesoreria.domain.reglas import formatear_cuit
 from municipal.shared.infrastructure.database import get_session
 
 router = APIRouter(prefix="/api/v1/rentas", tags=["rentas"])
@@ -78,13 +81,20 @@ class AccesoOut(BaseModel):
     ve: bool
     opera: bool
     configura: bool
+    rubros: list[str]  # los que puede liquidar
     hoy: date
 
 
 @router.get("/acceso", response_model=AccesoOut)
 async def acceso(alcance: AlcanceDep, session: SessionDep) -> AccesoOut:
     a = await _hacer(servicio.acceso(session, alcance))
-    return AccesoOut(ve=a.ve, opera=a.opera, configura=a.configura, hoy=servicio.hoy())
+    return AccesoOut(
+        ve=a.ve,
+        opera=a.opera,
+        configura=a.configura,
+        rubros=sorted(a.rubros),
+        hoy=servicio.hoy(),
+    )
 
 
 class ConfigIn(BaseModel):
@@ -92,21 +102,27 @@ class ConfigIn(BaseModel):
     oficinas_consulta: list[str] = Field(default_factory=list, max_length=50)
     redondeo: Redondeo
     orden_baldio: OrdenBaldio
+    dias_vencimiento: int
+    rubros: dict[str, list[str]] = Field(default_factory=dict)  # rubro → oficinas que lo liquidan
 
 
 class ConfigOut(ConfigIn):
     oficinas: dict[str, str]
+    nombres_rubros: dict[str, str]
     actualizado_en: datetime
     actualizado_por: str
 
 
 async def _config_out(session: AsyncSession, alcance: Alcance) -> ConfigOut:
-    cfg, oficinas = await _hacer(servicio.configuracion(session, alcance))
+    cfg, oficinas, rubros = await _hacer(servicio.configuracion(session, alcance))
     return ConfigOut(
         oficina_rentas=cfg.oficina_rentas,
         oficinas_consulta=list(cfg.oficinas_consulta),
         redondeo=Redondeo(cfg.redondeo),
         orden_baldio=OrdenBaldio(cfg.orden_baldio),
+        dias_vencimiento=cfg.dias_vencimiento,
+        rubros=rubros,
+        nombres_rubros={g: n for g, n in GRUPOS.items() if g in GRUPOS_ARANCEL},
         oficinas=oficinas,
         actualizado_en=cfg.actualizado_en,
         actualizado_por=cfg.actualizado_por,
@@ -444,3 +460,146 @@ async def calcular_arancel(
             servicio.calcular_arancel(session, alcance, datos.fecha, datos.codigo, datos.cantidades)
         )
     )
+
+
+# --- Liquidaciones de aranceles ----------------------------------------------------------------
+
+
+class RenglonLiquidacionIn(BaseModel):
+    codigo: str = Field(max_length=60)
+    cantidades: list[str] = Field(default_factory=list, max_length=5)
+
+
+class LiquidacionIn(BaseModel):
+    contribuyente: str = Field(max_length=400)
+    documento: str = Field(max_length=40)
+    referencia: str = Field(default="", max_length=400)
+    renglones: list[RenglonLiquidacionIn] = Field(max_length=100)
+
+
+class LiquidacionOut(BaseModel):
+    id: uuid.UUID
+    numero: str
+    fecha: date
+    vence_el: date
+    contribuyente: str
+    documento: str
+    referencia: str
+    importe: Decimal
+    estado: Estado
+    recibo: str | None
+    creada_por: str
+
+
+class ListaLiquidacionesOut(BaseModel):
+    total: int
+    por_pagina: int
+    filas: list[LiquidacionOut]
+
+
+class LineaLiquidacionOut(BaseModel):
+    rubro: str
+    nombre: str
+    importe: Decimal
+    pasos: list[PasoOut]
+
+
+class DetalleLiquidacionOut(LiquidacionOut):
+    normas: str
+    motivo_anulacion: str
+    anulada_por: str | None
+    creada_en: datetime
+    puede_anular: bool
+    lineas: list[LineaLiquidacionOut]
+
+
+class EmitidaOut(BaseModel):
+    id: uuid.UUID
+    numero: str
+
+
+class AnularIn(BaseModel):
+    motivo: str = Field(max_length=2000)
+
+
+def _liquidacion_out(f: Fila) -> LiquidacionOut:
+    x = f.liquidacion
+    return LiquidacionOut(
+        id=x.id,
+        numero=numero_visible(x.anio, x.numero),
+        fecha=x.fecha,
+        vence_el=x.vence_el,
+        contribuyente=x.contribuyente,
+        documento=formatear_cuit(x.documento) if len(x.documento) == 11 else x.documento,
+        referencia=x.referencia,
+        importe=x.importe,
+        estado=f.estado,
+        recibo=f.recibo,
+        creada_por=x.creada_por,
+    )
+
+
+@router.get("/liquidaciones", response_model=ListaLiquidacionesOut)
+async def listar_liquidaciones(
+    alcance: AlcanceDep,
+    session: SessionDep,
+    texto: Annotated[str, Query(max_length=100)] = "",
+    estado: Estado | None = None,
+    pagina: Annotated[int, Query(ge=1, le=10000)] = 1,
+) -> ListaLiquidacionesOut:
+    filas, total = await _hacer(
+        liquidaciones.listar(session, alcance, texto=texto, cual=estado, pagina=pagina)
+    )
+    return ListaLiquidacionesOut(
+        total=total, por_pagina=POR_PAGINA, filas=[_liquidacion_out(f) for f in filas]
+    )
+
+
+@router.post("/liquidaciones", response_model=EmitidaOut, status_code=201)
+async def emitir_liquidacion(
+    datos: LiquidacionIn, alcance: AlcanceDep, session: SessionDep
+) -> EmitidaOut:
+    x = await _hacer(
+        liquidaciones.emitir(
+            session,
+            alcance,
+            contribuyente=datos.contribuyente,
+            documento=datos.documento,
+            referencia=datos.referencia,
+            renglones=[RenglonIn(r.codigo, r.cantidades) for r in datos.renglones],
+        )
+    )
+    return EmitidaOut(id=x.id, numero=numero_visible(x.anio, x.numero))
+
+
+@router.get("/liquidaciones/{id_liquidacion}", response_model=DetalleLiquidacionOut)
+async def ver_liquidacion(
+    id_liquidacion: uuid.UUID, alcance: AlcanceDep, session: SessionDep
+) -> DetalleLiquidacionOut:
+    d = await _hacer(liquidaciones.detalle(session, alcance, id_liquidacion))
+    x = d.fila.liquidacion
+    return DetalleLiquidacionOut(
+        **_liquidacion_out(d.fila).model_dump(),
+        normas=x.normas,
+        motivo_anulacion=x.motivo_anulacion,
+        anulada_por=x.anulada_por,
+        creada_en=x.creada_en,
+        puede_anular=d.puede_anular,
+        lineas=[
+            LineaLiquidacionOut(
+                rubro=GRUPOS[y.grupo],
+                nombre=y.nombre,
+                importe=y.importe,
+                pasos=[PasoOut.model_validate(p) for p in y.pasos],
+            )
+            for y in d.lineas
+        ],
+    )
+
+
+@router.post("/liquidaciones/{id_liquidacion}/anular", status_code=204)
+async def anular_liquidacion(
+    id_liquidacion: uuid.UUID, datos: AnularIn, alcance: AlcanceDep, session: SessionDep
+) -> Response:
+    await _hacer(liquidaciones.anular(session, alcance, id_liquidacion, datos.motivo))
+    return Response(status_code=204)

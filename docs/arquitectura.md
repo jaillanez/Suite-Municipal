@@ -585,7 +585,7 @@ Migración `0024_habilitaciones`.
   robots; los correos se mandan después de confirmar la transacción.
 - No se trajo: rutas de inspección ni app del inspector (siguen en suite-tarjeta).
 
-## Rentas (valores de la OTA y calculadora)
+## Rentas (valores de la OTA, calculadora y aranceles)
 
 Código en `modules/rentas`; pantallas en `app/(privado)/rentas`. Migración `0063_rentas_valores`, que
 siembra la OTA 2027 desde `migrations/data/rentas_ota_2027.csv`.
@@ -602,3 +602,16 @@ siembra la OTA 2027 desde `migrations/data/rentas_ota_2027.csv`.
   baldíos (configurables); lo calculado con porcentaje no se redondea a $ 100, porque el artículo 3
   habla solo de UTM.
 - La calculadora no guarda datos ni consulta contribuyentes.
+- Liquidaciones (`application/liquidaciones.py`, migración `0064_rentas_liquidaciones`): `liquidacion`
+  y `liquidacion_linea` guardan el importe y los pasos como quedaron al emitir. La app no puede
+  modificar una línea: se anula y se hace otra. `numerador` da el número por año dentro de la
+  misma transacción (sin saltos).
+- El estado no se guarda: sale de `anulada`, `vence_el` y `caja.liquidacion_cobrada`.
+- `rubro_oficina`: oficinas que liquidan cada rubro además de Rentas. El plazo (`dias_vencimiento`,
+  30) es una propuesta: la ordenanza no fija uno.
+- Caja: `caja.concepto_rubro` dice con qué concepto se cobra cada rubro (uno solo) y
+  `caja.liquidacion_cobrada` (clave: la liquidación) impide cobrarla dos veces; se borra al anular el
+  cobro. Cobrar y anular bloquean la fila de la liquidación. Caja usa la aplicación de Rentas;
+  Rentas solo lee las tablas de Caja.
+- Una boleta de un solo vencimiento cuyo importe coincide con un arancel fijo de «Servicios
+  administrativos» vigente propone el concepto de ese rubro; antes se mira `concepto.importe_boleta`.

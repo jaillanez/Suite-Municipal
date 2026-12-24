@@ -749,8 +749,11 @@ recibo para seguir la numeración actual. En el concepto de las boletas de Renta
 **código en la boleta** (en la Contribución sobre Inmuebles, 03): al leer una boleta con ese código
 se propone ese concepto. Los sellados de Tesorería traen el mismo código 03: en su concepto se
 escribe el **importe fijo de la boleta** (por ejemplo, 1300,00) y, al leer una boleta de un solo
-vencimiento con ese importe, se propone el sellado. Si el valor del sellado cambia, se actualiza ahí;
-el cajero siempre puede cambiar el concepto propuesto. Para cobrar un concepto con tarjeta, el concepto necesita su **ramo**
+vencimiento con ese importe, se propone el sellado. En el mismo concepto se marca qué **aranceles de
+Rentas** se cobran con él: hace falta para cobrar las liquidaciones. En el que lleva «Servicios
+administrativos» también se reconocen solas las boletas de sellados con el valor de la ordenanza
+vigente (por ejemplo, $ 1.900 en 2027), sin cambiar el importe fijo; el cajero siempre puede cambiar el concepto
+propuesto. Para cobrar un concepto con tarjeta, el concepto necesita su **ramo**
 (Inmuebles, Comercio o Varios). En **Bancos**, cada cuenta necesita
 **Abrir libro**: la fecha desde la que se lleva y el saldo que informa el banco ese día. Los cheques
 emitidos antes y todavía no debitados se cargan con **Registrar movimiento** → «Cheque emitido antes
@@ -792,7 +795,9 @@ comprobante, importe y fecha; la búsqueda se aplica además a las partidas pend
    Sin lector, se escriben los 50 números y Enter. Una boleta vencida o ya cobrada en la caja no se
    agrega (avisa el recibo en que se cobró). «Quién paga» va siempre y, con boletas,
    también su DNI o CUIT (el código de barras no trae el titular; se copia de la boleta o se
-   pregunta). Los demás
+   pregunta). Para cobrar una **liquidación de aranceles**, se escribe su número (por ejemplo,
+   A-000012/2027; también sirve 12/2027) y **Agregar liquidación**: trae quién paga y los importes.
+   Vencida, anulada o ya cobrada, avisa y no se agrega. Los demás
    conceptos se cargan a mano con su importe. Después se elige el **medio de pago**:
    - **Efectivo** (y **Cheque**, con banco y número): suman en el arqueo.
    - **Tarjeta**: pasar la tarjeta en el posnet por el total y, aprobada, elegir el posnet, débito o
@@ -802,7 +807,7 @@ comprobante, importe y fecha; la búsqueda se aplica además a las partidas pend
      libro banco: se confirma con el crédito del extracto en la conciliación.
 
    Sale el recibo numerado (por ejemplo, 000125/2026) para imprimir. Un cobro equivocado se
-   **Anula** con motivo (la boleta queda libre para cobrarse de nuevo y, si fue con tarjeta, se
+   **Anula** con motivo (la boleta o la liquidación queda libre para cobrarse de nuevo y, si fue con tarjeta, se
    anula también en Tarjetas).
 3. **Depositar en el banco**: la cuenta, la boleta, el efectivo y los cheques. Entra solo al libro
    banco.
@@ -1198,8 +1203,9 @@ requisitos y **papeles que se piden**. Lo que ya se usó se desactiva, no se bor
 ## Rentas
 
 Menú **Rentas**. Entra la oficina de Rentas (carga los valores), las oficinas de consulta (ven los
-valores y calculan) y los administradores. Las oficinas las elige un administrador en **Rentas →
-Configuración → Modificar configuración**. Las boletas se siguen emitiendo en el sistema actual.
+valores y las liquidaciones, y calculan), las oficinas que liquidan algún rubro y los administradores. Las oficinas las elige un administrador en **Rentas →
+Configuración → Modificar configuración**. Las boletas de inmuebles y comercio se siguen emitiendo en
+el sistema actual.
 
 ### Calculadora
 
@@ -1209,6 +1215,28 @@ Configuración → Modificar configuración**. Las boletas se siguen emitiendo e
 
 No guarda nada ni emite boletas. Las bonificaciones las marca quien atiende: el sistema todavía no
 sabe si la cuenta tiene deuda. Si aparece «Es orientativo», la norma todavía no está confirmada.
+
+### Liquidaciones
+
+Lo que tiene que pagar una persona por un trámite o un arancel (publicidad, construcción, sellados,
+cementerio y demás).
+
+1. **Nueva liquidación**: elegí el rubro, el arancel y las cantidades, y **Agregar a la liquidación**.
+   Se pueden juntar varios.
+2. Escribí el nombre y el DNI o CUIT de quien paga y, si sirve, una referencia (por ejemplo, el
+   expediente).
+3. **Emitir liquidación** e **Imprimir**. La persona la lleva a la caja y paga con el número.
+
+- Usa los valores que rigen ese día: con la OTA 2027, se puede liquidar desde el 01/01/2027.
+- Vence a los días que diga Configuración (30, si nadie lo cambió). Vencida no se cobra: hay que
+  hacer otra con los valores del día.
+- Una liquidación emitida no se corrige: se **Anula** con motivo y se hace otra. Si ya se cobró,
+  primero Tesorería tiene que anular el cobro.
+- La lista muestra si está pendiente, cobrada (con el recibo), vencida o anulada. Se busca por
+  número, nombre, documento o referencia.
+- Una oficina que no es Rentas liquida solo los rubros que le asignaron y ve las liquidaciones que
+  llevan alguno.
+- Si la caja avisa que falta el concepto, se elige en **Tesorería → Configuración**, en el concepto.
 
 ### Valores de la OTA
 
@@ -1224,7 +1252,9 @@ Los conceptos (por ejemplo, un arancel que no existía) no se agregan desde la p
 
 ### Configuración
 
-Además de las oficinas, dos criterios que la ordenanza no deja claros y que Rentas tiene que
+Un administrador elige ahí la oficina de Rentas, las que consultan y **qué oficina liquida cada
+rubro** (por ejemplo, Construcción la oficina de Obras). También están los días para pagar una
+liquidación y dos criterios que la ordenanza no deja claros y que Rentas tiene que
 confirmar: si se redondea a los $ 100 antes o después de las bonificaciones, y si en un baldío se
 aplica primero el tope del 40 % o primero la reducción a la mitad.
 
