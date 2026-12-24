@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from municipal.modules.expedientes.application import servicio as expedientes
 from municipal.modules.expedientes.application.servicio import Alcance
 from municipal.modules.identidad.api.deps import ActorDep
-from municipal.modules.rentas.application import informes, liquidaciones, servicio
+from municipal.modules.rentas.application import fichas, informes, liquidaciones, servicio
 from municipal.modules.rentas.application.liquidaciones import POR_PAGINA, Fila, RenglonIn
 from municipal.modules.rentas.application.servicio import (
     Calculo,
@@ -888,4 +888,227 @@ async def ficha_de_inmueble(
         planes=[_plan_out(x) for x in f.planes],
         cuotas=[CuotaOut.model_validate(x, from_attributes=True) for x in f.cuotas],
         cuenta_al=f.cuenta_al,
+    )
+
+
+# --- Ficha de cada persona o empresa -----------------------------------------------------------
+
+
+NomenclaturaPath = Annotated[str, Path(pattern=r"^(\d{12}|\d{15})$")]
+
+
+class DocumentoIn(BaseModel):
+    documento: str = Field(max_length=20)
+
+
+class TextoIn(BaseModel):
+    texto: str = Field(max_length=100)
+
+
+class IdOut(BaseModel):
+    id: uuid.UUID
+
+
+class PersonaOut(BaseModel):
+    nombre: str
+    documento: str
+
+
+class PersonasOut(BaseModel):
+    filas: list[PersonaOut]
+    hay_mas: bool
+
+
+class TramiteOut(BaseModel):
+    id: uuid.UUID
+    numero: str
+    fecha: date
+    aranceles: list[str]
+    contribuyente: str
+    objeto: Objeto
+    objeto_numero: str
+    importe: Decimal
+    estado: Estado
+    recibo: str | None
+    pagada_el: date | None
+    medio: str
+
+
+class PagoCajaOut(BaseModel):
+    fecha: date
+    recibo: str
+    medio: str
+    importe: Decimal
+    lineas: list[LineaPagoOut]
+
+
+class InmuebleSuyoOut(BaseModel):
+    nomenclatura: str
+    titular: str
+    domicilio: str
+    relaciones: list[str]
+    confirmado: bool
+    planes: int
+    impagas: int
+    cuotas: int | None
+    sin_pago: int
+    ultimo_pago: date | None
+
+
+class ComercioOut(BaseModel):
+    solicitud_id: uuid.UUID
+    habilitacion_id: uuid.UUID | None
+    nombre: str
+    rubro: str
+    domicilio: str
+    estado: str
+    desde: date
+    vence_el: date | None
+
+
+class ProveedorOut(BaseModel):
+    id: uuid.UUID
+    razon_social: str
+    estado: str
+    desde: date
+
+
+class MovimientoOut(BaseModel):
+    fecha: date
+    que: str
+    detalle: str
+    importe: Decimal | None
+
+
+class FichaPersonaOut(BaseModel):
+    id: uuid.UUID
+    nombre: str
+    documento: str
+    telefonos: list[str]
+    correos: list[str]
+    inmuebles: list[InmuebleSuyoOut]
+    posibles: list[InmuebleSuyoOut]
+    planes: list[PlanOut]
+    tramites: list[TramiteOut]
+    pagos: list[PagoCajaOut]
+    comercios: list[ComercioOut] | None
+    proveedor: ProveedorOut | None
+    movimientos: list[MovimientoOut]
+    puede_confirmar: bool
+
+
+class TitularOut(BaseModel):
+    id: uuid.UUID
+    nombre: str
+    documento: str
+
+
+class DelInmuebleOut(BaseModel):
+    titulares: list[TitularOut]
+    tramites: list[TramiteOut]
+    comercios: list[ComercioOut] | None
+    puede_confirmar: bool
+
+
+def _documento(clave: str) -> str:
+    return formatear_cuit(clave) if len(clave) == 11 else clave
+
+
+def _tramite_out(t: fichas.Tramite) -> TramiteOut:
+    return TramiteOut.model_validate(t, from_attributes=True)
+
+
+def _comercios_out(filas: list[fichas.Comercio] | None) -> list[ComercioOut] | None:
+    if filas is None:
+        return None
+    return [ComercioOut.model_validate(x, from_attributes=True) for x in filas]
+
+
+@router.post("/contribuyentes/personas/buscar", response_model=PersonasOut)
+async def buscar_personas(datos: TextoIn, alcance: AlcanceDep, session: SessionDep) -> PersonasOut:
+    filas, hay_mas = await _hacer(fichas.buscar(session, alcance, datos.texto))
+    return PersonasOut(
+        filas=[PersonaOut(nombre=p.nombre, documento=_documento(p.documento)) for p in filas],
+        hay_mas=hay_mas,
+    )
+
+
+@router.post("/contribuyentes/personas/abrir", response_model=IdOut)
+async def abrir_ficha(datos: DocumentoIn, alcance: AlcanceDep, session: SessionDep) -> IdOut:
+    """Cambia el DNI o CUIT por el identificador de su ficha."""
+    return IdOut(id=await _hacer(fichas.abrir(session, alcance, datos.documento)))
+
+
+@router.get("/contribuyentes/personas/{id_persona}", response_model=FichaPersonaOut)
+async def ficha_de_persona(
+    id_persona: uuid.UUID, alcance: AlcanceDep, session: SessionDep
+) -> FichaPersonaOut:
+    f = await _hacer(fichas.ficha(session, alcance, id_persona))
+    return FichaPersonaOut(
+        id=f.id,
+        nombre=f.nombre,
+        documento=_documento(f.documento),
+        telefonos=f.telefonos,
+        correos=f.correos,
+        inmuebles=[InmuebleSuyoOut.model_validate(x, from_attributes=True) for x in f.inmuebles],
+        posibles=[InmuebleSuyoOut.model_validate(x, from_attributes=True) for x in f.posibles],
+        planes=[_plan_out(x) for x in f.planes],
+        tramites=[_tramite_out(x) for x in f.tramites],
+        pagos=[
+            PagoCajaOut(
+                fecha=p.fecha,
+                recibo=p.recibo,
+                medio=p.medio,
+                importe=p.importe,
+                lineas=[LineaPagoOut.model_validate(x, from_attributes=True) for x in p.lineas],
+            )
+            for p in f.pagos
+        ],
+        comercios=_comercios_out(f.comercios),
+        proveedor=None
+        if f.proveedor is None
+        else ProveedorOut.model_validate(f.proveedor, from_attributes=True),
+        movimientos=[MovimientoOut.model_validate(x, from_attributes=True) for x in f.movimientos],
+        puede_confirmar=f.puede_confirmar,
+    )
+
+
+@router.put("/contribuyentes/personas/{id_persona}/inmuebles/{nomenclatura}", status_code=204)
+async def confirmar_inmueble(
+    id_persona: uuid.UUID, nomenclatura: NomenclaturaPath, alcance: AlcanceDep, session: SessionDep
+) -> Response:
+    await _hacer(fichas.confirmar_inmueble(session, alcance, id_persona, nomenclatura))
+    return Response(status_code=204)
+
+
+@router.delete("/contribuyentes/personas/{id_persona}/inmuebles/{nomenclatura}", status_code=204)
+async def quitar_inmueble(
+    id_persona: uuid.UUID, nomenclatura: NomenclaturaPath, alcance: AlcanceDep, session: SessionDep
+) -> Response:
+    await _hacer(fichas.quitar_inmueble(session, alcance, id_persona, nomenclatura))
+    return Response(status_code=204)
+
+
+@router.get("/contribuyentes/inmuebles/{nomenclatura}/movimientos", response_model=DelInmuebleOut)
+async def movimientos_de_inmueble(
+    nomenclatura: NomenclaturaPath, alcance: AlcanceDep, session: SessionDep
+) -> DelInmuebleOut:
+    d = await _hacer(fichas.del_inmueble(session, alcance, nomenclatura))
+    return DelInmuebleOut(
+        titulares=[
+            TitularOut(id=x.id, nombre=x.nombre, documento=_documento(x.documento))
+            for x in d.titulares
+        ],
+        tramites=[_tramite_out(x) for x in d.tramites],
+        comercios=_comercios_out(d.comercios),
+        puede_confirmar=d.puede_confirmar,
+    )
+
+
+@router.post("/contribuyentes/inmuebles/{nomenclatura}/titular", response_model=IdOut)
+async def cargar_titular(
+    nomenclatura: NomenclaturaPath, datos: DocumentoIn, alcance: AlcanceDep, session: SessionDep
+) -> IdOut:
+    return IdOut(
+        id=await _hacer(fichas.cargar_titular(session, alcance, nomenclatura, datos.documento))
     )

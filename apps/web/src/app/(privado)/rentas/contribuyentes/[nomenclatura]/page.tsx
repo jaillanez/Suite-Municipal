@@ -1,25 +1,27 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
+import { CLASE_CAMPO } from '@/components/Modal';
 import { fechaCalendario } from '@/lib/fechas';
 import { pesos } from '@/lib/presupuesto';
-import { type CuotaApi, type FichaInmuebleApi, type PlanApi, porAnio } from '@/lib/rentas';
+import { type CuotaApi, type DelInmuebleApi, type FichaInmuebleApi, porAnio } from '@/lib/rentas';
 
+import { Accion } from '../../../presupuesto/Accion';
+import { cargarTitular } from '../../acciones';
 import { accesoRentas, leer } from '../../datos';
-import { Impagas } from '../Impagas';
+import { CAJA, Comercios, Parte, Planes, Tramites, Vacio } from '../Listas';
 
 export const metadata: Metadata = { title: 'Inmueble · Rentas' };
-
-const CAJA = 'rounded-lg border border-borde bg-white p-4';
 
 export default async function Inmueble({ params }: { params: Promise<{ nomenclatura: string }> }) {
   const acceso = await accesoRentas();
   if (!acceso.ok || !acceso.datos.ve_contribuyentes) return null;
   const { nomenclatura } = await params;
-  const r = await leer<FichaInmuebleApi>(
-    `/api/v1/rentas/contribuyentes/inmuebles/${encodeURIComponent(nomenclatura)}`,
-    'No pudimos cargar el inmueble.',
-  );
+  const url = `/api/v1/rentas/contribuyentes/inmuebles/${encodeURIComponent(nomenclatura)}`;
+  const [r, m] = await Promise.all([
+    leer<FichaInmuebleApi>(url, 'No pudimos cargar el inmueble.'),
+    leer<DelInmuebleApi>(`${url}/movimientos`, 'No pudimos cargar los trámites del inmueble.'),
+  ]);
   if (!r.ok) {
     return (
       <p role="alert" className="rounded-md border border-borde bg-white p-4 text-error">
@@ -58,33 +60,11 @@ export default async function Inmueble({ params }: { params: Promise<{ nomenclat
         <p className="mt-3 text-xs text-suave">
           {al && `Datos al ${fechaCalendario(al)}.`} {!i && 'Salen del plan de pago: el inmueble no está en los padrones subidos.'}
         </p>
-        <Link
-          href={`/rentas/liquidaciones?q=${r.datos.nomenclatura}`}
-          prefetch={false}
-          className="mt-2 inline-block text-sm text-marca-700 underline"
-        >
-          Ver las liquidaciones de aranceles de este inmueble en 1908
-        </Link>
+        {m.ok && <Titulares nomenclatura={r.datos.nomenclatura} datos={m.datos} />}
       </section>
-      <section aria-labelledby="t-planes" className={CAJA}>
-        <h2 id="t-planes" className="font-semibold">
-          Planes de pago
-        </h2>
-        {planes.length === 0 ? (
-          <p className="mt-2 text-sm">No figura en los informes de planes subidos.</p>
-        ) : (
-          <>
-            <ul className="mt-2 divide-y divide-borde text-sm">
-              {planes.map((p) => (
-                <Plan key={p.numero} plan={p} />
-              ))}
-            </ul>
-            <p className="mt-3 text-xs text-suave">
-              El informe de planes dice cuántas cuotas están impagas, pero no cuáles son ni sus importes.
-            </p>
-          </>
-        )}
-      </section>
+      <Parte id="t-planes" titulo="Planes de pago">
+        {planes.length === 0 ? <Vacio>No figura en los informes de planes.</Vacio> : <Planes planes={planes} abreFicha />}
+      </Parte>
       <section aria-labelledby="t-cuenta" className={CAJA}>
         <h2 id="t-cuenta" className="font-semibold">
           Cuenta corriente
@@ -112,27 +92,62 @@ export default async function Inmueble({ params }: { params: Promise<{ nomenclat
           <Cuenta cuotas={cuotas} al={cuenta_al} />
         )}
       </section>
+      {m.ok ? (
+        <>
+          <Parte id="t-tramites" titulo="Certificados y trámites">
+            <Tramites tramites={m.datos.tramites} conNombre />
+          </Parte>
+          {m.datos.comercios && (
+            <Parte id="t-comercios" titulo="Comercios en este inmueble">
+              <Comercios comercios={m.datos.comercios} />
+            </Parte>
+          )}
+        </>
+      ) : (
+        <p role="alert" className="text-sm text-error">
+          {m.mensaje}
+        </p>
+      )}
     </div>
   );
 }
 
-function Plan({ plan: p }: { plan: PlanApi }) {
-  const contacto = [p.documento && `DNI o CUIT ${p.documento}`, p.telefono && `Tel. ${p.telefono}`, p.correo].filter(Boolean);
+function Titulares({ nomenclatura, datos }: { nomenclatura: string; datos: DelInmuebleApi }) {
   return (
-    <li className="py-3 first:pt-0 last:pb-0">
-      <p className="flex flex-wrap items-center gap-2">
-        <span className="font-medium">
-          Plan {p.numero}, de {p.cuotas} cuotas
-        </span>
-        <Impagas n={p.impagas} />
-      </p>
-      <p>
-        Lo firmó {p.suscriptor || 'alguien sin nombre cargado'}
-        {p.emitido_el && ` el ${fechaCalendario(p.emitido_el)}`}
-      </p>
-      {contacto.length > 0 && <p className="break-words text-suave">{contacto.join(' · ')}</p>}
-      <p className="text-xs text-suave">Dato al {fechaCalendario(p.al)}</p>
-    </li>
+    <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
+      {datos.titulares.map((t) => (
+        <Link
+          key={t.id}
+          href={`/rentas/contribuyentes/personas/${t.id}`}
+          prefetch={false}
+          className="text-marca-700 underline"
+        >
+          Ver la ficha de {t.nombre}, {t.documento}
+        </Link>
+      ))}
+      {datos.puede_confirmar && (
+        <Accion
+          accion={cargarTitular}
+          ocultos={{ nomenclatura }}
+          texto={datos.titulares.length ? 'Agregar otro titular' : 'Cargar DNI o CUIT del titular'}
+          titulo="Titular del inmueble"
+          textoConfirmar="Guardar"
+        >
+          <label htmlFor="t-documento" className="text-sm font-medium">
+            DNI o CUIT
+          </label>
+          <input
+            id="t-documento"
+            name="documento"
+            required
+            maxLength={20}
+            inputMode="numeric"
+            autoComplete="off"
+            className={CLASE_CAMPO}
+          />
+        </Accion>
+      )}
+    </div>
   );
 }
 

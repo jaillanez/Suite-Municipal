@@ -200,3 +200,31 @@ class InformePlanModel(Base):
     documento: Mapped[str] = mapped_column(String(11))
     telefono: Mapped[str] = mapped_column(String(60))
     correo: Mapped[str] = mapped_column(String(120))
+
+
+# --- Ficha de cada persona o empresa -----------------------------------------------------------
+
+
+class ContribuyenteModel(Base):
+    """Una persona (DNI de 8 números) o empresa (CUIT). El resto sale de cada módulo."""
+
+    __tablename__ = "contribuyente"
+    __table_args__ = ESQUEMA
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    documento: Mapped[str] = mapped_column(String(11), unique=True)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class ContribuyenteInmuebleModel(Base):
+    """Un inmueble suyo, confirmado por alguien de Rentas."""
+
+    __tablename__ = "contribuyente_inmueble"
+    __table_args__ = ESQUEMA
+
+    contribuyente_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("rentas.contribuyente.id"), primary_key=True
+    )
+    nomenclatura: Mapped[str] = mapped_column(String(15), primary_key=True)
+    confirmado_por: Mapped[str] = mapped_column(String(120))
+    confirmado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))

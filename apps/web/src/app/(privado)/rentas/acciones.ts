@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 
 import { ErrorApi, llamarApi } from '@/lib/api';
 import type { EstadoAccion } from '@/lib/presupuesto';
-import type { BusquedaApi, CalculoApi, EstadoCalculo, HistorialApi, RevisionInformeApi } from '@/lib/rentas';
+import type { BusquedaApi, CalculoApi, EstadoCalculo, HistorialApi, PersonasApi, RevisionInformeApi } from '@/lib/rentas';
 
 const API = '/api/v1/rentas';
 
@@ -218,13 +218,22 @@ export async function anularLiquidacion(_a: EstadoAccion | null, datos: FormData
 export async function buscarContribuyentes(
   texto: string,
   solo_con_cuenta = false,
-): Promise<{ ok: true; resultado: BusquedaApi } | { ok: false; mensaje: string }> {
+): Promise<{ ok: true; resultado: BusquedaApi; personas: PersonasApi } | { ok: false; mensaje: string }> {
+  const buscado = texto.slice(0, 100);
   try {
-    const resultado = await llamarApi<BusquedaApi>(`${API}/contribuyentes/buscar`, {
-      method: 'POST',
-      body: JSON.stringify({ texto: texto.slice(0, 100), solo_con_cuenta }),
-    });
-    return { ok: true, resultado };
+    const [resultado, personas] = await Promise.all([
+      llamarApi<BusquedaApi>(`${API}/contribuyentes/buscar`, {
+        method: 'POST',
+        body: JSON.stringify({ texto: buscado, solo_con_cuenta }),
+      }),
+      solo_con_cuenta
+        ? { filas: [], hay_mas: false }
+        : llamarApi<PersonasApi>(`${API}/contribuyentes/personas/buscar`, {
+            method: 'POST',
+            body: JSON.stringify({ texto: buscado }),
+          }),
+    ]);
+    return { ok: true, resultado, personas };
   } catch (e) {
     return { ok: false, mensaje: e instanceof ErrorApi ? e.message : 'No pudimos buscar.' };
   }
@@ -269,5 +278,41 @@ export async function borrarInforme(_a: EstadoAccion | null, datos: FormData): P
     undefined,
     'Se borró el informe con todos sus datos.',
     'No pudimos borrar el informe.',
+  );
+}
+
+// --- Ficha de una persona o empresa ------------------------------------------------------------
+
+/** El DNI o CUIT no va en la dirección: se cambia por el identificador de la ficha. */
+export async function abrirFicha(documento: string): Promise<{ ok: true; id: string } | { ok: false; mensaje: string }> {
+  try {
+    const { id } = await llamarApi<{ id: string }>(`${API}/contribuyentes/personas/abrir`, {
+      method: 'POST',
+      body: JSON.stringify({ documento: documento.slice(0, 20) }),
+    });
+    return { ok: true, id };
+  } catch (e) {
+    return { ok: false, mensaje: e instanceof ErrorApi ? e.message : 'No pudimos abrir la ficha.' };
+  }
+}
+
+const inmuebleDe = (datos: FormData) =>
+  `${API}/contribuyentes/personas/${ruta(datos, 'persona')}/inmuebles/${ruta(datos, 'nomenclatura')}`;
+
+export async function confirmarInmueble(_: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(inmuebleDe(datos), 'PUT', undefined, 'El inmueble quedó en su ficha.', 'No pudimos confirmarlo.');
+}
+
+export async function quitarInmueble(_: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(inmuebleDe(datos), 'DELETE', undefined, 'Ya no figura como titular.', 'No pudimos quitarlo.');
+}
+
+export async function cargarTitular(_: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${API}/contribuyentes/inmuebles/${ruta(datos, 'nomenclatura')}/titular`,
+    'POST',
+    { documento: texto(datos, 'documento').slice(0, 20) },
+    'Se cargó el titular.',
+    'No pudimos cargar el titular.',
   );
 }

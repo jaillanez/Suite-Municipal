@@ -630,3 +630,9 @@ siembra la OTA 2027 desde `migrations/data/rentas_ota_2027.csv`.
   entiende. Vale el informe de fecha más nueva por inmueble y por plan. Son datos personales reales: se
   busca por POST, el registro de eventos lleva solo tipo, fecha y cantidad, y Caja y las liquidaciones
   no los leen.
+- Ficha de una persona o empresa (`application/fichas.py`, migración `0066_rentas_contribuyentes`): se arma
+  en el momento con las tablas de Rentas, Caja, Habilitaciones y Proveedores, por DNI o CUIT; no copia
+  datos. `contribuyente` guarda solo el documento, para que la dirección lleve un identificador y no el
+  DNI, y `contribuyente_inmueble` quién confirmó que un inmueble es suyo. `domain/contribuyente.py`
+  compara nombres: uno parecido se propone y nunca se une solo. Comercios y proveedor respetan el permiso
+  de su módulo.

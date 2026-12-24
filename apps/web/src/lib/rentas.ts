@@ -209,6 +209,12 @@ export interface ResumenContribuyentesApi {
   planes_con_impagas: number;
 }
 
+export interface PersonasApi {
+  /** Personas y empresas con DNI o CUIT. */
+  filas: { nombre: string; documento: string }[];
+  hay_mas: boolean;
+}
+
 export interface BusquedaApi {
   filas: {
     nomenclatura: string;
@@ -311,3 +317,79 @@ export const ETIQUETA_MODO: Record<MultiplicadorApi['modo'], string> = {
   exacta: 'puede llevar decimales',
   pesos: 'importe en pesos',
 };
+
+// --- Ficha de una persona o empresa ------------------------------------------------------------
+
+export interface TramiteApi {
+  id: string;
+  numero: string;
+  fecha: string;
+  aranceles: string[];
+  contribuyente: string;
+  objeto: ObjetoLiquidacion;
+  objeto_numero: string;
+  importe: string;
+  estado: EstadoLiquidacion;
+  recibo: string | null;
+  pagada_el: string | null;
+  medio: string;
+}
+
+export interface InmuebleSuyoApi {
+  nomenclatura: string;
+  titular: string;
+  domicilio: string;
+  /** Por qué figura en la ficha. */
+  relaciones: string[];
+  confirmado: boolean;
+  planes: number;
+  impagas: number;
+  /** null: no se subió su cuenta corriente. */
+  cuotas: number | null;
+  sin_pago: number;
+  ultimo_pago: string | null;
+}
+
+export interface ComercioApi {
+  solicitud_id: string;
+  habilitacion_id: string | null;
+  nombre: string;
+  rubro: string;
+  domicilio: string;
+  estado: string;
+  desde: string;
+  vence_el: string | null;
+}
+
+export interface FichaPersonaApi {
+  id: string;
+  nombre: string;
+  documento: string;
+  telefonos: string[];
+  correos: string[];
+  inmuebles: InmuebleSuyoApi[];
+  /** A un nombre parecido: falta que alguien confirme que son suyos. */
+  posibles: InmuebleSuyoApi[];
+  planes: PlanApi[];
+  tramites: TramiteApi[];
+  pagos: {
+    fecha: string;
+    recibo: string;
+    medio: string;
+    importe: string;
+    lineas: { concepto: string; detalle: string; importe: string }[];
+  }[];
+  /** null: no puede ver Habilitaciones. */
+  comercios: ComercioApi[] | null;
+  proveedor: { id: string; razon_social: string; estado: string; desde: string } | null;
+  movimientos: { fecha: string; que: string; detalle: string; importe: string | null }[];
+  puede_confirmar: boolean;
+}
+
+/** Lo que 1908 sabe de un inmueble, además de los informes. */
+export interface DelInmuebleApi {
+  titulares: { id: string; nombre: string; documento: string }[];
+  tramites: TramiteApi[];
+  comercios: ComercioApi[] | null;
+  puede_confirmar: boolean;
+}
