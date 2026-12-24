@@ -51,6 +51,9 @@ class ConceptoModel(Base):
     # Código de tributo de la boleta de Rentas (posiciones 18-19 del código de barras).
     codigo_boleta: Mapped[str | None] = mapped_column(String(2), unique=True)
     ramo: Mapped[str | None] = mapped_column(String(20))  # para la cuenta puente de tarjetas
+    # Importe fijo de una boleta de un solo vencimiento (por ejemplo, un sellado de $ 1.300):
+    # al leer una boleta así, se propone este concepto antes que el del código de tributo.
+    importe_boleta: Mapped[Decimal | None] = mapped_column(Importe, unique=True)
     actualizado_en: Mapped[datetime] = mapped_column(TS)
     actualizado_por: Mapped[str] = mapped_column(String(120))
 

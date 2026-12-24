@@ -97,6 +97,7 @@ class ItemOut(BaseModel):
 class ConceptoOut(ItemOut):
     codigo_boleta: str | None = None
     ramo: str | None = None
+    importe_boleta: Decimal | None = None
 
 
 class ItemIn(BaseModel):
@@ -107,6 +108,7 @@ class ItemIn(BaseModel):
 class ConceptoIn(ItemIn):
     codigo_boleta: str = Field(default="", max_length=10)
     ramo: str = Field(default="", max_length=20)
+    importe_boleta: str = Field(default="", max_length=30)
 
 
 def _caja(c: CajaModel) -> ItemOut:
@@ -115,7 +117,12 @@ def _caja(c: CajaModel) -> ItemOut:
 
 def _concepto(c: ConceptoModel) -> ConceptoOut:
     return ConceptoOut(
-        id=c.id, nombre=c.nombre, activo=c.activo, codigo_boleta=c.codigo_boleta, ramo=c.ramo
+        id=c.id,
+        nombre=c.nombre,
+        activo=c.activo,
+        codigo_boleta=c.codigo_boleta,
+        ramo=c.ramo,
+        importe_boleta=c.importe_boleta,
     )
 
 
@@ -176,6 +183,7 @@ async def _guardar_concepto(
             activo=cuerpo.activo,
             codigo_boleta=cuerpo.codigo_boleta,
             ramo=cuerpo.ramo,
+            importe_boleta=cuerpo.importe_boleta,
         )
     except ERRORES as exc:
         raise _error(exc) from exc

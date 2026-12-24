@@ -570,6 +570,7 @@ export async function guardarConcepto(_a: EstadoAccion | null, datos: FormData):
       activo,
       codigo_boleta: texto(datos, 'codigo_boleta'),
       ramo: texto(datos, 'ramo'),
+      importe_boleta: texto(datos, 'importe_boleta'),
     },
     clave ? 'Se guardó el concepto.' : 'Se agregó el concepto.',
     'No pudimos guardar el concepto.',
