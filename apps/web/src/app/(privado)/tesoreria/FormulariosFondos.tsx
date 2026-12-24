@@ -796,8 +796,8 @@ export function ImportarRenglones({ extracto }: { extracto: string }) {
         className={`${CLASE_CAMPO} font-mono text-xs`}
       />
       <label htmlFor="im-archivo" className={ETIQUETA}>
-        O el archivo del banco (resumen en PDF del Banco San Juan o del BBVA,
-        Excel .xlsx o .xls, CSV o texto) {OPCIONAL}
+        O el archivo del banco (resumen en PDF del Banco San Juan, del BBVA o del
+        Santander, Excel .xlsx o .xls, CSV o texto) {OPCIONAL}
       </label>
       <CampoArchivo
         id="im-archivo"
@@ -811,8 +811,8 @@ export function ImportarRenglones({ extracto }: { extracto: string }) {
         saldo cierre con el anterior. El resumen en PDF del Banco San Juan se
         lee tal como lo baja el home banking (aunque traiga las dos quincenas):
         sus saldos tienen que coincidir con los de la conciliación; lo mismo el
-        resumen en PDF del BBVA. Del Santander y del Banco Nación, subí el Excel
-        de «Últimos movimientos» tal como lo baja el home banking; si la
+        resumen en PDF del BBVA y el del Santander. Del Santander y del Banco
+        Nación también podés subir el Excel de «Últimos movimientos» tal como lo baja el home banking; si la
         planilla dice el número de cuenta, tiene que ser el de esta cuenta. Los
         PDF de otros bancos todavía no se leen: copiá sus filas y pegalas.
       </p>

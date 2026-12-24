@@ -23,6 +23,10 @@ from municipal.modules.bancos.domain.reglas import (
     leer_filas,
 )
 from municipal.modules.bancos.domain.resumen_bbva import es_resumen_bbva, leer_resumen_bbva
+from municipal.modules.bancos.domain.resumen_santander import (
+    es_resumen_santander,
+    leer_resumenes_santander,
+)
 from tests.unit.test_bancos_caja_reglas import _xlsx
 from tests.unit.test_bancos_resumen_pdf import _pdf
 
@@ -207,3 +211,90 @@ def test_resumen_del_bbva_con_dos_cuentas_y_cambio_de_anio() -> None:
         leer_resumen_bbva(texto, numero_cuenta="", **enero)
     e = leer_resumen_bbva(texto, numero_cuenta="999-000003/3", **enero)
     assert (e.hasta, [r.fecha for r in e.renglones]) == (date(2026, 12, 30), [date(2026, 12, 10)])
+
+
+# --- Santander: resumen en PDF -----------------------------------------------------------------
+
+
+def _santander(movimientos: list[str], *, inicial: str = "$ 1.000,00", final: str) -> list[str]:
+    return [
+        "Desde: 01/04/26",
+        "Hasta: 30/04/26",
+        "Banco Santander Argentina S.A. es una sociedad anónima",
+        "Cuenta Corriente Nº 999-000009/9  CBU: 0000000000000000000000",
+        "Fecha Comprobante Movimiento Débito Crédito Saldo en cuenta",
+        "01/04/26 Saldo Inicial $ 0,00",
+        "No tenés movimientos en pesos este período.",
+        "Cuenta Corriente Nº 999-000001/1  CBU: 0000000000000000000001",
+        "Fecha Comprobante Movimiento Débito Crédito Saldo en cuenta",
+        f"01/04/26 Saldo Inicial {inicial}",
+        *movimientos,
+        " Total $ 0,00",
+        f" Saldo total {final}",
+        "Cambio de comisiones",
+        "Cheque mostrador $ 13.140,00 según su uso",
+    ]
+
+
+SANTANDER_PDF = _santander(
+    [
+        "01/04/26 11000001 Credito transf prueba ",
+        "De empresa de prueba / - var / 30000000007",
+        "$ 100,50 $ 1.100,50",
+        "2 -  30",
+        "Cuenta Corriente Nº 999-000001/1  CBU: 0000000000000000000001",
+        "Fecha Comprobante Movimiento Débito Crédito Saldo en cuenta",
+        "02/04/26 Pago de prueba $ 1.200,50 -$ 100,00",
+        "03/04/26 77 Recaud. prueba $ 50,00 -$ 50,00",
+        "30/04/26 Transferencia prueba $ 350,00 $ 300,00",
+    ],
+    final="$ 300,00",
+)
+
+
+def test_resumen_del_santander() -> None:
+    texto = "\n".join(SANTANDER_PDF)
+    assert es_resumen_santander(texto)
+    (r,) = leer_resumenes_santander(texto, numero_cuenta="999-000001/1")
+    assert (r.cuenta, r.desde, r.hasta) == ("999-000001/1", date(2026, 4, 1), date(2026, 4, 30))
+    assert (r.saldo_inicial, r.saldo_final) == (D("1000.00"), D("300.00"))
+    assert [(x.fecha, x.comprobante, x.concepto, x.importe) for x in r.renglones] == [
+        (
+            date(2026, 4, 1),
+            "11000001",
+            "Credito transf prueba De empresa de prueba / - var / 30000000007",
+            D("100.50"),
+        ),
+        (date(2026, 4, 2), "", "Pago de prueba", D("-1200.50")),  # queda en descubierto
+        (date(2026, 4, 3), "77", "Recaud. prueba", D("50.00")),
+        (date(2026, 4, 30), "", "Transferencia prueba", D("350.00")),
+    ]
+
+
+def test_resumen_del_santander_en_pdf() -> None:
+    texto = texto_pdf(_pdf(["Desde: 01/04/26", "Banco Santander"]), columnas=False)
+    assert not es_resumen_santander(texto)  # sin movimientos no se toma como resumen
+
+
+@pytest.mark.parametrize(
+    ("movimientos", "final", "mensaje"),
+    [
+        (["01/04/26 Pago $ 10,00 $ 995,00"], "$ 995,00", "el saldo no cierra"),
+        (["01/04/26 Pago $ 10,00 $ 990,00"], "$ 900,00", "no se cargó nada"),
+        (["01/04/26 Pago $ 10,00 $ 990,00", "suelto"], "$ 990,00", "no se puede leer"),
+        (["01/04/26 Pago sin importe"], "$ 1.000,00", "no se cargó nada"),
+        (["31/02/26 Pago $ 10,00 $ 990,00"], "$ 990,00", "no es válida"),
+    ],
+)
+def test_resumen_del_santander_que_no_cierra(
+    movimientos: list[str], final: str, mensaje: str
+) -> None:
+    with pytest.raises(BancoInvalido, match=mensaje):
+        leer_resumenes_santander("\n".join(_santander(movimientos, final=final)))
+
+
+def test_resumen_del_santander_cortado() -> None:
+    with pytest.raises(BancoInvalido, match="falta el saldo al cierre"):
+        leer_resumenes_santander("\n".join(SANTANDER_PDF[:-3]))
+    with pytest.raises(BancoInvalido, match="falta el período"):
+        leer_resumenes_santander("\n".join(SANTANDER_PDF[2:]))
