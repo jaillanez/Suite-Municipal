@@ -18,7 +18,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, fields
 from datetime import date
 
-from sqlalchemy import ColumnElement, Select, and_, delete, func, or_, select
+from sqlalchemy import ColumnElement, Select, and_, delete, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -56,6 +56,7 @@ class Encontrado:
     domicilio: str
     planes: int
     impagas: int  # cuotas impagas de todos sus planes
+    con_cuenta: bool  # se subió su cuenta corriente: se ven las cuotas
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,6 +83,7 @@ class Ficha:
 @dataclass(frozen=True, slots=True)
 class Resumen:
     inmuebles: int
+    cuentas: int  # inmuebles con su cuenta corriente
     planes: int
     planes_con_impagas: int
 
@@ -219,6 +221,16 @@ def _planes_al_dia() -> Select[tuple[InformePlanModel, date]]:
     )
 
 
+def _con_cuenta() -> Select[tuple[str]]:
+    """Las nomenclaturas que tienen subida su cuenta corriente."""
+    return (
+        select(InformeInmuebleModel.nomenclatura)
+        .join(InformeModel, InformeModel.id == InformeInmuebleModel.informe_id)
+        .where(InformeModel.tipo == TipoInforme.CUENTA.value)
+        .distinct()
+    )
+
+
 async def resumen(session: AsyncSession, alcance: Alcance) -> Resumen:
     await _exigir_ve_todas(session, alcance)
     planes = _planes_al_dia().subquery()
@@ -227,6 +239,7 @@ async def resumen(session: AsyncSession, alcance: Alcance) -> Resumen:
     )
     return Resumen(
         await session.scalar(select(func.count()).select_from(inmuebles.subquery())) or 0,
+        await session.scalar(select(func.count()).select_from(_con_cuenta().subquery())) or 0,
         await session.scalar(select(func.count()).select_from(planes)) or 0,
         await session.scalar(select(func.count()).select_from(planes).where(planes.c.impagas > 0))
         or 0,
@@ -234,13 +247,16 @@ async def resumen(session: AsyncSession, alcance: Alcance) -> Resumen:
 
 
 def _con_todas(columna: ColumnElement[str], palabras: Sequence[str]) -> ColumnElement[bool]:
-    return and_(*(columna.icontains(p, autoescape=True) for p in palabras))
+    return and_(true(), *(columna.icontains(p, autoescape=True) for p in palabras))
 
 
 async def buscar(
-    session: AsyncSession, alcance: Alcance, texto: str
+    session: AsyncSession, alcance: Alcance, texto: str, *, solo_con_cuenta: bool = False
 ) -> tuple[list[Encontrado], bool]:
-    """Por nomenclatura, nombre, domicilio o DNI; vacío, los primeros por nombre."""
+    """Por nomenclatura, nombre, domicilio o DNI; vacío, los primeros por nombre.
+
+    ``solo_con_cuenta``: solo los que tienen subida su cuenta corriente.
+    """
     await _exigir_ve_todas(session, alcance)
     palabras = texto.split()
     digitos = "".join(ch for ch in texto if ch not in " .-/")
@@ -262,6 +278,9 @@ async def buscar(
             documentos |= {dni, dni.removeprefix("0")}
         en_inmueble = or_(en_inmueble, sub_i.c.nomenclatura == digitos)
         en_plan = or_(en_plan, sub_p.c.nomenclatura == digitos, sub_p.c.documento.in_(documentos))
+    if solo_con_cuenta:
+        en_inmueble = and_(en_inmueble, sub_i.c.nomenclatura.in_(_con_cuenta()))
+        en_plan = and_(en_plan, sub_p.c.nomenclatura.in_(_con_cuenta()))
     tope = MAXIMO_RESULTADOS + 1
     hallados: dict[str, tuple[str, str]] = {}
     for x in await session.scalars(
@@ -274,7 +293,12 @@ async def buscar(
         hallados[y.nomenclatura] = (y.titular, y.domicilio)
     ordenados = sorted(hallados.items(), key=lambda x: (x[1][0], x[0]))
     mostrados = ordenados[:MAXIMO_RESULTADOS]
-    cuentas = {
+    con_cuenta = set(
+        await session.scalars(
+            _con_cuenta().where(InformeInmuebleModel.nomenclatura.in_([n for n, _ in mostrados]))
+        )
+    )
+    de_planes = {
         nom: (n, impagas)
         for nom, n, impagas in await session.execute(
             select(sub_p.c.nomenclatura, func.count(), func.sum(sub_p.c.impagas))
@@ -283,7 +307,7 @@ async def buscar(
         )
     }
     return [
-        Encontrado(nom, titular, domicilio, *cuentas.get(nom, (0, 0)))
+        Encontrado(nom, titular, domicilio, *de_planes.get(nom, (0, 0)), nom in con_cuenta)
         for nom, (titular, domicilio) in mostrados
     ], len(ordenados) > MAXIMO_RESULTADOS
 
