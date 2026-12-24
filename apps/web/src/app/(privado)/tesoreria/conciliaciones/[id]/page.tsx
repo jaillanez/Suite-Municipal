@@ -289,7 +289,7 @@ export default async function Conciliacion({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
         <Link
-          href="/tesoreria/conciliaciones"
+          href={`/tesoreria/conciliaciones?cuenta=${d.cuenta_id}`}
           className="text-sm text-marca-700 underline"
         >
           Volver a Conciliaciones

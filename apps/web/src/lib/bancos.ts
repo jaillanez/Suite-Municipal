@@ -100,6 +100,80 @@ export interface ExtractoBreveApi {
   cerrado_por: string | null;
 }
 
+/** Una cuenta con sus conciliaciones, las que están en curso aparte de las cerradas. */
+export interface CuentaConciliaciones {
+  id: string;
+  nombre: string;
+  denominacion: string;
+  abiertas: ExtractoBreveApi[];
+  cerradas: ExtractoBreveApi[];
+}
+
+export interface BancoConciliaciones {
+  clave: string;
+  banco: string;
+  /** Conciliaciones en curso de todas sus cuentas. */
+  enCurso: number;
+  cuentas: CuentaConciliaciones[];
+}
+
+/** El mismo banco aunque esté escrito con otras mayúsculas, tildes o espacios. */
+const claveBanco = (banco: string) =>
+  banco
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+
+/** Las conciliaciones por banco y, dentro de cada uno, por cuenta. Entran también las cuentas
+ * activas con el libro abierto que todavía no tienen ninguna. Respeta el orden de la lista. */
+export function porBanco(
+  cuentas: CuentaBancoApi[],
+  lista: ExtractoBreveApi[],
+): BancoConciliaciones[] {
+  const bancos = new Map<string, BancoConciliaciones>();
+  const agregar = (banco: string, c: CuentaConciliaciones) => {
+    const clave = claveBanco(banco);
+    const b = bancos.get(clave) ?? { clave, banco, enCurso: 0, cuentas: [] };
+    b.cuentas.push(c);
+    b.enCurso += c.abiertas.length;
+    bancos.set(clave, b);
+  };
+  const deCuenta = (id: string) => {
+    const suyas = lista.filter((e) => e.cuenta_id === id);
+    return {
+      abiertas: suyas.filter((e) => !e.cerrado),
+      cerradas: suyas.filter((e) => e.cerrado),
+    };
+  };
+  for (const c of cuentas) {
+    const suyas = deCuenta(c.id);
+    if (suyas.abiertas.length + suyas.cerradas.length > 0 || (c.activa && c.libro_abierto)) {
+      agregar(c.banco, {
+        id: c.id,
+        nombre: `${c.banco} n.º ${c.numero}`,
+        denominacion: c.denominacion,
+        ...suyas,
+      });
+    }
+  }
+  return [...bancos.values()].sort((a, b) => a.banco.localeCompare(b.banco, "es"));
+}
+
+/** El banco pedido (por su clave o por una de sus cuentas); si no, el primero con algo en curso. */
+export function bancoElegido(
+  bancos: BancoConciliaciones[],
+  pedido: { banco: string; cuenta: string },
+): BancoConciliaciones | undefined {
+  return (
+    bancos.find((b) => b.clave === pedido.banco) ??
+    bancos.find((b) => b.cuentas.some((c) => c.id === pedido.cuenta)) ??
+    bancos.find((b) => b.enCurso > 0) ??
+    bancos[0]
+  );
+}
+
 /** Período de una conciliación: «enero de 2026» si es un mes entero; si no, las dos fechas. */
 export function nombrePeriodo(desde: string, hasta: string): string {
   if (mesCompleto(desde, hasta)) {

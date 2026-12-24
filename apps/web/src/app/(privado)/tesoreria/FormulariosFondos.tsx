@@ -536,11 +536,12 @@ export function NuevaConciliacion({
   cuentas: CuentaBancoApi[];
   hoy: string;
 }) {
+  const [cuenta, setCuenta] = useState("");
   if (!cuentas.some((c) => c.libro_abierto)) return null;
   return (
     <Accion
       accion={crearConciliacion}
-      ocultos={{}}
+      ocultos={{ banco: cuentas.find((c) => c.id === cuenta)?.banco ?? "" }}
       texto="Nueva conciliación"
       titulo="Nueva conciliación"
       descripcion="Con los datos del extracto del banco: el período y sus saldos. Los renglones se cargan después. Se pueden tener varios meses en curso de la misma cuenta."
@@ -555,7 +556,8 @@ export function NuevaConciliacion({
         id="cn-cuenta"
         name="cuenta"
         required
-        defaultValue=""
+        value={cuenta}
+        onChange={(e) => setCuenta(e.target.value)}
         className={CLASE_CAMPO}
       >
         <option value="" disabled>

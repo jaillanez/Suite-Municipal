@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import type { CuentaBancoApi, MovimientoApi } from './bancos';
+import type { CuentaBancoApi, ExtractoBreveApi, MovimientoApi } from './bancos';
 import {
   agruparPorDia,
+  bancoElegido,
+  porBanco,
   tamanio,
   aCentavos,
   coincideComision,
@@ -266,6 +268,32 @@ describe('cuentas para una conciliación nueva', () => {
     expect(nombrePeriodo('2026-01-01', '2026-01-31')).toBe('enero de 2026');
     expect(nombrePeriodo('2028-02-01', '2028-02-29')).toBe('febrero de 2028');
     expect(nombrePeriodo('2026-10-01', '2026-10-15')).toBe('01/10/2026 al 15/10/2026');
+  });
+
+  it('separa las conciliaciones por banco y por cuenta', () => {
+    const e = (id: string, cuenta_id: string, cerrado = false): ExtractoBreveApi => ({
+      id, cuenta_id, cuenta: '', desde: '2026-01-01', hasta: '2026-01-31', saldo_inicial: '0', saldo_final: '0',
+      cerrado, renglones: 0, sueltos: 0, cerrado_por: null,
+    });
+    const cuentas = [
+      cuenta({ id: 's', banco: 'PRUEBA Sur' }),
+      cuenta({ id: 'n1', banco: 'PRUEBA Nación', numero: '1' }),
+      cuenta({ id: 'n2', banco: 'prueba  nacion', numero: '2' }),
+      cuenta({ id: 'x', banco: 'PRUEBA Sin libro', libro_abierto: false }),
+      cuenta({ id: 'v', banco: 'PRUEBA Vieja', activa: false }),
+    ];
+    const bancos = porBanco(cuentas, [e('1', 's'), e('2', 's'), e('3', 'n2', true), e('4', 'v', true)]);
+    expect(bancos.map((b) => [b.clave, b.enCurso, b.cuentas.map((c) => c.id)])).toEqual([
+      ['prueba-nacion', 0, ['n1', 'n2']],
+      ['prueba-sur', 2, ['s']],
+      ['prueba-vieja', 0, ['v']],
+    ]);
+    expect(bancos[0]?.cuentas[1]?.cerradas.map((x) => x.id)).toEqual(['3']);
+    const elegido = (banco: string, c: string) => bancoElegido(bancos, { banco, cuenta: c })?.clave;
+    expect(elegido('prueba-nacion', '')).toBe('prueba-nacion');
+    expect(elegido('', 'v')).toBe('prueba-vieja');
+    expect(elegido('', '')).toBe('prueba-sur'); // el primero con algo en curso
+    expect(bancoElegido([], { banco: '', cuenta: '' })).toBeUndefined();
   });
 
   it('dice qué tiene conciliado y en curso', () => {
