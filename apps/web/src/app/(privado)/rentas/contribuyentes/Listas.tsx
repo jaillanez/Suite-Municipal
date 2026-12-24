@@ -8,14 +8,14 @@ import { AbrirFicha } from './AbrirFicha';
 import { Impagas } from './Impagas';
 
 export const CAJA = 'rounded-lg border border-borde bg-white p-4';
-const LISTA = 'mt-2 divide-y divide-borde text-sm';
+const LISTA = 'divide-y divide-borde text-sm';
 const RENGLON = 'flex flex-wrap items-start justify-between gap-x-4 gap-y-1 py-3 first:pt-0 last:pb-0';
 
-/** Una parte de la ficha, con su título. */
+/** Una sección de la ficha. El título se ve en la pestaña; acá queda para lectores de pantalla. */
 export function Parte({ id, titulo, children }: { id: string; titulo: string; children: React.ReactNode }) {
   return (
     <section aria-labelledby={id} className={CAJA}>
-      <h2 id={id} className="font-semibold">
+      <h2 id={id} className="sr-only">
         {titulo}
       </h2>
       {children}
@@ -24,7 +24,7 @@ export function Parte({ id, titulo, children }: { id: string; titulo: string; ch
 }
 
 export function Vacio({ children }: { children: React.ReactNode }) {
-  return <p className="mt-2 text-sm text-suave">{children}</p>;
+  return <p className="text-sm text-suave">{children}</p>;
 }
 
 /** Certificados, sellados y demás aranceles, y cómo se pagó cada uno. */

@@ -184,6 +184,17 @@ async function abrirSubida(pagina) {
   return dialogo;
 }
 
+/** Abre una sección de la ficha por su pestaña y la devuelve. */
+async function seccion(pagina, titulo) {
+  await pagina
+    .getByRole('navigation', { name: 'Secciones de la ficha' })
+    .getByRole('link', { name: new RegExp(`^${titulo}`) })
+    .click();
+  const s = pagina.getByRole('region', { name: titulo, exact: true });
+  await s.waitFor();
+  return s;
+}
+
 const foto = (pagina, nombre) =>
   pagina.screenshot({ path: path.join(CAPTURAS, `contribuyentes-${nombre}.png`), fullPage: true });
 
@@ -253,10 +264,10 @@ async function main() {
     await rentas.getByRole('link', { name: 'PRUEBA-E2E ABRIL', exact: true }).click();
     await rentas.getByRole('heading', { name: 'PRUEBA-E2E ABRIL', exact: true }).waitFor();
     await rentas.getByText('2 cuotas al 02/10/2026. Hay 1 sin fecha de pago.').waitFor();
-    await rentas.getByText('Plan 907001, de 11 cuotas').waitFor();
     await rentas.getByText('$ 8.250,00').waitFor();
     await foto(rentas, 'inmueble');
-    await rentas.goto(`${WEB}/rentas/contribuyentes/990000000101`);
+    await (await seccion(rentas, 'Planes')).getByText('Plan 907001, de 11 cuotas').waitFor();
+    await rentas.goto(`${WEB}/rentas/contribuyentes/990000000101?ver=cuotas`);
     await rentas.getByText(/Falta subir la cuenta corriente de este inmueble/).waitFor();
     await foto(rentas, 'sin-cuenta');
     ok('busca por nombre y nomenclatura, y ve el inmueble con sus planes y su cuenta');
@@ -270,23 +281,30 @@ async function main() {
     await rentas.getByRole('button', { name: 'PRUEBA-E2E ABRIL', exact: true }).click();
     await rentas.waitForURL(/\/personas\/[0-9a-f-]{36}$/);
     await rentas.getByRole('heading', { name: 'PRUEBA-E2E ABRIL', exact: true }).waitFor();
-    await rentas.goto(`${WEB}/rentas/contribuyentes/990000000100`);
+    await rentas.goto(`${WEB}/rentas/contribuyentes/990000000100?ver=planes`);
     await rentas.getByRole('button', { name: 'PRUEBA-E2E ABRIL', exact: true }).click();
     await rentas.waitForURL(/\/personas\/[0-9a-f-]{36}$/);
-    const parte = (titulo) => rentas.getByRole('region', { name: titulo, exact: true });
-    await parte('Certificados y trámites').getByText('Tarjeta de débito Visa, el 11/11/2026').waitFor();
-    await parte('Certificados y trámites').getByText('Pendiente de pago').waitFor();
-    assert.equal(await parte('Pagos en la caja').getByText(/Recibo/).count(), 2);
-    await parte('Planes de pago').getByText('Plan 907001, de 11 cuotas').waitFor();
-    assert.equal(await parte('Comercios').count(), 0, 'sin permiso de Habilitaciones no ve los comercios');
+    const tramites = await seccion(rentas, 'Trámites y certificados');
+    await tramites.getByText('Tarjeta de débito Visa, el 11/11/2026').waitFor();
+    await tramites.getByText('Pendiente de pago').waitFor();
+    // Al abrir una liquidación y volver atrás, queda la misma pestaña.
+    await tramites.getByRole('link', { name: 'Liquidación A-000001/1999' }).click();
+    await rentas.waitForURL(/\/rentas\/liquidaciones\//);
+    await rentas.goBack();
+    await tramites.waitFor();
+    assert.match(rentas.url(), /\?ver=tramites$/);
+    assert.equal(await (await seccion(rentas, 'Pagos')).getByText(/Recibo/).count(), 2);
+    await (await seccion(rentas, 'Planes')).getByText('Plan 907001, de 11 cuotas').waitFor();
+    assert.equal(await rentas.getByRole('link', { name: /^Comercios/ }).count(), 0, 'sin permiso no ve los comercios');
+    const inmuebles = await seccion(rentas, 'Inmuebles');
     // Un nombre parecido no se une solo: lo confirma Rentas.
-    await parte('Inmuebles').getByText('Con un nombre parecido: ¿son suyos?').waitFor();
+    await inmuebles.getByText('Con un nombre parecido: ¿son suyos?').waitFor();
     await rentas.getByRole('button', { name: /^Es suyo/ }).click();
     let v = rentas.getByRole('dialog', { name: 'Confirmar el titular' });
     await v.getByRole('button', { name: 'Confirmar' }).click();
     await rentas.getByRole('status').filter({ hasText: 'El inmueble quedó en su ficha.' }).waitFor();
-    await parte('Inmuebles').getByText(/Titular, lo confirmó/).waitFor();
-    const ficha = rentas.url();
+    await inmuebles.getByText(/Titular, lo confirmó/).waitFor();
+    const ficha = rentas.url().split('?')[0];
     await rentas.goto(`${WEB}/rentas/contribuyentes/990000000107`);
     await rentas.getByRole('button', { name: 'Cargar DNI o CUIT del titular' }).click();
     v = rentas.getByRole('dialog', { name: 'Titular del inmueble' });
@@ -315,7 +333,7 @@ async function main() {
       assert.ok(sobra <= 0, `en el celular ${ruta || '/'} no se desplaza a lo ancho`);
     }
     await admin.goto(ficha);
-    await admin.getByRole('region', { name: 'Comercios', exact: true }).getByRole('link', { name: 'PRUEBA-E2E Kiosco' }).waitFor();
+    await (await seccion(admin, 'Comercios')).getByRole('link', { name: 'PRUEBA-E2E Kiosco' }).waitFor();
     const ancho = await admin.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     assert.ok(ancho <= 0, 'en el celular la ficha no se desplaza a lo ancho');
     await foto(admin, 'ficha-celular');
@@ -323,11 +341,16 @@ async function main() {
     const escritorio = await nueva();
     await ingresar(escritorio, 'admin.prueba', 'Prueba-Admin-2026');
     await escritorio.goto(ficha);
-    await escritorio.getByRole('heading', { name: 'Todos sus movimientos' }).waitFor();
+    await escritorio.getByRole('region', { name: 'Inmuebles', exact: true }).waitFor();
     await foto(escritorio, 'ficha');
+    await seccion(escritorio, 'Trámites y certificados');
+    await foto(escritorio, 'ficha-tramites');
+    await seccion(escritorio, 'Movimientos');
+    await foto(escritorio, 'ficha-movimientos');
     await escritorio.goto(`${WEB}/rentas/contribuyentes/990000000100`);
-    await escritorio.getByRole('heading', { name: 'Comercios en este inmueble' }).waitFor();
+    await escritorio.getByRole('region', { name: 'Cuotas', exact: true }).waitFor();
     await foto(escritorio, 'ficha-inmueble');
+    await (await seccion(escritorio, 'Comercios')).getByRole('link', { name: 'PRUEBA-E2E Kiosco' }).waitFor();
     await foto(admin, 'celular');
     ok('se usa desde el celular');
 

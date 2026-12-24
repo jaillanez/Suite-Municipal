@@ -9,11 +9,18 @@ import { type CuotaApi, type DelInmuebleApi, type FichaInmuebleApi, porAnio } fr
 import { Accion } from '../../../presupuesto/Accion';
 import { cargarTitular } from '../../acciones';
 import { accesoRentas, leer } from '../../datos';
+import { elegida, type Pestana, Pestanas } from '../Pestanas';
 import { CAJA, Comercios, Parte, Planes, Tramites, Vacio } from '../Listas';
 
 export const metadata: Metadata = { title: 'Inmueble · Rentas' };
 
-export default async function Inmueble({ params }: { params: Promise<{ nomenclatura: string }> }) {
+export default async function Inmueble({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ nomenclatura: string }>;
+  searchParams: Promise<{ ver?: string | string[] }>;
+}) {
   const acceso = await accesoRentas();
   if (!acceso.ok || !acceso.datos.ve_contribuyentes) return null;
   const { nomenclatura } = await params;
@@ -40,6 +47,16 @@ export default async function Inmueble({ params }: { params: Promise<{ nomenclat
     ['Baja', i?.baja ? fechaCalendario(i.baja) : undefined],
   ];
   const al = i?.al ?? plan?.al;
+  const pestanas: Pestana[] = [
+    { clave: 'cuotas', titulo: 'Cuotas', cantidad: cuotas.length },
+    { clave: 'planes', titulo: 'Planes', cantidad: planes.length },
+    ...(m.ok ? [{ clave: 'tramites', titulo: 'Trámites y certificados', cantidad: m.datos.tramites.length }] : []),
+    ...(m.ok && m.datos.comercios
+      ? [{ clave: 'comercios', titulo: 'Comercios', cantidad: m.datos.comercios.length }]
+      : []),
+  ];
+  // Sin su cuenta corriente, abre en los planes si tiene.
+  const ver = elegida(pestanas, (await searchParams).ver, cuenta_al === null && planes.length > 0 ? 'planes' : 'cuotas');
   return (
     <div className="space-y-5">
       <section aria-labelledby="t-titular" className={CAJA}>
@@ -62,48 +79,49 @@ export default async function Inmueble({ params }: { params: Promise<{ nomenclat
         </p>
         {m.ok && <Titulares nomenclatura={r.datos.nomenclatura} datos={m.datos} />}
       </section>
-      <Parte id="t-planes" titulo="Planes de pago">
-        {planes.length === 0 ? <Vacio>No figura en los informes de planes.</Vacio> : <Planes planes={planes} abreFicha />}
-      </Parte>
-      <section aria-labelledby="t-cuenta" className={CAJA}>
-        <h2 id="t-cuenta" className="font-semibold">
-          Cuenta corriente
-        </h2>
-        {cuenta_al === null ? (
-          <div className="mt-2 space-y-2 text-sm">
-            <p>Falta subir la cuenta corriente de este inmueble. Por eso no se ve el detalle de sus cuotas.</p>
-            <p>
-              Es el informe «vista completa» de la cuenta corriente, del sistema actual de Rentas, para la nomenclatura{' '}
-              {r.datos.nomenclatura}.{' '}
-              {acceso.datos.opera ? (
-                <>
-                  Se sube en{' '}
-                  <Link href="/rentas/contribuyentes/informes" className="text-marca-700 underline">
-                    Informes subidos
-                  </Link>
-                  .
-                </>
-              ) : (
-                'Lo sube la oficina de Rentas.'
-              )}
-            </p>
-          </div>
-        ) : (
-          <Cuenta cuotas={cuotas} al={cuenta_al} />
-        )}
-      </section>
-      {m.ok ? (
-        <>
-          <Parte id="t-tramites" titulo="Certificados y trámites">
-            <Tramites tramites={m.datos.tramites} conNombre />
-          </Parte>
-          {m.datos.comercios && (
-            <Parte id="t-comercios" titulo="Comercios en este inmueble">
-              <Comercios comercios={m.datos.comercios} />
-            </Parte>
+      <Pestanas base={`/rentas/contribuyentes/${r.datos.nomenclatura}`} pestanas={pestanas} actual={ver} />
+      {ver === 'cuotas' && (
+        <Parte id="t-cuotas" titulo="Cuotas">
+          {cuenta_al === null ? (
+            <div className="space-y-2 text-sm">
+              <p>Falta subir la cuenta corriente de este inmueble. Por eso no se ve el detalle de sus cuotas.</p>
+              <p>
+                Es el informe «vista completa» de la cuenta corriente, del sistema actual de Rentas, para la nomenclatura{' '}
+                {r.datos.nomenclatura}.{' '}
+                {acceso.datos.opera ? (
+                  <>
+                    Se sube en{' '}
+                    <Link href="/rentas/contribuyentes/informes" className="text-marca-700 underline">
+                      Informes subidos
+                    </Link>
+                    .
+                  </>
+                ) : (
+                  'Lo sube la oficina de Rentas.'
+                )}
+              </p>
+            </div>
+          ) : (
+            <Cuenta cuotas={cuotas} al={cuenta_al} />
           )}
-        </>
-      ) : (
+        </Parte>
+      )}
+      {ver === 'planes' && (
+        <Parte id="t-planes" titulo="Planes">
+          {planes.length === 0 ? <Vacio>No figura en los informes de planes.</Vacio> : <Planes planes={planes} abreFicha />}
+        </Parte>
+      )}
+      {ver === 'tramites' && m.ok && (
+        <Parte id="t-tramites" titulo="Trámites y certificados">
+          <Tramites tramites={m.datos.tramites} conNombre />
+        </Parte>
+      )}
+      {ver === 'comercios' && m.ok && m.datos.comercios && (
+        <Parte id="t-comercios" titulo="Comercios">
+          <Comercios comercios={m.datos.comercios} />
+        </Parte>
+      )}
+      {!m.ok && (
         <p role="alert" className="text-sm text-error">
           {m.mensaje}
         </p>
@@ -155,7 +173,7 @@ function Cuenta({ cuotas, al }: { cuotas: CuotaApi[]; al: string }) {
   const sinPago = cuotas.filter((c) => !c.pagada_el).length;
   return (
     <>
-      <p className="mt-1 text-sm">
+      <p className="text-sm">
         {cuotas.length} cuotas al {fechaCalendario(al)}.{' '}
         {sinPago === 0
           ? 'Todas tienen fecha de pago.'

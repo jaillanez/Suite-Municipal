@@ -1259,14 +1259,15 @@ deuda**.
   abajo los inmuebles. **Ver los que tienen el detalle de cuotas** lista los que tienen subida su
   cuenta corriente.
 - **La ficha de una persona o empresa** se abre tocando su nombre, también en el plan de pago de un
-  inmueble. Junta lo que tiene su DNI o CUIT: inmuebles, comercios, certificados y otros trámites (con el
-  recibo y cómo se pagó cada uno), planes de pago, pagos en la caja y, al final, todos sus movimientos
-  por fecha. Los comercios se ven solo si además tenés acceso a Habilitaciones, y la inscripción como
-  proveedor, si revisás proveedores.
+  inmueble. Arriba queda siempre quién es; abajo, una pestaña para cada cosa que tiene su DNI o CUIT:
+  inmuebles, comercios, trámites y certificados (con el recibo y cómo se pagó cada uno), planes, pagos
+  en la caja y todos sus movimientos por fecha. El número de cada pestaña dice cuántos hay. Los
+  comercios se ven solo si además tenés acceso a Habilitaciones, y la inscripción como proveedor, si
+  revisás proveedores.
 - **¿Son suyos?**: el padrón trae el nombre del titular, pero no su DNI. Por eso los inmuebles a un
   nombre parecido aparecen aparte. Rentas toca **Es suyo** para sumarlos a la ficha, y **No es suyo** para
   deshacerlo. Confirmalo con el documento a la vista: puede ser otra persona con el mismo nombre.
-- **La ficha de un inmueble**: domicilio, planes, cuotas año por año, trámites y comercios. Con **Cargar
+- **La ficha de un inmueble**: sus datos y las pestañas cuotas, planes, trámites y comercios. Con **Cargar
   DNI o CUIT del titular**, Rentas lo une a la ficha de esa persona o empresa. Si no se subió su cuenta
   corriente, no se ve el detalle de las cuotas: no significa que no deba. «Sin fecha de pago» es lo que
   figura en el informe.

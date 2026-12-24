@@ -9,13 +9,20 @@ import { Accion } from '../../../../presupuesto/Accion';
 import { confirmarInmueble, quitarInmueble } from '../../../acciones';
 import { accesoRentas, leer } from '../../../datos';
 import { Impagas } from '../../Impagas';
+import { elegida, type Pestana, Pestanas } from '../../Pestanas';
 import { CAJA, Comercios, Parte, Planes, Tramites, Vacio } from '../../Listas';
 
 export const metadata: Metadata = { title: 'Contribuyente · Rentas' };
 
-const LISTA = 'mt-2 divide-y divide-borde text-sm';
+const LISTA = 'divide-y divide-borde text-sm';
 
-export default async function Persona({ params }: { params: Promise<{ id: string }> }) {
+export default async function Persona({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ ver?: string | string[] }>;
+}) {
   const acceso = await accesoRentas();
   if (!acceso.ok || !acceso.datos.ve_contribuyentes) return null;
   const { id } = await params;
@@ -33,13 +40,15 @@ export default async function Persona({ params }: { params: Promise<{ id: string
   const f = r.datos;
   const impagas = f.planes.reduce((n, p) => n + p.impagas, 0);
   const pendientes = f.tramites.filter((t) => t.estado === 'pendiente').length;
-  const partes: [string, string, number][] = [
-    ['t-inmuebles', 'Inmuebles', f.inmuebles.length],
-    ...(f.comercios ? ([['t-comercios', 'Comercios', f.comercios.length]] as [string, string, number][]) : []),
-    ['t-tramites', 'Certificados y trámites', f.tramites.length],
-    ['t-planes', 'Planes de pago', f.planes.length],
-    ['t-pagos', 'Pagos en la caja', f.pagos.length],
+  const pestanas: Pestana[] = [
+    { clave: 'inmuebles', titulo: 'Inmuebles', cantidad: f.inmuebles.length },
+    ...(f.comercios ? [{ clave: 'comercios', titulo: 'Comercios', cantidad: f.comercios.length }] : []),
+    { clave: 'tramites', titulo: 'Trámites y certificados', cantidad: f.tramites.length },
+    { clave: 'planes', titulo: 'Planes', cantidad: f.planes.length },
+    { clave: 'pagos', titulo: 'Pagos', cantidad: f.pagos.length },
+    { clave: 'movimientos', titulo: 'Movimientos', cantidad: f.movimientos.length },
   ];
+  const ver = elegida(pestanas, (await searchParams).ver);
   return (
     <div className="space-y-5">
       <section aria-labelledby="t-persona" className={CAJA}>
@@ -70,118 +79,121 @@ export default async function Persona({ params }: { params: Promise<{ id: string
         )}
       </section>
 
-      <nav aria-label="Partes de la ficha" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {partes.map(([ancla, titulo, n]) => (
-          <a key={ancla} href={`#${ancla}`} className="rounded-lg border border-borde bg-white p-3 hover:bg-fondo">
-            <span className="block text-xl font-semibold tabular-nums">{n}</span>
-            <span className="text-sm text-suave">{titulo}</span>
-          </a>
-        ))}
-      </nav>
+      <Pestanas base={`/rentas/contribuyentes/personas/${f.id}`} pestanas={pestanas} actual={ver} />
 
-      <Parte id="t-inmuebles" titulo="Inmuebles">
-        {f.inmuebles.length === 0 ? (
-          <Vacio>No hay ninguno vinculado a su DNI o CUIT.</Vacio>
-        ) : (
-          <ul className={LISTA}>
-            {f.inmuebles.map((i) => (
-              <Inmueble key={i.nomenclatura} inmueble={i}>
-                {i.confirmado && f.puede_confirmar && (
-                  <Accion
-                    accion={quitarInmueble}
-                    ocultos={{ persona: f.id, nomenclatura: i.nomenclatura }}
-                    texto="No es suyo"
-                    accesible={i.nomenclatura}
-                    titulo="Quitar el inmueble de su ficha"
-                    descripcion={`${f.nombre} deja de figurar como titular de ${i.nomenclatura}. Se puede volver a confirmar.`}
-                    textoConfirmar="Quitar"
-                  />
-                )}
-              </Inmueble>
-            ))}
-          </ul>
-        )}
-        {f.posibles.length > 0 && (
-          <div className="mt-4 rounded-md border border-dashed border-borde p-3">
-            <h3 className="text-sm font-medium">Con un nombre parecido: ¿son suyos?</h3>
+      {ver === 'inmuebles' && (
+        <Parte id="t-inmuebles" titulo="Inmuebles">
+          {f.inmuebles.length === 0 ? (
+            <Vacio>No hay ninguno vinculado a su DNI o CUIT.</Vacio>
+          ) : (
             <ul className={LISTA}>
-              {f.posibles.map((i) => (
+              {f.inmuebles.map((i) => (
                 <Inmueble key={i.nomenclatura} inmueble={i}>
-                  {f.puede_confirmar && (
+                  {i.confirmado && f.puede_confirmar && (
                     <Accion
-                      accion={confirmarInmueble}
+                      accion={quitarInmueble}
                       ocultos={{ persona: f.id, nomenclatura: i.nomenclatura }}
-                      texto="Es suyo"
+                      texto="No es suyo"
                       accesible={i.nomenclatura}
-                      titulo="Confirmar el titular"
-                      descripcion={`El inmueble ${i.nomenclatura}, a nombre de ${i.titular}, queda en la ficha de ${f.nombre}, ${f.documento}.`}
-                      textoConfirmar="Confirmar"
+                      titulo="Quitar el inmueble de su ficha"
+                      descripcion={`${f.nombre} deja de figurar como titular de ${i.nomenclatura}. Se puede volver a confirmar.`}
+                      textoConfirmar="Quitar"
                     />
                   )}
                 </Inmueble>
               ))}
             </ul>
-          </div>
-        )}
-      </Parte>
+          )}
+          {f.posibles.length > 0 && (
+            <div className="mt-4 rounded-md border border-dashed border-borde p-3">
+              <h3 className="text-sm font-medium">Con un nombre parecido: ¿son suyos?</h3>
+              <ul className={`mt-2 ${LISTA}`}>
+                {f.posibles.map((i) => (
+                  <Inmueble key={i.nomenclatura} inmueble={i}>
+                    {f.puede_confirmar && (
+                      <Accion
+                        accion={confirmarInmueble}
+                        ocultos={{ persona: f.id, nomenclatura: i.nomenclatura }}
+                        texto="Es suyo"
+                        accesible={i.nomenclatura}
+                        titulo="Confirmar el titular"
+                        descripcion={`El inmueble ${i.nomenclatura}, a nombre de ${i.titular}, queda en la ficha de ${f.nombre}, ${f.documento}.`}
+                        textoConfirmar="Confirmar"
+                      />
+                    )}
+                  </Inmueble>
+                ))}
+              </ul>
+            </div>
+          )}
+        </Parte>
+      )}
 
-      {f.comercios && (
+      {ver === 'comercios' && f.comercios && (
         <Parte id="t-comercios" titulo="Comercios">
           <Comercios comercios={f.comercios} />
         </Parte>
       )}
 
-      <Parte id="t-tramites" titulo="Certificados y trámites">
-        <Tramites tramites={f.tramites} />
-      </Parte>
+      {ver === 'tramites' && (
+        <Parte id="t-tramites" titulo="Trámites y certificados">
+          <Tramites tramites={f.tramites} />
+        </Parte>
+      )}
 
-      <Parte id="t-planes" titulo="Planes de pago">
-        {f.planes.length === 0 ? <Vacio>No figura en los informes de planes.</Vacio> : <Planes planes={f.planes} />}
-      </Parte>
+      {ver === 'planes' && (
+        <Parte id="t-planes" titulo="Planes">
+          {f.planes.length === 0 ? <Vacio>No figura en los informes de planes.</Vacio> : <Planes planes={f.planes} />}
+        </Parte>
+      )}
 
-      <Parte id="t-pagos" titulo="Pagos en la caja">
-        {f.pagos.length === 0 ? (
-          <Vacio>No hay pagos en la caja de 1908.</Vacio>
-        ) : (
-          <ul className={LISTA}>
-            {f.pagos.map((p) => (
-              <li key={p.recibo} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 py-3 first:pt-0 last:pb-0">
-                <div className="min-w-0">
-                  <p>
-                    {fechaCalendario(p.fecha)} · Recibo {p.recibo} · {p.medio}
-                  </p>
-                  <ul className="text-suave">
-                    {p.lineas.map((l, n) => (
-                      <li key={n}>
-                        {l.concepto}
-                        {l.detalle && `: ${l.detalle}`}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-                <p className="font-medium tabular-nums">{pesos(p.importe)}</p>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Parte>
+      {ver === 'pagos' && (
+        <Parte id="t-pagos" titulo="Pagos">
+          {f.pagos.length === 0 ? (
+            <Vacio>No hay pagos en la caja de 1908.</Vacio>
+          ) : (
+            <ul className={LISTA}>
+              {f.pagos.map((p) => (
+                <li key={p.recibo} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 py-3 first:pt-0 last:pb-0">
+                  <div className="min-w-0">
+                    <p>
+                      {fechaCalendario(p.fecha)} · Recibo {p.recibo} · {p.medio}
+                    </p>
+                    <ul className="text-suave">
+                      {p.lineas.map((l, n) => (
+                        <li key={n}>
+                          {l.concepto}
+                          {l.detalle && `: ${l.detalle}`}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <p className="font-medium tabular-nums">{pesos(p.importe)}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Parte>
+      )}
 
-      <Parte id="t-movimientos" titulo="Todos sus movimientos">
-        {f.movimientos.length === 0 ? (
-          <Vacio>Todavía no tiene movimientos.</Vacio>
-        ) : (
-          <ol className={LISTA}>
-            {f.movimientos.map((m, n) => (
-              <li key={n} className="grid gap-x-4 py-2 sm:grid-cols-[6rem_7rem_1fr_auto]">
-                <span className="text-suave tabular-nums">{fechaCalendario(m.fecha)}</span>
-                <span className="font-medium">{m.que}</span>
-                <span className="min-w-0 break-words">{m.detalle}</span>
-                <span className="tabular-nums sm:text-right">{m.importe && pesos(m.importe)}</span>
-              </li>
-            ))}
-          </ol>
-        )}
-      </Parte>
+      {ver === 'movimientos' && (
+        <Parte id="t-movimientos" titulo="Movimientos">
+          {f.movimientos.length === 0 ? (
+            <Vacio>Todavía no tiene movimientos.</Vacio>
+          ) : (
+            <ol className={LISTA}>
+              {f.movimientos.map((m, n) => (
+                <li key={n} className="grid gap-x-4 py-2 sm:grid-cols-[6rem_7rem_1fr_auto]">
+                  <span className="text-suave tabular-nums">{fechaCalendario(m.fecha)}</span>
+                  <span className="font-medium">{m.que}</span>
+                  <span className="min-w-0 break-words">{m.detalle}</span>
+                  <span className="tabular-nums sm:text-right">{m.importe && pesos(m.importe)}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </Parte>
+      )}
     </div>
   );
 }
