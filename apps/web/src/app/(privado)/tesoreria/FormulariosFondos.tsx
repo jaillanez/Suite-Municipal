@@ -1916,6 +1916,18 @@ export function FormularioConcepto({ concepto }: { concepto?: ItemCajaApi }) {
         className={`${CLASE_CAMPO} max-w-24`}
         ayuda="Los dos números del código de barras que indican el tributo (en la Contribución sobre Inmuebles, 03). Al leer una boleta con ese código, se propone este concepto."
       />
+      <Campo
+        id={`co-importe-${k}`}
+        nombre="importe_boleta"
+        etiqueta="Importe fijo de la boleta"
+        opcional
+        maxLength={20}
+        inputMode="decimal"
+        defaultValue={aTexto(concepto?.importe_boleta)}
+        placeholder="1300,00"
+        className={`${CLASE_CAMPO} max-w-40`}
+        ayuda="Para boletas de un solo vencimiento que siempre valen lo mismo, como los gastos sellados de $ 1.300. Al leer una boleta así, se propone este concepto aunque el código sea el de inmuebles. Si el valor cambia, actualizalo acá."
+      />
       <label htmlFor={`co-ramo-${k}`} className={ETIQUETA}>
         Ramo {OPCIONAL}
       </label>
@@ -2114,7 +2126,7 @@ function CamposCobro({
     const c = centavos(r.importe);
     return c === null ? null : acc + c;
   }, 0);
-  const soloBoletas = renglones.every((r) => r.boleta);
+  const conBoleta = renglones.some((r) => r.boleta);
   const siguiente = (todos: Renglon[]) =>
     Math.max(0, ...todos.map((x) => x.clave)) + 1;
 
@@ -2164,7 +2176,7 @@ function CamposCobro({
       ok: true,
       texto: `Boleta n.º ${b.numero}: ${pesos(b.importe)} (vto. ${fechaCalendario(b.vencimiento)}).${
         b.concepto_id
-          ? ""
+          ? ` Concepto propuesto: ${b.concepto}; si es otro, cambialo.`
           : ` Elegí el concepto: ningún concepto tiene el código ${b.tributo} en Configuración.`
       }`,
     });
@@ -2221,7 +2233,6 @@ function CamposCobro({
             id="cb-contrib"
             nombre="contribuyente"
             etiqueta="Quién paga"
-            opcional={soloBoletas}
             maxLength={200}
             placeholder="Nombre y apellido o razón social"
           />
@@ -2231,7 +2242,8 @@ function CamposCobro({
             id="cb-doc"
             nombre="documento"
             etiqueta="DNI o CUIT"
-            opcional
+            opcional={!conBoleta}
+            ayuda={conBoleta ? "Con boletas de Rentas va siempre: el código de barras no trae el titular." : undefined}
             maxLength={13}
             inputMode="numeric"
           />

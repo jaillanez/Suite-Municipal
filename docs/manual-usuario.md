@@ -747,7 +747,10 @@ conceptos que se cobran (por ejemplo, «Tasa por inspección de comercios»), lo
 cobrar con tarjeta (por ejemplo, «Clover Mini · Fiserv») y, si hace falta, el próximo número de
 recibo para seguir la numeración actual. En el concepto de las boletas de Rentas se escribe el
 **código en la boleta** (en la Contribución sobre Inmuebles, 03): al leer una boleta con ese código
-se propone ese concepto. Para cobrar un concepto con tarjeta, el concepto necesita su **ramo**
+se propone ese concepto. Los sellados de Tesorería traen el mismo código 03: en su concepto se
+escribe el **importe fijo de la boleta** (por ejemplo, 1300,00) y, al leer una boleta de un solo
+vencimiento con ese importe, se propone el sellado. Si el valor del sellado cambia, se actualiza ahí;
+el cajero siempre puede cambiar el concepto propuesto. Para cobrar un concepto con tarjeta, el concepto necesita su **ramo**
 (Inmuebles, Comercio o Varios). En **Bancos**, cada cuenta necesita
 **Abrir libro**: la fecha desde la que se lleva y el saldo que informa el banco ese día. Los cheques
 emitidos antes y todavía no debitados se cargan con **Registrar movimiento** → «Cheque emitido antes
@@ -787,7 +790,9 @@ comprobante, importe y fecha; la búsqueda se aplica además a las partidas pend
    boleta, el vencimiento y el importe que corresponde ese día (hasta el 1.er vencimiento, el
    importe con descuento; después, el del 2.º). Se pueden leer varias boletas en el mismo recibo.
    Sin lector, se escriben los 50 números y Enter. Una boleta vencida o ya cobrada en la caja no se
-   agrega (avisa el recibo en que se cobró). Con boletas, «Quién paga» es opcional. Los demás
+   agrega (avisa el recibo en que se cobró). «Quién paga» va siempre y, con boletas,
+   también su DNI o CUIT (el código de barras no trae el titular; se copia de la boleta o se
+   pregunta). Los demás
    conceptos se cargan a mano con su importe. Después se elige el **medio de pago**:
    - **Efectivo** (y **Cheque**, con banco y número): suman en el arqueo.
    - **Tarjeta**: pasar la tarjeta en el posnet por el total y, aprobada, elegir el posnet, débito o

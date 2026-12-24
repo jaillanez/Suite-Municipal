@@ -282,6 +282,11 @@ export default async function Configuracion() {
                               (boleta {c.codigo_boleta})
                             </span>
                           )}
+                          {c.importe_boleta && (
+                            <span className="ml-2 text-xs text-suave">
+                              (boleta de {pesos(c.importe_boleta)})
+                            </span>
+                          )}
                           {!c.activo && (
                             <span className="ml-2 text-xs text-suave">
                               (dado de baja)

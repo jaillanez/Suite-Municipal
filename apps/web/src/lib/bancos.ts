@@ -567,6 +567,8 @@ export interface ItemCajaApi {
   codigo_boleta?: string | null;
   /** Solo conceptos: ramo para la cuenta puente de tarjetas. */
   ramo?: string | null;
+  /** Solo conceptos: importe fijo de una boleta de un solo vencimiento (un sellado). */
+  importe_boleta?: string | null;
 }
 
 /** Lo que dice el código de barras de una boleta de Rentas (no guarda nada). */
