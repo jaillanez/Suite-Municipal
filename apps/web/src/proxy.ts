@@ -13,6 +13,13 @@ import { sesionDesdeTokens } from '@/lib/tokens';
  */
 export async function proxy(request: NextRequest) {
   const alLogin = () => {
+    // Al guardar un formulario no se redirige: se perdería lo escrito. La API contesta que la
+    // sesión venció y la pantalla muestra el aviso sin borrar nada.
+    if (request.method !== 'GET' && request.method !== 'HEAD') return NextResponse.next();
+    // Pedido de fondo (el menú precarga sus enlaces): si cada uno empezara un ingreso, pisaría los
+    // datos del que está haciendo la persona. Al tocar el enlace, Next carga la página entera y ahí sí.
+    const modo = request.headers.get('sec-fetch-mode');
+    if (modo && modo !== 'navigate') return new NextResponse(null, { status: 401 });
     const url = new URL(`${ajustes.appUrl}/auth/login`);
     url.searchParams.set('volver', `${request.nextUrl.pathname}${request.nextUrl.search}`);
     const r = NextResponse.redirect(url);
@@ -32,11 +39,29 @@ export async function proxy(request: NextRequest) {
     const respuesta = NextResponse.next({ request });
     respuesta.cookies.set(COOKIE_SESION, valor, opcionesSesion());
     return respuesta;
-  } catch {
-    return alLogin();
+  } catch (error) {
+    // Keycloak rechazó la renovación: la sesión terminó de verdad.
+    if (error instanceof client.ResponseBodyError && error.error === 'invalid_grant') return alLogin();
+    // Keycloak no respondió: la sesión puede seguir viva, no se borra. Se reintenta en el próximo pedido.
+    console.error('No se pudo renovar la sesión', error instanceof Error ? error.name : 'error');
+    return NextResponse.next();
   }
 }
 
 export const config = {
-  matcher: ['/inicio/:path*', '/configuracion/:path*', '/registro-proveedores/:path*', '/flota/:path*', '/habilitaciones/:path*'],
+  // Todas las carpetas de app/(privado). Si falta una, ahí la sesión no se renueva y vence a los
+  // 5 minutos: proxy.test.ts controla que estén todas.
+  matcher: [
+    '/inicio/:path*',
+    '/compras/:path*',
+    '/configuracion/:path*',
+    '/contabilidad/:path*',
+    '/expedientes/:path*',
+    '/flota/:path*',
+    '/gasto/:path*',
+    '/habilitaciones/:path*',
+    '/presupuesto/:path*',
+    '/registro-proveedores/:path*',
+    '/tesoreria/:path*',
+  ],
 };
