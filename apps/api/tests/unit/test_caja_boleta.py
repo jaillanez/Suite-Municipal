@@ -91,10 +91,21 @@ def test_un_solo_vencimiento() -> None:
         b.a_cobrar(date(2026, 5, 12))
 
 
-def test_vencimiento_en_sabado_se_corre_al_lunes() -> None:
-    # 14/02/2026 es sábado (día 45).
-    b = leer_codigo(armar(importe_centavos=100, anio=2026, dia_del_anio=45, boleta=9900004))
-    assert b.vencimiento_1 == date(2026, 2, 16)
+def test_primer_vencimiento_tal_cual_aunque_sea_domingo() -> None:
+    # 27/12/2026 es domingo (día 361): la boleta impresa lo deja así; el 2.º (+3 días) es miércoles.
+    b = leer_codigo(
+        armar(
+            importe_centavos=100,
+            anio=2026,
+            dia_del_anio=361,
+            boleta=9900004,
+            recargo_centavos=50,
+            dias=3,
+        )
+    )
+    assert b.vencimiento_1 == date(2026, 12, 27)
+    assert b.vencimiento_2 == date(2026, 12, 30)
+    assert b.a_cobrar(date(2026, 12, 28)) == (Decimal("1.50"), date(2026, 12, 30))
 
 
 @pytest.mark.parametrize(

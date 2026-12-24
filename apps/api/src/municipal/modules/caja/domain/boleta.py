@@ -20,9 +20,11 @@ Posiciones (desde 1)  Largo      Qué es
 Comprobado: las 8 boletas del ejemplo (anual, semestral y mensuales) dan exactamente los importes,
 vencimientos y números de boleta impresos, y los dos verificadores coinciden.
 
-Cuando un vencimiento cae sábado o domingo, la boleta impresa lo corre al lunes (la anual: 10/04
-+ 30 días = domingo 10/05, impreso 11/05). Se hace lo mismo. Los feriados no se conocen: un
-vencimiento en feriado no se corre.
+El primer vencimiento se usa tal cual viene en el código, aunque caiga sábado o domingo (una
+boleta de diciembre de 2026 trae 27/12, domingo, y así está impresa). El segundo se calcula con
+los días del código y, si cae sábado o domingo, se corre al lunes, como en la boleta impresa (la
+anual: 10/04 + 30 días = domingo 10/05, impreso 11/05). Los feriados no se conocen: un vencimiento
+en feriado no se corre.
 
 Este módulo no importa SQLAlchemy ni FastAPI.
 """
@@ -144,7 +146,7 @@ def leer_codigo(valor: str | None) -> Boleta:
         raise BoletaInvalida("La boleta no tiene importe a pagar.")
     recargo = importe(Decimal(int(codigo[31:38])) / 100)
     dias = int(codigo[38:40])
-    vencimiento_1 = _corrida_a_habil(base)
+    vencimiento_1 = base
     if recargo > 0 or dias > 0:
         importe_2: Decimal | None = importe(importe_1 + recargo)
         vencimiento_2: date | None = _corrida_a_habil(base + timedelta(days=dias))
