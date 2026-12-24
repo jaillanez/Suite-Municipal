@@ -790,7 +790,9 @@ comprobante, importe y fecha; la búsqueda se aplica además a las partidas pend
    boleta, el vencimiento y el importe que corresponde ese día (hasta el 1.er vencimiento, el
    importe con descuento; después, el del 2.º). Se pueden leer varias boletas en el mismo recibo.
    Sin lector, se escriben los 50 números y Enter. Una boleta vencida o ya cobrada en la caja no se
-   agrega (avisa el recibo en que se cobró). Con boletas, «Quién paga» es opcional. Los demás
+   agrega (avisa el recibo en que se cobró). «Quién paga» va siempre y, con boletas,
+   también su DNI o CUIT (el código de barras no trae el titular; se copia de la boleta o se
+   pregunta). Los demás
    conceptos se cargan a mano con su importe. Después se elige el **medio de pago**:
    - **Efectivo** (y **Cheque**, con banco y número): suman en el arqueo.
    - **Tarjeta**: pasar la tarjeta en el posnet por el total y, aprobada, elegir el posnet, débito o

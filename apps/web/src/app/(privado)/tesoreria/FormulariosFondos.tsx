@@ -2124,7 +2124,7 @@ function CamposCobro({
     const c = centavos(r.importe);
     return c === null ? null : acc + c;
   }, 0);
-  const soloBoletas = renglones.every((r) => r.boleta);
+  const conBoleta = renglones.some((r) => r.boleta);
   const siguiente = (todos: Renglon[]) =>
     Math.max(0, ...todos.map((x) => x.clave)) + 1;
 
@@ -2231,7 +2231,6 @@ function CamposCobro({
             id="cb-contrib"
             nombre="contribuyente"
             etiqueta="Quién paga"
-            opcional={soloBoletas}
             maxLength={200}
             placeholder="Nombre y apellido o razón social"
           />
@@ -2241,7 +2240,8 @@ function CamposCobro({
             id="cb-doc"
             nombre="documento"
             etiqueta="DNI o CUIT"
-            opcional
+            opcional={!conBoleta}
+            ayuda={conBoleta ? "Con boletas de Rentas va siempre: el código de barras no trae el titular." : undefined}
             maxLength={13}
             inputMode="numeric"
           />

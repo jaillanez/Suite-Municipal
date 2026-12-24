@@ -140,19 +140,23 @@ def test_boletas_tarjeta_y_transferencia(cliente: TestClient) -> None:  # noqa: 
     r = c.post(f"{CAJA}/boletas/leer", json={"codigo": vencida}, headers=teso)
     assert r.status_code == 422 and "venció" in r.json()["mensaje"]
 
-    # Cobro en efectivo de dos boletas, sin escribir quién paga: el importe sale del código.
+    # Cobro en efectivo de dos boletas: el importe sale del código. Quién paga y su DNI o CUIT
+    # van siempre con boletas (el código de barras no trae el titular).
     b2 = _boleta(9900102, importe=3465000)
-    r = c.post(
-        f"{url_dia}/cobros",
-        json={
-            "medio": "efectivo",
-            "lineas": [
-                {"concepto_id": inmuebles["id"], "codigo_barras": b1, "importe": "1"},
-                {"concepto_id": inmuebles["id"], "codigo_barras": b2},
-            ],
-        },
-        headers=teso,
-    )
+    dos = {
+        "medio": "efectivo",
+        "lineas": [
+            {"concepto_id": inmuebles["id"], "codigo_barras": b1, "importe": "1"},
+            {"concepto_id": inmuebles["id"], "codigo_barras": b2},
+        ],
+    }
+    r = c.post(f"{url_dia}/cobros", json=dos, headers=teso)
+    assert r.status_code == 422 and "quién paga" in r.json()["mensaje"]
+    dos["contribuyente"] = "PRUEBA-Vecino Ficticio"
+    r = c.post(f"{url_dia}/cobros", json=dos, headers=teso)
+    assert r.status_code == 422 and "DNI o CUIT" in r.json()["mensaje"]
+    dos["documento"] = "20000000001"
+    r = c.post(f"{url_dia}/cobros", json=dos, headers=teso)
     assert r.status_code == 201, r.text
     efectivo = r.json()
     # La misma boleta no se cobra dos veces.
@@ -160,6 +164,8 @@ def test_boletas_tarjeta_y_transferencia(cliente: TestClient) -> None:  # noqa: 
         f"{url_dia}/cobros",
         json={
             "medio": "efectivo",
+            "contribuyente": "PRUEBA-Vecino Ficticio",
+            "documento": "20000000001",
             "lineas": [{"concepto_id": inmuebles["id"], "codigo_barras": b1}],
         },
         headers=teso,
@@ -180,6 +186,7 @@ def test_boletas_tarjeta_y_transferencia(cliente: TestClient) -> None:  # noqa: 
     tarjeta = {
         "medio": "tarjeta",
         "contribuyente": "PRUEBA-Vecino Ficticio",
+        "documento": "20000000001",
         "tarjeta_clase": "debito",
         "tarjeta_marca": "Visa",
         "tarjeta_cupon": "123",
@@ -233,7 +240,7 @@ def test_boletas_tarjeta_y_transferencia(cliente: TestClient) -> None:  # noqa: 
     assert j["cobrado_tarjeta"] == "6600.00" and j["cobrado_transferencia"] == "500.00"
     assert j["cobrado_total"] == "48350.00"
     por_recibo = {x["recibo"]: x for x in j["cobros"]}
-    assert por_recibo[efectivo["recibo"]]["contribuyente"] == ""
+    assert por_recibo[efectivo["recibo"]]["contribuyente"] == "PRUEBA-Vecino Ficticio"
     assert [x["boleta"] for x in por_recibo[efectivo["recibo"]]["lineas"]] == [
         "9900101",
         "9900102",

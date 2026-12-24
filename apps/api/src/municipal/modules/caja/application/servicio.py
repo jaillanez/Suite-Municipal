@@ -826,13 +826,12 @@ async def cobrar(
                     concepto, detalle, monto(x.importe, f"el importe del renglón {i}"), None, None
                 )
             )
-    solo_boletas = all(x.boleta is not None for x in leidas)
-    nombre = (
-        ""
-        if solo_boletas and not " ".join((contribuyente or "").split())
-        else validar_contribuyente(contribuyente)
-    )
+    # Quién paga va siempre (decidido el 24/12/2026: el código de barras no trae el titular).
+    # Con boletas de Rentas, también su DNI o CUIT.
+    nombre = validar_contribuyente(contribuyente)
     doc = validar_documento(documento)
+    if not doc and any(x.boleta is not None for x in leidas):
+        raise CajaInvalida("Escribí el DNI o CUIT de quien paga la boleta.")
     m = leer_medio(medio)
     banco, nro = validar_cheque(cheque_banco, cheque_numero) if m == Medio.CHEQUE else ("", "")
     clase = marca = cupon = referencia = ""
