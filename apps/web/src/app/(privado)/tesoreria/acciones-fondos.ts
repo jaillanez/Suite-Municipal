@@ -219,7 +219,7 @@ export async function importarRenglones(_a: EstadoAccion | null, datos: FormData
   const archivo = datos.get('archivo');
   if (archivo instanceof File && archivo.size > 0) {
     const bytes = new Uint8Array(await archivo.arrayBuffer());
-    // El resumen en PDF del Banco San Juan o del BBVA: lo lee la API.
+    // El resumen en PDF del Banco San Juan, del BBVA o del Santander: lo lee la API.
     if (bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46) {
       if (archivo.size > 10_000_000) return { ok: false, mensaje: 'El PDF es demasiado grande (hasta 10 MB).' };
       return ejecutar<{ cantidad: number }>(

@@ -833,14 +833,14 @@ abierto, aunque todavía no tenga conciliaciones.
    queda registrado quién lo hizo. Lo hace Tesorería o un administrador, mientras la cuenta no tenga
    ninguna conciliación cerrada. Si lo que falta es un movimiento, no se corrige el saldo: se
    registra en el libro banco.
-2. **Pegar o subir renglones**: subir el archivo del banco (PDF del Banco San Juan o del BBVA, el
+2. **Pegar o subir renglones**: subir el archivo del banco (PDF del Banco San Juan, del BBVA o del Santander, el
    Excel «Últimos movimientos» del Santander o del Banco Nación, otro Excel o CSV)
    tal como llega, o copiar sus filas. Del PDF del San Juan se toman los resúmenes del período (por
    ejemplo, las dos quincenas de octubre) con el detalle de quién transfirió; sus saldos tienen que
    coincidir con los de la conciliación. Si el archivo trae la columna Saldo, el sistema controla que
    cada saldo cierre y, si no, avisa la fila y no carga nada. Los renglones de unos días antes del
    período (por ejemplo, el 30/09 en el resumen de octubre) se aceptan, según los días de tolerancia.
-   El PDF del BBVA también tiene que coincidir con los saldos de la conciliación. Si el Excel del
+   Los PDF del BBVA y del Santander también tienen que coincidir con los saldos de la conciliación. Si el Excel del
    Santander es de otra cuenta, el sistema avisa y no carga nada. PDF de otros bancos: copiá sus
    filas y pegalas.
 3. **Conciliar automáticamente** hace de una vez todo lo seguro: aparea los renglones con los movimientos del libro del mismo

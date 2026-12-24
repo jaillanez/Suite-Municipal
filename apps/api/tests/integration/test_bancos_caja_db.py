@@ -22,7 +22,13 @@ from tests.integration.test_gasto_db import (
     cliente,  # noqa: F401 (fixture)
 )
 from tests.unit.test_bancos_caja_reglas import _xlsx
-from tests.unit.test_bancos_formatos_bancos import NACION_XLS, SANTANDER, UNA, _bbva
+from tests.unit.test_bancos_formatos_bancos import (
+    NACION_XLS,
+    SANTANDER,
+    SANTANDER_PDF,
+    UNA,
+    _bbva,
+)
 from tests.unit.test_bancos_resumen_pdf import LIBRO, PRIMERA, SEGUNDA, _pdf
 
 TES = "/api/v1/tesoreria"
@@ -933,7 +939,8 @@ def test_resumen_pdf_y_libro_anterior(cliente: TestClient) -> None:  # noqa: F81
 
 
 def test_extractos_de_otros_bancos(cliente: TestClient) -> None:  # noqa: F811
-    """Excel del Santander (.xlsx) y del Banco Nación (.xls) y resumen en PDF del BBVA, con datos
+    """Excel del Santander (.xlsx) y del Banco Nación (.xls) y resúmenes en PDF del BBVA y del
+    Santander, con datos
     ficticios en el formato de los reales de octubre de 2026."""
     c = cliente
     _integrantes()
@@ -981,6 +988,28 @@ def test_extractos_de_otros_bancos(cliente: TestClient) -> None:  # noqa: F811
     r = subir(url, "pdf", pdf)
     assert r.status_code == 422 and "Según el PDF" in r.json()["mensaje"], r.text
     saldos = {"saldo_inicial": "1.000", "saldo_final": "1.950"}
+    assert c.put(f"{url}/saldos", json=saldos, headers=_de("tesoreria")).status_code == 200
+    r = subir(url, "pdf", pdf)
+    assert r.status_code == 200 and r.json()["cantidad"] == 4, r.text
+
+    # Santander en PDF: trae dos cuentas y se toma la de la conciliación.
+    pdf = _pdf(SANTANDER_PDF)
+    cta = _cuenta(c, "PRUEBA-SANTANDER-PDF", "999-000001/1")
+    libro = {"fecha_inicio": "2026-04-01", "saldo_inicial": "1.000"}
+    assert c.put(f"{BAN}/cuentas/{cta}/libro", json=libro, headers=_de("tesoreria")).is_success
+    ext = {
+        "cuenta_id": cta,
+        "desde": "2026-04-01",
+        "hasta": "2026-04-30",
+        "saldo_inicial": "1.000",
+        "saldo_final": "250",
+    }
+    r = c.post(f"{BAN}/conciliaciones", json=ext, headers=_de("tesoreria"))
+    assert r.status_code == 201, r.text
+    url = f"{BAN}/conciliaciones/{r.json()['id']}"
+    r = subir(url, "pdf", pdf)
+    assert r.status_code == 422 and "Según el PDF" in r.json()["mensaje"], r.text
+    saldos = {"saldo_inicial": "1.000", "saldo_final": "300"}
     assert c.put(f"{url}/saldos", json=saldos, headers=_de("tesoreria")).status_code == 200
     r = subir(url, "pdf", pdf)
     assert r.status_code == 200 and r.json()["cantidad"] == 4, r.text

@@ -507,6 +507,11 @@ Bancos y Conciliaciones). Migraciones `0012_bancos` y `0013_caja`.
   «SALDO ANTERIOR», los movimientos (día/mes, origen D o C, concepto, importe con signo y saldo) y
   «SALDO AL dd DE MES». El año sale del final de la conciliación. Si trae varias cuentas, se toma la
   de la conciliación.
+- **Resumen en PDF del Santander** (`domain/resumen_santander.py`): también sale del texto plano, si
+  dice «Banco Santander» y «Fecha Comprobante Movimiento». Cada movimiento puede ocupar varios
+  renglones (fecha, comprobante, concepto, detalle, importe y saldo); el signo sale del saldo, que
+  puede ser deudor («-$ 50,00»). Si trae varias cuentas, se toma la de la conciliación. Período y
+  saldos se controlan igual que en el del San Juan.
 - **Excel viejo (.xls)** (`planilla.leer_xls`, con `xlrd`): mismas filas de texto que el .xlsx. El
   Excel del Banco Nación trae el Saldo de antes de cada movimiento: `_controlar_saldos` acepta esa
   forma además de la habitual. Si la planilla dice el número de cuenta antes de los títulos (el
