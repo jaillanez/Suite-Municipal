@@ -2162,7 +2162,7 @@ function CamposCobro({
       ok: true,
       texto: `Boleta n.º ${b.numero}: ${pesos(b.importe)} (vto. ${fechaCalendario(b.vencimiento)}).${
         b.concepto_id
-          ? ""
+          ? ` Concepto propuesto: ${b.concepto}; si es otro (por ejemplo, un sellado), cambialo.`
           : ` Elegí el concepto: ningún concepto tiene el código ${b.tributo} en Configuración.`
       }`,
     });
