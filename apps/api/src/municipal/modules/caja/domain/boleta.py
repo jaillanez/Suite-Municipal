@@ -8,8 +8,11 @@ Posiciones (desde 1)  Largo      Qué es
 ====================  =========  ==================================================
 1-4                   4          Código del municipio en la boleta (hoy «6404»).
 5-12                  8          Importe al primer vencimiento (6 enteros, 2 decimales).
-13-17                 5          Primer vencimiento: año (2) + día del año (3).
-18-19                 2          Código de tributo de la boleta (inmuebles: «03»).
+13-17                 5          Primer vencimiento: año (2) + día del año (3). Puede pasar
+                                 de 365: sigue en el año siguiente (un sellado del 22/12/2026
+                                 trae 387 = 22/01/2027).
+18-19                 2          Código de la boleta («03» en inmuebles, y también en los
+                                 sellados de Tesorería: no alcanza para distinguirlos).
 20-31                 12         Número de boleta.
 32-38                 7          Recargo al segundo vencimiento (5 enteros, 2 decimales).
 39-40                 2          Días del primer al segundo vencimiento.
@@ -20,9 +23,11 @@ Posiciones (desde 1)  Largo      Qué es
 Comprobado: las 8 boletas del ejemplo (anual, semestral y mensuales) dan exactamente los importes,
 vencimientos y números de boleta impresos, y los dos verificadores coinciden.
 
-Cuando un vencimiento cae sábado o domingo, la boleta impresa lo corre al lunes (la anual: 10/04
-+ 30 días = domingo 10/05, impreso 11/05). Se hace lo mismo. Los feriados no se conocen: un
-vencimiento en feriado no se corre.
+El primer vencimiento se usa tal cual viene en el código, aunque caiga sábado o domingo (una
+boleta de diciembre de 2026 trae 27/12, domingo, y así está impresa). El segundo se calcula con
+los días del código y, si cae sábado o domingo, se corre al lunes, como en la boleta impresa (la
+anual: 10/04 + 30 días = domingo 10/05, impreso 11/05). Los feriados no se conocen: un vencimiento
+en feriado no se corre.
 
 Este módulo no importa SQLAlchemy ni FastAPI.
 """
@@ -137,14 +142,14 @@ def leer_codigo(valor: str | None) -> Boleta:
         base = date(anio, 1, 1) + timedelta(days=dia_del_anio - 1)
     except (OverflowError, ValueError) as exc:  # pragma: no cover - fechas fuera de rango
         raise BoletaInvalida("El vencimiento del código de barras no es válido.") from exc
-    if not 1 <= dia_del_anio <= 366 or base.year != anio:
+    if dia_del_anio < 1:
         raise BoletaInvalida("El vencimiento del código de barras no es válido.")
     importe_1 = importe(Decimal(int(codigo[4:12])) / 100)
     if importe_1 <= 0:
         raise BoletaInvalida("La boleta no tiene importe a pagar.")
     recargo = importe(Decimal(int(codigo[31:38])) / 100)
     dias = int(codigo[38:40])
-    vencimiento_1 = _corrida_a_habil(base)
+    vencimiento_1 = base
     if recargo > 0 or dias > 0:
         importe_2: Decimal | None = importe(importe_1 + recargo)
         vencimiento_2: date | None = _corrida_a_habil(base + timedelta(days=dias))
