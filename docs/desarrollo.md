@@ -362,6 +362,15 @@ Con las oficinas `PRBA`, `PRBB` y `PRBT` y una norma ficticia que ya rige: Renta
 otra oficina liquida y anula lo suyo desde el celular, y Tesorería cobra la primera por su número, una
 sola vez; después, con el DNI, cada oficina ve lo que ya pagó. Al terminar borra todo.
 
+Contribuyentes de Rentas (necesita `E2E_DB_URL` y `uv`; sin informes subidos):
+
+```bash
+E2E_DB_URL=postgresql://postgres@localhost:5433/municipal node apps/web/e2e/rentas-contribuyentes.cjs
+```
+
+Arma tres Excel ficticios con la forma de los reales, los sube, busca, abre un inmueble, revisa los
+planes, comprueba quién entra y los borra.
+
 Colectores (necesita `E2E_DB_URL` o la base en Docker, sin vínculos de `colector:efectivo` ni de los
 ramos):
 

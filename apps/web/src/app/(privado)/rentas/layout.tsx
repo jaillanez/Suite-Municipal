@@ -25,7 +25,7 @@ export default async function LayoutRentas({ children }: { children: React.React
         </div>
       ) : (
         <Avisos>
-          <Pestanas />
+          <Pestanas contribuyentes={acceso.datos.ve_contribuyentes} />
           <div className="mt-5">{children}</div>
         </Avisos>
       )}

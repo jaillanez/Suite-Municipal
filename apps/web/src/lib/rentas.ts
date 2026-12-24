@@ -7,6 +7,8 @@ export interface AccesoRentasApi {
   ve: boolean;
   opera: boolean;
   configura: boolean;
+  /** Consulta los informes del sistema actual (padrón, cuentas y planes). */
+  ve_contribuyentes: boolean;
   /** Rubros de aranceles que puede liquidar. */
   rubros: string[];
   hoy: string;
@@ -163,6 +165,106 @@ export const CLASE_ESTADO: Record<EstadoLiquidacion, string> = {
 export function sumar(importes: string[]): string {
   const centavos = importes.reduce((acc, i) => acc + Math.round(Number(i) * 100), 0);
   return (centavos / 100).toFixed(2);
+}
+
+// --- Contribuyentes: informes del sistema actual -----------------------------------------------
+
+export type TipoInforme = 'padron' | 'cuenta' | 'planes';
+
+export const ETIQUETA_INFORME: Record<TipoInforme, string> = {
+  padron: 'Padrón de contribuyentes',
+  cuenta: 'Cuenta corriente de un inmueble',
+  planes: 'Planes de pago',
+};
+
+const RENGLON_INFORME: Record<TipoInforme, [string, string]> = {
+  padron: ['inmueble', 'inmuebles'],
+  cuenta: ['cuota', 'cuotas'],
+  planes: ['plan', 'planes'],
+};
+
+export const cantidadInforme = (tipo: TipoInforme, n: number) => `${n} ${RENGLON_INFORME[tipo][n === 1 ? 0 : 1]}`;
+
+export interface RevisionInformeApi {
+  tipo: TipoInforme;
+  /** La que dice el archivo; la cuenta corriente no trae ninguna. */
+  fecha: string | null;
+  detalle: string;
+  cantidad: number;
+  sin_leer: number;
+}
+
+export interface InformeApi extends RevisionInformeApi {
+  id: string;
+  fecha: string;
+  subido_por: string;
+  subido_en: string;
+}
+
+export interface ResumenContribuyentesApi {
+  inmuebles: number;
+  planes: number;
+  planes_con_impagas: number;
+}
+
+export interface BusquedaApi {
+  filas: { nomenclatura: string; titular: string; domicilio: string; planes: number; impagas: number }[];
+  hay_mas: boolean;
+}
+
+export interface PlanApi {
+  numero: number;
+  nomenclatura: string;
+  titular: string;
+  domicilio: string;
+  emitido_el: string | null;
+  cuotas: number;
+  impagas: number;
+  suscriptor: string;
+  documento: string;
+  telefono: string;
+  correo: string;
+  /** A qué día es el dato. */
+  al: string;
+}
+
+export interface PlanesApi {
+  total: number;
+  por_pagina: number;
+  filas: PlanApi[];
+}
+
+export interface CuotaApi {
+  anio: number;
+  cuota: number;
+  importe: string;
+  bonificacion: string;
+  vence_el: string | null;
+  pagada_el: string | null;
+  plan: string;
+}
+
+export interface FichaInmuebleApi {
+  nomenclatura: string;
+  inmueble: {
+    titular: string;
+    domicilio: string;
+    barrio: string;
+    parcela: string;
+    alta: string | null;
+    baja: string | null;
+    al: string;
+  } | null;
+  planes: PlanApi[];
+  cuotas: CuotaApi[];
+  cuenta_al: string | null;
+}
+
+/** Las cuotas por año, en el orden en que vienen. */
+export function porAnio(cuotas: CuotaApi[]): { anio: number; cuotas: CuotaApi[]; sinPago: number }[] {
+  const anios = new Map<number, CuotaApi[]>();
+  for (const c of cuotas) anios.set(c.anio, [...(anios.get(c.anio) ?? []), c]);
+  return [...anios].map(([anio, cs]) => ({ anio, cuotas: cs, sinPago: cs.filter((c) => !c.pagada_el).length }));
 }
 
 export type EstadoCalculo = { ok: true; calculo: CalculoApi } | { ok: false; mensaje: string };

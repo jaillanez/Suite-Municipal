@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 
 import { ErrorApi, llamarApi } from '@/lib/api';
 import type { EstadoAccion } from '@/lib/presupuesto';
-import type { CalculoApi, EstadoCalculo, HistorialApi } from '@/lib/rentas';
+import type { BusquedaApi, CalculoApi, EstadoCalculo, HistorialApi, RevisionInformeApi } from '@/lib/rentas';
 
 const API = '/api/v1/rentas';
 
@@ -210,5 +210,63 @@ export async function anularLiquidacion(_a: EstadoAccion | null, datos: FormData
     { motivo: texto(datos, 'observacion') },
     'Se anuló la liquidación.',
     'No pudimos anular la liquidación.',
+  );
+}
+
+// --- Contribuyentes: informes del sistema actual -----------------------------------------------
+
+export async function buscarContribuyentes(
+  texto: string,
+): Promise<{ ok: true; resultado: BusquedaApi } | { ok: false; mensaje: string }> {
+  try {
+    const resultado = await llamarApi<BusquedaApi>(`${API}/contribuyentes/buscar`, {
+      method: 'POST',
+      body: JSON.stringify({ texto: texto.slice(0, 100) }),
+    });
+    return { ok: true, resultado };
+  } catch (e) {
+    return { ok: false, mensaje: e instanceof ErrorApi ? e.message : 'No pudimos buscar.' };
+  }
+}
+
+/** El Excel en base64, o el mensaje de por qué no sirve. */
+async function excel(datos: FormData): Promise<{ archivo: string } | { mensaje: string }> {
+  const archivo = datos.get('archivo');
+  if (!(archivo instanceof File) || archivo.size === 0) return { mensaje: 'Elegí el archivo de Excel.' };
+  if (archivo.size > 5_000_000) return { mensaje: 'El archivo es demasiado grande (hasta 5 MB).' };
+  return { archivo: Buffer.from(await archivo.arrayBuffer()).toString('base64') };
+}
+
+export async function revisarInforme(
+  datos: FormData,
+): Promise<{ ok: true; revision: RevisionInformeApi } | { ok: false; mensaje: string }> {
+  const x = await excel(datos);
+  if ('mensaje' in x) return { ok: false, mensaje: x.mensaje };
+  try {
+    const revision = await llamarApi<RevisionInformeApi>(`${API}/informes/revisar`, {
+      method: 'POST',
+      body: JSON.stringify(x),
+    });
+    return { ok: true, revision };
+  } catch (e) {
+    return { ok: false, mensaje: e instanceof ErrorApi ? e.message : 'No pudimos leer el archivo.' };
+  }
+}
+
+export async function subirInforme(datos: FormData): Promise<EstadoAccion> {
+  const x = await excel(datos);
+  if ('mensaje' in x) return { ok: false, mensaje: x.mensaje };
+  const fecha = texto(datos, 'fecha');
+  if (!fecha) return { ok: false, mensaje: 'Escribí de qué fecha es el informe.' };
+  return ejecutar(`${API}/informes`, 'POST', { ...x, fecha }, 'Se subió el informe.', 'No pudimos subir el informe.');
+}
+
+export async function borrarInforme(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${API}/informes/${ruta(datos, 'id')}`,
+    'DELETE',
+    undefined,
+    'Se borró el informe con todos sus datos.',
+    'No pudimos borrar el informe.',
   );
 }

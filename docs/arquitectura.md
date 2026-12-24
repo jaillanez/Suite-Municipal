@@ -624,3 +624,9 @@ siembra la OTA 2027 desde `migrations/data/rentas_ota_2027.csv`.
   Rentas solo lee las tablas de Caja.
 - Una boleta de un solo vencimiento cuyo importe coincide con un arancel fijo de «Servicios
   administrativos» vigente propone el concepto de ese rubro; antes se mira `concepto.importe_boleta`.
+- Contribuyentes (`application/informes.py`, migración `0065_rentas_informes`): copia de los Excel del
+  sistema actual (`informe` y, según el tipo, `informe_inmueble`, `informe_cuota` o `informe_plan`, que
+  se borran con él). `domain/informes.py` reconoce el tipo por los títulos y cuenta los renglones que no
+  entiende. Vale el informe de fecha más nueva por inmueble y por plan. Son datos personales reales: se
+  busca por POST, el registro de eventos lleva solo tipo, fecha y cantidad, y Caja y las liquidaciones
+  no los leen.

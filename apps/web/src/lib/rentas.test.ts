@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
-import { fechaInicial, type NormaApi, numeroVisible, porGrupo, sumar, type ValorApi, valorVisible } from './rentas';
+import {
+  cantidadInforme,
+  type CuotaApi,
+  fechaInicial,
+  type NormaApi,
+  numeroVisible,
+  porAnio,
+  porGrupo,
+  sumar,
+  type ValorApi,
+  valorVisible,
+} from './rentas';
 
 const norma = (vigente_desde: string) => ({ vigente_desde }) as NormaApi;
 
@@ -35,5 +46,21 @@ describe('fechaInicial', () => {
   it('suma importes sin perder centavos', () => {
     expect(sumar(['0.10', '0.20', '1900.00'])).toBe('1900.30');
     expect(sumar([])).toBe('0.00');
+  });
+});
+
+describe('contribuyentes', () => {
+  it('agrupa las cuotas por año y cuenta las que no tienen fecha de pago', () => {
+    const c = (anio: number, cuota: number, pagada_el: string | null) => ({ anio, cuota, pagada_el }) as CuotaApi;
+    const r = porAnio([c(2026, 2, null), c(2026, 1, '2026-01-10'), c(2025, 12, '2025-12-10')]);
+    expect(r.map((a) => [a.anio, a.cuotas.length, a.sinPago])).toEqual([
+      [2026, 2, 1],
+      [2025, 1, 0],
+    ]);
+  });
+
+  it('dice qué trae cada informe, en singular y plural', () => {
+    expect(cantidadInforme('padron', 1)).toBe('1 inmueble');
+    expect(cantidadInforme('planes', 269)).toBe('269 planes');
   });
 });

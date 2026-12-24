@@ -132,3 +132,71 @@ class LiquidacionLineaModel(Base):
     nombre: Mapped[str] = mapped_column(String(250))
     importe: Mapped[Decimal] = mapped_column(Importe)
     pasos: Mapped[list[dict[str, str | None]]] = mapped_column(JSONB)
+
+
+# --- Informes del sistema actual de Rentas (solo consulta) -------------------------------------
+
+
+class InformeModel(Base):
+    """Un Excel subido. Al borrarlo se va todo lo que trajo."""
+
+    __tablename__ = "informe"
+    __table_args__ = ESQUEMA
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    tipo: Mapped[str] = mapped_column(String(10))
+    fecha: Mapped[date] = mapped_column(Date)  # a qué día son los datos
+    detalle: Mapped[str] = mapped_column(String(200))
+    huella: Mapped[str] = mapped_column(String(64))  # para no subir dos veces el mismo archivo
+    cantidad: Mapped[int] = mapped_column(Integer)
+    sin_leer: Mapped[int] = mapped_column(Integer)
+    subido_por: Mapped[str] = mapped_column(String(120))
+    subido_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class InformeInmuebleModel(Base):
+    __tablename__ = "informe_inmueble"
+    __table_args__ = ESQUEMA
+
+    informe_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("rentas.informe.id"), primary_key=True)
+    nomenclatura: Mapped[str] = mapped_column(String(15), primary_key=True)
+    titular: Mapped[str] = mapped_column(String(200))
+    domicilio: Mapped[str] = mapped_column(String(300))
+    barrio: Mapped[str] = mapped_column(String(100))
+    parcela: Mapped[str] = mapped_column(String(40))
+    alta: Mapped[date | None] = mapped_column(Date)
+    baja: Mapped[date | None] = mapped_column(Date)
+
+
+class InformeCuotaModel(Base):
+    """Una cuota de la cuenta corriente. El inmueble es el único de su informe."""
+
+    __tablename__ = "informe_cuota"
+    __table_args__ = ESQUEMA
+
+    informe_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("rentas.informe.id"), primary_key=True)
+    anio: Mapped[int] = mapped_column(Integer, primary_key=True)
+    cuota: Mapped[int] = mapped_column(Integer, primary_key=True)
+    importe: Mapped[Decimal] = mapped_column(Importe)
+    bonificacion: Mapped[Decimal] = mapped_column(Importe)
+    vence_el: Mapped[date | None] = mapped_column(Date)
+    pagada_el: Mapped[date | None] = mapped_column(Date)
+    plan: Mapped[str] = mapped_column(String(20))
+
+
+class InformePlanModel(Base):
+    __tablename__ = "informe_plan"
+    __table_args__ = ESQUEMA
+
+    informe_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("rentas.informe.id"), primary_key=True)
+    numero: Mapped[int] = mapped_column(Integer, primary_key=True)
+    nomenclatura: Mapped[str] = mapped_column(String(15))
+    titular: Mapped[str] = mapped_column(String(200))
+    domicilio: Mapped[str] = mapped_column(String(300))
+    emitido_el: Mapped[date | None] = mapped_column(Date)
+    cuotas: Mapped[int] = mapped_column(Integer)
+    impagas: Mapped[int] = mapped_column(Integer)
+    suscriptor: Mapped[str] = mapped_column(String(200))
+    documento: Mapped[str] = mapped_column(String(11))
+    telefono: Mapped[str] = mapped_column(String(60))
+    correo: Mapped[str] = mapped_column(String(120))

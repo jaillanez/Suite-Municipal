@@ -1248,6 +1248,26 @@ cementerio y demás).
   llevan alguno.
 - Si la caja avisa que falta el concepto, se elige en **Tesorería → Configuración**, en el concepto.
 
+### Contribuyentes
+
+Copias de los informes que exporta el sistema actual de Rentas, para consultar. Cada dato dice de qué
+fecha es. **No sirven para cobrar ni para certificar si hay deuda**, y ni la caja ni las liquidaciones
+los usan. Los ven Rentas, las oficinas de consulta y los administradores.
+
+- **Buscar**: por nombre, nomenclatura, domicilio, DNI o CUIT. Por DNI aparece solo quien firmó un plan
+  de pago, porque el padrón no lo trae.
+- **El inmueble**: titular y domicilio, sus planes de pago y su cuenta corriente año por año. Si no se
+  subió su cuenta corriente, la pantalla lo dice: no significa que no deba. «Sin fecha de pago» es lo
+  que figura en el informe.
+- **Planes de pago**: los que tienen cuotas impagas, primero los que más deben. **Ver todos los
+  planes** suma los que están al día.
+- **Informes subidos** (suben y borran Rentas y los administradores): **Subir informe** acepta el
+  padrón de contribuyentes, la vista completa de la cuenta corriente y el estado de planes de pago, tal
+  como los exporta el sistema. **Revisar** dice qué trae y **Subir** lo guarda. La cuenta corriente no
+  dice de qué fecha es: hay que escribirla.
+- **Borrar** saca de 1908 todo lo que trajo ese informe. Si un inmueble o un plan está en varios, se
+  muestra el del más nuevo.
+
 ### Valores de la OTA
 
 - **Ver valores** muestra todos los importes de una norma. **Modificar** corrige uno.

@@ -12,14 +12,14 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
+from pydantic import Base64Bytes, BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from municipal.modules.expedientes.application import servicio as expedientes
 from municipal.modules.expedientes.application.servicio import Alcance
 from municipal.modules.identidad.api.deps import ActorDep
-from municipal.modules.rentas.application import liquidaciones, servicio
+from municipal.modules.rentas.application import informes, liquidaciones, servicio
 from municipal.modules.rentas.application.liquidaciones import POR_PAGINA, Fila, RenglonIn
 from municipal.modules.rentas.application.servicio import (
     Calculo,
@@ -44,6 +44,7 @@ from municipal.modules.rentas.domain.catalogo import (
     leer_multiplicadores,
     leer_numero,
 )
+from municipal.modules.rentas.domain.informes import TipoInforme
 from municipal.modules.rentas.domain.liquidacion import (
     Estado,
     Objeto,
@@ -86,6 +87,7 @@ class AccesoOut(BaseModel):
     ve: bool
     opera: bool
     configura: bool
+    ve_contribuyentes: bool
     rubros: list[str]  # los que puede liquidar
     hoy: date
 
@@ -97,6 +99,7 @@ async def acceso(alcance: AlcanceDep, session: SessionDep) -> AccesoOut:
         ve=a.ve,
         opera=a.opera,
         configura=a.configura,
+        ve_contribuyentes=a.ve_todas,
         rubros=sorted(a.rubros),
         hoy=servicio.hoy(),
     )
@@ -669,3 +672,215 @@ async def anular_liquidacion(
 ) -> Response:
     await _hacer(liquidaciones.anular(session, alcance, id_liquidacion, datos.motivo))
     return Response(status_code=204)
+
+
+# --- Contribuyentes: informes del sistema actual, solo para consultar --------------------------
+
+TAMANO_INFORME = 5 * 1024 * 1024
+
+
+class ArchivoInformeIn(BaseModel):
+    archivo: Base64Bytes = Field(max_length=TAMANO_INFORME)
+
+
+class InformeIn(ArchivoInformeIn):
+    fecha: date
+
+
+class RevisionOut(BaseModel):
+    tipo: TipoInforme
+    fecha: date | None  # la que dice el archivo
+    detalle: str
+    cantidad: int
+    sin_leer: int
+
+
+class InformeOut(BaseModel):
+    id: uuid.UUID
+    tipo: TipoInforme
+    fecha: date
+    detalle: str
+    cantidad: int
+    sin_leer: int
+    subido_por: str
+    subido_en: datetime
+
+
+class ResumenOut(BaseModel):
+    inmuebles: int
+    planes: int
+    planes_con_impagas: int
+
+
+class BuscarIn(BaseModel):
+    texto: str = Field(default="", max_length=100)
+
+
+class EncontradoOut(BaseModel):
+    nomenclatura: str
+    titular: str
+    domicilio: str
+    planes: int
+    impagas: int
+
+
+class BusquedaOut(BaseModel):
+    filas: list[EncontradoOut]
+    hay_mas: bool
+
+
+class PlanOut(BaseModel):
+    numero: int
+    nomenclatura: str
+    titular: str
+    domicilio: str
+    emitido_el: date | None
+    cuotas: int
+    impagas: int
+    suscriptor: str
+    documento: str
+    telefono: str
+    correo: str
+    al: date  # a qué día es el dato
+
+
+class PlanesOut(BaseModel):
+    total: int
+    por_pagina: int
+    filas: list[PlanOut]
+
+
+class InmuebleOut(BaseModel):
+    titular: str
+    domicilio: str
+    barrio: str
+    parcela: str
+    alta: date | None
+    baja: date | None
+    al: date
+
+
+class CuotaOut(BaseModel):
+    anio: int
+    cuota: int
+    importe: Decimal
+    bonificacion: Decimal
+    vence_el: date | None
+    pagada_el: date | None
+    plan: str
+
+
+class FichaOut(BaseModel):
+    nomenclatura: str
+    inmueble: InmuebleOut | None
+    planes: list[PlanOut]
+    cuotas: list[CuotaOut]
+    cuenta_al: date | None
+
+
+def _plan_out(x: informes.PlanFechado) -> PlanOut:
+    p = x.plan
+    return PlanOut(
+        numero=p.numero,
+        nomenclatura=p.nomenclatura,
+        titular=p.titular,
+        domicilio=p.domicilio,
+        emitido_el=p.emitido_el,
+        cuotas=p.cuotas,
+        impagas=p.impagas,
+        suscriptor=p.suscriptor,
+        documento=formatear_cuit(p.documento) if len(p.documento) == 11 else p.documento,
+        telefono=p.telefono,
+        correo=p.correo,
+        al=x.fecha,
+    )
+
+
+@router.get("/informes", response_model=list[InformeOut])
+async def listar_informes(alcance: AlcanceDep, session: SessionDep) -> list[InformeOut]:
+    return [
+        InformeOut.model_validate(x, from_attributes=True)
+        for x in await _hacer(informes.listar(session, alcance))
+    ]
+
+
+@router.post("/informes/revisar", response_model=RevisionOut)
+async def revisar_informe(
+    datos: ArchivoInformeIn, alcance: AlcanceDep, session: SessionDep
+) -> RevisionOut:
+    x = await _hacer(informes.revisar(session, alcance, datos.archivo))
+    return RevisionOut.model_validate(x, from_attributes=True)
+
+
+@router.post("/informes", response_model=InformeOut, status_code=201)
+async def subir_informe(datos: InformeIn, alcance: AlcanceDep, session: SessionDep) -> InformeOut:
+    x = await _hacer(informes.subir(session, alcance, datos.archivo, datos.fecha))
+    return InformeOut.model_validate(x, from_attributes=True)
+
+
+@router.delete("/informes/{id_informe}", status_code=204)
+async def borrar_informe(
+    id_informe: uuid.UUID, alcance: AlcanceDep, session: SessionDep
+) -> Response:
+    await _hacer(informes.borrar(session, alcance, id_informe))
+    return Response(status_code=204)
+
+
+@router.get("/contribuyentes/resumen", response_model=ResumenOut)
+async def resumen_contribuyentes(alcance: AlcanceDep, session: SessionDep) -> ResumenOut:
+    r = await _hacer(informes.resumen(session, alcance))
+    return ResumenOut.model_validate(r, from_attributes=True)
+
+
+@router.post("/contribuyentes/buscar", response_model=BusquedaOut)
+async def buscar_contribuyentes(
+    datos: BuscarIn, alcance: AlcanceDep, session: SessionDep
+) -> BusquedaOut:
+    """Es un POST para que el nombre o el DNI no quede en la dirección ni en los registros."""
+    filas, hay_mas = await _hacer(informes.buscar(session, alcance, datos.texto))
+    return BusquedaOut(
+        filas=[EncontradoOut.model_validate(x, from_attributes=True) for x in filas],
+        hay_mas=hay_mas,
+    )
+
+
+@router.get("/contribuyentes/planes", response_model=PlanesOut)
+async def listar_planes(
+    alcance: AlcanceDep,
+    session: SessionDep,
+    solo_impagas: bool = True,
+    pagina: Annotated[int, Query(ge=1, le=10000)] = 1,
+) -> PlanesOut:
+    filas, total = await _hacer(
+        informes.listar_planes(session, alcance, solo_impagas=solo_impagas, pagina=pagina)
+    )
+    return PlanesOut(
+        total=total, por_pagina=informes.POR_PAGINA, filas=[_plan_out(x) for x in filas]
+    )
+
+
+@router.get("/contribuyentes/inmuebles/{nomenclatura}", response_model=FichaOut)
+async def ficha_de_inmueble(
+    nomenclatura: Annotated[str, Path(pattern=r"^(\d{12}|\d{15})$")],
+    alcance: AlcanceDep,
+    session: SessionDep,
+) -> FichaOut:
+    f = await _hacer(informes.ficha(session, alcance, nomenclatura))
+    i = f.inmueble
+    return FichaOut(
+        nomenclatura=f.nomenclatura,
+        inmueble=None
+        if i is None
+        else InmuebleOut(
+            titular=i.inmueble.titular,
+            domicilio=i.inmueble.domicilio,
+            barrio=i.inmueble.barrio,
+            parcela=i.inmueble.parcela,
+            alta=i.inmueble.alta,
+            baja=i.inmueble.baja,
+            al=i.fecha,
+        ),
+        planes=[_plan_out(x) for x in f.planes],
+        cuotas=[CuotaOut.model_validate(x, from_attributes=True) for x in f.cuotas],
+        cuenta_al=f.cuenta_al,
+    )
