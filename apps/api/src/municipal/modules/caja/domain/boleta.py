@@ -8,8 +8,11 @@ Posiciones (desde 1)  Largo      Qué es
 ====================  =========  ==================================================
 1-4                   4          Código del municipio en la boleta (hoy «6404»).
 5-12                  8          Importe al primer vencimiento (6 enteros, 2 decimales).
-13-17                 5          Primer vencimiento: año (2) + día del año (3).
-18-19                 2          Código de tributo de la boleta (inmuebles: «03»).
+13-17                 5          Primer vencimiento: año (2) + día del año (3). Puede pasar
+                                 de 365: sigue en el año siguiente (un sellado del 22/12/2026
+                                 trae 387 = 22/01/2027).
+18-19                 2          Código de la boleta («03» en inmuebles, y también en los
+                                 sellados de Tesorería: no alcanza para distinguirlos).
 20-31                 12         Número de boleta.
 32-38                 7          Recargo al segundo vencimiento (5 enteros, 2 decimales).
 39-40                 2          Días del primer al segundo vencimiento.
@@ -139,7 +142,7 @@ def leer_codigo(valor: str | None) -> Boleta:
         base = date(anio, 1, 1) + timedelta(days=dia_del_anio - 1)
     except (OverflowError, ValueError) as exc:  # pragma: no cover - fechas fuera de rango
         raise BoletaInvalida("El vencimiento del código de barras no es válido.") from exc
-    if not 1 <= dia_del_anio <= 366 or base.year != anio:
+    if dia_del_anio < 1:
         raise BoletaInvalida("El vencimiento del código de barras no es válido.")
     importe_1 = importe(Decimal(int(codigo[4:12])) / 100)
     if importe_1 <= 0:

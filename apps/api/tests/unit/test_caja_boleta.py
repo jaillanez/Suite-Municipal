@@ -125,5 +125,11 @@ def test_codigos_invalidos(codigo: str, mensaje: str) -> None:
 def test_dia_del_anio_invalido() -> None:
     with pytest.raises(BoletaInvalida, match="vencimiento"):
         leer_codigo(armar(importe_centavos=100, anio=2026, dia_del_anio=0, boleta=1))
-    with pytest.raises(BoletaInvalida, match="vencimiento"):
-        leer_codigo(armar(importe_centavos=100, anio=2026, dia_del_anio=366, boleta=1))
+
+
+def test_dia_del_anio_pasa_al_anio_siguiente() -> None:
+    # Como los sellados de Tesorería: emitido el 22/12/2026, trae 387 = 22/01/2027.
+    b = leer_codigo(armar(importe_centavos=130000, anio=2026, dia_del_anio=387, boleta=9900005))
+    assert b.vencimiento_1 == date(2027, 1, 22)
+    assert b.importe_2 is None
+    assert b.a_cobrar(date(2026, 12, 24)) == (Decimal("1300.00"), date(2027, 1, 22))
