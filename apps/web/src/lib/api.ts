@@ -17,6 +17,10 @@ export class ErrorApi extends Error {
 const MENSAJE_SIN_CONEXION =
   'No pudimos comunicarnos con el sistema. Intentá de nuevo en unos minutos.';
 
+/** Se ve al guardar con la sesión vencida: el ingreso en otra pestaña vale también para esta. */
+const MENSAJE_SESION_VENCIDA =
+  'Tu sesión venció. Para no perder lo que escribiste, ingresá en otra pestaña y volvé a intentarlo acá.';
+
 async function tokenActual(): Promise<string | null> {
   const almacen = await cookies();
   const sesion = await abrirSesion(almacen.get(COOKIE_SESION)?.value, config.sessionSecret);
@@ -30,7 +34,7 @@ export async function llamarApi<T>(ruta: string, init: RequestInit = {}, conSesi
   if (init.body) encabezados.set('Content-Type', 'application/json');
   if (conSesion) {
     const token = await tokenActual();
-    if (!token) throw new ErrorApi(401, 'Tu sesión venció. Ingresá de nuevo.');
+    if (!token) throw new ErrorApi(401, MENSAJE_SESION_VENCIDA);
     encabezados.set('Authorization', `Bearer ${token}`);
   }
   let respuesta: Response;
@@ -39,6 +43,7 @@ export async function llamarApi<T>(ruta: string, init: RequestInit = {}, conSesi
   } catch {
     throw new ErrorApi(503, MENSAJE_SIN_CONEXION);
   }
+  if (conSesion && respuesta.status === 401) throw new ErrorApi(401, MENSAJE_SESION_VENCIDA);
   if (!respuesta.ok) {
     let mensaje = MENSAJE_SIN_CONEXION;
     let codigo: string | undefined;

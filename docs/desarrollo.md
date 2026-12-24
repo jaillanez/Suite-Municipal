@@ -135,6 +135,10 @@ node apps/web/e2e/recorrido.cjs
 Idioma, con el navegador en inglés (fechas día/mes/año, adjuntos, avisos e ingreso en castellano;
 recorre las pantallas del menú y no guarda nada): `node apps/web/e2e/idioma.cjs`.
 
+Duración de la sesión (renovación, guardar con la sesión terminada y volver a ingresar):
+`node apps/web/e2e/sesion.cjs`. Las pantallas privadas nuevas se agregan al `matcher` de
+`apps/web/src/proxy.ts`; si falta una, ahí la sesión no se renueva y `proxy.test.ts` falla.
+
 El asistente de IA se prueba con un servicio FALSO (nunca con el real): un servidor local que
 responda como `/chat/completions` (por ejemplo en `127.0.0.1:8099`) y la API arrancada con
 `MUNICIPAL_IA_BASE_URL=http://127.0.0.1:8099` y `MUNICIPAL_IA_API_KEY=cualquiera`:
