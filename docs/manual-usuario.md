@@ -795,8 +795,9 @@ comprobante, importe y fecha; la búsqueda se aplica además a las partidas pend
    Sin lector, se escriben los 50 números y Enter. Una boleta vencida o ya cobrada en la caja no se
    agrega (avisa el recibo en que se cobró). «Quién paga» va siempre y, con boletas,
    también su DNI o CUIT (el código de barras no trae el titular; se copia de la boleta o se
-   pregunta). Para cobrar una **liquidación de aranceles**, se escribe su número (por ejemplo,
-   A-000012/2027; también sirve 12/2027) y **Agregar liquidación**: trae quién paga y los importes.
+   pregunta). Para cobrar una **liquidación de aranceles**, se pasa el lector por su código de
+   barras, en el mismo campo que las boletas. Sin lector, se escribe el número (por ejemplo,
+   A-000012/2027; también sirve 12/2027) y **Agregar liquidación**. Trae quién paga y los importes.
    Vencida, anulada o ya cobrada, avisa y no se agrega. Los demás
    conceptos se cargan a mano con su importe. Después se elige el **medio de pago**:
    - **Efectivo** (y **Cheque**, con banco y número): suman en el arqueo.
@@ -1223,9 +1224,12 @@ cementerio y demás).
 
 1. **Nueva liquidación**: elegí el rubro, el arancel y las cantidades, y **Agregar a la liquidación**.
    Se pueden juntar varios.
-2. Escribí el nombre y el DNI o CUIT de quien paga y, si sirve, una referencia (por ejemplo, el
+2. Escribí el nombre y el DNI o CUIT de quien paga. Elegí si el trámite es de **un inmueble** (lleva la
+   nomenclatura, de 12 o 15 números), de **un comercio** (lleva su número) o de ninguno de los dos,
+   como un sellado. Si sirve, agregá una referencia (por ejemplo, el
    expediente).
-3. **Emitir liquidación** e **Imprimir**. La persona la lleva a la caja y paga con el número.
+3. **Emitir liquidación** e **Imprimir**. La persona la lleva a la caja, que lee el código de
+   barras. Solo sirve en la caja del municipio: no se puede pagar en Rapipago ni Pago Fácil.
 
 - Usa los valores que rigen ese día: con la OTA 2027, se puede liquidar desde el 01/01/2027.
 - Vence a los días que diga Configuración (30, si nadie lo cambió). Vencida no se cobra: hay que
@@ -1233,7 +1237,7 @@ cementerio y demás).
 - Una liquidación emitida no se corrige: se **Anula** con motivo y se hace otra. Si ya se cobró,
   primero Tesorería tiene que anular el cobro.
 - La lista muestra si está pendiente, cobrada (con el recibo), vencida o anulada. Se busca por
-  número, nombre, documento o referencia.
+  número, nombre, documento, nomenclatura, comercio o referencia.
 - Una oficina que no es Rentas liquida solo los rubros que le asignaron y ve las liquidaciones que
   llevan alguno.
 - Si la caja avisa que falta el concepto, se elige en **Tesorería → Configuración**, en el concepto.

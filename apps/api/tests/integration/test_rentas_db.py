@@ -242,6 +242,7 @@ def test_normas_con_vigencia(cliente: TestClient) -> None:
 
 # --- Liquidación de aranceles y caja -----------------------------------------------------------
 
+INMUEBLE = {"objeto": "inmueble", "objeto_numero": "01-23-456789-00"}
 VECINO = {"contribuyente": "PRUEBA-Vecino Ficticio", "documento": "20-00000000-1"}
 SELLADO = {"codigo": "admin:sellado", "cantidades": []}
 AVISO = {"codigo": "publicidad:avisos", "cantidades": ["2,3", "2", "1"]}
@@ -267,7 +268,7 @@ def _rige_hoy(c: TestClient) -> None:
 def _emitir(c: TestClient, quien: str, *renglones: dict[str, Any], **otros: str) -> Any:
     return c.post(
         f"{API}/liquidaciones",
-        json=VECINO | {"renglones": list(renglones)} | otros,
+        json=VECINO | INMUEBLE | {"renglones": list(renglones)} | otros,
         headers=_de(quien),
     )
 
@@ -299,6 +300,7 @@ def test_liquidar_aranceles(cliente: TestClient) -> None:
     assert d["documento"] == "20-00000000-1" and d["referencia"] == "Expediente ficticio"
     assert d["vence_el"] == (HOY + timedelta(days=10)).isoformat()
     assert [x["importe"] for x in d["lineas"]] == ["1900.00", "57000.00"]
+    assert (d["objeto"], d["objeto_numero"]) == ("inmueble", "012345678900")
     assert d["lineas"][1]["pasos"] and d["puede_anular"] is True
     assert d["numero"] == ambos["numero"] and d["numero"].endswith(f"/{HOY.year}")
 
@@ -344,6 +346,14 @@ def test_liquidar_aranceles(cliente: TestClient) -> None:
     assert buscar(texto="ficticio", estado="pendiente") >= {ambos["id"], propia["id"]}
     assert ambos["id"] in buscar(texto="20-00000000-1")
     assert buscar(texto="PRUEBA-nadie") == set()
+    assert buscar(texto="012345678900", estado="pendiente") >= {ambos["id"], propia["id"]}
+    r = _emitir(c, "rentas", AVISO, objeto="comercio", objeto_numero=" 45-b ")
+    assert buscar(texto="45-B") == {r.json()["id"]}
+    r = _emitir(c, "rentas", SELLADO, objeto="ninguno", objeto_numero="")
+    assert r.status_code == 201, r.text
+    assert _emitir(c, "rentas", SELLADO, objeto_numero="123").status_code == 422
+    assert _emitir(c, "rentas", SELLADO, objeto="comercio", objeto_numero="").status_code == 422
+    assert _emitir(c, "rentas", SELLADO, objeto="otro").status_code == 422
     propia_url = f"{API}/liquidaciones/{propia['id']}/anular"
     assert c.post(propia_url, json={"motivo": ""}, headers=_de("obras")).status_code == 422
     assert c.post(propia_url, json=motivo, headers=_de("obras")).status_code == 204
@@ -401,11 +411,16 @@ def test_cobrar_liquidacion_en_la_caja(cliente: TestClient) -> None:
 
     leida = c.post(leer, json=numero, headers=teso).json()
     assert leida["contribuyente"] == "PRUEBA-Vecino Ficticio"
+    assert leida["objeto"] == "Nomenclatura catastral 012345678900"
     assert [(x["concepto"], x["importe"]) for x in leida["renglones"]] == [
         ("PRUEBA-Sellados", "3800.00"),
         ("PRUEBA-Publicidad", "57000.00"),
     ]
-    for malo in ("999999/2020", "sin número", ""):
+    # El lector escribe el código de barras del impreso: es la misma liquidación.
+    barras = _estado(c, liq["id"])["codigo_barras"]
+    assert c.post(leer, json={"numero": barras}, headers=teso).json() == leida
+    mal = barras[:-1] + str((int(barras[-1]) + 1) % 10)
+    for malo in ("999999/2020", "sin número", "", mal):
         assert c.post(leer, json={"numero": malo}, headers=teso).status_code == 422
 
     # Se cobra una sola vez, por el importe liquidado, y queda en el parte de caja.
@@ -418,6 +433,7 @@ def test_cobrar_liquidacion_en_la_caja(cliente: TestClient) -> None:
     assert recibo["importe"] == "60800.00"
     assert [x["importe"] for x in recibo["lineas"]] == ["3800.00", "57000.00"]
     assert liq["numero"] in recibo["lineas"][0]["detalle"]
+    assert "Nomenclatura catastral 012345678900" in recibo["lineas"][0]["detalle"]
     r = c.post(f"{dia}/cobros", json=cobro, headers=teso)
     assert r.status_code == 422 and recibo["recibo"] in r.json()["mensaje"]
     assert "60800.00" in c.get(dia, headers=teso).text

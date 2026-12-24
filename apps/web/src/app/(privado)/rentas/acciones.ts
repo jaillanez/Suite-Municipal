@@ -175,6 +175,8 @@ export async function guardarConfiguracion(_a: EstadoAccion | null, datos: FormD
 export async function emitirLiquidacion(datos: {
   contribuyente: string;
   documento: string;
+  objeto: string;
+  objeto_numero: string;
   referencia: string;
   renglones: { codigo: string; cantidades: string[] }[];
 }): Promise<{ ok: true; id: string } | { ok: false; mensaje: string }> {

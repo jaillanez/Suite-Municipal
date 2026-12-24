@@ -141,7 +141,13 @@ async function agregar(pagina, { rubro, codigo, cantidades = [], total }) {
   await pagina.getByTestId('total').filter({ hasText: total }).waitFor();
 }
 
-async function emitir(pagina, nombre, documento) {
+async function emitir(pagina, nombre, documento, objeto) {
+  if (objeto) {
+    await pagina.getByLabel(objeto[0]).check();
+    await pagina.getByLabel(objeto[1], { exact: true }).fill(objeto[2]);
+  } else {
+    await pagina.getByLabel(/^Ninguno de los dos/).check();
+  }
   await pagina.getByLabel('Nombre y apellido o razón social').fill(nombre);
   await pagina.getByLabel('DNI o CUIT').fill(documento);
   await pagina.getByRole('button', { name: 'Emitir liquidación' }).click();
@@ -225,12 +231,28 @@ async function main() {
     await rentas.getByRole('button', { name: 'Quitar Sellado general de actuación' }).last().click();
     await rentas.getByTestId('total').filter({ hasText: '$ 58.900,00' }).waitFor();
     await rentas.getByLabel(/^Referencia/).fill('Expediente ficticio 123');
-    await foto(rentas, 'nueva');
     await rentas.getByLabel('Nombre y apellido o razón social').fill('PRUEBA-E2E Vecino Ficticio');
+    await rentas.getByLabel('Un inmueble').check();
+    await rentas.getByLabel('Nomenclatura catastral').fill('123');
+    await rentas.getByLabel('DNI o CUIT').fill('20-00000000-1');
+    await rentas.getByRole('button', { name: 'Emitir liquidación' }).click();
+    await rentas.getByRole('alert').filter({ hasText: 'lleva 12 o 15 números' }).waitFor();
+    await rentas.getByLabel('Nomenclatura catastral').fill('012345678900');
+    await foto(rentas, 'nueva');
     await rentas.getByLabel('DNI o CUIT').fill('123');
     await rentas.getByRole('button', { name: 'Emitir liquidación' }).click();
     await rentas.getByRole('alert').filter({ hasText: 'con 7 a 11 números' }).waitFor();
-    const numero = await emitir(rentas, 'PRUEBA-E2E Vecino Ficticio', '20-00000000-1');
+    const numero = await emitir(rentas, 'PRUEBA-E2E Vecino Ficticio', '20-00000000-1', [
+      'Un inmueble',
+      'Nomenclatura catastral',
+      '012345678900',
+    ]);
+    await rentas.getByText('012345678900').waitFor();
+    const barras = (await rentas.getByTestId('codigo-barras').locator('figcaption').innerText()).replace(/\s/g, '');
+    assert.match(barras, /^1908\d{12}$/);
+    await rentas.getByTestId('codigo-barras').screenshot({ path: path.join(CAPTURAS, 'aranceles-barras.png') });
+    fs.writeFileSync(path.join(CAPTURAS, 'aranceles-barras.txt'), barras);
+    await rentas.pdf({ path: path.join(CAPTURAS, 'aranceles-impreso.pdf'), format: 'A4' });
     assert.match(numero, /^A-\d{6}\/\d{4}$/);
     await rentas.getByText(/2,3 se cuenta como 3/).waitFor();
     await foto(rentas, 'liquidacion');
@@ -250,7 +272,7 @@ async function main() {
     await obras.goto(`${WEB}/rentas/liquidaciones/nueva`);
     await agregar(obras, { codigo: 'admin:certificacion', total: '$ 5.700,00' });
     await foto(obras, 'celular');
-    await emitir(obras, 'PRUEBA-E2E Otro Vecino', '20000000');
+    await emitir(obras, 'PRUEBA-E2E Otro Vecino', '20000000', ['Un comercio', 'N.º de comercio', '4521']);
     d = await abrir(obras, 'Anular', /^Anular la liquidación/);
     await d.getByLabel('Motivo').fill('PRUEBA-E2E error de carga');
     await confirmar(obras, d, 'Anular liquidación', 'Se anuló la liquidación');
@@ -275,16 +297,19 @@ async function main() {
       await teso.goto(`${WEB}/tesoreria/caja/${sql("SELECT s.id FROM caja.sesion s JOIN caja.caja c ON c.id = s.caja_id WHERE c.nombre = 'PRUEBA-E2E Caja'")}`);
     }
     d = await abrir(teso, 'Nuevo cobro', 'Nuevo cobro');
-    const campo = d.getByLabel('Liquidación de aranceles: número');
+    const campo = d.getByLabel('Liquidación de aranceles sin lector: número');
     await campo.fill('999999/2020');
     await campo.press('Enter');
     await d.getByText(/No hay ninguna liquidación A-999999\/2020/).waitFor();
-    await campo.fill(numero);
-    await campo.press('Enter');
+    // El lector escribe los números en el primer campo, uno tras otro, y termina con Enter.
+    const lector = d.getByLabel(/^Código de barras/);
+    await lector.pressSequentially(barras);
+    await lector.press('Enter');
     await d.getByText(`Liquidación ${numero} de PRUEBA-E2E Vecino Ficticio: $ 58.900,00.`).waitFor();
     assert.equal(await d.getByLabel('Quién paga').inputValue(), 'PRUEBA-E2E Vecino Ficticio');
     assert.equal(await d.getByLabel('DNI o CUIT').inputValue(), '20000000001');
     await d.getByText('Total: $ 58.900,00').waitFor();
+    await d.getByText('Nomenclatura catastral 012345678900').waitFor();
     await foto(teso, 'cobro');
     await d.getByRole('button', { name: `Quitar liquidación ${numero}` }).click();
     assert.equal(await d.getByLabel('Concepto 1').count(), 1, 'al quitarla vuelve el renglón para cargar a mano');
@@ -293,15 +318,15 @@ async function main() {
     await d.getByText('Total: $ 58.900,00').waitFor();
     await confirmar(teso, d, 'Cobrar', 'Se registró el cobro con el recibo');
     d = await abrir(teso, 'Nuevo cobro', 'Nuevo cobro');
-    await d.getByLabel('Liquidación de aranceles: número').fill(numero);
+    await d.getByLabel('Liquidación de aranceles sin lector: número').fill(numero);
     await d.getByRole('button', { name: 'Agregar liquidación' }).click();
     await d.getByText(/ya se cobró en la caja/).waitFor();
     await d.getByRole('button', { name: 'Cancelar' }).click();
     const cobro = sql("SELECT c.id FROM caja.cobro c JOIN caja.caja k ON k.id = c.caja_id WHERE k.nombre = 'PRUEBA-E2E Caja'");
     await teso.goto(`${WEB}/tesoreria/caja/recibos/${cobro}`);
-    await teso.getByText(`Liquidación ${numero} · Publicidad y propaganda`).waitFor();
+    await teso.getByText(`Liquidación ${numero} · Publicidad y propaganda · Nomenclatura catastral 012345678900`).waitFor();
     await foto(teso, 'recibo');
-    ok('Tesorería la cobra por su número, una sola vez, y sale en el recibo por concepto');
+    ok('Tesorería la cobra con el lector o por su número, una sola vez, y sale en el recibo por concepto');
 
     await rentas.goto(`${WEB}/rentas/liquidaciones?q=${encodeURIComponent(numero)}`);
     await rentas.getByRole('cell', { name: /Cobrada/ }).waitFor();

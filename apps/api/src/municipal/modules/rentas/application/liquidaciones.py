@@ -41,13 +41,16 @@ from municipal.modules.rentas.application.servicio import (
 from municipal.modules.rentas.domain.calculo import Paso, Tarifa
 from municipal.modules.rentas.domain.catalogo import GRUPOS, RentasInvalida, TipoValor
 from municipal.modules.rentas.domain.liquidacion import (
+    ETIQUETA_OBJETO,
     MAXIMO_RENGLONES,
     Estado,
+    Objeto,
     estado,
     leer_numero_liquidacion,
     numero_visible,
     validar_contribuyente,
     validar_documento,
+    validar_objeto,
     validar_referencia,
 )
 from municipal.modules.rentas.infrastructure.models import (
@@ -98,6 +101,8 @@ async def emitir(
     *,
     contribuyente: str,
     documento: str,
+    objeto: Objeto,
+    objeto_numero: str,
     referencia: str,
     renglones: Sequence[RenglonIn],
 ) -> LiquidacionModel:
@@ -106,6 +111,7 @@ async def emitir(
         raise SinPermisoRentas("Tu oficina no tiene aranceles para liquidar.")
     nombre = validar_contribuyente(contribuyente)
     doc = validar_documento(documento)
+    numero_objeto = validar_objeto(objeto, objeto_numero)
     ref = validar_referencia(referencia)
     if not renglones:
         raise RentasInvalida("Agregá al menos un arancel.")
@@ -132,6 +138,8 @@ async def emitir(
         vence_el=hoy + timedelta(days=a.config.dias_vencimiento),
         contribuyente=nombre,
         documento=doc,
+        objeto=objeto.value,
+        objeto_numero=numero_objeto,
         referencia=ref,
         importe=sum((r.total for _, r in calculados), Decimal("0.00")),
         normas=" y ".join(normas)[:300],
@@ -217,6 +225,7 @@ async def listar(
                     LiquidacionModel.contribuyente.icontains(buscado, autoescape=True),
                     LiquidacionModel.referencia.icontains(buscado, autoescape=True),
                     LiquidacionModel.documento == digitos,
+                    LiquidacionModel.objeto_numero.in_([digitos or buscado, buscado.upper()]),
                 )
             )
     cobrada = LiquidacionCobradaModel.cobro_id.is_not(None)
@@ -329,13 +338,17 @@ async def anular(session: AsyncSession, alcance: Alcance, id_liq: uuid.UUID, mot
 class ParaCobrar:
     liquidacion: LiquidacionModel
     numero: str
+    objeto: str  # «Nomenclatura catastral 012…», o vacío
     por_rubro: list[tuple[str, Decimal]]  # rubro e importe, en el orden de los renglones
 
 
 async def id_por_numero(session: AsyncSession, texto: str) -> uuid.UUID:
     n = leer_numero_liquidacion(texto)
     if n is None:
-        raise RentasInvalida("El número de liquidación va así: A-000012/2027.")
+        raise RentasInvalida(
+            "El número de liquidación va así: A-000012/2027. También podés leer su código "
+            "de barras."
+        )
     id_liq = await session.scalar(
         select(LiquidacionModel.id).where(
             LiquidacionModel.anio == n[0], LiquidacionModel.numero == n[1]
@@ -369,7 +382,8 @@ async def para_cobrar(
     por_rubro: dict[str, Decimal] = {}
     for x in await _lineas(session, id_liq):
         por_rubro[x.grupo] = por_rubro.get(x.grupo, Decimal("0.00")) + x.importe
-    return ParaCobrar(liq, numero, list(por_rubro.items()))
+    objeto = f"{ETIQUETA_OBJETO[Objeto(liq.objeto)]} {liq.objeto_numero}".strip()
+    return ParaCobrar(liq, numero, objeto, list(por_rubro.items()))
 
 
 async def importes_fijos(session: AsyncSession, grupo: str, fecha: date) -> set[Decimal]:

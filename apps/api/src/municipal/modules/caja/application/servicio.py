@@ -466,7 +466,11 @@ async def _liquidacion(
     return LiquidacionLeida(
         d,
         [
-            RenglonLiquidacion(de_rubro[g], f"Liquidación {d.numero} · {GRUPOS[g]}", total)
+            RenglonLiquidacion(
+                de_rubro[g],
+                " · ".join(x for x in (f"Liquidación {d.numero}", GRUPOS[g], d.objeto) if x),
+                total,
+            )
             for g, total in d.por_rubro
         ],
     )

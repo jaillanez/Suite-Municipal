@@ -579,6 +579,8 @@ export interface LiquidacionLeidaApi {
   numero: string;
   contribuyente: string;
   documento: string;
+  /** «Nomenclatura catastral …», «N.º de comercio …» o vacío. */
+  objeto: string;
   vence_el: string;
   importe: string;
   renglones: { concepto_id: string; concepto: string; detalle: string; importe: string }[];

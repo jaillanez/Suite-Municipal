@@ -606,6 +606,11 @@ siembra la OTA 2027 desde `migrations/data/rentas_ota_2027.csv`.
   y `liquidacion_linea` guardan el importe y los pasos como quedaron al emitir. La app no puede
   modificar una línea: se anula y se hace otra. `numerador` da el número por año dentro de la
   misma transacción (sin saltos).
+- `objeto` y `objeto_numero`: nomenclatura (12 o 15 números), número de comercio o ninguno. El de
+  comercio se escribe a mano: Habilitaciones solo tiene su código `HAB-…`.
+- Código de barras propio (`domain/liquidacion.py`; dibujo en `lib/codigo-barras.ts`, Code 128 C sin
+  dependencias): «1908» + año (4) + número (7) + verificador. La caja lo distingue de las boletas
+  por el prefijo y el largo. Cobrarlo afuera necesita un convenio y el formato de cada empresa.
 - El estado no se guarda: sale de `anulada`, `vence_el` y `caja.liquidacion_cobrada`.
 - `rubro_oficina`: oficinas que liquidan cada rubro además de Rentas. El plazo (`dias_vencimiento`,
   30) es una propuesta: la ordenanza no fija uno.

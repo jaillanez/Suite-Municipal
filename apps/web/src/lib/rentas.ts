@@ -87,6 +87,15 @@ export interface CalculoApi {
 
 export type EstadoLiquidacion = 'pendiente' | 'cobrada' | 'vencida' | 'anulada';
 
+/** Sobre qué es el arancel. */
+export type ObjetoLiquidacion = 'inmueble' | 'comercio' | 'ninguno';
+
+export const ETIQUETA_OBJETO: Record<ObjetoLiquidacion, string> = {
+  inmueble: 'Nomenclatura catastral',
+  comercio: 'N.º de comercio',
+  ninguno: '',
+};
+
 export interface LiquidacionApi {
   id: string;
   numero: string;
@@ -94,6 +103,8 @@ export interface LiquidacionApi {
   vence_el: string;
   contribuyente: string;
   documento: string;
+  objeto: ObjetoLiquidacion;
+  objeto_numero: string;
   referencia: string;
   importe: string;
   estado: EstadoLiquidacion;
@@ -108,6 +119,8 @@ export interface ListaLiquidacionesApi {
 }
 
 export interface DetalleLiquidacionApi extends LiquidacionApi {
+  /** Propio de 1908: lo lee solo nuestra caja. */
+  codigo_barras: string;
   normas: string;
   motivo_anulacion: string;
   anulada_por: string | null;

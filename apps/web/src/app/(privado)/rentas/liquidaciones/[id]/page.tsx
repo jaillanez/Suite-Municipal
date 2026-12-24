@@ -4,7 +4,9 @@ import Link from 'next/link';
 import { fechaCalendario, fechaHora } from '@/lib/fechas';
 import { datosMunicipio } from '@/lib/municipio';
 import { pesos } from '@/lib/presupuesto';
-import { CLASE_ESTADO, type DetalleLiquidacionApi, ETIQUETA_ESTADO } from '@/lib/rentas';
+import { CLASE_ESTADO, type DetalleLiquidacionApi, ETIQUETA_ESTADO, ETIQUETA_OBJETO } from '@/lib/rentas';
+
+import { CodigoBarras } from '@/components/CodigoBarras';
 
 import { Accion } from '../../../presupuesto/Accion';
 import { Imprimir } from '../../../tesoreria/Imprimir';
@@ -94,8 +96,14 @@ export default async function Liquidacion({ params }: { params: Promise<{ id: st
             <dt className="text-suave">DNI o CUIT</dt>
             <dd>{l.documento}</dd>
           </div>
+          {l.objeto !== 'ninguno' && (
+            <div>
+              <dt className="text-suave">{ETIQUETA_OBJETO[l.objeto]}</dt>
+              <dd className="font-medium">{l.objeto_numero}</dd>
+            </div>
+          )}
           {l.referencia && (
-            <div className="sm:col-span-2">
+            <div>
               <dt className="text-suave">Referencia</dt>
               <dd>{l.referencia}</dd>
             </div>
@@ -141,9 +149,14 @@ export default async function Liquidacion({ params }: { params: Promise<{ id: st
           </tfoot>
         </table>
         {l.estado === 'pendiente' && (
-          <p className="mt-4 font-medium">
-            Se paga en la caja de Tesorería hasta el {fechaCalendario(l.vence_el)}, con el número {l.numero}.
-          </p>
+          <section aria-label="Para pagar" className="mt-4 border-t border-dashed border-borde pt-4 break-inside-avoid">
+            <p className="font-medium">
+              Se paga en la caja de Tesorería hasta el {fechaCalendario(l.vence_el)}, con el número {l.numero} o este
+              código de barras.
+            </p>
+            <CodigoBarras numeros={l.codigo_barras} />
+            <p className="mt-2 text-xs text-suave">Por ahora no se puede pagar en Rapipago, Pago Fácil ni otros lugares.</p>
+          </section>
         )}
         <p className="mt-3 text-xs text-suave">
           Con los valores de {l.normas}. Emitida por {l.creada_por} el {fechaHora(l.creada_en)}. No es un comprobante de

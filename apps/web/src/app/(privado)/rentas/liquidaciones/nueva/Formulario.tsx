@@ -5,12 +5,18 @@ import { useState, useTransition } from 'react';
 
 import { CLASE_BOTON_PRINCIPAL, CLASE_BOTON_SECUNDARIO, CLASE_CAMPO } from '@/components/Modal';
 import { pesos } from '@/lib/presupuesto';
-import { type CalculoApi, sumar, type ValorApi } from '@/lib/rentas';
+import { type CalculoApi, ETIQUETA_OBJETO, type ObjetoLiquidacion, sumar, type ValorApi } from '@/lib/rentas';
 
 import { calcularArancel, emitirLiquidacion } from '../../acciones';
 import { CamposArancel } from '../../CamposArancel';
 
 const ETIQUETA = 'mt-4 block text-sm font-medium';
+
+const OBJETOS: Record<ObjetoLiquidacion, string> = {
+  inmueble: 'Un inmueble',
+  comercio: 'Un comercio',
+  ninguno: 'Ninguno de los dos (por ejemplo, un sellado)',
+};
 
 interface Renglon {
   clave: number;
@@ -34,6 +40,7 @@ export function Formulario({
   const [renglones, setRenglones] = useState<Renglon[]>([]);
   const [errorArancel, setErrorArancel] = useState('');
   const [error, setError] = useState('');
+  const [objeto, setObjeto] = useState<ObjetoLiquidacion | ''>('');
   const [calculando, calcular] = useTransition();
   const [emitiendo, emitir] = useTransition();
   const ultima = renglones[renglones.length - 1]?.clave ?? 0;
@@ -74,6 +81,8 @@ export function Formulario({
       const r = await emitirLiquidacion({
         contribuyente: String(datos.get('contribuyente')),
         documento: String(datos.get('documento')),
+        objeto: String(datos.get('objeto')),
+        objeto_numero: String(datos.get('objeto_numero') ?? ''),
         referencia: String(datos.get('referencia')),
         renglones: renglones.map(({ codigo, cantidades }) => ({ codigo, cantidades })),
       });
@@ -97,7 +106,12 @@ export function Formulario({
           {calculando ? 'Calculando…' : 'Agregar a la liquidación'}
         </button>
       </form>
-      <form onSubmit={enviar} aria-label="Emitir liquidación" className="rounded-lg border border-borde bg-white p-4">
+      <form
+        onSubmit={enviar}
+        onChange={() => setError('')}
+        aria-label="Emitir liquidación"
+        className="rounded-lg border border-borde bg-white p-4"
+      >
         <h3 className="font-semibold">2. A nombre de quién</h3>
         <label htmlFor="n-contrib" className="mt-3 block text-sm font-medium">
           Nombre y apellido o razón social
@@ -114,6 +128,45 @@ export function Formulario({
           inputMode="numeric"
           className={`${CLASE_CAMPO} max-w-56`}
         />
+        <fieldset className="mt-4">
+          <legend className="text-sm font-medium">El trámite es de</legend>
+          {(Object.keys(OBJETOS) as ObjetoLiquidacion[]).map((o) => (
+            <label key={o} className="mt-1 flex items-start gap-2 text-sm">
+              <input
+                type="radio"
+                name="objeto"
+                value={o}
+                required
+                checked={objeto === o}
+                onChange={() => setObjeto(o)}
+                className="mt-1"
+              />
+              {OBJETOS[o]}
+            </label>
+          ))}
+        </fieldset>
+        {(objeto === 'inmueble' || objeto === 'comercio') && (
+          <>
+            <label htmlFor="n-objeto" className={ETIQUETA}>
+              {ETIQUETA_OBJETO[objeto]}
+            </label>
+            <input
+              key={objeto}
+              id="n-objeto"
+              name="objeto_numero"
+              required
+              maxLength={objeto === 'inmueble' ? 25 : 20}
+              inputMode={objeto === 'inmueble' ? 'numeric' : undefined}
+              aria-describedby={objeto === 'inmueble' ? 'n-objeto-ayuda' : undefined}
+              className={`${CLASE_CAMPO} max-w-72`}
+            />
+            {objeto === 'inmueble' && (
+              <p id="n-objeto-ayuda" className="mt-1 text-xs text-suave">
+                12 números, como en la boleta de inmuebles, o 15 con la nomenclatura nueva.
+              </p>
+            )}
+          </>
+        )}
         <label htmlFor="n-ref" className={ETIQUETA}>
           Referencia <span className="font-normal text-suave">(opcional)</span>
         </label>
@@ -121,7 +174,7 @@ export function Formulario({
           id="n-ref"
           name="referencia"
           maxLength={200}
-          placeholder="Expediente, dirección, patente…"
+          placeholder="Expediente, dirección…"
           className={CLASE_CAMPO}
         />
         <h3 className="mt-5 text-sm font-medium">Aranceles</h3>

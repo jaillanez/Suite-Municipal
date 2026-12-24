@@ -9,11 +9,14 @@ import pytest
 from municipal.modules.rentas.domain.catalogo import RentasInvalida
 from municipal.modules.rentas.domain.liquidacion import (
     Estado,
+    Objeto,
+    codigo_barras,
     estado,
     leer_numero_liquidacion,
     numero_visible,
     validar_contribuyente,
     validar_documento,
+    validar_objeto,
     validar_referencia,
 )
 
@@ -60,3 +63,30 @@ def test_datos_de_quien_paga() -> None:
             validar_contribuyente(corto)
     with pytest.raises(RentasInvalida):
         validar_referencia("x" * 201)
+
+
+def test_codigo_de_barras() -> None:
+    codigo = codigo_barras(2027, 12)
+    assert len(codigo) == 16 and codigo.startswith("190820270000012")
+    assert leer_numero_liquidacion(codigo) == (2027, 12)
+    # Un número mal leído no trae otra liquidación.
+    for i in range(len(codigo)):
+        for d in "0123456789":
+            if d != codigo[i]:
+                assert leer_numero_liquidacion(codigo[:i] + d + codigo[i + 1 :]) is None
+    assert leer_numero_liquidacion("6404" + "0" * 46) is None
+
+
+def test_objeto() -> None:
+    assert validar_objeto(Objeto.INMUEBLE, "01-23-456789-00") == "012345678900"
+    assert validar_objeto(Objeto.INMUEBLE, "012345678901234") == "012345678901234"
+    assert validar_objeto(Objeto.COMERCIO, " 45-b ") == "45-B"
+    assert validar_objeto(Objeto.NINGUNO, "123") == ""
+    for objeto, malo in (
+        (Objeto.INMUEBLE, ""),
+        (Objeto.INMUEBLE, "0123456789012"),
+        (Objeto.COMERCIO, ""),
+        (Objeto.COMERCIO, "x" * 21),
+    ):
+        with pytest.raises(RentasInvalida):
+            validar_objeto(objeto, malo)

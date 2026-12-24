@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { CLASE_CAMPO } from '@/components/Modal';
 import { fechaCalendario } from '@/lib/fechas';
 import { pesos } from '@/lib/presupuesto';
-import { CLASE_ESTADO, ETIQUETA_ESTADO, type EstadoLiquidacion, type ListaLiquidacionesApi } from '@/lib/rentas';
+import { CLASE_ESTADO, ETIQUETA_ESTADO, ETIQUETA_OBJETO, type EstadoLiquidacion, type ListaLiquidacionesApi } from '@/lib/rentas';
 
 import { accesoRentas, leer } from '../datos';
 
@@ -59,7 +59,7 @@ export default async function Liquidaciones({
             name="q"
             defaultValue={buscar}
             maxLength={100}
-            placeholder="Número, nombre, DNI o CUIT, o referencia"
+            placeholder="Número, nombre, DNI o CUIT, nomenclatura o comercio"
             className={CLASE_CAMPO}
           />
         </div>
@@ -117,6 +117,11 @@ export default async function Liquidaciones({
                         {l.documento}
                         {l.referencia && ` · ${l.referencia}`}
                       </p>
+                      {l.objeto !== 'ninguno' && (
+                        <p className="text-xs text-suave">
+                          {ETIQUETA_OBJETO[l.objeto]} {l.objeto_numero}
+                        </p>
+                      )}
                     </td>
                     <td className="px-3 py-2">{fechaCalendario(l.vence_el)}</td>
                     <td className="px-3 py-2">

@@ -1,7 +1,8 @@
 """Rentas: liquidación de aranceles y su cobro en la caja.
 
 - ``rentas.liquidacion`` y ``liquidacion_linea``: lo que tiene que pagar una persona, con número por
-  año, vencimiento y el cálculo de cada renglón como quedó al emitirla.
+  año, vencimiento, el inmueble o comercio al que corresponde y el cálculo de cada renglón como
+  quedó al emitirla.
 - ``rentas.rubro_oficina``: qué oficina liquida cada rubro, además de la de Rentas.
 - ``rentas.configuracion.dias_vencimiento``: días para pagar una liquidación. Arranca en 30; es una
   propuesta, la ordenanza no fija un plazo.
@@ -77,6 +78,8 @@ def upgrade() -> None:
         sa.Column("vence_el", sa.Date(), nullable=False),
         sa.Column("contribuyente", sa.String(200), nullable=False),
         sa.Column("documento", sa.String(20), nullable=False),
+        sa.Column("objeto", sa.String(10), nullable=False),
+        sa.Column("objeto_numero", sa.String(20), nullable=False),
         sa.Column("referencia", sa.String(200), nullable=False),
         sa.Column("importe", sa.Numeric(18, 2), nullable=False),
         sa.Column("normas", sa.String(300), nullable=False),
@@ -90,6 +93,11 @@ def upgrade() -> None:
         sa.UniqueConstraint("anio", "numero", name=op.f("uq_liquidacion_anio")),
         sa.CheckConstraint("importe > 0", name=op.f("ck_liquidacion_importe")),
         sa.CheckConstraint("vence_el >= fecha", name=op.f("ck_liquidacion_vence_el")),
+        sa.CheckConstraint(
+            "objeto IN ('inmueble', 'comercio', 'ninguno') "
+            "AND (objeto = 'ninguno') = (objeto_numero = '')",
+            name=op.f("ck_liquidacion_objeto"),
+        ),
         schema=E,
     )
     op.create_index(op.f("ix_liquidacion_fecha"), "liquidacion", ["fecha"], schema=E)

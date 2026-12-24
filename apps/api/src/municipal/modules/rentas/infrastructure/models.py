@@ -104,6 +104,8 @@ class LiquidacionModel(Base):
     vence_el: Mapped[date] = mapped_column(Date)
     contribuyente: Mapped[str] = mapped_column(String(200))
     documento: Mapped[str] = mapped_column(String(20))
+    objeto: Mapped[str] = mapped_column(String(10))  # inmueble, comercio o ninguno
+    objeto_numero: Mapped[str] = mapped_column(String(20))
     referencia: Mapped[str] = mapped_column(String(200))
     importe: Mapped[Decimal] = mapped_column(Importe)
     normas: Mapped[str] = mapped_column(String(300))

@@ -2120,7 +2120,7 @@ export function Cobrar({
       ocultos={{ dia }}
       texto="Nuevo cobro"
       titulo="Nuevo cobro"
-      descripcion="Pasá el lector por la boleta, escribí el número de una liquidación de aranceles o cargá el concepto a mano. Se emite el recibo con el número que sigue."
+      descripcion="Pasá el lector por la boleta o la liquidación de aranceles, o cargá el concepto a mano. Se emite el recibo con el número que sigue."
       textoConfirmar="Cobrar"
       variante="principal"
       ancho="52rem"
@@ -2135,6 +2135,8 @@ export function Cobrar({
 }
 
 const LARGO_CODIGO_BOLETA = 50;
+/** El código de barras de una liquidación de aranceles de 1908; las boletas empiezan con 6404. */
+const esLiquidacion = (codigo: string) => /^1908\d{12}$/.test(codigo);
 
 /** Dentro de la ventana: se vuelve a armar vacío cada vez que se abre. */
 function CamposCobro({
@@ -2180,6 +2182,12 @@ function CamposCobro({
   async function leer(valor: string) {
     const limpio = valor.replace(/\s/g, "");
     if (!limpio || leyendo) return;
+    if (esLiquidacion(limpio)) {
+      setCodigo("");
+      setAviso(null);
+      await buscar(limpio);
+      return;
+    }
     setLeyendo(true);
     setAviso(null);
     const r = await leerBoleta(limpio);
@@ -2229,11 +2237,11 @@ function CamposCobro({
     });
   }
 
-  async function buscar() {
-    if (!numero.trim() || buscando) return;
+  async function buscar(texto: string) {
+    if (!texto.trim() || buscando) return;
     setBuscando(true);
     setAvisoLiq(null);
-    const r = await leerLiquidacion(numero);
+    const r = await leerLiquidacion(texto);
     setBuscando(false);
     if (!r.ok) {
       setAvisoLiq({ ok: false, texto: r.mensaje });
@@ -2271,7 +2279,7 @@ function CamposCobro({
     <>
       <div className="rounded-md border border-marca-200 bg-marca-50 p-3">
         <label htmlFor="cb-codigo" className="block text-sm font-medium">
-          Boleta de Rentas: código de barras
+          Código de barras: boleta de Rentas o liquidación de aranceles
         </label>
         <input
           id="cb-codigo"
@@ -2287,7 +2295,9 @@ function CamposCobro({
           onChange={(e) => {
             const v = e.target.value;
             setCodigo(v);
-            if (v.replace(/\s/g, "").length === LARGO_CODIGO_BOLETA) void leer(v);
+            const limpio = v.replace(/\s/g, "");
+            if (limpio.length === LARGO_CODIGO_BOLETA || esLiquidacion(limpio))
+              void leer(v);
           }}
           onKeyDown={(e) => {
             // El lector termina con Enter: no tiene que mandar el formulario.
@@ -2299,8 +2309,8 @@ function CamposCobro({
           className={`${CLASE_CAMPO} font-mono`}
         />
         <p id="cb-codigo-ayuda" className={AYUDA}>
-          El lector escribe los {LARGO_CODIGO_BOLETA} números solo. Sin lector,
-          escribilos y apretá Enter. El importe sale de la boleta según el
+          El lector escribe los números solo. Sin lector, escribilos (son{" "}
+          {LARGO_CODIGO_BOLETA} en la boleta) y apretá Enter. El importe sale de la boleta según el
           vencimiento del día.
         </p>
         <p
@@ -2314,7 +2324,7 @@ function CamposCobro({
       </div>
       <div className="mt-3 rounded-md border border-borde p-3">
         <label htmlFor="cb-liq" className="block text-sm font-medium">
-          Liquidación de aranceles: número
+          Liquidación de aranceles sin lector: número
         </label>
         <div className="flex items-start gap-2">
           <input
@@ -2329,7 +2339,7 @@ function CamposCobro({
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();
-                void buscar();
+                void buscar(numero);
               }
             }}
             className={`${CLASE_CAMPO} max-w-56`}
@@ -2337,7 +2347,7 @@ function CamposCobro({
           <button
             type="button"
             disabled={buscando}
-            onClick={() => void buscar()}
+            onClick={() => void buscar(numero)}
             className="mt-1 rounded-md border border-borde bg-white px-3 py-2 text-sm"
           >
             {buscando ? "Buscando…" : "Agregar liquidación"}
@@ -2387,6 +2397,7 @@ function CamposCobro({
                 <p className="font-medium">
                   Liquidación {l.numero} · {l.contribuyente}
                 </p>
+                {l.objeto && <p className="text-suave">{l.objeto}</p>}
                 <ul>
                   {l.renglones.map((x) => (
                     <li key={x.detalle}>

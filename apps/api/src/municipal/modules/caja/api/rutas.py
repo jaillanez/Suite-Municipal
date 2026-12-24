@@ -647,6 +647,7 @@ class LiquidacionOut(BaseModel):
     numero: str
     contribuyente: str
     documento: str
+    objeto: str  # «Nomenclatura catastral …», «N.º de comercio …» o vacío
     vence_el: date
     importe: Decimal
     renglones: list[RenglonLiquidacionOut]
@@ -667,6 +668,7 @@ async def leer_liquidacion(
         numero=r.datos.numero,
         contribuyente=liq.contribuyente,
         documento=liq.documento,
+        objeto=r.datos.objeto,
         vence_el=liq.vence_el,
         importe=liq.importe,
         renglones=[

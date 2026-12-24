@@ -44,7 +44,12 @@ from municipal.modules.rentas.domain.catalogo import (
     leer_multiplicadores,
     leer_numero,
 )
-from municipal.modules.rentas.domain.liquidacion import Estado, numero_visible
+from municipal.modules.rentas.domain.liquidacion import (
+    Estado,
+    Objeto,
+    codigo_barras,
+    numero_visible,
+)
 from municipal.modules.rentas.infrastructure.models import ConceptoModel, NormaModel
 from municipal.modules.tesoreria.domain.reglas import formatear_cuit
 from municipal.shared.infrastructure.database import get_session
@@ -473,6 +478,8 @@ class RenglonLiquidacionIn(BaseModel):
 class LiquidacionIn(BaseModel):
     contribuyente: str = Field(max_length=400)
     documento: str = Field(max_length=40)
+    objeto: Objeto
+    objeto_numero: str = Field(default="", max_length=40)
     referencia: str = Field(default="", max_length=400)
     renglones: list[RenglonLiquidacionIn] = Field(max_length=100)
 
@@ -484,6 +491,8 @@ class LiquidacionOut(BaseModel):
     vence_el: date
     contribuyente: str
     documento: str
+    objeto: Objeto
+    objeto_numero: str
     referencia: str
     importe: Decimal
     estado: Estado
@@ -505,6 +514,7 @@ class LineaLiquidacionOut(BaseModel):
 
 
 class DetalleLiquidacionOut(LiquidacionOut):
+    codigo_barras: str
     normas: str
     motivo_anulacion: str
     anulada_por: str | None
@@ -531,6 +541,8 @@ def _liquidacion_out(f: Fila) -> LiquidacionOut:
         vence_el=x.vence_el,
         contribuyente=x.contribuyente,
         documento=formatear_cuit(x.documento) if len(x.documento) == 11 else x.documento,
+        objeto=Objeto(x.objeto),
+        objeto_numero=x.objeto_numero,
         referencia=x.referencia,
         importe=x.importe,
         estado=f.estado,
@@ -565,6 +577,8 @@ async def emitir_liquidacion(
             alcance,
             contribuyente=datos.contribuyente,
             documento=datos.documento,
+            objeto=datos.objeto,
+            objeto_numero=datos.objeto_numero,
             referencia=datos.referencia,
             renglones=[RenglonIn(r.codigo, r.cantidades) for r in datos.renglones],
         )
@@ -580,6 +594,7 @@ async def ver_liquidacion(
     x = d.fila.liquidacion
     return DetalleLiquidacionOut(
         **_liquidacion_out(d.fila).model_dump(),
+        codigo_barras=codigo_barras(x.anio, x.numero),
         normas=x.normas,
         motivo_anulacion=x.motivo_anulacion,
         anulada_por=x.anulada_por,
