@@ -813,7 +813,10 @@ comprobante, importe y fecha; la búsqueda se aplica además a las partidas pend
 entran solos; Tesorería carga lo demás (transferencias recibidas, comisiones, intereses) y las
 transferencias entre cuentas del municipio.
 
-**Conciliaciones**: con el extracto que manda el banco.
+**Conciliaciones**: con el extracto que manda el banco. Hay **una pestaña por banco**, con cuántas
+tiene en curso (por ejemplo, «Banco San Juan (11 en curso)»). Adentro, cada cuenta tiene su lista por
+mes; las cerradas quedan plegadas abajo, en «Cerradas». Una cuenta aparece cuando su libro está
+abierto, aunque todavía no tenga conciliaciones.
 
 1. **Nueva conciliación**: la cuenta, el período y los saldos inicial y final del extracto. Se
    pueden tener **varios meses en curso** de la misma cuenta (por ejemplo, enero, febrero y marzo),

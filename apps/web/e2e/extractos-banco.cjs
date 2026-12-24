@@ -164,7 +164,8 @@ async function main() {
     await d.getByLabel('Saldo inicial del extracto').fill('1.000');
     await d.getByLabel('Saldo final del extracto').fill('2.287,90');
     await confirmar(p, d, 'Crear', 'Se creó la conciliación.');
-    await p.getByRole('link', { name: CUENTA }).first().click();
+    await p.getByRole('navigation', { name: 'Bancos' }).getByRole('link', { name: BANCO }).click();
+    await p.getByRole('region', { name: CUENTA }).getByRole('link', { name: '01/10/2026 al 30/10/2026' }).click();
     await p.getByRole('heading', { name: 'Conciliación bancaria', exact: true }).waitFor();
     d = await abrir(p, 'Pegar o subir renglones', 'Cargar renglones del extracto');
     await d.getByLabel(/O el archivo del banco/).setInputFiles(path.join(DATOS, 'resumen-banco-prueba.pdf'));
@@ -173,7 +174,12 @@ async function main() {
     ok('sube el resumen en PDF del Banco San Juan (dos quincenas, un renglón del 30/09): 5 renglones');
 
     d = await abrir(p, 'Conciliar automáticamente', 'Conciliar automáticamente');
-    await confirmar(p, d, 'Conciliar', 'Se conciliaron 4 renglón(es) (entre ellos, 1 comisión(es) e IVA registradas en el libro)');
+    await confirmar(
+      p,
+      d,
+      'Conciliar',
+      'Se conciliaron 4 renglón(es) (entre ellos, 1 comisión(es) e IVA por el total del mes, sin agregarlas al libro)',
+    );
     await p.screenshot({ path: path.join(CAPTURAS, 'conciliacion-pdf.png'), fullPage: true });
     const conciliados = sql(
       'SELECT count(*) FROM bancos.renglon r JOIN bancos.extracto e ON e.id = r.extracto_id ' +

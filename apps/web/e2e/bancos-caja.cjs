@@ -392,7 +392,18 @@ async function main() {
     await d.getByLabel('Saldo final del extracto').fill('98.750');
     await confirmar(tes, d, 'Crear', 'Se creó la conciliación.');
     // La cuenta sigue en la lista, se puede elegir y dice qué tiene en curso.
-    await tes.getByRole('link', { name: CUENTA_A, exact: true }).waitFor();
+    // Cada banco tiene su pestaña, y adentro cada cuenta su lista.
+    const bancos = tes.getByRole('navigation', { name: 'Bancos' });
+    await bancos.getByRole('link', { name: `${BANCO_A} (1 en curso)`, exact: true }).click();
+    const deLaCuenta = tes.getByRole('region', { name: CUENTA_A });
+    await deLaCuenta.getByRole('link').waitFor();
+    assert.equal(await tes.getByRole('region', { name: CUENTA_B }).count(), 0, 'la del otro banco va en su pestaña');
+    await tes.screenshot({ path: path.join(CAPTURAS, 'conciliaciones-por-banco.png'), fullPage: true });
+    await bancos.getByRole('link', { name: `${BANCO_B} (0 en curso)`, exact: true }).click();
+    await tes.getByRole('region', { name: CUENTA_B }).getByText('No tiene conciliaciones en curso.').waitFor();
+    await bancos.getByRole('link', { name: `${BANCO_A} (1 en curso)`, exact: true }).click();
+    await deLaCuenta.getByRole('link').waitFor();
+    ok('las conciliaciones van en una pestaña por banco');
     d = await abrir(tes, 'Nueva conciliación', 'Nueva conciliación');
     const opcion = d.getByLabel('Cuenta').locator('option').filter({ hasText: CUENTA_A });
     assert.equal(await opcion.isDisabled(), false);
@@ -400,7 +411,7 @@ async function main() {
     assert.equal(await d.getByLabel('Cuenta').locator('option').filter({ hasText: CUENTA_B }).count(), 1);
     await d.getByRole('button', { name: 'Cancelar' }).click();
     ok('la cuenta con una conciliación en curso sigue en la lista y dice qué período tiene');
-    await tes.getByRole('link', { name: CUENTA_A }).first().click();
+    await deLaCuenta.getByRole('link').click();
     await tes.getByRole('heading', { name: 'Conciliación bancaria', exact: true }).waitFor();
     // Por defecto se ven solo los renglones sin conciliar: esta prueba revisa también los conciliados.
     await tes.goto(`${tes.url().split('?')[0]}?estado=todos`);

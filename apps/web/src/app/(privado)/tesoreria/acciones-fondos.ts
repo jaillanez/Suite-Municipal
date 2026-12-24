@@ -168,7 +168,7 @@ export async function crearConciliacion(_a: EstadoAccion | null, datos: FormData
       saldo_inicial: texto(datos, 'saldo_inicial'),
       saldo_final: texto(datos, 'saldo_final'),
     },
-    'Se creó la conciliación. Abrila para cargar los renglones del extracto.',
+    `Se creó la conciliación. Abrila, en la pestaña ${texto(datos, 'banco') || 'de su banco'}, para cargar los renglones del extracto.`,
     'No pudimos crear la conciliación.',
   );
 }
