@@ -118,6 +118,22 @@ export interface ListaLiquidacionesApi {
   filas: LiquidacionApi[];
 }
 
+/** Lo pagado en la caja de 1908 y las liquidaciones que todavía se pueden pagar. */
+export interface HistorialApi {
+  /** El último nombre con que se cargó ese documento; vacío si no figura. */
+  nombre: string;
+  pagos: {
+    fecha: string;
+    recibo: string;
+    importe: string;
+    lineas: { concepto: string; detalle: string; importe: string }[];
+  }[];
+  hay_mas_pagos: boolean;
+  pendientes: LiquidacionApi[];
+  /** La oficina ve nada más que los aranceles que liquida. */
+  solo_propios: boolean;
+}
+
 export interface DetalleLiquidacionApi extends LiquidacionApi {
   /** Propio de 1908: lo lee solo nuestra caja. */
   codigo_barras: string;

@@ -360,7 +360,7 @@ E2E_DB_URL=postgresql://postgres@localhost:5433/municipal node apps/web/e2e/rent
 
 Con las oficinas `PRBA`, `PRBB` y `PRBT` y una norma ficticia que ya rige: Rentas liquida dos aranceles,
 otra oficina liquida y anula lo suyo desde el celular, y Tesorería cobra la primera por su número, una
-sola vez. Al terminar borra todo.
+sola vez; después, con el DNI, cada oficina ve lo que ya pagó. Al terminar borra todo.
 
 Colectores (necesita `E2E_DB_URL` o la base en Docker, sin vínculos de `colector:efectivo` ni de los
 ramos):

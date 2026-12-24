@@ -22,9 +22,14 @@ from decimal import Decimal
 from sqlalchemy import ColumnElement, and_, exists, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import InstrumentedAttribute
 
 from municipal.modules.caja.domain.reglas import numero_recibo
-from municipal.modules.caja.infrastructure.models import CobroModel, LiquidacionCobradaModel
+from municipal.modules.caja.infrastructure.models import (
+    CobroModel,
+    LineaCobroModel,
+    LiquidacionCobradaModel,
+)
 from municipal.modules.expedientes.application.servicio import Alcance
 from municipal.modules.gasto.application.servicio import _evento, _firma, _hoy
 from municipal.modules.gasto.domain.reglas import GastoInvalido, validar_motivo
@@ -43,8 +48,10 @@ from municipal.modules.rentas.domain.catalogo import GRUPOS, RentasInvalida, Tip
 from municipal.modules.rentas.domain.liquidacion import (
     ETIQUETA_OBJETO,
     MAXIMO_RENGLONES,
+    PREFIJOS_CUIT_PERSONA,
     Estado,
     Objeto,
+    dni_de,
     estado,
     leer_numero_liquidacion,
     numero_visible,
@@ -61,6 +68,7 @@ from municipal.modules.rentas.infrastructure.models import (
 from municipal.shared.domain.tiempo import ahora_utc, formatear_fecha
 
 POR_PAGINA = 50
+MAXIMO_HISTORIAL = 20
 
 
 @dataclass(frozen=True, slots=True)
@@ -329,6 +337,163 @@ async def anular(session: AsyncSession, alcance: Alcance, id_liq: uuid.UUID, mot
         {"numero": numero_visible(liq.anio, liq.numero), "motivo": liq.motivo_anulacion},
     )
     await session.commit()
+
+
+# --- Historial de quien paga -------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class LineaPago:
+    concepto: str
+    detalle: str
+    importe: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class Pago:
+    fecha: date
+    recibo: str
+    importe: Decimal
+    lineas: list[LineaPago]
+
+
+@dataclass(frozen=True, slots=True)
+class Historial:
+    nombre: str  # el último con que se lo cargó; vacío si no figura
+    pagos: list[Pago]
+    hay_mas_pagos: bool
+    pendientes: list[Fila]
+    solo_propios: bool  # la oficina ve nada más que sus aranceles
+
+
+def _de_la_persona(columna: InstrumentedAttribute[str], documento: str) -> ColumnElement[bool]:
+    """El mismo documento, o el DNI y el CUIT de la misma persona."""
+    dni = dni_de(documento)
+    if dni is None:
+        return columna == documento
+    return or_(
+        columna.in_({documento, dni, dni.removeprefix("0")}),
+        and_(
+            func.length(columna) == 11,
+            func.substr(columna, 1, 2).in_(PREFIJOS_CUIT_PERSONA),
+            func.substr(columna, 3, 8) == dni,
+        ),
+    )
+
+
+async def historial(session: AsyncSession, alcance: Alcance, documento: str) -> Historial:
+    """Lo que ya pagó en la caja de 1908 y las liquidaciones que todavía puede pagar.
+
+    Rentas, las oficinas de consulta y los administradores ven todos sus cobros; otra oficina,
+    solo los aranceles de sus rubros. No incluye lo cobrado fuera de esta caja.
+    """
+    a = await acceso(session, alcance)
+    if not a.ve:
+        raise SinPermisoRentas("Tu oficina no consulta las liquidaciones de Rentas.")
+    doc = validar_documento(documento)
+    a_su_nombre = _de_la_persona(LiquidacionModel.documento, doc)
+    suyas = [a_su_nombre, *_visibles(a)]
+    por_liquidacion = CobroModel.id.in_(
+        select(LiquidacionCobradaModel.cobro_id)
+        .join(LiquidacionModel, LiquidacionModel.id == LiquidacionCobradaModel.liquidacion_id)
+        .where(*suyas)
+    )
+    # Con un arancel a su nombre alcanza, aunque lo haya pagado otra persona.
+    propio = _de_la_persona(CobroModel.documento, doc)
+    cobros = (
+        await session.scalars(
+            select(CobroModel)
+            .where(
+                ~CobroModel.anulado, or_(propio, por_liquidacion) if a.ve_todas else por_liquidacion
+            )
+            .order_by(CobroModel.fecha.desc(), CobroModel.anio.desc(), CobroModel.numero.desc())
+            .limit(MAXIMO_HISTORIAL + 1)
+        )
+    ).all()
+    hay_mas = len(cobros) > MAXIMO_HISTORIAL
+    cobros = cobros[:MAXIMO_HISTORIAL]
+    lineas = await _lineas_pagadas(session, a, [c.id for c in cobros], a_su_nombre)
+    pendientes = await session.scalars(
+        select(LiquidacionModel)
+        .where(
+            *suyas,
+            ~LiquidacionModel.anulada,
+            LiquidacionModel.vence_el >= _hoy(),
+            ~exists().where(LiquidacionCobradaModel.liquidacion_id == LiquidacionModel.id),
+        )
+        .order_by(LiquidacionModel.vence_el, LiquidacionModel.numero)
+        .limit(MAXIMO_HISTORIAL)
+    )
+    return Historial(
+        nombre=await _nombre_conocido(session, a, propio, suyas),
+        pagos=[
+            Pago(
+                c.fecha,
+                numero_recibo(c.anio, c.numero),
+                sum((x.importe for x in lineas[c.id]), Decimal("0.00")),
+                lineas[c.id],
+            )
+            for c in cobros
+        ],
+        hay_mas_pagos=hay_mas,
+        pendientes=[_fila(x, None, None) for x in pendientes],
+        solo_propios=not a.ve_todas,
+    )
+
+
+async def _lineas_pagadas(
+    session: AsyncSession,
+    a: Acceso,
+    cobros: list[uuid.UUID],
+    a_su_nombre: ColumnElement[bool],
+) -> dict[uuid.UUID, list[LineaPago]]:
+    salida: dict[uuid.UUID, list[LineaPago]] = {c: [] for c in cobros}
+    if a.ve_todas:
+        for x in await session.scalars(
+            select(LineaCobroModel)
+            .where(LineaCobroModel.cobro_id.in_(cobros))
+            .order_by(LineaCobroModel.orden)
+        ):
+            boleta = f"Boleta n.º {x.boleta_numero}" if x.boleta_numero else ""
+            detalle = " · ".join(t for t in (boleta, x.detalle) if t)
+            salida[x.cobro_id].append(LineaPago(x.concepto_nombre, detalle, x.importe))
+        return salida
+    filas = await session.execute(
+        select(LiquidacionCobradaModel.cobro_id, LiquidacionModel, LiquidacionLineaModel)
+        .join(LiquidacionModel, LiquidacionModel.id == LiquidacionCobradaModel.liquidacion_id)
+        .join(LiquidacionLineaModel, LiquidacionLineaModel.liquidacion_id == LiquidacionModel.id)
+        .where(
+            LiquidacionCobradaModel.cobro_id.in_(cobros),
+            LiquidacionLineaModel.grupo.in_(a.rubros),
+            a_su_nombre,
+        )
+        .order_by(LiquidacionModel.numero, LiquidacionLineaModel.orden)
+    )
+    for id_cobro, liq, linea in filas:
+        detalle = f"Liquidación {numero_visible(liq.anio, liq.numero)}"
+        salida[id_cobro].append(LineaPago(linea.nombre, detalle, linea.importe))
+    return salida
+
+
+async def _nombre_conocido(
+    session: AsyncSession,
+    a: Acceso,
+    propio: ColumnElement[bool],
+    suyas: list[ColumnElement[bool]],
+) -> str:
+    consultas = [
+        select(LiquidacionModel.contribuyente, LiquidacionModel.creada_en)
+        .where(*suyas, ~LiquidacionModel.anulada)
+        .order_by(LiquidacionModel.creada_en.desc())
+    ]
+    if a.ve_todas:
+        consultas.append(
+            select(CobroModel.contribuyente, CobroModel.creado_en)
+            .where(propio, ~CobroModel.anulado, CobroModel.contribuyente != "")
+            .order_by(CobroModel.creado_en.desc())
+        )
+    encontrados = [f for q in consultas if (f := (await session.execute(q.limit(1))).first())]
+    return max(encontrados, key=lambda f: f[1])[0] if encontrados else ""
 
 
 # --- Para la caja (los permisos los controla la caja) ------------------------------------------

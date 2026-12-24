@@ -23,16 +23,13 @@ export default async function NuevaLiquidacion() {
   ]);
   if (!vigentes.ok || !normas.ok) return <Aviso>{generico}</Aviso>;
   const aranceles = vigentes.datos.valores.filter((v) => v.es_arancel && v.valor !== null && rubros.includes(v.grupo));
-  if (aranceles.length === 0) {
-    const desde = fechaInicial(normas.datos, hoy);
-    return (
-      <Aviso>
-        {desde > hoy
-          ? `Los valores cargados rigen desde el ${fechaCalendario(desde)}. Hasta ese día no se puede liquidar; para saber cuánto va a salir, usá la calculadora.`
-          : 'No hay valores vigentes para los aranceles de tu oficina.'}
-      </Aviso>
-    );
-  }
+  const desde = fechaInicial(normas.datos, hoy);
+  const aviso =
+    aranceles.length > 0
+      ? undefined
+      : desde > hoy
+        ? `Los valores cargados rigen desde el ${fechaCalendario(desde)}. Hasta ese día no se puede liquidar; para saber cuánto va a salir, usá la calculadora.`
+        : 'No hay valores vigentes para los aranceles de tu oficina.';
   const sinConfirmar = normas.datos.filter((n) => !n.confirmada && aranceles.some((a) => a.norma_id === n.id));
   return (
     <div className="space-y-4">
@@ -46,7 +43,7 @@ export default async function NuevaLiquidacion() {
           importes antes de emitir.
         </p>
       )}
-      <Formulario hoy={hoy} grupos={vigentes.datos.grupos} aranceles={aranceles} />
+      <Formulario hoy={hoy} grupos={vigentes.datos.grupos} aranceles={aranceles} aviso={aviso} />
     </div>
   );
 }

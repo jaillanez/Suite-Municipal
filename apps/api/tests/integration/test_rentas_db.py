@@ -440,12 +440,43 @@ def test_cobrar_liquidacion_en_la_caja(cliente: TestClient) -> None:
     d = _estado(c, liq["id"])
     assert (d["estado"], d["recibo"], d["puede_anular"]) == ("cobrada", recibo["recibo"], False)
     anular = f"{API}/liquidaciones/{liq['id']}/anular"
+
+    # Lo que ya pagó: con el CUIT o el DNI, según lo que ve cada oficina.
+    debe = _emitir(c, "rentas", SELLADO, contribuyente="PRUEBA-Vecino Actualizado").json()
+
+    def historial(quien: str, documento: str = "20-00000000-1") -> dict[str, Any]:
+        r = c.post(f"{API}/personas/historial", json={"documento": documento}, headers=_de(quien))
+        assert r.status_code == 200, r.text
+        return dict(r.json())
+
+    for quien, documento in (("rentas", "00000000"), ("consultarentas", "20-00000000-1")):
+        h = historial(quien, documento)
+        assert (h["nombre"], h["solo_propios"]) == ("PRUEBA-Vecino Actualizado", False)
+        pago = next(x for x in h["pagos"] if x["recibo"] == recibo["recibo"])
+        assert pago["importe"] == "60800.00" and len(pago["lineas"]) == 2
+        assert [x["numero"] for x in h["pendientes"]] == [debe["numero"]]
+    # Obras, sin rubros, no consulta; con uno, ve solo sus aranceles y no el resto del recibo.
+    url = f"{API}/personas/historial"
+    for quien in ("obras", "ajeno"):
+        r = c.post(url, json={"documento": "00000000"}, headers=_de(quien))
+        assert r.status_code == 403
+    assert _config(c, _admin(), rubros={"administrativos": ["PRBOB"]}) == 200
+    h = historial("obras")
+    assert h["solo_propios"] is True
+    assert [(x["recibo"], x["importe"]) for x in h["pagos"]] == [(recibo["recibo"], "3800.00")]
+    assert liq["numero"] in h["pagos"][0]["lineas"][0]["detalle"]
+    assert historial("rentas", "30-00000000-1")["pagos"] == []
+    assert historial("obras", "9999999")["nombre"] == ""
+    assert c.post(url, json={"documento": "12"}, headers=_de("rentas")).status_code == 422
     motivo = {"motivo": "PRUEBA de anulación"}
     assert c.post(anular, json=motivo, headers=_de("rentas")).status_code == 422
     # Al anular el cobro se libera; anulada, no se cobra.
     r = c.post(f"{dia}/cobros/{recibo['id']}/anular", json=motivo, headers=teso)
     assert r.status_code in (200, 204), r.text
     assert _estado(c, liq["id"])["estado"] == "pendiente"
+    h = historial("rentas")
+    assert recibo["recibo"] not in {x["recibo"] for x in h["pagos"]}
+    assert {x["numero"] for x in h["pendientes"]} == {liq["numero"], debe["numero"]}
     assert c.post(anular, json=motivo, headers=_de("rentas")).status_code == 204
     r = c.post(f"{dia}/cobros", json=cobro, headers=teso)
     assert r.status_code == 422 and "anulada" in r.json()["mensaje"]

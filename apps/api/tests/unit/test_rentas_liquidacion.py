@@ -11,6 +11,7 @@ from municipal.modules.rentas.domain.liquidacion import (
     Estado,
     Objeto,
     codigo_barras,
+    dni_de,
     estado,
     leer_numero_liquidacion,
     numero_visible,
@@ -90,3 +91,9 @@ def test_objeto() -> None:
     ):
         with pytest.raises(RentasInvalida):
             validar_objeto(objeto, malo)
+
+
+def test_dni_de_un_documento() -> None:
+    assert dni_de("1234567") == dni_de("01234567") == dni_de("20012345679") == "01234567"
+    assert dni_de("30000000001") is None  # una empresa
+    assert dni_de("123456789") is None

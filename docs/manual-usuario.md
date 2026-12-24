@@ -1222,15 +1222,21 @@ sabe si la cuenta tiene deuda. Si aparece «Es orientativo», la norma todavía 
 Lo que tiene que pagar una persona por un trámite o un arancel (publicidad, construcción, sellados,
 cementerio y demás).
 
-1. **Nueva liquidación**: elegí el rubro, el arancel y las cantidades, y **Agregar a la liquidación**.
-   Se pueden juntar varios.
-2. Escribí el nombre y el DNI o CUIT de quien paga. Elegí si el trámite es de **un inmueble** (lleva la
+1. **Nueva liquidación**. A la izquierda, **quién paga**: escribí el DNI o CUIT y tocá **Buscar**. Si ya
+   está cargado, se completa el nombre y aparecen lo que ya pagó y las liquidaciones que tiene sin
+   pagar. Si no, escribí el nombre. Elegí si el trámite es de **un inmueble** (lleva la
    nomenclatura, de 12 o 15 números), de **un comercio** (lleva su número) o de ninguno de los dos,
    como un sellado. Si sirve, agregá una referencia (por ejemplo, el
    expediente).
+2. A la derecha, **qué paga**: elegí el rubro, el arancel y las cantidades, y **Agregar a la
+   liquidación**. Se pueden juntar varios.
 3. **Emitir liquidación** e **Imprimir**. La persona la lleva a la caja, que lee el código de
    barras. Solo sirve en la caja del municipio: no se puede pagar en Rapipago ni Pago Fácil.
 
+- **Lo que ya pagó** muestra los últimos 20 pagos hechos en la caja de 1908, con el DNI o el CUIT de la
+  persona. No muestra los pagos anteriores ni los de Rapipago, el banco o la web, que están en el
+  sistema actual de Rentas, y no dice si tiene deuda. Una oficina que no es Rentas ve solo los
+  aranceles que liquida.
 - Usa los valores que rigen ese día: con la OTA 2027, se puede liquidar desde el 01/01/2027.
 - Vence a los días que diga Configuración (30, si nadie lo cambió). Vencida no se cobra: hay que
   hacer otra con los valores del día.

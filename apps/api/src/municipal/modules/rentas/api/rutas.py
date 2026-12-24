@@ -551,6 +551,57 @@ def _liquidacion_out(f: Fila) -> LiquidacionOut:
     )
 
 
+class HistorialIn(BaseModel):
+    documento: str = Field(max_length=40)
+
+
+class LineaPagoOut(BaseModel):
+    concepto: str
+    detalle: str
+    importe: Decimal
+
+
+class PagoOut(BaseModel):
+    fecha: date
+    recibo: str
+    importe: Decimal
+    lineas: list[LineaPagoOut]
+
+
+class HistorialOut(BaseModel):
+    nombre: str
+    pagos: list[PagoOut]
+    hay_mas_pagos: bool
+    pendientes: list[LiquidacionOut]
+    solo_propios: bool
+
+
+@router.post("/personas/historial", response_model=HistorialOut)
+async def historial_de_quien_paga(
+    datos: HistorialIn, alcance: AlcanceDep, session: SessionDep
+) -> HistorialOut:
+    """Es un POST para que el DNI o CUIT no quede en la dirección ni en los registros."""
+    h = await _hacer(liquidaciones.historial(session, alcance, datos.documento))
+    return HistorialOut(
+        nombre=h.nombre,
+        pagos=[
+            PagoOut(
+                fecha=p.fecha,
+                recibo=p.recibo,
+                importe=p.importe,
+                lineas=[
+                    LineaPagoOut(concepto=x.concepto, detalle=x.detalle, importe=x.importe)
+                    for x in p.lineas
+                ],
+            )
+            for p in h.pagos
+        ],
+        hay_mas_pagos=h.hay_mas_pagos,
+        pendientes=[_liquidacion_out(f) for f in h.pendientes],
+        solo_propios=h.solo_propios,
+    )
+
+
 @router.get("/liquidaciones", response_model=ListaLiquidacionesOut)
 async def listar_liquidaciones(
     alcance: AlcanceDep,

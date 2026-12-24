@@ -612,6 +612,10 @@ siembra la OTA 2027 desde `migrations/data/rentas_ota_2027.csv`.
   dependencias): «1908» + año (4) + número (7) + verificador. La caja lo distingue de las boletas
   por el prefijo y el largo. Cobrarlo afuera necesita un convenio y el formato de cada empresa.
 - El estado no se guarda: sale de `anulada`, `vence_el` y `caja.liquidacion_cobrada`.
+- `POST /personas/historial`: cobros de la caja no anulados y liquidaciones por pagar de un documento;
+  relaciona el DNI con el CUIT de la misma persona (`dni_de`). Es un POST para que el documento no
+  quede en la dirección ni en los logs. Quien no ve todos los rubros recibe solo las líneas de los
+  suyos. No consulta el sistema actual de Rentas.
 - `rubro_oficina`: oficinas que liquidan cada rubro además de Rentas. El plazo (`dias_vencimiento`,
   30) es una propuesta: la ordenanza no fija uno.
 - Caja: `caja.concepto_rubro` dice con qué concepto se cobra cada rubro (uno solo) y

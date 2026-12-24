@@ -142,6 +142,7 @@ async function agregar(pagina, { rubro, codigo, cantidades = [], total }) {
 }
 
 async function emitir(pagina, nombre, documento, objeto) {
+  await pagina.getByLabel('DNI o CUIT').fill(documento);
   if (objeto) {
     await pagina.getByLabel(objeto[0]).check();
     await pagina.getByLabel(objeto[1], { exact: true }).fill(objeto[2]);
@@ -149,10 +150,15 @@ async function emitir(pagina, nombre, documento, objeto) {
     await pagina.getByLabel(/^Ninguno de los dos/).check();
   }
   await pagina.getByLabel('Nombre y apellido o razón social').fill(nombre);
-  await pagina.getByLabel('DNI o CUIT').fill(documento);
   await pagina.getByRole('button', { name: 'Emitir liquidación' }).click();
   await pagina.getByTestId('numero').waitFor();
   return (await pagina.getByTestId('numero').innerText()).trim();
+}
+
+/** Dónde está cada parte de la pantalla: quién paga y qué paga. */
+async function partes(pagina) {
+  const caja = (titulo) => pagina.getByRole('heading', { name: titulo }).boundingBox();
+  return [await caja('1. Quién paga'), await caja('2. Qué paga')];
 }
 
 const foto = (pagina, nombre) =>
@@ -203,6 +209,9 @@ async function main() {
     if (sql("SELECT count(*) FROM rentas.norma WHERE vigente_desde <= (now() AT TIME ZONE 'America/Argentina/San_Juan')::date") === '0') {
       await rentas.goto(`${WEB}/rentas/liquidaciones/nueva`);
       await rentas.getByText(/Hasta ese día no se puede liquidar/).waitFor();
+      await rentas.getByLabel('DNI o CUIT').fill('20-00000000-1');
+      await rentas.getByLabel('DNI o CUIT').press('Enter');
+      await rentas.getByText('No hay pagos registrados en la caja de 1908 con ese DNI o CUIT.').waitFor();
       ok('antes de la vigencia avisa desde cuándo se puede liquidar');
     }
     const norma = sql(
@@ -220,6 +229,8 @@ async function main() {
     await rentas.getByText('Todavía no hay liquidaciones.').waitFor();
     await rentas.getByRole('link', { name: 'Nueva liquidación' }).click();
     await rentas.getByText(/PRUEBA-E2E Ordenanza todavía no está confirmada/).waitFor();
+    const [quien, que] = await partes(rentas);
+    assert.ok(quien.x + quien.width < que.x && Math.abs(quien.y - que.y) < 5, 'quién paga va a la izquierda');
     await agregar(rentas, {
       rubro: 'Publicidad y propaganda',
       codigo: 'publicidad:avisos',
@@ -241,7 +252,7 @@ async function main() {
     await foto(rentas, 'nueva');
     await rentas.getByLabel('DNI o CUIT').fill('123');
     await rentas.getByRole('button', { name: 'Emitir liquidación' }).click();
-    await rentas.getByRole('alert').filter({ hasText: 'con 7 a 11 números' }).waitFor();
+    await rentas.getByRole('alert').filter({ hasText: 'con 7 a 11 números' }).first().waitFor();
     const numero = await emitir(rentas, 'PRUEBA-E2E Vecino Ficticio', '20-00000000-1', [
       'Un inmueble',
       'Nomenclatura catastral',
@@ -271,6 +282,8 @@ async function main() {
     }
     await obras.goto(`${WEB}/rentas/liquidaciones/nueva`);
     await agregar(obras, { codigo: 'admin:certificacion', total: '$ 5.700,00' });
+    const [quienCel, queCel] = await partes(obras);
+    assert.ok(quienCel.y < queCel.y, 'en el celular, primero quién paga');
     await foto(obras, 'celular');
     await emitir(obras, 'PRUEBA-E2E Otro Vecino', '20000000', ['Un comercio', 'N.º de comercio', '4521']);
     d = await abrir(obras, 'Anular', /^Anular la liquidación/);
@@ -337,6 +350,45 @@ async function main() {
     await rentas.getByText(/PAGADA con el recibo de caja/).waitFor();
     assert.equal(await rentas.getByRole('button', { name: 'Anular' }).count(), 0);
     ok('Rentas ve que está cobrada, con el recibo, y ya no la puede anular');
+
+    // --- La próxima vez, con el DNI ya aparece el nombre y lo que pagó ---
+    await rentas.goto(`${WEB}/rentas/liquidaciones/nueva`);
+    const doc = rentas.getByLabel('DNI o CUIT');
+    await doc.fill('00000000');
+    await rentas.getByRole('button', { name: 'Buscar' }).click();
+    const historial = rentas.getByRole('region', { name: 'Lo que ya pagó' });
+    await historial.getByText(/Recibo \d+/).waitFor();
+    await historial.getByText('PRUEBA-E2E Publicidad').waitFor();
+    await historial.getByText(/el sistema actual de Rentas/).waitFor();
+    const nombre = rentas.getByLabel('Nombre y apellido o razón social');
+    assert.equal(await nombre.inputValue(), 'PRUEBA-E2E Vecino Ficticio');
+    await rentas.getByLabel('Un inmueble').check();
+    await rentas.getByLabel('Nomenclatura catastral').fill('012345678900');
+    await agregar(rentas, { rubro: 'Servicios administrativos', codigo: 'admin:sellado', total: '$ 1.900,00' });
+    await foto(rentas, 'historial');
+    // Con otro documento se va lo de la persona anterior; un nombre escrito a mano no se pisa.
+    await doc.fill('9999999');
+    await historial.waitFor({ state: 'detached' });
+    await doc.press('Enter');
+    await rentas.getByText(/No hay pagos registrados/).waitFor();
+    assert.equal(await nombre.inputValue(), '');
+    await nombre.fill('PRUEBA-E2E Escrito a mano');
+    await doc.fill('20-00000000-1');
+    await doc.press('Enter');
+    await historial.getByText(/Recibo \d+/).waitFor();
+    assert.equal(await nombre.inputValue(), 'PRUEBA-E2E Escrito a mano');
+    // La otra oficina ve solo sus aranceles.
+    await obras.goto(`${WEB}/rentas/liquidaciones/nueva`);
+    await obras.getByLabel('DNI o CUIT').fill('00000000');
+    await obras.getByRole('button', { name: 'Buscar' }).click();
+    const deObras = obras.getByRole('region', { name: 'Lo que ya pagó' });
+    await deObras.getByText('Sellado general de actuación').waitFor();
+    assert.equal(await deObras.getByText('57.000,00').count(), 0);
+    await deObras.getByText(/solo los aranceles que liquida tu oficina/).waitFor();
+    const sobra = await obras.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    assert.ok(sobra <= 0, 'en el celular el historial no se desplaza a lo ancho');
+    await foto(obras, 'historial-celular');
+    ok('al escribir el DNI aparecen el nombre y lo que ya pagó; cada oficina ve lo suyo');
 
     assert.deepEqual(erroresConsola, []);
     ok('sin errores en la consola del navegador');

@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 
 import { ErrorApi, llamarApi } from '@/lib/api';
 import type { EstadoAccion } from '@/lib/presupuesto';
-import type { CalculoApi, EstadoCalculo } from '@/lib/rentas';
+import type { CalculoApi, EstadoCalculo, HistorialApi } from '@/lib/rentas';
 
 const API = '/api/v1/rentas';
 
@@ -171,6 +171,20 @@ export async function guardarConfiguracion(_a: EstadoAccion | null, datos: FormD
 }
 
 // --- Liquidaciones de aranceles ----------------------------------------------------------------
+
+export async function buscarHistorial(
+  documento: string,
+): Promise<{ ok: true; historial: HistorialApi } | { ok: false; mensaje: string }> {
+  try {
+    const historial = await llamarApi<HistorialApi>(`${API}/personas/historial`, {
+      method: 'POST',
+      body: JSON.stringify({ documento }),
+    });
+    return { ok: true, historial };
+  } catch (e) {
+    return { ok: false, mensaje: e instanceof ErrorApi ? e.message : 'No pudimos buscar lo que ya pagó.' };
+  }
+}
 
 export async function emitirLiquidacion(datos: {
   contribuyente: string;

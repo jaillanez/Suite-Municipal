@@ -20,6 +20,7 @@ MAXIMO_RENGLONES = 20
 LARGO_CONTRIBUYENTE = 200
 LARGO_REFERENCIA = 200
 _DOCUMENTO = re.compile(r"^[0-9]{7,11}$")
+PREFIJOS_CUIT_PERSONA = ("20", "23", "24", "25", "26", "27")
 PREFIJO_BARRAS = "1908"
 _BARRAS = re.compile(rf"^{PREFIJO_BARRAS}([0-9]{{4}})([0-9]{{7}})([0-9])$")
 _COMERCIO = re.compile(r"^[0-9A-Z][0-9A-Z./-]{0,19}$")
@@ -98,6 +99,16 @@ def validar_documento(valor: str) -> str:
     if not _DOCUMENTO.match(limpio):
         raise RentasInvalida("Escribí el DNI o CUIT, con 7 a 11 números.")
     return limpio
+
+
+def dni_de(documento: str) -> str | None:
+    """Los 8 números del DNI de un documento ya validado, también cuando es el CUIT de una persona.
+    None si es de una empresa o no se puede saber."""
+    if len(documento) in (7, 8):
+        return documento.zfill(8)
+    if len(documento) == 11 and documento.startswith(PREFIJOS_CUIT_PERSONA):
+        return documento[2:10]
+    return None
 
 
 def validar_referencia(valor: str) -> str:
