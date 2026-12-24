@@ -6,9 +6,19 @@ import uuid
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import (
+    Boolean,
+    Date,
+    DateTime,
+    ForeignKey,
+    Integer,
+    LargeBinary,
+    Numeric,
+    String,
+    Text,
+)
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, deferred, mapped_column
 
 from municipal.shared.infrastructure.database import Base
 from municipal.shared.infrastructure.tipos import Importe
@@ -214,6 +224,20 @@ class ContribuyenteModel(Base):
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     documento: Mapped[str] = mapped_column(String(11), unique=True)
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Lo que carga Rentas. Sin nombre: solo se conoce el documento.
+    cuit: Mapped[str] = mapped_column(String(11), default="")
+    nombre: Mapped[str] = mapped_column(String(200), default="")
+    domicilio: Mapped[str] = mapped_column(String(200), default="")
+    celular: Mapped[str] = mapped_column(String(40), default="")
+    telefono: Mapped[str] = mapped_column(String(40), default="")
+    correo: Mapped[str] = mapped_column(String(255), default="")
+    representante: Mapped[str] = mapped_column(String(200), default="")
+    observaciones: Mapped[str] = mapped_column(String(1000), default="")
+    baja_el: Mapped[date | None] = mapped_column(Date, nullable=True)
+    motivo_baja: Mapped[str] = mapped_column(String(300), default="")
+    version: Mapped[int] = mapped_column(Integer, default=0)
+    actualizado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    actualizado_por: Mapped[str] = mapped_column(String(120), default="")
 
 
 class ContribuyenteInmuebleModel(Base):
@@ -228,3 +252,104 @@ class ContribuyenteInmuebleModel(Base):
     nomenclatura: Mapped[str] = mapped_column(String(15), primary_key=True)
     confirmado_por: Mapped[str] = mapped_column(String(120))
     confirmado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+# --- Registro: lo que carga Rentas -------------------------------------------------------------
+
+
+class InmuebleModel(Base):
+    """Un inmueble cargado o corregido en 1908. Los informes subidos no lo tocan."""
+
+    __tablename__ = "inmueble"
+    __table_args__ = ESQUEMA
+
+    nomenclatura: Mapped[str] = mapped_column(String(15), primary_key=True)
+    domicilio: Mapped[str] = mapped_column(String(200))
+    barrio: Mapped[str] = mapped_column(String(120))
+    tipo: Mapped[str] = mapped_column(String(10))
+    categoria: Mapped[str] = mapped_column(String(1))  # vacía: falta definirla
+    propiedad_horizontal: Mapped[bool] = mapped_column(Boolean)
+    superficie: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    latitud: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
+    longitud: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
+    observaciones: Mapped[str] = mapped_column(String(1000))
+    baja_el: Mapped[date | None] = mapped_column(Date, nullable=True)
+    motivo_baja: Mapped[str] = mapped_column(String(300))
+    version: Mapped[int] = mapped_column(Integer)
+    actualizado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    actualizado_por: Mapped[str] = mapped_column(String(120))
+
+
+class ComercioModel(Base):
+    """La inscripción en el Registro Comercial. La habilitación está en Habilitaciones."""
+
+    __tablename__ = "comercio"
+    __table_args__ = ESQUEMA
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    contribuyente_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("rentas.contribuyente.id"))
+    numero: Mapped[str | None] = mapped_column(String(20), unique=True, nullable=True)
+    solicitud_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), unique=True, nullable=True
+    )
+    nombre: Mapped[str] = mapped_column(String(200))
+    rubro: Mapped[str] = mapped_column(String(120))
+    domicilio: Mapped[str] = mapped_column(String(200))
+    nomenclatura: Mapped[str] = mapped_column(String(15))
+    condicion: Mapped[str] = mapped_column(String(20))
+    inicio_el: Mapped[date] = mapped_column(Date)
+    celular: Mapped[str] = mapped_column(String(40))
+    correo: Mapped[str] = mapped_column(String(255))
+    latitud: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
+    longitud: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
+    observaciones: Mapped[str] = mapped_column(String(1000))
+    baja_el: Mapped[date | None] = mapped_column(Date, nullable=True)
+    motivo_baja: Mapped[str] = mapped_column(String(300))
+    version: Mapped[int] = mapped_column(Integer)
+    actualizado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    actualizado_por: Mapped[str] = mapped_column(String(120))
+
+
+class DocumentoModel(Base):
+    """Un archivo de un contribuyente, un inmueble o un comercio (de uno solo)."""
+
+    __tablename__ = "documento"
+    __table_args__ = ESQUEMA
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    contribuyente_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("rentas.contribuyente.id"), nullable=True
+    )
+    nomenclatura: Mapped[str | None] = mapped_column(String(15), nullable=True)
+    comercio_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("rentas.comercio.id"), nullable=True
+    )
+    descripcion: Mapped[str] = mapped_column(String(120))
+    nombre_archivo: Mapped[str] = mapped_column(String(160))
+    tipo: Mapped[str] = mapped_column(String(100))
+    tamano: Mapped[int] = mapped_column(Integer)
+    contenido: Mapped[bytes] = deferred(mapped_column(LargeBinary))
+    subido_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    subido_por: Mapped[str] = mapped_column(String(120))
+    quitado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    quitado_por: Mapped[str] = mapped_column(String(120), default="")
+
+
+class CambioModel(Base):
+    """Solo se agrega: quién cambió qué. ``campos`` es {campo: [antes, después]}."""
+
+    __tablename__ = "cambio"
+    __table_args__ = ESQUEMA
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    contribuyente_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("rentas.contribuyente.id"), nullable=True
+    )
+    nomenclatura: Mapped[str | None] = mapped_column(String(15), nullable=True)
+    comercio_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("rentas.comercio.id"), nullable=True
+    )
+    en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    por: Mapped[str] = mapped_column(String(120))
+    que: Mapped[str] = mapped_column(String(200))
+    campos: Mapped[dict[str, list[str]]] = mapped_column(JSONB)

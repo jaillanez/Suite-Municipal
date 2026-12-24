@@ -61,6 +61,7 @@ from municipal.modules.rentas.domain.liquidacion import (
     validar_referencia,
 )
 from municipal.modules.rentas.infrastructure.models import (
+    ContribuyenteModel,
     LiquidacionLineaModel,
     LiquidacionModel,
     NumeradorModel,
@@ -425,7 +426,7 @@ async def historial(session: AsyncSession, alcance: Alcance, documento: str) -> 
         .limit(MAXIMO_HISTORIAL)
     )
     return Historial(
-        nombre=await _nombre_conocido(session, a, propio, suyas),
+        nombre=await _nombre_conocido(session, a, doc, propio, suyas),
         pagos=[
             Pago(
                 c.fecha,
@@ -478,9 +479,18 @@ async def _lineas_pagadas(
 async def _nombre_conocido(
     session: AsyncSession,
     a: Acceso,
+    documento: str,
     propio: ColumnElement[bool],
     suyas: list[ColumnElement[bool]],
 ) -> str:
+    if a.ve_todas and (
+        cargado := await session.scalar(
+            select(ContribuyenteModel.nombre).where(
+                ContribuyenteModel.documento == (dni_de(documento) or documento)
+            )
+        )
+    ):
+        return cargado
     consultas = [
         select(LiquidacionModel.contribuyente, LiquidacionModel.creada_en)
         .where(*suyas, ~LiquidacionModel.anulada)

@@ -956,7 +956,9 @@ class InmuebleSuyoOut(BaseModel):
 
 
 class ComercioOut(BaseModel):
-    solicitud_id: uuid.UUID
+    id: uuid.UUID | None
+    numero: str | None
+    solicitud_id: uuid.UUID | None
     habilitacion_id: uuid.UUID | None
     nombre: str
     rubro: str
@@ -964,6 +966,7 @@ class ComercioOut(BaseModel):
     estado: str
     desde: date
     vence_el: date | None
+    baja_el: date | None
 
 
 class ProveedorOut(BaseModel):
@@ -991,7 +994,7 @@ class FichaPersonaOut(BaseModel):
     planes: list[PlanOut]
     tramites: list[TramiteOut]
     pagos: list[PagoCajaOut]
-    comercios: list[ComercioOut] | None
+    comercios: list[ComercioOut]
     proveedor: ProveedorOut | None
     movimientos: list[MovimientoOut]
     puede_confirmar: bool
@@ -1006,7 +1009,7 @@ class TitularOut(BaseModel):
 class DelInmuebleOut(BaseModel):
     titulares: list[TitularOut]
     tramites: list[TramiteOut]
-    comercios: list[ComercioOut] | None
+    comercios: list[ComercioOut]
     puede_confirmar: bool
 
 
@@ -1018,9 +1021,7 @@ def _tramite_out(t: fichas.Tramite) -> TramiteOut:
     return TramiteOut.model_validate(t, from_attributes=True)
 
 
-def _comercios_out(filas: list[fichas.Comercio] | None) -> list[ComercioOut] | None:
-    if filas is None:
-        return None
+def _comercios_out(filas: list[fichas.Comercio]) -> list[ComercioOut]:
     return [ComercioOut.model_validate(x, from_attributes=True) for x in filas]
 
 

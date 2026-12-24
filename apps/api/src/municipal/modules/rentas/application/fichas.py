@@ -1,8 +1,8 @@
 """La ficha de una persona o empresa: todo lo que 1908 sabe de ella, en un solo lugar.
 
 Se arma en el momento con lo que hay en cada módulo, por el DNI o el CUIT: liquidaciones y cobros de
-la caja, planes de pago e inmuebles de los informes del sistema actual, habilitaciones de comercio y
-el registro de proveedores. No copia datos.
+la caja, planes de pago e inmuebles de los informes del sistema actual, habilitaciones de comercio,
+el registro de proveedores y lo que cargó Rentas (ver `registro`). No copia datos.
 
 Quién: Rentas, sus oficinas de consulta y los administradores. Los comercios y la inscripción como
 proveedor se muestran solo a quien además puede verlos en su módulo.
@@ -54,12 +54,14 @@ from municipal.modules.rentas.domain.contribuyente import clave, palabras, se_pa
 from municipal.modules.rentas.domain.informes import TipoInforme
 from municipal.modules.rentas.domain.liquidacion import Estado, Objeto, estado, numero_visible
 from municipal.modules.rentas.infrastructure.models import (
+    ComercioModel,
     ContribuyenteInmuebleModel,
     ContribuyenteModel,
     InformeCuotaModel,
     InformeInmuebleModel,
     InformeModel,
     InformePlanModel,
+    InmuebleModel,
     LiquidacionLineaModel,
     LiquidacionModel,
 )
@@ -133,7 +135,9 @@ class Inmueble:
 
 @dataclass(frozen=True, slots=True)
 class Comercio:
-    solicitud_id: uuid.UUID
+    id: uuid.UUID | None  # None: está en Habilitaciones y falta inscribirlo en Rentas
+    numero: str | None
+    solicitud_id: uuid.UUID | None  # None: no tiene trámite en 1908
     habilitacion_id: uuid.UUID | None
     nombre: str
     rubro: str
@@ -141,6 +145,7 @@ class Comercio:
     estado: str
     desde: date
     vence_el: date | None
+    baja_el: date | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,7 +176,7 @@ class Ficha:
     planes: list[PlanFechado]
     tramites: list[Tramite]
     pagos: list[PagoCaja]
-    comercios: list[Comercio] | None  # None: no los puede ver
+    comercios: list[Comercio]
     proveedor: Proveedor | None
     movimientos: list[Movimiento]
     puede_confirmar: bool
@@ -190,7 +195,7 @@ class DelInmueble:
 
     titulares: list[Duenio]
     tramites: list[Tramite]
-    comercios: list[Comercio] | None
+    comercios: list[Comercio]
     puede_confirmar: bool
 
 
@@ -232,8 +237,16 @@ async def buscar(session: AsyncSession, alcance: Alcance, texto: str) -> tuple[l
         ProveedorModel,
     )
     titular = S.titular_apellido + " " + S.titular_nombre
+    R = ContribuyenteModel
     # De la que mejor nombra a la persona a la que menos.
     fuentes = [
+        select(R.nombre, R.documento).where(
+            R.nombre != "",
+            or_(
+                _nombre_o_documento(R.nombre, R.documento, buscado),
+                _nombre_o_documento(R.nombre, R.cuit, buscado),
+            ),
+        ),
         select(L.contribuyente, L.documento)
         .where(~L.anulada, _nombre_o_documento(L.contribuyente, L.documento, buscado))
         .distinct(),
@@ -337,12 +350,12 @@ async def abrir(session: AsyncSession, alcance: Alcance, documento: str) -> uuid
 
 
 async def _que_exista(session: AsyncSession, nomenclatura: str) -> None:
-    for modelo in (InformeInmuebleModel, InformePlanModel):
+    for modelo in (InmuebleModel, InformeInmuebleModel, InformePlanModel):
         if await session.scalar(
             select(modelo.nomenclatura).where(modelo.nomenclatura == nomenclatura).limit(1)
         ):
             return
-    raise NoExiste("Esa nomenclatura no está en los informes subidos.")
+    raise NoExiste("Esa nomenclatura no está cargada ni en los informes subidos.")
 
 
 async def _confirmar(
@@ -494,23 +507,65 @@ async def _pagos(session: AsyncSession, documento: str) -> tuple[list[PagoCaja],
     ], next((c.contribuyente for c in suyos if c.contribuyente), "")
 
 
-async def _comercios(session: AsyncSession, filtro: ColumnElement[bool]) -> list[Comercio]:
+async def _comercios(
+    session: AsyncSession,
+    en_rentas: ColumnElement[bool],
+    en_habilitaciones: ColumnElement[bool] | None,
+) -> list[Comercio]:
+    """Los inscriptos en Rentas y los que tienen trámite en Habilitaciones, cada uno una vez.
+
+    Sin ``en_habilitaciones`` (quien mira no ve ese módulo) van solo los de Rentas."""
+    ve = en_habilitaciones is not None
+    R = ComercioModel
+    inscriptos = (
+        await session.execute(
+            select(R, SolicitudModel)
+            .outerjoin(SolicitudModel, SolicitudModel.id == R.solicitud_id)
+            .where(
+                or_(en_rentas, en_habilitaciones) if en_habilitaciones is not None else en_rentas
+            )
+            .order_by(R.inicio_el.desc())
+            .limit(MAXIMO)
+        )
+    ).all()
+    salida = [
+        Comercio(
+            id=x.id,
+            numero=x.numero,
+            solicitud_id=None,
+            habilitacion_id=None,
+            nombre=x.nombre if s is None else s.nombre_fantasia or s.razon_social,
+            rubro=x.rubro if s is None else s.rubro,
+            domicilio=x.domicilio if s is None else f"{s.calle} {s.numero_puerta}".strip(),
+            estado="",
+            desde=x.inicio_el,
+            vence_el=None,
+            baja_el=x.baja_el,
+        )
+        for x, s in inscriptos
+        if s is None or not ve
+    ]
+    if en_habilitaciones is None:
+        return salida
+    unidos = {x.solicitud_id: x for x, s in inscriptos if s is not None}
     p = habilitaciones.parametros(await habilitaciones.configuracion(session))
     filas = await session.execute(
         select(SolicitudModel, HabilitacionModel)
         .outerjoin(HabilitacionModel, HabilitacionModel.solicitud_id == SolicitudModel.id)
-        .where(filtro)
+        .where(or_(en_habilitaciones, SolicitudModel.id.in_(unidos)))
         .order_by(SolicitudModel.presentada_en.desc())
         .limit(MAXIMO)
     )
-    salida = []
     for s, h in filas:
+        inscripto = unidos.get(s.id)
         if h is None:
             cual = f"Solicitud: {habilitaciones.etiqueta_solicitud(s.estado).lower()}"
         else:
             cual = habilitaciones.etiqueta_habilitacion(habilitaciones.fila(h, p).estado)
         salida.append(
             Comercio(
+                id=None if inscripto is None else inscripto.id,
+                numero=None if inscripto is None else inscripto.numero,
                 solicitud_id=s.id,
                 habilitacion_id=None if h is None else h.id,
                 nombre=s.nombre_fantasia or s.razon_social,
@@ -519,6 +574,7 @@ async def _comercios(session: AsyncSession, filtro: ColumnElement[bool]) -> list
                 estado=cual,
                 desde=_dia(s.presentada_en),
                 vence_el=None if h is None else h.vence_el,
+                baja_el=None if inscripto is None else inscripto.baja_el,
             )
         )
     return salida
@@ -557,6 +613,10 @@ async def _inmuebles(
         _inmuebles_al_dia().where(InformeInmuebleModel.nomenclatura.in_(relaciones))
     ):
         datos[i.nomenclatura] = (i.titular, i.domicilio)
+    for m in await session.scalars(
+        select(InmuebleModel).where(InmuebleModel.nomenclatura.in_(relaciones))
+    ):
+        datos[m.nomenclatura] = (datos.get(m.nomenclatura, ("", ""))[0], m.domicilio)
     cuentas = await _cuentas(session, relaciones)
     salida = []
     for nom, cuales in relaciones.items():
@@ -664,8 +724,10 @@ async def ficha(session: AsyncSession, alcance: Alcance, id_: uuid.UUID) -> Fich
     firmados = await _planes(session, _de_la_persona(InformePlanModel.documento, doc))
     tramites = await _tramites(session, _de_la_persona(LiquidacionModel.documento, doc))
     pagos, nombre_en_caja = await _pagos(session, doc)
-    comercios = (
-        await _comercios(session, _de_la_persona(SolicitudModel.dni, doc)) if ve_comercios else None
+    comercios = await _comercios(
+        session,
+        ComercioModel.contribuyente_id == id_,
+        _de_la_persona(SolicitudModel.dni, doc) if ve_comercios else None,
     )
     solicitudes = (
         (
@@ -697,6 +759,7 @@ async def ficha(session: AsyncSession, alcance: Alcance, id_: uuid.UUID) -> Fich
     nombre = next(
         n
         for n in (
+            c.nombre,
             next((t.contribuyente for t in tramites if t.estado is not Estado.ANULADA), ""),
             nombre_en_caja,
             next((x.plan.suscriptor for x in firmados), ""),
@@ -718,10 +781,13 @@ async def ficha(session: AsyncSession, alcance: Alcance, id_: uuid.UUID) -> Fich
         documento=doc,
         nombre=nombre,
         telefonos=_sin_repetir(
-            [x.plan.telefono for x in firmados] + [s.telefono for s in solicitudes]
+            [c.celular, c.telefono]
+            + [x.plan.telefono for x in firmados]
+            + [s.telefono for s in solicitudes]
         ),
         correos=_sin_repetir(
-            x.lower() for x in [y.plan.correo for y in firmados] + [s.email for s in solicitudes]
+            x.lower()
+            for x in [c.correo] + [y.plan.correo for y in firmados] + [s.email for s in solicitudes]
         ),
         inmuebles=inmuebles,
         posibles=await _inmuebles(session, posibles, set()),
@@ -730,7 +796,7 @@ async def ficha(session: AsyncSession, alcance: Alcance, id_: uuid.UUID) -> Fich
         pagos=pagos,
         comercios=comercios,
         proveedor=proveedor,
-        movimientos=_movimientos(en_orden, tramites, pagos, comercios or [], proveedor),
+        movimientos=_movimientos(en_orden, tramites, pagos, comercios, proveedor),
         puede_confirmar=a.opera,
     )
 
@@ -770,7 +836,13 @@ def _movimientos(
         for p in pagos
     ]
     todo += [
-        Movimiento(c.desde, "Comercio", f"Pidió habilitar {c.nombre}", None) for c in comercios
+        Movimiento(
+            c.desde,
+            "Comercio",
+            f"Pidió habilitar {c.nombre}" if c.solicitud_id else f"Inicio de {c.nombre}",
+            None,
+        )
+        for c in comercios
     ]
     if proveedor is not None:
         todo.append(
@@ -804,8 +876,12 @@ async def del_inmueble(session: AsyncSession, alcance: Alcance, nomenclatura: st
                 LiquidacionModel.objeto_numero == nomenclatura,
             ),
         ),
-        comercios=await _comercios(session, SolicitudModel.nomenclatura_catastral == nomenclatura)
-        if await _ve_comercios(session, alcance)
-        else None,
+        comercios=await _comercios(
+            session,
+            ComercioModel.nomenclatura == nomenclatura,
+            SolicitudModel.nomenclatura_catastral == nomenclatura
+            if await _ve_comercios(session, alcance)
+            else None,
+        ),
         puede_confirmar=a.opera,
     )

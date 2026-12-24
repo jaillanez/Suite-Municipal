@@ -20,7 +20,7 @@ from datetime import date
 
 from sqlalchemy import ColumnElement, Select, and_, delete, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
+from sqlalchemy.orm import InstrumentedAttribute, aliased
 
 from municipal.modules.bancos.domain.planilla import leer_planilla
 from municipal.modules.bancos.domain.reglas import BancoInvalido
@@ -38,10 +38,13 @@ from municipal.modules.rentas.domain.catalogo import RentasInvalida
 from municipal.modules.rentas.domain.informes import Informe, TipoInforme, leer_informe
 from municipal.modules.rentas.domain.liquidacion import dni_de
 from municipal.modules.rentas.infrastructure.models import (
+    ContribuyenteInmuebleModel,
+    ContribuyenteModel,
     InformeCuotaModel,
     InformeInmuebleModel,
     InformeModel,
     InformePlanModel,
+    InmuebleModel,
 )
 from municipal.shared.domain.tiempo import ahora_utc, formatear_fecha
 
@@ -235,7 +238,7 @@ async def resumen(session: AsyncSession, alcance: Alcance) -> Resumen:
     await _exigir_ve_todas(session, alcance)
     planes = _planes_al_dia().subquery()
     inmuebles = select(InformeInmuebleModel.nomenclatura).union(
-        select(InformePlanModel.nomenclatura)
+        select(InformePlanModel.nomenclatura), select(InmuebleModel.nomenclatura)
     )
     return Resumen(
         await session.scalar(select(func.count()).select_from(inmuebles.subquery())) or 0,
@@ -246,7 +249,9 @@ async def resumen(session: AsyncSession, alcance: Alcance) -> Resumen:
     )
 
 
-def _con_todas(columna: ColumnElement[str], palabras: Sequence[str]) -> ColumnElement[bool]:
+def _con_todas(
+    columna: ColumnElement[str] | InstrumentedAttribute[str], palabras: Sequence[str]
+) -> ColumnElement[bool]:
     return and_(true(), *(columna.icontains(p, autoescape=True) for p in palabras))
 
 
@@ -291,6 +296,9 @@ async def buscar(
         select(i).where(en_inmueble).order_by(sub_i.c.titular, sub_i.c.nomenclatura).limit(tope)
     ):
         hallados[y.nomenclatura] = (y.titular, y.domicilio)
+    if not solo_con_cuenta:
+        for nom, titular, domicilio in await _cargados(session, palabras, digitos, tope):
+            hallados[nom] = (hallados.get(nom, ("", ""))[0] or titular, domicilio)
     ordenados = sorted(hallados.items(), key=lambda x: (x[1][0], x[0]))
     mostrados = ordenados[:MAXIMO_RESULTADOS]
     con_cuenta = set(
@@ -310,6 +318,31 @@ async def buscar(
         Encontrado(nom, titular, domicilio, *de_planes.get(nom, (0, 0)), nom in con_cuenta)
         for nom, (titular, domicilio) in mostrados
     ], len(ordenados) > MAXIMO_RESULTADOS
+
+
+async def _cargados(
+    session: AsyncSession, palabras: Sequence[str], digitos: str, tope: int
+) -> Sequence[tuple[str, str, str]]:
+    """Los que cargó Rentas a mano, con el nombre de un titular confirmado."""
+    m, c, de = InmuebleModel, ContribuyenteModel, ContribuyenteInmuebleModel
+    filas = await session.execute(
+        select(m.nomenclatura, func.coalesce(func.min(c.nombre), ""), m.domicilio)
+        .outerjoin(de, de.nomenclatura == m.nomenclatura)
+        .outerjoin(c, c.id == de.contribuyente_id)
+        .where(
+            or_(
+                _con_todas(m.domicilio, palabras),
+                _con_todas(c.nombre, palabras),
+                m.nomenclatura == digitos,
+                c.documento == digitos,
+                and_(c.cuit != "", c.cuit == digitos),
+            )
+        )
+        .group_by(m.nomenclatura)
+        .order_by(m.nomenclatura)
+        .limit(tope)
+    )
+    return filas.tuples().all()
 
 
 async def ficha(session: AsyncSession, alcance: Alcance, nomenclatura: str) -> Ficha:
@@ -335,8 +368,8 @@ async def ficha(session: AsyncSession, alcance: Alcance, nomenclatura: str) -> F
             .limit(1)
         )
     ).first()
-    if inmueble is None and not lista:
-        raise NoExiste("Esa nomenclatura no está en los informes subidos.")
+    if inmueble is None and not lista and await session.get(InmuebleModel, nomenclatura) is None:
+        raise NoExiste("Esa nomenclatura no está cargada ni en los informes subidos.")
     cuotas: list[InformeCuotaModel] = []
     if cuenta is not None:
         filas = await session.scalars(

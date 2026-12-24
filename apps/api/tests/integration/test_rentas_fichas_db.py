@@ -26,14 +26,23 @@ pytestmark = pytest.mark.integration
 PERSONAS = f"{API}/contribuyentes/personas"
 INMUEBLES = f"{API}/contribuyentes/inmuebles"
 UNO, DOS, NUEVE = "990000000001", "990000000002", "990000000009"
-DOCUMENTOS = ["00000000", "00000001", "00000002", "00000009", "30000000001"]
+DOCUMENTOS = ["00000000", "00000001", "00000002", "00000009", "30000000001", "30000000007"]
 
 
 def _limpiar() -> None:
     fichas = "SELECT id FROM rentas.contribuyente WHERE documento = ANY(:d)"
     d = {"d": DOCUMENTOS}
+    comercios = f"SELECT id FROM rentas.comercio WHERE contribuyente_id IN ({fichas})"
+    suyo = (
+        f"contribuyente_id IN ({fichas}) OR comercio_id IN ({comercios}) "
+        "OR nomenclatura LIKE '9900000000%'"
+    )
     _sql(
         [
+            (f"DELETE FROM rentas.cambio WHERE {suyo}", d),
+            (f"DELETE FROM rentas.documento WHERE {suyo}", d),
+            (f"DELETE FROM rentas.comercio WHERE contribuyente_id IN ({fichas})", d),
+            ("DELETE FROM rentas.inmueble WHERE nomenclatura LIKE '9900000000%'", {}),
             (f"DELETE FROM rentas.contribuyente_inmueble WHERE contribuyente_id IN ({fichas})", d),
             ("DELETE FROM rentas.contribuyente WHERE documento = ANY(:d)", d),
             ("DELETE FROM rentas.informe WHERE subido_por LIKE 'PRUEBA%'", {}),
@@ -113,7 +122,7 @@ def test_ficha_completa(cliente: TestClient) -> None:
     assert (uno["planes"], uno["impagas"], uno["cuotas"], uno["sin_pago"]) == (1, 2, 2, 1)
     assert uno["ultimo_pago"] == "2026-04-09"
     assert {p["numero"] for p in f["planes"]} == {107001}
-    assert f["puede_confirmar"] is False and f["comercios"] is None and f["proveedor"] is None
+    assert f["puede_confirmar"] is False and f["comercios"] == [] and f["proveedor"] is None
 
     # Un certificado pagado con transferencia: se ve el recibo y el medio.
     r = c.post(
@@ -150,7 +159,7 @@ def test_ficha_completa(cliente: TestClient) -> None:
     assert [x["relaciones"] for x in f["inmuebles"]] == [["Hizo un trámite"]]
     # Quien no puede ver Habilitaciones no ve los comercios ni sus movimientos.
     f = ficha(vecino, rentas)
-    assert f["comercios"] is None and "Comercio" not in {x["que"] for x in f["movimientos"]}
+    assert f["comercios"] == [] and "Comercio" not in {x["que"] for x in f["movimientos"]}
 
     # Un nombre igual es solo una posibilidad: no suma planes hasta que alguien lo confirma.
     assert {x["nomenclatura"] for x in f["posibles"]} == {UNO, NUEVE} and f["planes"] == []
