@@ -747,7 +747,10 @@ conceptos que se cobran (por ejemplo, «Tasa por inspección de comercios»), lo
 cobrar con tarjeta (por ejemplo, «Clover Mini · Fiserv») y, si hace falta, el próximo número de
 recibo para seguir la numeración actual. En el concepto de las boletas de Rentas se escribe el
 **código en la boleta** (en la Contribución sobre Inmuebles, 03): al leer una boleta con ese código
-se propone ese concepto. Para cobrar un concepto con tarjeta, el concepto necesita su **ramo**
+se propone ese concepto. Los sellados de Tesorería traen el mismo código 03: en su concepto se
+escribe el **importe fijo de la boleta** (por ejemplo, 1300,00) y, al leer una boleta de un solo
+vencimiento con ese importe, se propone el sellado. Si el valor del sellado cambia, se actualiza ahí;
+el cajero siempre puede cambiar el concepto propuesto. Para cobrar un concepto con tarjeta, el concepto necesita su **ramo**
 (Inmuebles, Comercio o Varios). En **Bancos**, cada cuenta necesita
 **Abrir libro**: la fecha desde la que se lleva y el saldo que informa el banco ese día. Los cheques
 emitidos antes y todavía no debitados se cargan con **Registrar movimiento** → «Cheque emitido antes

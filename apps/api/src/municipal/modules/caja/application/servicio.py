@@ -196,6 +196,7 @@ async def guardar_concepto(
     activo: bool,
     codigo_boleta: str | None = None,
     ramo: str | None = None,
+    importe_boleta: str | None = None,
 ) -> ConceptoModel:
     await _exigir_administra(session, alcance)
     try:
@@ -207,6 +208,11 @@ async def guardar_concepto(
         "activo": activo,
         "codigo_boleta": validar_codigo_boleta(codigo_boleta),
         "ramo": r,
+        "importe_boleta": (
+            monto(importe_boleta or "", "el importe fijo de la boleta")
+            if (importe_boleta or "").strip()
+            else None
+        ),
     }
     if id_concepto is None:
         concepto = ConceptoModel(id=uuid.uuid4(), **datos)
@@ -222,11 +228,13 @@ async def guardar_concepto(
             "activo": concepto.activo,
             "codigo_boleta": concepto.codigo_boleta,
             "ramo": concepto.ramo,
+            "importe_boleta": concepto.importe_boleta,
         }
         concepto.nombre = datos["nombre"]
         concepto.activo = activo
         concepto.codigo_boleta = datos["codigo_boleta"]
         concepto.ramo = datos["ramo"]
+        concepto.importe_boleta = datos["importe_boleta"]
     concepto.actualizado_en = ahora_utc()
     concepto.actualizado_por = _firma(alcance.actor)
     _evento(
@@ -235,13 +243,15 @@ async def guardar_concepto(
         "caja.concepto",
         "concepto",
         str(concepto.id),
-        {"anterior": anterior, "nuevo": datos},
+        {"anterior": _json(anterior), "nuevo": _json(datos)},
     )
     try:
         await session.commit()
     except IntegrityError as exc:
         await session.rollback()
-        raise Repetido("Ya existe un concepto con ese nombre o con ese código de boleta.") from exc
+        raise Repetido(
+            "Ya existe un concepto con ese nombre, con ese código de boleta o con ese importe fijo."
+        ) from exc
     return concepto
 
 
@@ -339,6 +349,33 @@ async def _recibo_de_boleta(session: AsyncSession, numero: str) -> str | None:
     return None if fila is None else numero_recibo(fila[0], fila[1])
 
 
+def _json(datos: dict[str, Any]) -> dict[str, Any]:
+    return {k: (str(v) if isinstance(v, Decimal) else v) for k, v in datos.items()}
+
+
+async def _concepto_de_boleta(session: AsyncSession, b: Boleta) -> ConceptoModel | None:
+    """El concepto que se propone. El código de tributo no distingue un sellado de la
+    Contribución sobre Inmuebles (los dos traen 03): una boleta de un solo vencimiento cuyo
+    importe es el importe fijo de un concepto va con ese concepto; si no, con el del código."""
+    if b.vencimiento_2 is None:
+        por_importe = (
+            await session.execute(
+                select(ConceptoModel).where(
+                    ConceptoModel.importe_boleta == b.importe_1, ConceptoModel.activo.is_(True)
+                )
+            )
+        ).scalar_one_or_none()
+        if por_importe is not None:
+            return por_importe
+    return (
+        await session.execute(
+            select(ConceptoModel).where(
+                ConceptoModel.codigo_boleta == b.tributo, ConceptoModel.activo.is_(True)
+            )
+        )
+    ).scalar_one_or_none()
+
+
 async def leer_boleta(session: AsyncSession, alcance: Alcance, codigo: str) -> BoletaLeida:
     """Lo que dice el código de barras y cuánto se cobra hoy. No guarda nada."""
     await _exigir_opera(session, alcance)
@@ -347,13 +384,7 @@ async def leer_boleta(session: AsyncSession, alcance: Alcance, codigo: str) -> B
         importe_hoy, vto = b.a_cobrar(_hoy())
     except BoletaInvalida as exc:
         raise CajaInvalida(str(exc)) from exc
-    concepto = (
-        await session.execute(
-            select(ConceptoModel).where(
-                ConceptoModel.codigo_boleta == b.tributo, ConceptoModel.activo.is_(True)
-            )
-        )
-    ).scalar_one_or_none()
+    concepto = await _concepto_de_boleta(session, b)
     return BoletaLeida(b, importe_hoy, vto, concepto, await _recibo_de_boleta(session, b.numero))
 
 

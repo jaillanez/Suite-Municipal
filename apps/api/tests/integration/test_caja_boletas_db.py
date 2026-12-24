@@ -101,6 +101,41 @@ def test_boletas_tarjeta_y_transferencia(cliente: TestClient) -> None:  # noqa: 
         f"{CAJA}/boletas/leer", json={"codigo": b1[:-1] + str((int(b1[-1]) + 1) % 10)}, headers=teso
     )
     assert r.status_code == 422 and "verificadores" in r.json()["mensaje"]
+    # Sellado: mismo código 03, un solo vencimiento y un importe fijo configurado.
+    r = c.put(
+        f"{CAJA}/configuracion/conceptos/{sellado}",
+        json={"nombre": "PRUEBA-Sellado", "importe_boleta": "1.300,00"},
+        headers=_admin(),
+    )
+    assert r.status_code == 200 and r.json()["importe_boleta"] == "1300.00", r.text
+    r = c.post(
+        f"{CAJA}/configuracion/conceptos",
+        json={"nombre": "PRUEBA-Otro con el mismo importe", "importe_boleta": "1300"},
+        headers=_admin(),
+    )
+    assert r.status_code == 409
+    vto_s = HOY + timedelta(days=20)
+    un_vto = armar(
+        importe_centavos=130000,
+        anio=vto_s.year,
+        dia_del_anio=vto_s.timetuple().tm_yday,
+        boleta=9900190,
+    )
+    r = c.post(f"{CAJA}/boletas/leer", json={"codigo": un_vto}, headers=teso)
+    assert r.json()["concepto_id"] == sellado, r.text
+    # Con dos vencimientos, aunque el importe coincida, va con el concepto del código.
+    dos_vto = _boleta(9900191, importe=130000)
+    r = c.post(f"{CAJA}/boletas/leer", json={"codigo": dos_vto}, headers=teso)
+    assert r.json()["concepto_id"] == inmuebles["id"]
+    # Otro importe de un solo vencimiento: concepto del código.
+    otro = armar(
+        importe_centavos=150000,
+        anio=vto_s.year,
+        dia_del_anio=vto_s.timetuple().tm_yday,
+        boleta=9900192,
+    )
+    r = c.post(f"{CAJA}/boletas/leer", json={"codigo": otro}, headers=teso)
+    assert r.json()["concepto_id"] == inmuebles["id"]
     vencida = _boleta(9900199, vence_en=-30)
     r = c.post(f"{CAJA}/boletas/leer", json={"codigo": vencida}, headers=teso)
     assert r.status_code == 422 and "venció" in r.json()["mensaje"]
