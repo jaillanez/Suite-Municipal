@@ -1,34 +1,29 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
+import { CLASE_BOTON_PRINCIPAL, CLASE_BOTON_SECUNDARIO } from '@/components/Modal';
 import { fechaCalendario } from '@/lib/fechas';
 import { pesos } from '@/lib/presupuesto';
-import type {
-  DatosContribuyenteApi,
-  FichaPersonaApi,
-  InmuebleSuyoApi,
-  PorUnirApi,
-  RegistroApi,
-} from '@/lib/rentas';
+import { CONDICIONES_IVA, type InmuebleSuyoApi, NATURALEZAS } from '@/lib/rentas';
 
 import { Accion } from '../../../../presupuesto/Accion';
-import {
-  confirmarInmueble,
-  crearComercio,
-  crearInmueble,
-  guardarContribuyente,
-  quitarInmueble,
-  vincularInmueble,
-} from '../../../acciones';
-import { accesoRentas, leer } from '../../../datos';
+import { confirmarInmueble, quitarInmueble, vincularInmueble } from '../../../acciones';
+import { accesoRentas } from '../../../datos';
 import { Texto } from '../../Campos';
-import { CamposComercio } from '../../FormComercio';
-import { CamposContribuyente } from '../../FormContribuyente';
-import { CamposInmueble } from '../../FormInmueble';
 import { Impagas } from '../../Impagas';
-import { elegida, type Pestana, Pestanas } from '../../Pestanas';
 import { CAJA, Comercios, Parte, Planes, Tramites, Vacio } from '../../Listas';
-import { Baja, Cambios, DadoDeBaja, Datos, Documentacion, type Duenio } from '../../Registro';
+import { elegida, type Pestana, Pestanas } from '../../Pestanas';
+import {
+  Baja,
+  Cambios,
+  DadoDeBaja,
+  Datos,
+  DatosPorGrupo,
+  Documentacion,
+  type Duenio,
+  Falta,
+} from '../../Registro';
+import { leerPersona } from './datos';
 
 export const metadata: Metadata = { title: 'Contribuyente · Rentas' };
 
@@ -44,14 +39,7 @@ export default async function Persona({
   const acceso = await accesoRentas();
   if (!acceso.ok || !acceso.datos.ve_contribuyentes) return null;
   const { id } = await params;
-  const url = `/api/v1/rentas/contribuyentes/personas/${encodeURIComponent(id)}`;
-  const [r, g] = await Promise.all([
-    leer<FichaPersonaApi>(url, 'No pudimos cargar la ficha.'),
-    leer<RegistroApi<DatosContribuyenteApi> & { por_unir: PorUnirApi[] }>(
-      `${url}/registro`,
-      'No pudimos cargar los datos del contribuyente.',
-    ),
-  ]);
+  const [r, g] = await leerPersona(id);
   if (!r.ok || !g.ok) {
     return (
       <p role="alert" className="rounded-md border border-borde bg-white p-4 text-error">
@@ -60,17 +48,9 @@ export default async function Persona({
     );
   }
   const f = r.datos;
-  const { datos: d, documentos, cambios, por_unir, puede_editar } = g.datos;
+  const { datos: d, falta, documentos, cambios, puede_editar } = g.datos;
+  const base = `/rentas/contribuyentes/personas/${f.id}`;
   const duenio: Duenio = { que: 'persona', cual: f.id };
-  // Lo que todavía no cargó Rentas se propone con lo que ya se sabe.
-  const valores = d.version
-    ? d
-    : {
-        ...d,
-        nombre: f.nombre === 'Sin nombre cargado' ? '' : f.nombre,
-        celular: f.telefonos[0] ?? '',
-        correo: f.correos[0] ?? '',
-      };
   const impagas = f.planes.reduce((n, p) => n + p.impagas, 0);
   const pendientes = f.tramites.filter((t) => t.estado === 'pendiente').length;
   const pestanas: Pestana[] = [
@@ -80,6 +60,7 @@ export default async function Persona({
     { clave: 'planes', titulo: 'Planes', cantidad: f.planes.length },
     { clave: 'pagos', titulo: 'Pagos', cantidad: f.pagos.length },
     { clave: 'movimientos', titulo: 'Movimientos', cantidad: f.movimientos.length },
+    { clave: 'datos', titulo: 'Datos' },
     { clave: 'documentos', titulo: 'Documentación', cantidad: documentos.length },
     { clave: 'cambios', titulo: 'Cambios', cantidad: cambios.length },
   ];
@@ -96,9 +77,13 @@ export default async function Persona({
             ['DNI o CUIT', d.documento],
             ['Teléfono', f.telefonos.join('\n')],
             ['Correo', f.correos.join('\n')],
-            ['Domicilio', d.domicilio],
-            ['Representante', d.representante],
-            ['Observaciones', d.observaciones],
+            ['Domicilio', d.real.linea],
+            [
+              'Condición ante el IVA',
+              [CONDICIONES_IVA[d.condicion_iva], d.categoria_monotributo && `categoría ${d.categoria_monotributo}`]
+                .filter(Boolean)
+                .join(', '),
+            ],
           ]}
         />
         {f.proveedor && (
@@ -118,40 +103,26 @@ export default async function Persona({
             )}
           </p>
         )}
+        <Falta falta={falta} />
         {puede_editar && (
           <div className="mt-4 flex flex-wrap gap-2">
-            <Accion
-              accion={guardarContribuyente}
-              ocultos={{ persona: f.id, version: String(d.version) }}
-              texto={d.version ? 'Modificar' : 'Completar sus datos'}
-              titulo="Datos del contribuyente"
-              textoConfirmar="Guardar"
-              ancho="44rem"
-            >
-              <CamposContribuyente valor={valores} />
-            </Accion>
+            <Link href={`${base}/editar`} className={CLASE_BOTON_SECUNDARIO}>
+              {d.version ? 'Modificar' : 'Completar sus datos'}
+            </Link>
             {d.version > 0 && <Baja duenio={duenio} nombre={f.nombre} bajaEl={d.baja_el} />}
           </div>
         )}
       </section>
 
-      <Pestanas base={`/rentas/contribuyentes/personas/${f.id}`} pestanas={pestanas} actual={ver} />
+      <Pestanas base={base} pestanas={pestanas} actual={ver} />
 
       {ver === 'inmuebles' && (
         <Parte id="t-inmuebles" titulo="Inmuebles">
           {puede_editar && (
             <div className="mb-4 flex flex-wrap gap-2">
-              <Accion
-                accion={crearInmueble}
-                ocultos={{ persona: f.id }}
-                texto="Nuevo inmueble"
-                titulo="Nuevo inmueble"
-                textoConfirmar="Guardar"
-                variante="principal"
-                ancho="44rem"
-              >
-                <CamposInmueble nueva />
-              </Accion>
+              <Link href={`${base}/inmueble-nuevo`} className={CLASE_BOTON_PRINCIPAL}>
+                Nuevo inmueble
+              </Link>
               <Accion
                 accion={vincularInmueble}
                 ocultos={{ persona: f.id }}
@@ -160,7 +131,7 @@ export default async function Persona({
                 textoConfirmar="Vincular"
               >
                 <div className="mt-4">
-                  <Texto id="v-nomenclatura" name="nomenclatura" etiqueta="Nomenclatura catastral" maximo={30} modo="numeric" />
+                  <Texto id="v-nomenclatura" name="nomenclatura" etiqueta="Nomenclatura catastral" maximo={30} modo="numeric" obligatorio />
                 </div>
               </Accion>
             </div>
@@ -215,17 +186,9 @@ export default async function Persona({
         <Parte id="t-comercios" titulo="Comercios">
           {puede_editar && (
             <div className="mb-4">
-              <Accion
-                accion={crearComercio}
-                ocultos={{ persona: f.id }}
-                texto="Nuevo comercio"
-                titulo="Nuevo comercio"
-                textoConfirmar="Guardar"
-                variante="principal"
-                ancho="44rem"
-              >
-                <CamposComercio porUnir={por_unir} />
-              </Accion>
+              <Link href={`${base}/comercio-nuevo`} className={`${CLASE_BOTON_PRINCIPAL} inline-block`}>
+                Nuevo comercio
+              </Link>
             </div>
           )}
           <Comercios comercios={f.comercios} />
@@ -292,6 +255,61 @@ export default async function Persona({
         </Parte>
       )}
 
+      {ver === 'datos' && (
+        <Parte id="t-datos" titulo="Datos">
+          <DatosPorGrupo
+            grupos={[
+              [
+                'Quién es',
+                [
+                  ['DNI o CUIT', d.documento],
+                  ['Apellido', d.apellido],
+                  ['Nombres', d.nombres],
+                  ['Razón social', d.razon_social],
+                  ['Naturaleza jurídica', NATURALEZAS[d.naturaleza]],
+                ],
+              ],
+              [
+                'Situación impositiva',
+                [
+                  ['Condición ante el IVA', CONDICIONES_IVA[d.condicion_iva]],
+                  ['Categoría de monotributo', d.categoria_monotributo],
+                  ['Número de Ingresos Brutos', d.ingresos_brutos],
+                  ['Tarjeta RIVA+', d.riva && 'Tiene'],
+                ],
+              ],
+              [
+                'Domicilios',
+                [
+                  ['Real', d.real.linea],
+                  ['Fiscal', d.fiscal ? d.fiscal.linea : d.real.linea && 'El mismo que el real'],
+                  ['Para avisos y boletas', d.avisos ? d.avisos.linea : d.real.linea && 'El mismo que el real'],
+                ],
+              ],
+              [
+                'Contacto',
+                [
+                  ['Celular', d.celular],
+                  ['Otro teléfono', d.telefono],
+                  ['Correo', d.correo],
+                ],
+              ],
+              [
+                'Representante o apoderado',
+                [
+                  ['Apellido y nombre', d.representante],
+                  ['DNI o CUIT', d.representante_documento],
+                  ['Cargo', d.representante_cargo],
+                  ['Celular', d.representante_celular],
+                  ['Correo', d.representante_correo],
+                ],
+              ],
+              ['Otros datos', [['Observaciones', d.observaciones]]],
+            ]}
+          />
+        </Parte>
+      )}
+
       {ver === 'documentos' && (
         <Parte id="t-documentos" titulo="Documentación">
           <Documentacion duenio={duenio} documentos={documentos} edita={puede_editar} />
@@ -319,7 +337,7 @@ function Inmueble({ inmueble: i, children }: { inmueble: InmuebleSuyoApi; childr
           {i.domicilio || i.nomenclatura}
         </Link>
         <p className="text-suave">
-          Nomenclatura {i.nomenclatura}
+          {i.categoria && `Categoría ${i.categoria} · `}Nomenclatura {i.nomenclatura}
           {i.titular && ` · a nombre de ${i.titular}`}
         </p>
         <p className="text-xs text-suave">{i.relaciones.join(' · ')}</p>

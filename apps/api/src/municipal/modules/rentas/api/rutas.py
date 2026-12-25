@@ -953,6 +953,7 @@ class InmuebleSuyoOut(BaseModel):
     cuotas: int | None
     sin_pago: int
     ultimo_pago: date | None
+    categoria: str
 
 
 class ComercioOut(BaseModel):
@@ -964,7 +965,8 @@ class ComercioOut(BaseModel):
     rubro: str
     domicilio: str
     estado: str
-    desde: date
+    encuadre: str
+    desde: date | None
     vence_el: date | None
     baja_el: date | None
 

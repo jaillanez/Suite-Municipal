@@ -1,24 +1,38 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
-import { CLASE_CAMPO } from '@/components/Modal';
+import { CLASE_BOTON_SECUNDARIO, CLASE_CAMPO } from '@/components/Modal';
 import { fechaCalendario } from '@/lib/fechas';
 import { pesos } from '@/lib/presupuesto';
 import {
+  CATEGORIAS_INMUEBLE,
   type CuotaApi,
   type DatosInmuebleApi,
   type DelInmuebleApi,
+  DISTRITOS,
   type FichaInmuebleApi,
   porAnio,
   type RegistroApi,
+  SUBDIVISIONES,
+  TIPOS_INMUEBLE,
 } from '@/lib/rentas';
 
 import { Accion } from '../../../presupuesto/Accion';
-import { cargarTitular, guardarInmueble } from '../../acciones';
+import { cargarTitular } from '../../acciones';
 import { accesoRentas, leer } from '../../datos';
-import { CamposInmueble } from '../FormInmueble';
 import { elegida, type Pestana, Pestanas } from '../Pestanas';
-import { Baja, Cambios, DadoDeBaja, Datos, Documentacion, type Duenio } from '../Registro';
+import {
+  Baja,
+  Cambios,
+  DadoDeBaja,
+  Datos,
+  DatosPorGrupo,
+  Documentacion,
+  type Duenio,
+  Falta,
+  metros,
+  siNo,
+} from '../Registro';
 import { VerEnMapa } from '../VerEnMapa';
 import { CAJA, Comercios, Parte, Planes, Tramites, Vacio } from '../Listas';
 
@@ -49,21 +63,18 @@ export default async function Inmueble({
   }
   const { inmueble: i, planes, cuotas, cuenta_al } = r.datos;
   const plan = planes[0];
-  const { datos: d, documentos, cambios, puede_editar } = g.datos;
+  const { datos: d, falta, documentos, cambios, puede_editar } = g.datos;
   const duenio: Duenio = { que: 'inmueble', cual: r.datos.nomenclatura };
   const deInforme = i?.domicilio ?? plan?.domicilio;
   const datos: [string, React.ReactNode][] = [
     ['Nomenclatura', r.datos.nomenclatura],
-    ['Domicilio', d?.domicilio ?? deInforme],
+    ['Domicilio', d?.partes.linea || deInforme],
     // Lo cargado en 1908 manda; lo del informe queda a la vista si es distinto.
-    ['Domicilio en el informe', d && deInforme !== d.domicilio ? deInforme : ''],
-    ['Barrio', d?.barrio || i?.barrio],
-    ['Edificado o baldío', d && (d.tipo === 'baldio' ? 'Baldío' : 'Edificado')],
+    ['Domicilio en el informe', d?.partes.linea && deInforme !== d.partes.linea ? deInforme : ''],
+    ['Barrio', !d?.partes.barrio && i?.barrio],
     ['Categoría', d?.categoria && `${d.categoria}${d.propiedad_horizontal ? ' PH' : ''}`],
-    ['Propiedad horizontal', d?.propiedad_horizontal && !d.categoria && 'Sí'],
-    ['Superficie', d?.superficie && `${Number(d.superficie).toLocaleString('es-AR')} m²`],
+    ['Edificado o baldío', d && TIPOS_INMUEBLE[d.tipo]],
     ['Ubicación', d?.latitud && d.longitud && <VerEnMapa key="u" latitud={d.latitud} longitud={d.longitud} />],
-    ['Observaciones', d?.observaciones],
     ['Parcela', i?.parcela],
     ['Alta', i?.alta ? fechaCalendario(i.alta) : undefined],
     ['Baja', i?.baja ? fechaCalendario(i.baja) : undefined],
@@ -74,6 +85,7 @@ export default async function Inmueble({
     { clave: 'planes', titulo: 'Planes', cantidad: planes.length },
     ...(m.ok ? [{ clave: 'tramites', titulo: 'Trámites y certificados', cantidad: m.datos.tramites.length }] : []),
     ...(m.ok ? [{ clave: 'comercios', titulo: 'Comercios', cantidad: m.datos.comercios.length }] : []),
+    { clave: 'datos', titulo: 'Datos' },
     { clave: 'documentos', titulo: 'Documentación', cantidad: documentos.length },
     { clave: 'cambios', titulo: 'Cambios', cantidad: cambios.length },
   ];
@@ -93,18 +105,12 @@ export default async function Inmueble({
             {!i && ' Salen del plan de pago: el inmueble no está en los padrones subidos.'}
           </p>
         )}
+        <Falta falta={falta} />
         {puede_editar && (
           <div className="mt-4 flex flex-wrap gap-2">
-            <Accion
-              accion={guardarInmueble}
-              ocultos={{ nomenclatura: r.datos.nomenclatura, version: String(d?.version ?? 0) }}
-              texto={d ? 'Modificar' : 'Completar sus datos'}
-              titulo={`Inmueble ${r.datos.nomenclatura}`}
-              textoConfirmar="Guardar"
-              ancho="44rem"
-            >
-              <CamposInmueble valor={d ?? { domicilio: deInforme, barrio: i?.barrio }} />
-            </Accion>
+            <Link href={`/rentas/contribuyentes/${r.datos.nomenclatura}/editar`} className={CLASE_BOTON_SECUNDARIO}>
+              {d ? 'Modificar' : 'Completar sus datos'}
+            </Link>
             {d && <Baja duenio={duenio} nombre={`Inmueble ${r.datos.nomenclatura}`} bajaEl={d.baja_el} />}
           </div>
         )}
@@ -145,6 +151,47 @@ export default async function Inmueble({
       {ver === 'tramites' && m.ok && (
         <Parte id="t-tramites" titulo="Trámites y certificados">
           <Tramites tramites={m.datos.tramites} conNombre />
+        </Parte>
+      )}
+      {ver === 'datos' && (
+        <Parte id="t-datos" titulo="Datos">
+          <DatosPorGrupo
+            grupos={
+              d
+                ? [
+                    [
+                      'Domicilio',
+                      [
+                        ['Domicilio', d.partes.linea],
+                        ['Distrito', DISTRITOS[d.distrito]],
+                      ],
+                    ],
+                    [
+                      'Para la tasa',
+                      [
+                        ['Edificado o baldío', TIPOS_INMUEBLE[d.tipo]],
+                        ['Categoría', d.categoria && `${d.categoria}: ${CATEGORIAS_INMUEBLE[d.categoria]}`],
+                        ['Propiedad horizontal', d.propiedad_horizontal && 'Sí'],
+                        ['Unidades funcionales de más', d.unidades_excedentes || ''],
+                        ['Subdivisión', SUBDIVISIONES[d.subdivision]],
+                        ['Unidades resultantes', d.unidades_resultantes],
+                        ['Consorcio que cobra la tasa', d.consorcio],
+                        ['Red cloacal', siNo(d.cloaca)],
+                      ],
+                    ],
+                    [
+                      'Superficie y uso',
+                      [
+                        ['Superficie del terreno', metros(d.superficie)],
+                        ['Superficie cubierta', metros(d.superficie_cubierta)],
+                        ['Primera y única vivienda', d.vivienda_unica && 'Sí'],
+                      ],
+                    ],
+                    ['Otros datos', [['Observaciones', d.observaciones]]],
+                  ]
+                : []
+            }
+          />
         </Parte>
       )}
       {ver === 'documentos' && (

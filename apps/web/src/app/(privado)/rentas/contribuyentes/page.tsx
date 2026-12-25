@@ -1,11 +1,11 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
+import { CLASE_BOTON_PRINCIPAL } from '@/components/Modal';
 import type { ResumenContribuyentesApi } from '@/lib/rentas';
 
 import { accesoRentas, leer } from '../datos';
 import { Buscador } from './Buscador';
-import { NuevoContribuyente } from './NuevoContribuyente';
 
 export const metadata: Metadata = { title: 'Contribuyentes · Rentas' };
 
@@ -56,7 +56,11 @@ export default async function Contribuyentes() {
           ))}
         </dl>
       )}
-      {acceso.datos.opera && <NuevoContribuyente />}
+      {acceso.datos.opera && (
+        <Link href="/rentas/contribuyentes/personas/nueva" className={`${CLASE_BOTON_PRINCIPAL} inline-block`}>
+          Nuevo contribuyente
+        </Link>
+      )}
       <Buscador cuentas={r.datos.cuentas} />
     </>
   );

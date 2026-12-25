@@ -851,7 +851,7 @@ class FichaSolicitud:
     requisitos_rubro: list[str]
 
 
-async def _requisitos_de(session: AsyncSession, rubro: str) -> list[str]:
+async def requisitos_de(session: AsyncSession, rubro: str) -> list[str]:
     filas = await session.execute(
         select(RequisitoModel.texto)
         .join(RubroModel, RubroModel.id == RequisitoModel.rubro_id)
@@ -890,7 +890,7 @@ async def ficha_solicitud(
         await archivos_vigentes(session, s.id),
         list(historial),
         hab,
-        await _requisitos_de(session, s.rubro),
+        await requisitos_de(session, s.rubro),
     )
 
 
@@ -1552,7 +1552,7 @@ async def ficha(
         decretos=decs,
         anulados={d.deja_sin_efecto_id for d in decs if d.deja_sin_efecto_id},
         historial=list(historial),
-        requisitos_rubro=await _requisitos_de(session, h.rubro),
+        requisitos_rubro=await requisitos_de(session, h.rubro),
         prorroga=puede_prorrogar(est, h.prorrogas_usadas, h.vence_el, dia, p),
         definitiva=puede_definitiva(est, h.inspeccion_conforme, h.vence_el, dia, p),
         parametros=p,

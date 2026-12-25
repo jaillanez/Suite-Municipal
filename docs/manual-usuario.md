@@ -1264,15 +1264,21 @@ deuda**.
   en la caja, todos sus movimientos por fecha, su documentación y los cambios en sus datos. El número de
   cada pestaña dice cuántos hay. La habilitación de cada comercio se ve solo si además tenés acceso a
   Habilitaciones, y la inscripción como proveedor, si revisás proveedores.
-- **Nuevo contribuyente** (Rentas y administradores): son obligatorios el DNI o CUIT, el nombre o la razón
-  social, y el celular o el correo. Si el DNI ya está, avisa y ofrece abrir su ficha. **Completar sus
-  datos** hace lo mismo con quien ya aparecía por un pago o un plan.
-- **Nuevo inmueble**, en la pestaña Inmuebles: nomenclatura, calle y número, y si es edificado o baldío. Si
-  la nomenclatura ya existe, usá **Vincular uno ya cargado**. Un inmueble del padrón se corrige con
-  **Completar sus datos**: lo que cargás se muestra primero, y subir o borrar un informe no lo cambia.
+- **Nuevo contribuyente** (Rentas y administradores): alcanza con el DNI o CUIT y el nombre o la razón social.
+  Lo demás se completa cuando se tiene: condición ante el IVA y categoría de monotributo, Tarjeta RIVA+,
+  domicilio real, fiscal y para avisos, contacto y, en una empresa, su representante. **Falta completar**, en
+  la ficha, dice qué falta. Si el DNI ya está, avisa y ofrece abrir su ficha. **Completar sus datos** hace
+  lo mismo con quien ya aparecía por un pago o un plan.
+- **Nuevo inmueble**, en la pestaña Inmuebles: alcanza con la nomenclatura. Los demás datos son los que
+  cambian la tasa o un trámite según la OTA: categoría, distrito, edificado o baldío, PH, unidades de más,
+  subdivisión, consorcio, red cloacal y superficies. Si la nomenclatura ya existe, usá **Vincular uno ya
+  cargado**. Un inmueble del padrón se corrige con **Completar sus datos**: lo que cargás se muestra
+  primero, y subir o borrar un informe no lo cambia.
 - **Nuevo comercio**, en la pestaña Comercios: si ya tiene trámite en Habilitaciones, elegilo de la lista, y el
-  nombre, el rubro y el domicilio salen de ahí. Si no, se escriben. También van la condición ante ARCA y el
-  inicio de actividades.
+  nombre, el rubro, el domicilio y la nomenclatura salen de ahí. Se suma lo que pide la OTA: modalidad, régimen,
+  zona, ingresos declarados, inscripción municipal, superficie, mesas en la vereda y carteles. **Cómo paga la
+  Tasa Comercial** se arma solo con la condición ante el IVA del contribuyente.
+- Las calles, los barrios y los rubros se sugieren al escribir, y se puede escribir otro.
 - **Usar mi ubicación** guarda dónde está el celular o la computadora en ese momento: usalo parado en el
   lugar. También se puede escribir la latitud y la longitud y, si el mapa está habilitado, **Marcar en el
   mapa**.
@@ -1287,7 +1293,9 @@ deuda**.
   DNI o CUIT del titular**, Rentas lo une a la ficha de esa persona o empresa. Si no se subió su cuenta
   corriente, no se ve el detalle de las cuotas: no significa que no deba. «Sin fecha de pago» es lo que
   figura en el informe.
-- **La ficha de un comercio** se abre desde la persona o el inmueble. Si todavía no se cargó en Rentas, abre la
+- **La ficha de un comercio** se abre desde la persona o el inmueble. En la pestaña **Habilitación** están el
+  estado, el vencimiento, las inspecciones, los papeles y los requisitos del rubro. Se ve si tu oficina está
+  entre las que consultan Habilitaciones, en la Configuración de ese módulo. Si todavía no se cargó en Rentas, abre la
   de Habilitaciones.
 - **Lo que todavía no está**: pagos en Rapipago, el banco o la web, certificados emitidos por el sistema
   actual, e importes y pagos de cada cuota de los planes. Los expedientes tampoco, porque la carátula no

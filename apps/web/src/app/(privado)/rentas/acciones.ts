@@ -336,44 +336,107 @@ function duenio(datos: FormData): string {
   return `${API}/contribuyentes/${base}/${ruta(datos, 'cual')}`;
 }
 
-const datosContribuyente = (datos: FormData) => ({
-  documento: texto(datos, 'documento'),
-  nombre: texto(datos, 'nombre'),
-  domicilio: texto(datos, 'domicilio'),
-  celular: texto(datos, 'celular'),
-  telefono: texto(datos, 'telefono'),
-  correo: texto(datos, 'correo'),
-  representante: texto(datos, 'representante'),
-  observaciones: texto(datos, 'observaciones'),
-});
+/** Lo que devuelve un formulario de alta o edición: a dónde ir, o qué corregir. */
+export type Guardado =
+  | { ok: true; mensaje: string; ir: string }
+  /** `repetido`: el DNI o CUIT que ya tenía ficha. */
+  | { ok: false; mensaje: string; repetido?: string };
 
-export async function crearContribuyente(
-  datos: FormData,
-): Promise<{ ok: true; id: string } | { ok: false; mensaje: string; yaEsta: boolean }> {
+const FICHAS = '/rentas/contribuyentes';
+
+async function guardar(
+  url: string,
+  metodo: 'POST' | 'PUT',
+  cuerpo: unknown,
+  mensaje: string,
+  ir: (id: string) => string,
+): Promise<Guardado> {
   try {
-    const { id } = await llamarApi<{ id: string }>(PERSONAS, {
-      method: 'POST',
-      body: JSON.stringify(datosContribuyente(datos)),
-    });
+    const r = await llamarApi<{ id: string } | undefined>(url, { method: metodo, body: JSON.stringify(cuerpo) });
     revalidatePath('/rentas', 'layout');
-    return { ok: true, id };
+    return { ok: true, mensaje, ir: ir(r?.id ?? '') };
   } catch (e) {
-    return {
-      ok: false,
-      mensaje: e instanceof ErrorApi ? e.message : 'No pudimos guardar el contribuyente.',
-      yaEsta: e instanceof ErrorApi && e.estado === 409,
-    };
+    return { ok: false, mensaje: e instanceof ErrorApi ? e.message : 'No pudimos guardar los datos.' };
   }
 }
 
-export async function guardarContribuyente(_: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
-  return ejecutar(
-    `${PERSONAS}/${ruta(datos, 'persona')}/registro`,
-    'PUT',
-    { ...datosContribuyente(datos), version: Number(texto(datos, 'version')) },
-    'Se guardaron los datos.',
-    'No pudimos guardar los datos.',
-  );
+const PARTES = [
+  'calle',
+  'numero',
+  'cardinal',
+  'piso',
+  'depto',
+  'barrio',
+  'manzana',
+  'casa',
+  'localidad',
+  'provincia',
+  'codigo_postal',
+] as const;
+
+const domicilio = (datos: FormData, cual: string) =>
+  Object.fromEntries(PARTES.map((parte) => [parte, texto(datos, `${cual}.${parte}`)]));
+
+const numero = (datos: FormData, campo: string) => (texto(datos, campo) ? Number(texto(datos, campo)) : null);
+
+/** Los campos de texto que se mandan tal como se escribieron. */
+const textos = <C extends string>(datos: FormData, ...campos: C[]) =>
+  Object.fromEntries(campos.map((campo) => [campo, texto(datos, campo)])) as Record<C, string>;
+
+const datosContribuyente = (datos: FormData) => ({
+  ...textos(
+    datos,
+    'documento',
+    'apellido',
+    'nombres',
+    'razon_social',
+    'naturaleza',
+    'condicion_iva',
+    'categoria_monotributo',
+    'ingresos_brutos',
+    'celular',
+    'telefono',
+    'correo',
+    'representante',
+    'representante_documento',
+    'representante_cargo',
+    'representante_celular',
+    'representante_correo',
+    'observaciones',
+  ),
+  riva: marcado(datos, 'riva'),
+  real: domicilio(datos, 'real'),
+  fiscal: marcado(datos, 'fiscal_igual') ? null : domicilio(datos, 'fiscal'),
+  avisos: marcado(datos, 'avisos_igual') ? null : domicilio(datos, 'avisos'),
+});
+
+export async function guardarContribuyente(datos: FormData): Promise<Guardado> {
+  const id = texto(datos, 'persona');
+  const cuerpo = datosContribuyente(datos);
+  const cuitDeEmpresa = /^3\d{10}$/.test(cuerpo.documento.replace(/\D/g, ''));
+  if (texto(datos, 'clase') === 'empresa' && !cuitDeEmpresa) {
+    return { ok: false, mensaje: 'Una empresa se carga con su CUIT, que empieza con 3.' };
+  }
+  if (texto(datos, 'clase') === 'persona' && cuitDeEmpresa) {
+    return { ok: false, mensaje: 'Ese CUIT es de una empresa: elegí «Empresa o institución».' };
+  }
+  if (id) {
+    return guardar(
+      `${PERSONAS}/${encodeURIComponent(id)}/registro`,
+      'PUT',
+      { ...cuerpo, version: Number(texto(datos, 'version')) },
+      'Se guardaron los datos.',
+      () => `${FICHAS}/personas/${id}?ver=datos`,
+    );
+  }
+  try {
+    const nuevo = await llamarApi<{ id: string }>(PERSONAS, { method: 'POST', body: JSON.stringify(cuerpo) });
+    revalidatePath('/rentas', 'layout');
+    return { ok: true, mensaje: 'Se cargó el contribuyente.', ir: `${FICHAS}/personas/${nuevo.id}` };
+  } catch (e) {
+    if (!(e instanceof ErrorApi)) return { ok: false, mensaje: 'No pudimos guardar el contribuyente.' };
+    return { ok: false, mensaje: e.message, repetido: e.estado === 409 ? cuerpo.documento : undefined };
+  }
 }
 
 const ubicacion = (datos: FormData) => ({
@@ -382,23 +445,37 @@ const ubicacion = (datos: FormData) => ({
 });
 
 const datosInmueble = (datos: FormData) => ({
-  domicilio: texto(datos, 'domicilio'),
-  barrio: texto(datos, 'barrio'),
-  tipo: texto(datos, 'tipo'),
-  categoria: texto(datos, 'categoria'),
+  ...textos(datos, 'distrito', 'tipo', 'categoria', 'subdivision', 'consorcio', 'observaciones'),
+  partes: domicilio(datos, 'partes'),
   propiedad_horizontal: marcado(datos, 'propiedad_horizontal'),
+  unidades_excedentes: numero(datos, 'unidades_excedentes') ?? 0,
+  unidades_resultantes: numero(datos, 'unidades_resultantes'),
+  cloaca: { si: true, no: false }[texto(datos, 'cloaca')] ?? null,
   superficie: decimal(datos, 'superficie'),
-  observaciones: texto(datos, 'observaciones'),
+  superficie_cubierta: decimal(datos, 'superficie_cubierta'),
+  vivienda_unica: marcado(datos, 'vivienda_unica'),
   ...ubicacion(datos),
 });
 
-export async function crearInmueble(_: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
-  return ejecutar(
-    `${PERSONAS}/${ruta(datos, 'persona')}/inmuebles`,
-    'POST',
-    { nomenclatura: texto(datos, 'nomenclatura'), ...datosInmueble(datos) },
-    'Se cargó el inmueble.',
-    'No pudimos cargar el inmueble.',
+/** Con `persona` es uno nuevo, a su nombre; si no, se modifica el de esa nomenclatura. */
+export async function guardarInmueble(datos: FormData): Promise<Guardado> {
+  const persona = texto(datos, 'persona');
+  const nomenclatura = texto(datos, 'nomenclatura');
+  if (persona) {
+    return guardar(
+      `${PERSONAS}/${encodeURIComponent(persona)}/inmuebles`,
+      'POST',
+      { nomenclatura, ...datosInmueble(datos) },
+      'Se cargó el inmueble.',
+      () => `${FICHAS}/personas/${persona}?ver=inmuebles`,
+    );
+  }
+  return guardar(
+    `${API}/contribuyentes/inmuebles/${encodeURIComponent(nomenclatura)}/registro`,
+    'PUT',
+    { ...datosInmueble(datos), version: Number(texto(datos, 'version')) },
+    'Se guardaron los datos.',
+    () => `${FICHAS}/${nomenclatura}?ver=datos`,
   );
 }
 
@@ -411,48 +488,74 @@ export async function vincularInmueble(_: EstadoAccion | null, datos: FormData):
   return confirmarInmueble(null, datos);
 }
 
-export async function guardarInmueble(_: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
-  return ejecutar(
-    `${API}/contribuyentes/inmuebles/${ruta(datos, 'nomenclatura')}/registro`,
-    'PUT',
-    { ...datosInmueble(datos), version: Number(texto(datos, 'version')) },
-    'Se guardaron los datos.',
-    'No pudimos guardar los datos.',
-  );
+/** Un renglón por cartel; los que quedaron vacíos no se mandan. */
+function anuncios(datos: FormData) {
+  const cantidades = datos.getAll('anuncio_cantidad').map(String);
+  const metros = datos.getAll('anuncio_m2').map((v) => {
+    const uno = new FormData();
+    uno.set('m2', String(v));
+    return decimal(uno, 'm2');
+  });
+  return datos
+    .getAll('anuncio_tipo')
+    .map((tipo, n) => ({ tipo: String(tipo), m2: metros[n], cantidad: Number(cantidades[n]) || 1 }))
+    .filter((a) => a.tipo || a.m2);
 }
 
 const datosComercio = (datos: FormData) => ({
   solicitud_id: opcional(datos, 'solicitud'),
-  nombre: texto(datos, 'nombre'),
-  rubro: texto(datos, 'rubro'),
-  domicilio: texto(datos, 'domicilio'),
-  nomenclatura: texto(datos, 'nomenclatura'),
-  numero: texto(datos, 'numero'),
-  condicion: texto(datos, 'condicion'),
-  inicio_el: texto(datos, 'inicio_el'),
-  celular: texto(datos, 'celular'),
-  correo: texto(datos, 'correo'),
-  observaciones: texto(datos, 'observaciones'),
+  ...textos(
+    datos,
+    'nombre',
+    'rubro',
+    'nomenclatura',
+    'numero',
+    'modalidad',
+    'regimen',
+    'zona',
+    'tenencia',
+    'galeria',
+    'celular',
+    'correo',
+    'observaciones',
+  ),
+  partes: domicilio(datos, 'partes'),
+  inicio_el: opcional(datos, 'inicio_el'),
+  inscripto_el: opcional(datos, 'inscripto_el'),
+  superficie: decimal(datos, 'superficie'),
+  ingresos: decimal(datos, 'ingresos'),
+  ingresos_mes: opcional(datos, 'ingresos_mes'),
+  declarado_el: opcional(datos, 'declarado_el'),
+  estacional: marcado(datos, 'estacional'),
+  alumnos: numero(datos, 'alumnos'),
+  libreta_vence_el: opcional(datos, 'libreta_vence_el'),
+  manipulacion_vence_el: opcional(datos, 'manipulacion_vence_el'),
+  concesion_hasta: opcional(datos, 'concesion_hasta'),
+  mesas_m2: decimal(datos, 'mesas_m2'),
+  boxes: numero(datos, 'boxes') ?? 0,
+  anuncios: anuncios(datos),
   ...ubicacion(datos),
 });
 
-export async function crearComercio(_: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
-  return ejecutar(
-    `${PERSONAS}/${ruta(datos, 'persona')}/comercios`,
-    'POST',
-    datosComercio(datos),
-    'Se cargó el comercio.',
-    'No pudimos cargar el comercio.',
-  );
-}
-
-export async function guardarComercio(_: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
-  return ejecutar(
-    `${API}/contribuyentes/comercios/${ruta(datos, 'comercio')}/registro`,
+/** Con `persona` es uno nuevo, a su nombre; si no, se modifica el que viaja en `comercio`. */
+export async function guardarComercio(datos: FormData): Promise<Guardado> {
+  const persona = texto(datos, 'persona');
+  if (persona) {
+    return guardar(
+      `${PERSONAS}/${encodeURIComponent(persona)}/comercios`,
+      'POST',
+      datosComercio(datos),
+      'Se cargó el comercio.',
+      (id) => `${FICHAS}/comercios/${id}`,
+    );
+  }
+  const id = texto(datos, 'comercio');
+  return guardar(
+    `${API}/contribuyentes/comercios/${encodeURIComponent(id)}/registro`,
     'PUT',
     { ...datosComercio(datos), version: Number(texto(datos, 'version')) },
     'Se guardaron los datos.',
-    'No pudimos guardar los datos.',
+    () => `${FICHAS}/comercios/${id}`,
   );
 }
 

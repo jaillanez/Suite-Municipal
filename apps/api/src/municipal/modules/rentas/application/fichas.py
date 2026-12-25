@@ -53,6 +53,7 @@ from municipal.modules.rentas.application.servicio import NoExiste, _exigir_oper
 from municipal.modules.rentas.domain.contribuyente import clave, palabras, se_parecen
 from municipal.modules.rentas.domain.informes import TipoInforme
 from municipal.modules.rentas.domain.liquidacion import Estado, Objeto, estado, numero_visible
+from municipal.modules.rentas.domain.registro import encuadre
 from municipal.modules.rentas.infrastructure.models import (
     CambioModel,
     ComercioModel,
@@ -132,6 +133,7 @@ class Inmueble:
     cuotas: int | None  # None: no se subió su cuenta corriente
     sin_pago: int
     ultimo_pago: date | None
+    categoria: str  # «C», «C PH»; vacía: no está cargada
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,7 +146,8 @@ class Comercio:
     rubro: str
     domicilio: str
     estado: str
-    desde: date
+    encuadre: str  # cómo paga la Tasa Comercial; vacío: falta cargarlo
+    desde: date | None
     vence_el: date | None
     baja_el: date | None
 
@@ -523,6 +526,10 @@ async def _pagos(session: AsyncSession, documento: str) -> tuple[list[PagoCaja],
     ], next((c.contribuyente for c in suyos if c.contribuyente), "")
 
 
+def _encuadre(x: ComercioModel, t: ContribuyenteModel) -> str:
+    return encuadre(x.modalidad, x.regimen, x.zona, t.condicion_iva, t.categoria_monotributo)
+
+
 async def _comercios(
     session: AsyncSession,
     en_rentas: ColumnElement[bool],
@@ -535,12 +542,13 @@ async def _comercios(
     R = ComercioModel
     inscriptos = (
         await session.execute(
-            select(R, SolicitudModel)
+            select(R, SolicitudModel, ContribuyenteModel)
+            .join(ContribuyenteModel, ContribuyenteModel.id == R.contribuyente_id)
             .outerjoin(SolicitudModel, SolicitudModel.id == R.solicitud_id)
             .where(
                 or_(en_rentas, en_habilitaciones) if en_habilitaciones is not None else en_rentas
             )
-            .order_by(R.inicio_el.desc())
+            .order_by(R.inicio_el.desc().nulls_last())
             .limit(MAXIMO)
         )
     ).all()
@@ -554,16 +562,17 @@ async def _comercios(
             rubro=x.rubro if s is None else s.rubro,
             domicilio=x.domicilio if s is None else f"{s.calle} {s.numero_puerta}".strip(),
             estado="",
+            encuadre=_encuadre(x, t),
             desde=x.inicio_el,
             vence_el=None,
             baja_el=x.baja_el,
         )
-        for x, s in inscriptos
+        for x, s, t in inscriptos
         if s is None or not ve
     ]
     if en_habilitaciones is None:
         return salida
-    unidos = {x.solicitud_id: x for x, s in inscriptos if s is not None}
+    unidos = {x.solicitud_id: (x, t) for x, s, t in inscriptos if s is not None}
     p = habilitaciones.parametros(await habilitaciones.configuracion(session))
     filas = await session.execute(
         select(SolicitudModel, HabilitacionModel)
@@ -573,7 +582,7 @@ async def _comercios(
         .limit(MAXIMO)
     )
     for s, h in filas:
-        inscripto = unidos.get(s.id)
+        inscripto, titular = unidos.get(s.id, (None, None))
         if h is None:
             cual = f"Solicitud: {habilitaciones.etiqueta_solicitud(s.estado).lower()}"
         else:
@@ -588,6 +597,7 @@ async def _comercios(
                 rubro=s.rubro,
                 domicilio=f"{s.calle} {s.numero_puerta}".strip(),
                 estado=cual,
+                encuadre=_encuadre(inscripto, titular) if inscripto and titular else "",
                 desde=_dia(s.presentada_en),
                 vence_el=None if h is None else h.vence_el,
                 baja_el=None if inscripto is None else inscripto.baja_el,
@@ -621,6 +631,7 @@ async def _inmuebles(
     if not relaciones:
         return []
     datos: dict[str, tuple[str, str]] = {}
+    categorias: dict[str, str] = {}
     planes: dict[str, list[int]] = {}
     for x in await _planes(session, InformePlanModel.nomenclatura.in_(relaciones)):
         datos.setdefault(x.plan.nomenclatura, (x.plan.titular, x.plan.domicilio))
@@ -632,7 +643,11 @@ async def _inmuebles(
     for m in await session.scalars(
         select(InmuebleModel).where(InmuebleModel.nomenclatura.in_(relaciones))
     ):
-        datos[m.nomenclatura] = (datos.get(m.nomenclatura, ("", ""))[0], m.domicilio)
+        titular, domicilio = datos.get(m.nomenclatura, ("", ""))
+        datos[m.nomenclatura] = (titular, m.domicilio or domicilio)
+        if m.categoria:
+            ph = " PH" if m.propiedad_horizontal else ""
+            categorias[m.nomenclatura] = f"{m.categoria}{ph}"
     cuentas = await _cuentas(session, relaciones)
     salida = []
     for nom, cuales in relaciones.items():
@@ -651,6 +666,7 @@ async def _inmuebles(
                 cuotas=cuotas,
                 sin_pago=sin_pago,
                 ultimo_pago=ultimo,
+                categoria=categorias.get(nom, ""),
             )
         )
     return sorted(salida, key=lambda x: (not x.confirmado, x.nomenclatura))
@@ -859,6 +875,7 @@ def _movimientos(
             None,
         )
         for c in comercios
+        if c.desde is not None
     ]
     if proveedor is not None:
         todo.append(

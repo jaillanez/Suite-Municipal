@@ -639,7 +639,10 @@ siembra la OTA 2027 desde `migrations/data/rentas_ota_2027.csv`.
 - Alta y edición (`application/registro.py`, `domain/registro.py`, migración `0067_rentas_registro`):
   `contribuyente` suma sus datos; `inmueble` va aparte de `informe_inmueble`, así un informe nuevo o borrado
   no lo toca; `comercio` es la inscripción de la OTA (art. 23) y se une a la solicitud de Habilitaciones sin
-  copiar su nombre, rubro ni domicilio. A quien carga se le ofrecen los trámites de esa persona aunque no vea
+  copiar su nombre, rubro, domicilio, papeles ni inspecciones: se leen de ahí. Son obligatorios solo el
+  documento y el nombre, la nomenclatura, o el nombre del comercio; `falta_*` calcula lo que resta. La
+  condición ante el IVA es de la persona, y con ella `encuadre` dice cómo paga cada comercio la Tasa
+  Comercial. Los domicilios van por partes, en JSONB. A quien carga se le ofrecen los trámites de esa persona aunque no vea
   ese módulo, para que no los repita. Nada se borra: baja con fecha y motivo, y `documento.quitado_en`.
   `cambio` guarda lo anterior y lo nuevo; `auditoria.evento`, solo qué campos. `version` evita pisar lo que
   cambió otro (409). Los archivos van en la base, como en Expedientes: entran en su copia de seguridad. El

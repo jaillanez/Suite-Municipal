@@ -25,13 +25,18 @@ pytestmark = pytest.mark.integration
 
 COMERCIOS = f"{API}/contribuyentes/comercios"
 NUEVA = "990000000050"
-VECINA = {"documento": "00000009", "nombre": "PRUEBA VECINA", "celular": "264 4000000"}
-CASA = {"nomenclatura": NUEVA, "domicilio": "Calle PRUEBA 50", "tipo": "edificado"}
+VECINA = {
+    "documento": "00000009",
+    "apellido": "PRUEBA",
+    "nombres": "VECINA",
+    "celular": "264 4000000",
+}
+CALLE = {"calle": "Calle PRUEBA", "numero": "50"}
+CASA = {"nomenclatura": NUEVA, "partes": CALLE, "tipo": "edificado", "categoria": "B"}
 LOCAL = {
     "nombre": "PRUEBA Almacén",
     "rubro": "Almacén",
-    "domicilio": "Calle PRUEBA 51",
-    "condicion": "monotributo",
+    "partes": {"calle": "Calle PRUEBA", "numero": "51"},
     "inicio_el": "2026-05-01",
     "numero": "PRUEBA-1",
 }
@@ -58,7 +63,8 @@ def test_registro_completo(cliente: TestClient) -> None:  # noqa: F811
     # Carga solo Rentas o un administrador; consulta mira.
     for quien in (consulta, ajeno):
         assert c.post(PERSONAS, json=VECINA, headers=quien).status_code == 403
-    assert c.post(PERSONAS, json={**VECINA, "celular": ""}, headers=rentas).status_code == 422
+    assert c.post(PERSONAS, json={**VECINA, "apellido": ""}, headers=rentas).status_code == 422
+    assert c.get(f"{API}/contribuyentes/listas", headers=consulta).status_code == 403
     r = c.post(PERSONAS, json=VECINA, headers=rentas)
     assert r.status_code == 201, r.text
     id_ = r.json()["id"]
@@ -81,14 +87,30 @@ def test_registro_completo(cliente: TestClient) -> None:  # noqa: F811
     assert (ficha()["nombre"], ficha()["telefonos"]) == ("PRUEBA VECINA", ["264 4000000"])
 
     # Editar guarda lo anterior y lo nuevo; con una versión vieja no pisa.
-    editada = {**VECINA, "documento": "20-00000009-5", "correo": "a@prueba.test", "version": 1}
+    assert f["falta"] == ["Condición ante el IVA", "Domicilio real"]
+    editada = {
+        **VECINA,
+        "documento": "20-00000009-5",
+        "correo": "a@prueba.test",
+        "condicion_iva": "monotributo",
+        "categoria_monotributo": "C",
+        "real": {"barrio": "PRUEBA", "manzana": "B", "casa": "3", "localidad": "Rivadavia"},
+        "fiscal": CALLE,
+        "version": 1,
+    }
     assert c.put(f"{persona}/registro", json=editada, headers=consulta).status_code == 403
     assert c.put(f"{persona}/registro", json=editada, headers=rentas).status_code == 204
     assert c.put(f"{persona}/registro", json=editada, headers=rentas).status_code == 409
     f = registro(persona)
     assert f["datos"]["documento"] == "20-00000009-5"
     assert [x["que"] for x in f["cambios"]] == ["Modificación", "Alta"]
-    assert f["cambios"][0]["campos"]["Correo"] == ["", "a@prueba.test"]
+    assert f["falta"] == [] and f["datos"]["avisos"] is None
+    assert f["datos"]["real"]["linea"] == "barrio PRUEBA, manzana B, casa 3, Rivadavia"
+    campos = f["cambios"][0]["campos"]
+    assert campos["Correo"] == ["", "a@prueba.test"]
+    assert campos["Condición ante el IVA"] == ["", "Monotributo"]
+    assert campos["Domicilio fiscal"] == ["", "Calle PRUEBA 50"]
+    assert "Tarjeta RIVA+" not in campos
     # No se le puede poner el documento de otro contribuyente.
     otro = c.post(PERSONAS, json={**VECINA, "documento": "00000002"}, headers=rentas).json()["id"]
     r = c.put(f"{PERSONAS}/{otro}/registro", json={**VECINA, "version": 1}, headers=rentas)
@@ -99,8 +121,8 @@ def test_registro_completo(cliente: TestClient) -> None:  # noqa: F811
     assert r.status_code == 403
     assert c.post(f"{persona}/inmuebles", json=CASA, headers=rentas).status_code == 204
     assert c.post(f"{persona}/inmuebles", json=CASA, headers=rentas).status_code == 409
-    assert [(x["nomenclatura"], x["domicilio"]) for x in ficha()["inmuebles"]] == [
-        (NUEVA, "Calle PRUEBA 50")
+    assert [(x["nomenclatura"], x["domicilio"], x["categoria"]) for x in ficha()["inmuebles"]] == [
+        (NUEVA, "Calle PRUEBA 50", "B")
     ]
     assert c.get(f"{INMUEBLES}/{NUEVA}", headers=consulta).status_code == 200
     for texto in (NUEVA, "calle prueba 50", "prueba vecina"):
@@ -119,8 +141,10 @@ def test_registro_completo(cliente: TestClient) -> None:  # noqa: F811
     )
     assert registro(f"{INMUEBLES}/{UNO}")["datos"] is None
     corregido = {
-        "domicilio": "Calle PRUEBA corregida",
+        "partes": {"calle": "Calle PRUEBA corregida", "barrio": "PRUEBA Barrio"},
         "tipo": "baldio",
+        "distrito": "marquesado",
+        "cloaca": False,
         "categoria": "C",
         "superficie": "250.50",
         "latitud": "-31.537500",
@@ -133,11 +157,14 @@ def test_registro_completo(cliente: TestClient) -> None:  # noqa: F811
     assert c.put(f"{INMUEBLES}/{UNO}/registro", json=afuera, headers=rentas).status_code == 422
     assert c.delete(f"{API}/informes/{informe}", headers=rentas).status_code == 204
     d = registro(f"{INMUEBLES}/{UNO}")["datos"]
-    assert (d["domicilio"], d["categoria"], d["latitud"]) == (
-        "Calle PRUEBA corregida",
+    assert (d["partes"]["linea"], d["categoria"], d["latitud"], d["cloaca"]) == (
+        "Calle PRUEBA corregida, barrio PRUEBA Barrio",
         "C",
         "-31.537500",
+        False,
     )
+    r = c.get(f"{API}/contribuyentes/listas", headers=rentas).json()
+    assert "PRUEBA Barrio" in r["barrios"] and "Constancia de CUIT" in r["papeles"]
     _subir_padron(c, rentas)
     assert registro(f"{INMUEBLES}/{UNO}")["datos"] == d
     assert c.get(f"{INMUEBLES}/{DOS}/registro", headers=rentas).json()["datos"] is None
@@ -147,8 +174,8 @@ def test_registro_completo(cliente: TestClient) -> None:  # noqa: F811
     assert r.status_code == 201, r.text
     comercio = f"{COMERCIOS}/{r.json()['id']}"
     assert c.post(f"{persona}/comercios", json=LOCAL, headers=rentas).status_code == 409
-    assert [(x["nombre"], x["numero"]) for x in ficha()["comercios"]] == [
-        ("PRUEBA Almacén", "PRUEBA-1")
+    assert [(x["nombre"], x["numero"], x["encuadre"]) for x in ficha()["comercios"]] == [
+        ("PRUEBA Almacén", "PRUEBA-1", "Monotributo, categoría C")
     ]
     _solicitud("00000009", DOS)
     por_unir = registro(persona, rentas)["por_unir"]
@@ -156,8 +183,11 @@ def test_registro_completo(cliente: TestClient) -> None:  # noqa: F811
     assert registro(persona)["por_unir"] == []  # consulta no carga
     unido = {
         "solicitud_id": por_unir[0]["id"],
-        "condicion": "general",
-        "inicio_el": "2026-06-01",
+        "regimen": "bebidas",
+        "zona": "A",
+        "ingresos": "1500000.50",
+        "anuncios": [{"tipo": "led", "m2": "4", "cantidad": 2}],
+        "mesas_m2": "12",
     }
     assert (
         c.post(f"{PERSONAS}/{otro}/comercios", json=unido, headers=rentas).status_code == 422
@@ -165,7 +195,21 @@ def test_registro_completo(cliente: TestClient) -> None:  # noqa: F811
     r = c.post(f"{persona}/comercios", json=unido, headers=rentas)
     assert r.status_code == 201, r.text
     assert c.post(f"{persona}/comercios", json=unido, headers=rentas).status_code == 409
-    assert registro(f"{COMERCIOS}/{r.json()['id']}")["datos"]["nombre"] == "PRUEBA-Kiosco"
+    # Lo que ya dice Habilitaciones sale de ahí. Los papeles, solo para quien ve ese módulo.
+    f = registro(f"{COMERCIOS}/{r.json()['id']}", _admin())
+    assert (f["datos"]["nombre"], f["datos"]["nomenclatura"]) == ("PRUEBA-Kiosco", DOS)
+    assert f["datos"]["ingresos"] == "1500000.50"
+    assert f["datos"]["anuncios"][0]["linea"] == "Pantalla LED: 2 de 4 m²"
+    assert f["encuadre"].endswith("cigarrillos, Zona A")
+    assert f["falta"] == [
+        "Inicio de actividades",
+        "Fecha de inscripción municipal",
+        "Superficie del local",
+    ]
+    assert f["estado_solicitud"] == "Recibida" and f["habilitacion"] is None
+    assert [x["presentado"] for x in f["papeles"] if x["nombre"] == "Constancia de CUIT"] == [False]
+    f = registro(f"{COMERCIOS}/{r.json()['id']}")
+    assert (f["estado_solicitud"], f["papeles"]) == ("", [])
     for quien in (_admin(), consulta):
         f = c.get(persona, headers=quien).json()
         assert sorted(x["nombre"] for x in f["comercios"]) == ["PRUEBA Almacén", "PRUEBA-Kiosco"]

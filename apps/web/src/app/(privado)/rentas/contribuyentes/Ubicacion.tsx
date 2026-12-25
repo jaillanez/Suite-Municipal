@@ -53,9 +53,9 @@ export function Ubicacion({ valor }: { valor?: UbicacionApi }) {
   }
 
   return (
-    <fieldset className="sm:col-span-2">
+    <fieldset className="sm:col-span-full">
       <legend className="text-sm font-medium">
-        Ubicación <span className="font-normal text-suave">(opcional)</span>
+        Ubicación
       </legend>
       <div className="mt-2 flex flex-wrap gap-2">
         <button
@@ -106,7 +106,7 @@ export function Ubicacion({ valor }: { valor?: UbicacionApi }) {
           <p className="mt-1 text-xs text-suave">Tocá el lugar. Después podés arrastrar la marca.</p>
         </div>
       )}
-      <div className="mt-2 grid grid-cols-2 gap-4">
+      <div className="mt-2 grid grid-cols-2 gap-4 lg:max-w-xl">
         {(['latitud', 'longitud'] as const).map((campo) => (
           <Campo key={campo} id={`${id}-${campo}`} etiqueta={campo === 'latitud' ? 'Latitud' : 'Longitud'}>
             <input

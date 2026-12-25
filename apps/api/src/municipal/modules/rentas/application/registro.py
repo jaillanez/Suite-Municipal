@@ -5,8 +5,9 @@ Quién: carga la oficina de Rentas o un administrador; lo ven además las oficin
 - Lo cargado acá no se mezcla con los informes del sistema actual: subir o borrar un Excel no lo
   cambia, y manda sobre el padrón al mostrarse.
 - Nada se borra: la baja lleva fecha y motivo, y un archivo quitado queda guardado.
-- Un comercio que ya está en Habilitaciones se une a su trámite; el nombre, el rubro y el domicilio
-  salen de ahí.
+- Un comercio que ya está en Habilitaciones se une a su trámite: el nombre, el rubro, el domicilio,
+  los papeles y las inspecciones salen de ahí.
+- La condición ante ARCA es del contribuyente; el comercio guarda solo lo suyo.
 - Cada cambio queda en ``rentas.cambio`` con lo anterior y lo nuevo. A la auditoría general va solo
   qué campos cambiaron, sin los datos.
 """
@@ -15,10 +16,11 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass, fields
+from dataclasses import asdict, dataclass, fields, replace
 from datetime import date
 from decimal import Decimal
 from enum import Enum
+from typing import Any, TypedDict
 
 from sqlalchemy import ColumnElement, select
 from sqlalchemy.exc import IntegrityError
@@ -27,12 +29,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from municipal.config import get_settings
 from municipal.modules.expedientes.application.servicio import Alcance
 from municipal.modules.gasto.application.servicio import _evento, _firma, _hoy
+from municipal.modules.habilitaciones.application import servicio as habilitaciones
 from municipal.modules.habilitaciones.infrastructure.models import SolicitudModel
 from municipal.modules.rentas.application.fichas import (
     _confirmar,
     _contribuyente,
     _id_de,
     _que_exista,
+    _ve_comercios,
 )
 from municipal.modules.rentas.application.informes import _exigir_ve_todas
 from municipal.modules.rentas.application.liquidaciones import _de_la_persona
@@ -41,9 +45,17 @@ from municipal.modules.rentas.domain.catalogo import RentasInvalida
 from municipal.modules.rentas.domain.contribuyente import clave
 from municipal.modules.rentas.domain.registro import (
     A_LA_VISTA,
+    ETIQUETAS,
+    Anuncio,
     DatosComercio,
     DatosContribuyente,
     DatosInmueble,
+    Domicilio,
+    encuadre,
+    falta_comercio,
+    falta_contribuyente,
+    falta_inmueble,
+    nombre_completo,
     validar_archivo,
     validar_comercio,
     validar_contribuyente,
@@ -54,42 +66,76 @@ from municipal.modules.rentas.infrastructure.models import (
     ComercioModel,
     ContribuyenteModel,
     DocumentoModel,
+    InformeInmuebleModel,
     InmuebleModel,
 )
 from municipal.shared.domain.tiempo import ahora_utc
 
 MAXIMO_CAMBIOS = 100
+DOMICILIOS = ("real", "fiscal", "avisos", "partes")
 OTRO_LO_CAMBIO = "Otra persona cambió estos datos mientras los editabas. Volvé a abrir la ficha."
 
-ETIQUETAS = {
+# Lo que no está acá se deduce de otro campo y no se anota aparte.
+NOMBRES = {
     "documento": "DNI o CUIT",
     "cuit": "CUIT",
-    "nombre": "Nombre",
-    "domicilio": "Domicilio",
+    "apellido": "Apellido",
+    "nombres": "Nombres",
+    "razon_social": "Razón social",
+    "naturaleza": "Naturaleza jurídica",
+    "condicion_iva": "Condición ante el IVA",
+    "categoria_monotributo": "Categoría de monotributo",
+    "ingresos_brutos": "Ingresos Brutos",
+    "riva": "Tarjeta RIVA+",
+    "real": "Domicilio real",
+    "fiscal": "Domicilio fiscal",
+    "avisos": "Domicilio para avisos",
     "celular": "Celular",
     "telefono": "Otro teléfono",
     "correo": "Correo",
     "representante": "Representante",
+    "representante_documento": "DNI o CUIT del representante",
+    "representante_cargo": "Cargo del representante",
+    "representante_celular": "Celular del representante",
+    "representante_correo": "Correo del representante",
     "observaciones": "Observaciones",
-    "barrio": "Barrio",
+    "partes": "Domicilio",
+    "distrito": "Distrito",
     "tipo": "Edificado o baldío",
     "categoria": "Categoría",
     "propiedad_horizontal": "Propiedad horizontal",
+    "unidades_excedentes": "Unidades excedentes",
+    "subdivision": "Subdivisión",
+    "unidades_resultantes": "Unidades resultantes",
+    "consorcio": "Consorcio que cobra la tasa",
+    "cloaca": "Red cloacal",
     "superficie": "Superficie",
+    "superficie_cubierta": "Superficie cubierta",
+    "vivienda_unica": "Primera y única vivienda",
     "latitud": "Latitud",
     "longitud": "Longitud",
+    "nombre": "Nombre",
     "numero": "Número de comercio",
     "rubro": "Rubro",
     "nomenclatura": "Nomenclatura",
-    "condicion": "Condición ante ARCA",
+    "modalidad": "Modalidad",
+    "regimen": "Régimen especial",
+    "zona": "Zona",
     "inicio_el": "Inicio de actividades",
-}
-VALORES = {
-    "edificado": "Edificado",
-    "baldio": "Baldío",
-    "monotributo": "Monotributo",
-    "general": "Régimen general",
-    "sin_inscripcion": "Sin inscripción",
+    "inscripto_el": "Inscripción municipal",
+    "tenencia": "Ocupación del local",
+    "galeria": "Galería o centro comercial",
+    "ingresos": "Ingresos declarados",
+    "ingresos_mes": "Mes declarado",
+    "declarado_el": "Declaración jurada",
+    "estacional": "Ventas estacionales",
+    "alumnos": "Matrícula",
+    "libreta_vence_el": "Vencimiento de la libreta sanitaria",
+    "manipulacion_vence_el": "Vencimiento de manipulación de alimentos",
+    "concesion_hasta": "Vencimiento de la concesión",
+    "mesas_m2": "Mesas y sillas en la vereda, m²",
+    "boxes": "Estacionamientos reservados",
+    "anuncios": "Publicidad",
 }
 
 
@@ -130,31 +176,100 @@ class PorUnir:
 @dataclass(frozen=True, slots=True)
 class ContribuyenteVisto:
     contribuyente: ContribuyenteModel
+    datos: DatosContribuyente
     por_unir: list[PorUnir]
+    falta: list[str]
+
+
+@dataclass(frozen=True, slots=True)
+class InmuebleVisto:
+    inmueble: InmuebleModel
+    datos: DatosInmueble
+    falta: list[str]
+
+
+@dataclass(frozen=True, slots=True)
+class Papel:
+    """Un papel que pide Habilitaciones, y si está."""
+
+    nombre: str
+    obligatorio: bool
+    presentado: bool
 
 
 @dataclass(frozen=True, slots=True)
 class ComercioVisto:
     comercio: ComercioModel
+    datos: DatosComercio
     solicitud: SolicitudModel | None
     titular: ContribuyenteModel
     por_unir: list[PorUnir]
+    falta: list[str]
+    encuadre: str
+    habilitacion: habilitaciones.FichaHabilitacion | None  # None: no tiene, o no la puede ver
+    estado_solicitud: str
+    papeles: list[Papel]
+    requisitos: list[str]  # lo que además pide su rubro
+
+
+@dataclass(frozen=True, slots=True)
+class Listas:
+    """Para elegir al cargar. Salen de lo que ya hay; no son un padrón cerrado."""
+
+    calles: list[str]
+    barrios: list[str]
+    rubros: list[str]
+    papeles: list[str]
 
 
 # --- Cambios -----------------------------------------------------------------------------------
 
 
+type Editable = ContribuyenteModel | InmuebleModel | ComercioModel
+
+
+def _guardable(valor: object) -> object:
+    """Como va a la base."""
+    if isinstance(valor, Enum):
+        return valor.value
+    if isinstance(valor, Domicilio):
+        return {k: v for k, v in asdict(valor).items() if v}
+    if isinstance(valor, tuple):
+        return [{"tipo": a.tipo, "m2": str(a.m2), "cantidad": a.cantidad} for a in valor]
+    return valor
+
+
+def _leido(campo: str, valor: Any) -> Any:
+    """De la base al dominio."""
+    if campo in DOMICILIOS:
+        if valor is None:
+            return Domicilio() if campo == "real" else None
+        return Domicilio(**valor)
+    if campo == "anuncios":
+        return tuple(Anuncio(a["tipo"], Decimal(a["m2"]), a["cantidad"]) for a in valor)
+    return valor
+
+
+def _datos[D: (DatosContribuyente, DatosInmueble, DatosComercio)](
+    modelo: Editable, tipo: type[D]
+) -> D:
+    return tipo(**{f.name: _leido(f.name, getattr(modelo, f.name)) for f in fields(tipo)})
+
+
 def _visible(campo: str, valor: object) -> str:
-    if valor is None or valor == "":
+    if valor is None or valor == "" or valor == {} or valor == []:
         return ""
     if isinstance(valor, bool):
         return "Sí" if valor else "No"
     if isinstance(valor, date):
-        return valor.strftime("%d/%m/%Y")
+        return valor.strftime("%m/%Y" if campo == "ingresos_mes" else "%d/%m/%Y")
     if isinstance(valor, Decimal):
         return f"{valor:f}".replace(".", ",")
-    texto = str(valor)
-    return VALORES.get(texto, texto) if campo in ("tipo", "condicion") else texto
+    if campo in DOMICILIOS:
+        return str(_leido(campo, valor).linea())
+    if campo == "anuncios":
+        return "; ".join(a.linea() for a in _leido(campo, valor))
+    return ETIQUETAS.get(campo, {}).get(str(valor), str(valor))
 
 
 def _anotar(
@@ -183,19 +298,17 @@ def _anotar(
     )
 
 
-type Editable = ContribuyenteModel | InmuebleModel | ComercioModel
-
-
 def _aplicar(modelo: Editable, nuevos: dict[str, object], alcance: Alcance) -> dict[str, list[str]]:
     """Copia lo nuevo y devuelve lo que cambió: {etiqueta: [antes, después]}."""
     cambios: dict[str, list[str]] = {}
     for campo, valor in nuevos.items():
-        if isinstance(valor, Enum):
-            valor = valor.value
+        valor = _guardable(valor)
         antes = _visible(campo, getattr(modelo, campo))
         despues = _visible(campo, valor)
-        if antes != despues:
-            cambios[ETIQUETAS[campo]] = [antes, despues]
+        # En un alta, lo que quedó en «No» o en cero no es un dato que alguien haya cargado.
+        sin_dato = not modelo.version and valor in (False, 0)
+        if antes != despues and campo in NOMBRES and not sin_dato:
+            cambios[NOMBRES[campo]] = [antes, despues]
         setattr(modelo, campo, valor)
     if cambios:
         _tocar(modelo, alcance)
@@ -232,6 +345,8 @@ YA_ESTA = "Ya hay un contribuyente con ese DNI o CUIT."
 
 def _de_contribuyente(d: DatosContribuyente, cuit_anterior: str) -> dict[str, object]:
     campos = _campos(d)
+    campos["nombre"] = nombre_completo(d)
+    campos["domicilio"] = d.real.linea()
     campos["documento"] = clave(d.documento)
     # Con el DNI solo no se pierde el CUIT que ya se había cargado de la misma persona.
     if len(d.documento) == 11:
@@ -331,6 +446,7 @@ async def _poner_inmueble(
         session.add(i)
     campos = _campos(d)
     del campos["nomenclatura"]
+    campos["domicilio"] = d.partes.linea()
     if cambios := _aplicar(i, campos, alcance):
         _anotar(session, alcance, De(nomenclatura=d.nomenclatura), que, cambios)
 
@@ -348,15 +464,15 @@ async def _solicitud_de(
 
 
 def _de_habilitaciones(s: SolicitudModel, d: DatosComercio) -> DatosComercio:
-    """Completa lo que ya dice el trámite, para validar; no se guarda dos veces."""
-    return DatosComercio(
-        **{
-            **{f.name: getattr(d, f.name) for f in fields(d)},
-            "nombre": s.nombre_fantasia or s.razon_social,
-            "rubro": s.rubro,
-            "domicilio": f"{s.calle} {s.numero_puerta}".strip(),
-            "nomenclatura": "",
-        }
+    """Completa lo que ya dice el trámite; no se guarda dos veces."""
+    return replace(
+        d,
+        nombre=s.nombre_fantasia or s.razon_social,
+        rubro=s.rubro,
+        partes=Domicilio(calle=s.calle[:120], numero=s.numero_puerta),
+        nomenclatura=s.nomenclatura_catastral,
+        celular=d.celular or s.telefono,
+        correo=d.correo or s.email,
     )
 
 
@@ -366,12 +482,18 @@ async def _comercio(
     datos: DatosComercio,
     solicitud_id: uuid.UUID | None,
 ) -> dict[str, object]:
-    if solicitud_id is None:
-        return _campos(validar_comercio(datos, _hoy()))
-    s = await _solicitud_de(session, titular, solicitud_id)
-    campos = _campos(validar_comercio(_de_habilitaciones(s, datos), _hoy()))
-    for repetido in ("nombre", "rubro", "domicilio", "nomenclatura"):
-        campos[repetido] = ""
+    if solicitud_id is not None:
+        s = await _solicitud_de(session, titular, solicitud_id)
+        datos = replace(datos, nombre="Unido", rubro="", partes=Domicilio(), nomenclatura="")
+    d = validar_comercio(datos, _hoy())
+    campos = _campos(d)
+    campos["domicilio"] = d.partes.linea()
+    if solicitud_id is not None:
+        campos["nombre"] = ""
+        # El mismo teléfono o correo del trámite tampoco se copia.
+        for campo, del_tramite in (("celular", s.telefono), ("correo", s.email)):
+            if campos[campo] == del_tramite:
+                campos[campo] = ""
     return campos
 
 
@@ -471,7 +593,7 @@ async def dar_de_baja(
         raise RentasInvalida("Primero completá sus datos con «Modificar».")
     if m.baja_el is not None:
         raise RentasInvalida("Ya está dado de baja.")
-    if isinstance(m, ComercioModel) and desde < m.inicio_el:
+    if isinstance(m, ComercioModel) and m.inicio_el is not None and desde < m.inicio_el:
         raise RentasInvalida("La baja no puede ser anterior al inicio de actividades.")
     m.baja_el, m.motivo_baja = desde, limpio
     _tocar(m, alcance)
@@ -617,16 +739,26 @@ async def registro_de_contribuyente(
 ) -> Registro[ContribuyenteVisto]:
     a = await _exigir_ve_todas(session, alcance)
     c = await _contribuyente(session, id_)
-    visto = ContribuyenteVisto(c, await _por_unir(session, c) if a.opera else [])
+    datos = replace(_datos(c, DatosContribuyente), documento=c.cuit or c.documento)
+    visto = ContribuyenteVisto(
+        c,
+        datos,
+        await _por_unir(session, c) if a.opera else [],
+        falta_contribuyente(datos) if c.version else [],
+    )
     return await _registro(session, visto, De(contribuyente_id=id_), a.opera)
 
 
 async def registro_de_inmueble(
     session: AsyncSession, alcance: Alcance, nomenclatura: str
-) -> Registro[InmuebleModel]:
+) -> Registro[InmuebleVisto]:
     a = await _exigir_ve_todas(session, alcance)
     i = await session.get(InmuebleModel, nomenclatura)
-    return await _registro(session, i, De(nomenclatura=nomenclatura), a.opera)
+    visto = None
+    if i is not None:
+        datos = _datos(i, DatosInmueble)
+        visto = InmuebleVisto(i, datos, falta_inmueble(datos))
+    return await _registro(session, visto, De(nomenclatura=nomenclatura), a.opera)
 
 
 async def registro_de_comercio(
@@ -638,5 +770,81 @@ async def registro_de_comercio(
         raise NoExiste("Ese comercio no existe.")
     s = None if x.solicitud_id is None else await session.get(SolicitudModel, x.solicitud_id)
     titular = await _contribuyente(session, x.contribuyente_id)
-    visto = ComercioVisto(x, s, titular, await _por_unir(session, titular) if a.opera else [])
+    datos = _datos(x, DatosComercio)
+    if s is not None:
+        datos = _de_habilitaciones(s, datos)
+    visto = ComercioVisto(
+        comercio=x,
+        datos=datos,
+        solicitud=s,
+        titular=titular,
+        por_unir=await _por_unir(session, titular) if a.opera else [],
+        falta=falta_comercio(datos, titular.condicion_iva),
+        encuadre=encuadre(
+            x.modalidad,
+            x.regimen,
+            x.zona,
+            titular.condicion_iva,
+            titular.categoria_monotributo,
+        ),
+        **await _de_su_habilitacion(session, alcance, x, s, datos.rubro),
+    )
     return await _registro(session, visto, De(comercio_id=id_), a.opera)
+
+
+class _Habilitacion(TypedDict):
+    habilitacion: habilitaciones.FichaHabilitacion | None
+    estado_solicitud: str
+    papeles: list[Papel]
+    requisitos: list[str]
+
+
+async def _de_su_habilitacion(
+    session: AsyncSession,
+    alcance: Alcance,
+    x: ComercioModel,
+    s: SolicitudModel | None,
+    rubro: str,
+) -> _Habilitacion:
+    """El estado, las inspecciones y los papeles que lleva Habilitaciones, sin copiarlos."""
+    pedidos = await habilitaciones.documentos(session, solo_activos=True)
+    requisitos = await habilitaciones.requisitos_de(session, rubro) if rubro else []
+    ficha = None
+    estado = ""
+    if s is None:
+        subidos = await session.scalars(
+            select(DocumentoModel.descripcion).where(
+                DocumentoModel.comercio_id == x.id, DocumentoModel.quitado_en.is_(None)
+            )
+        )
+        hay = {n.casefold() for n in subidos}
+    elif await _ve_comercios(session, alcance):
+        tramite = await habilitaciones.ficha_solicitud(session, alcance, s.id)
+        hay = {f.nombre_documento.casefold() for f in tramite.archivos}
+        estado = habilitaciones.etiqueta_solicitud(s.estado)
+        if tramite.habilitacion is not None:
+            ficha = await habilitaciones.ficha(session, alcance, tramite.habilitacion.id)
+    else:
+        pedidos, hay = [], set()
+    return {
+        "habilitacion": ficha,
+        "estado_solicitud": estado,
+        "papeles": [Papel(p.nombre, p.obligatorio, p.nombre.casefold() in hay) for p in pedidos],
+        "requisitos": requisitos,
+    }
+
+
+async def listas(session: AsyncSession, alcance: Alcance) -> Listas:
+    await _exigir_opera(session, alcance)
+    barrio = InmuebleModel.partes["barrio"].astext
+    barrios = await session.scalars(
+        select(InformeInmuebleModel.barrio)
+        .where(InformeInmuebleModel.barrio != "")
+        .union(select(barrio).where(barrio.is_not(None)))
+    )
+    return Listas(
+        calles=[c.nombre for c in await habilitaciones.calles(session, solo_activas=True)],
+        barrios=sorted(barrios),
+        rubros=[r.rubro.nombre for r in await habilitaciones.rubros(session, solo_activos=True)],
+        papeles=[d.nombre for d in await habilitaciones.documentos(session, solo_activos=True)],
+    )

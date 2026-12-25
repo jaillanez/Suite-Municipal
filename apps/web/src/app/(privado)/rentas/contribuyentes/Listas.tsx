@@ -92,6 +92,7 @@ export function Comercios({ comercios }: { comercios: ComercioApi[] }) {
             <p className="text-suave">
               {[c.numero && `N.º ${c.numero}`, c.rubro, c.domicilio].filter(Boolean).join(' · ')}
             </p>
+            {c.encuadre && <p className="text-xs text-suave">{c.encuadre}</p>}
           </div>
           <div className="sm:text-right">
             {c.baja_el && <p className="text-error">De baja desde el {fechaCalendario(c.baja_el)}</p>}

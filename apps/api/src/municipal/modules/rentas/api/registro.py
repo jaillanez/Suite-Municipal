@@ -5,15 +5,19 @@ from __future__ import annotations
 import re
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, fields
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Any
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Query, Response
 from pydantic import Base64Bytes, BaseModel, Field
 
+from municipal.modules.habilitaciones.application.servicio import (
+    FichaHabilitacion,
+    etiqueta_habilitacion,
+)
 from municipal.modules.rentas.api.rutas import (
     AlcanceDep,
     IdOut,
@@ -24,14 +28,19 @@ from municipal.modules.rentas.api.rutas import (
 )
 from municipal.modules.rentas.application import registro
 from municipal.modules.rentas.application.registro import De, Registro
+from municipal.modules.rentas.domain.contribuyente import es_empresa
 from municipal.modules.rentas.domain.registro import (
-    Condicion,
+    Anuncio,
     DatosComercio,
     DatosContribuyente,
     DatosInmueble,
-    TipoInmueble,
+    Domicilio,
 )
-from municipal.modules.rentas.infrastructure.models import ContribuyenteModel, InmuebleModel
+from municipal.modules.rentas.infrastructure.models import (
+    ComercioModel,
+    ContribuyenteModel,
+    InmuebleModel,
+)
 
 router = APIRouter(prefix="/api/v1/rentas/contribuyentes", tags=["rentas"])
 
@@ -40,31 +49,67 @@ MAX_BASE64 = 14_000_000  # 10 MB en base64
 # --- Entradas ----------------------------------------------------------------------------------
 
 
+class DomicilioIn(BaseModel):
+    calle: str = Field(default="", max_length=300)
+    numero: str = Field(default="", max_length=60)
+    cardinal: str = Field(default="", max_length=1)
+    piso: str = Field(default="", max_length=60)
+    depto: str = Field(default="", max_length=60)
+    barrio: str = Field(default="", max_length=300)
+    manzana: str = Field(default="", max_length=60)
+    casa: str = Field(default="", max_length=60)
+    localidad: str = Field(default="", max_length=200)
+    provincia: str = Field(default="", max_length=200)
+    codigo_postal: str = Field(default="", max_length=20)
+
+    def datos(self) -> Domicilio:
+        return Domicilio(**self.model_dump())
+
+
+def _campos(m: BaseModel, *aparte: str) -> dict[str, Any]:
+    """Los campos simples, que se llaman igual en el dominio."""
+    return {k: getattr(m, k) for k in type(m).model_fields if k not in {"version", *aparte}}
+
+
 class ContribuyenteIn(BaseModel):
+    """Alcanza con el documento y el nombre; lo demás se completa después."""
+
     documento: str = Field(max_length=20)
-    nombre: str = Field(max_length=300)
-    domicilio: str = Field(default="", max_length=300)
+    apellido: str = Field(default="", max_length=200)
+    nombres: str = Field(default="", max_length=200)
+    razon_social: str = Field(default="", max_length=300)
+    naturaleza: str = Field(default="", max_length=20)
+    condicion_iva: str = Field(default="", max_length=25)
+    categoria_monotributo: str = Field(default="", max_length=1)
+    ingresos_brutos: str = Field(default="", max_length=60)
+    riva: bool = False
+    real: DomicilioIn = DomicilioIn()
+    fiscal: DomicilioIn | None = None  # None: el mismo que el real
+    avisos: DomicilioIn | None = None
     celular: str = Field(default="", max_length=60)
     telefono: str = Field(default="", max_length=60)
     correo: str = Field(default="", max_length=300)
     representante: str = Field(default="", max_length=300)
+    representante_documento: str = Field(default="", max_length=20)
+    representante_cargo: str = Field(default="", max_length=200)
+    representante_celular: str = Field(default="", max_length=60)
+    representante_correo: str = Field(default="", max_length=300)
     observaciones: str = Field(default="", max_length=2000)
 
     def datos(self) -> DatosContribuyente:
         return DatosContribuyente(
-            documento=self.documento,
-            nombre=self.nombre,
-            domicilio=self.domicilio,
-            celular=self.celular,
-            telefono=self.telefono,
-            correo=self.correo,
-            representante=self.representante,
-            observaciones=self.observaciones,
+            **_campos(self, "real", "fiscal", "avisos"),
+            real=self.real.datos(),
+            fiscal=None if self.fiscal is None else self.fiscal.datos(),
+            avisos=None if self.avisos is None else self.avisos.datos(),
         )
 
 
 class ContribuyenteEditadoIn(ContribuyenteIn):
     version: int = Field(ge=0)
+
+
+Metros = Annotated[Decimal | None, Field(gt=0, lt=1_000_000_000)]
 
 
 class UbicacionIn(BaseModel):
@@ -73,26 +118,28 @@ class UbicacionIn(BaseModel):
 
 
 class InmuebleDatosIn(UbicacionIn):
-    domicilio: str = Field(max_length=300)
-    tipo: TipoInmueble
-    barrio: str = Field(default="", max_length=200)
+    partes: DomicilioIn = DomicilioIn()
+    distrito: str = Field(default="", max_length=20)
+    tipo: str = Field(default="", max_length=10)
     categoria: str = Field(default="", max_length=1)
     propiedad_horizontal: bool = False
-    superficie: Decimal | None = Field(default=None, gt=0, lt=1_000_000_000)
+    unidades_excedentes: int = Field(default=0, ge=0, le=1000)
+    subdivision: str = Field(default="", max_length=10)
+    unidades_resultantes: int | None = Field(default=None, ge=1, le=10000)
+    consorcio: str = Field(default="", max_length=300)
+    cloaca: bool | None = None
+    superficie: Metros = None
+    superficie_cubierta: Metros = None
+    vivienda_unica: bool = False
     observaciones: str = Field(default="", max_length=2000)
 
-    def datos(self, nomenclatura: str) -> DatosInmueble:
+    def con(self, nomenclatura: str) -> DatosInmueble:
         return DatosInmueble(
-            nomenclatura=nomenclatura,
-            domicilio=self.domicilio,
-            tipo=self.tipo,
-            barrio=self.barrio,
-            categoria=self.categoria,
-            propiedad_horizontal=self.propiedad_horizontal,
-            superficie=self.superficie,
-            latitud=self.latitud,
-            longitud=self.longitud,
-            observaciones=self.observaciones,
+            **{
+                **_campos(self, "partes"),
+                "nomenclatura": nomenclatura,
+                "partes": self.partes.datos(),
+            }
         )
 
 
@@ -104,33 +151,47 @@ class InmuebleEditadoIn(InmuebleDatosIn):
     version: int = Field(ge=0)
 
 
+class AnuncioIn(BaseModel):
+    tipo: str = Field(max_length=20)
+    m2: Decimal = Field(gt=0, lt=1_000_000)
+    cantidad: int = Field(default=1, ge=1, le=1000)
+
+
 class ComercioIn(UbicacionIn):
     solicitud_id: uuid.UUID | None = None  # su trámite en Habilitaciones
     nombre: str = Field(default="", max_length=300)
     rubro: str = Field(default="", max_length=200)
-    domicilio: str = Field(default="", max_length=300)
+    partes: DomicilioIn = DomicilioIn()
     nomenclatura: str = Field(default="", max_length=30)
     numero: str = Field(default="", max_length=30)
-    condicion: Condicion
-    inicio_el: date
+    modalidad: str = Field(default="local", max_length=20)
+    regimen: str = Field(default="", max_length=20)
+    zona: str = Field(default="", max_length=1)
+    inicio_el: date | None = None
+    inscripto_el: date | None = None
+    superficie: Metros = None
+    tenencia: str = Field(default="", max_length=10)
+    galeria: str = Field(default="", max_length=300)
+    ingresos: Decimal | None = Field(default=None, ge=0, lt=10**16)
+    ingresos_mes: date | None = None
+    declarado_el: date | None = None
+    estacional: bool = False
+    alumnos: int | None = Field(default=None, ge=1, le=100000)
+    libreta_vence_el: date | None = None
+    manipulacion_vence_el: date | None = None
+    concesion_hasta: date | None = None
+    mesas_m2: Metros = None
+    boxes: int = Field(default=0, ge=0, le=1000)
+    anuncios: list[AnuncioIn] = Field(default=[], max_length=30)
     celular: str = Field(default="", max_length=60)
     correo: str = Field(default="", max_length=300)
     observaciones: str = Field(default="", max_length=2000)
 
     def datos(self) -> DatosComercio:
         return DatosComercio(
-            nombre=self.nombre,
-            rubro=self.rubro,
-            domicilio=self.domicilio,
-            condicion=self.condicion,
-            inicio_el=self.inicio_el,
-            numero=self.numero,
-            nomenclatura=self.nomenclatura,
-            celular=self.celular,
-            correo=self.correo,
-            latitud=self.latitud,
-            longitud=self.longitud,
-            observaciones=self.observaciones,
+            **_campos(self, "solicitud_id", "partes", "anuncios"),
+            partes=self.partes.datos(),
+            anuncios=tuple(Anuncio(a.tipo, a.m2, a.cantidad) for a in self.anuncios),
         )
 
 
@@ -178,25 +239,58 @@ class _ConControl(BaseModel):
     actualizado_por: str
 
 
+class DomicilioOut(DomicilioIn):
+    linea: str
+
+
 class ContribuyenteDatosOut(_ConControl):
     documento: str
+    empresa: bool
     nombre: str
-    domicilio: str
+    apellido: str
+    nombres: str
+    razon_social: str
+    naturaleza: str
+    condicion_iva: str
+    categoria_monotributo: str
+    ingresos_brutos: str
+    riva: bool
+    real: DomicilioOut
+    fiscal: DomicilioOut | None
+    avisos: DomicilioOut | None
     celular: str
     telefono: str
     correo: str
     representante: str
+    representante_documento: str
+    representante_cargo: str
+    representante_celular: str
+    representante_correo: str
 
 
 class InmuebleDatosOut(_ConControl):
-    domicilio: str
-    barrio: str
-    tipo: TipoInmueble
+    partes: DomicilioOut
+    distrito: str
+    tipo: str
     categoria: str
     propiedad_horizontal: bool
+    unidades_excedentes: int
+    subdivision: str
+    unidades_resultantes: int | None
+    consorcio: str
+    cloaca: bool | None
     superficie: Decimal | None
+    superficie_cubierta: Decimal | None
+    vivienda_unica: bool
     latitud: Decimal | None
     longitud: Decimal | None
+
+
+class AnuncioOut(BaseModel):
+    tipo: str
+    m2: Decimal
+    cantidad: int
+    linea: str
 
 
 class ComercioDatosOut(_ConControl):
@@ -204,14 +298,32 @@ class ComercioDatosOut(_ConControl):
     titular_id: uuid.UUID
     titular: str
     titular_documento: str
+    titular_condicion_iva: str
     solicitud_id: uuid.UUID | None
     nombre: str
     rubro: str
-    domicilio: str
+    partes: DomicilioOut
     nomenclatura: str
     numero: str
-    condicion: Condicion
-    inicio_el: date
+    modalidad: str
+    regimen: str
+    zona: str
+    inicio_el: date | None
+    inscripto_el: date | None
+    superficie: Decimal | None
+    tenencia: str
+    galeria: str
+    ingresos: Decimal | None
+    ingresos_mes: date | None
+    declarado_el: date | None
+    estacional: bool
+    alumnos: int | None
+    libreta_vence_el: date | None
+    manipulacion_vence_el: date | None
+    concesion_hasta: date | None
+    mesas_m2: Decimal | None
+    boxes: int
+    anuncios: list[AnuncioOut]
     celular: str
     correo: str
     latitud: Decimal | None
@@ -232,16 +344,65 @@ class _Registro(BaseModel):
 
 class RegistroContribuyenteOut(_Registro):
     datos: ContribuyenteDatosOut
+    falta: list[str]
     por_unir: list[PorUnirOut]  # sus trámites de Habilitaciones, sin comercio en Rentas
 
 
 class RegistroInmuebleOut(_Registro):
     datos: InmuebleDatosOut | None  # None: solo está en los informes
+    falta: list[str]
+
+
+class PapelOut(BaseModel):
+    nombre: str
+    obligatorio: bool
+    presentado: bool
+
+
+class InspeccionOut(BaseModel):
+    fecha: date
+    inspector: str
+    conforme: bool
+    observaciones: str
+
+
+class DecretoOut(BaseModel):
+    tipo: str
+    numero: int
+    anio: int
+    fecha: date
+
+
+class HabilitacionOut(BaseModel):
+    """Lo que lleva Habilitaciones, para verlo sin salir de la ficha."""
+
+    id: uuid.UUID
+    estado: str
+    provisoria_en: date
+    definitiva_en: date | None
+    vence_el: date | None
+    observaciones: str
+    subsanar_hasta: date | None
+    inspecciones: list[InspeccionOut]
+    decretos: list[DecretoOut]
 
 
 class RegistroComercioOut(_Registro):
     datos: ComercioDatosOut
+    falta: list[str]
     por_unir: list[PorUnirOut]
+    encuadre: str
+    habilitacion: HabilitacionOut | None
+    estado_solicitud: str
+    papeles: list[PapelOut]
+    requisitos: list[str]
+
+
+class ListasOut(BaseModel):
+    calles: list[str]
+    barrios: list[str]
+    rubros: list[str]
+    papeles: list[str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -261,57 +422,98 @@ def _por_unir_out(filas: list[registro.PorUnir]) -> list[PorUnirOut]:
     return [PorUnirOut.model_validate(x, from_attributes=True) for x in filas]
 
 
-def _contribuyente_out(c: ContribuyenteModel) -> ContribuyenteDatosOut:
+def _domicilio_out(d: Domicilio | None) -> DomicilioOut | None:
+    return None if d is None else DomicilioOut(**asdict(d), linea=d.linea())
+
+
+def _planos(d: DatosContribuyente | DatosInmueble | DatosComercio) -> dict[str, Any]:
+    """Los datos, con cada domicilio también en un renglón."""
+    salida = {f.name: getattr(d, f.name) for f in fields(d)}
+    return {k: _domicilio_out(v) if isinstance(v, Domicilio) else v for k, v in salida.items()}
+
+
+def _control(m: ContribuyenteModel | InmuebleModel | ComercioModel) -> dict[str, Any]:
+    return {
+        k: getattr(m, k)
+        for k in ("baja_el", "motivo_baja", "version", "actualizado_en", "actualizado_por")
+    }
+
+
+def _contribuyente_out(v: registro.ContribuyenteVisto) -> ContribuyenteDatosOut:
+    c, d = v.contribuyente, v.datos
     return ContribuyenteDatosOut(
-        documento=_documento(c.cuit or c.documento),
-        nombre=c.nombre,
-        domicilio=c.domicilio,
-        celular=c.celular,
-        telefono=c.telefono,
-        correo=c.correo,
-        representante=c.representante,
-        observaciones=c.observaciones,
-        baja_el=c.baja_el,
-        motivo_baja=c.motivo_baja,
-        version=c.version,
-        actualizado_en=c.actualizado_en,
-        actualizado_por=c.actualizado_por,
+        **{
+            **_planos(d),
+            **_control(c),
+            "documento": _documento(d.documento),
+            "representante_documento": _documento(d.representante_documento),
+            "empresa": es_empresa(c.documento),
+            "nombre": c.nombre,
+        }
     )
 
 
-def _inmueble_out(i: InmuebleModel | None) -> InmuebleDatosOut | None:
-    return None if i is None else InmuebleDatosOut.model_validate(i, from_attributes=True)
+def _inmueble_out(v: registro.InmuebleVisto | None) -> InmuebleDatosOut | None:
+    if v is None:
+        return None
+    datos = _planos(v.datos)
+    del datos["nomenclatura"]
+    return InmuebleDatosOut(**datos, **_control(v.inmueble))
 
 
 def _comercio_out(v: registro.ComercioVisto) -> ComercioDatosOut:
-    x, s, t = v.comercio, v.solicitud, v.titular
+    x, d, t = v.comercio, v.datos, v.titular
     return ComercioDatosOut(
+        **{
+            **_planos(d),
+            **_control(x),
+            "numero": x.numero or "",
+            "anuncios": [
+                AnuncioOut(tipo=a.tipo, m2=a.m2, cantidad=a.cantidad, linea=a.linea())
+                for a in d.anuncios
+            ],
+        },
         id=x.id,
         titular_id=t.id,
         titular=t.nombre,
         titular_documento=_documento(t.cuit or t.documento),
+        titular_condicion_iva=t.condicion_iva,
         solicitud_id=x.solicitud_id,
-        nombre=x.nombre if s is None else s.nombre_fantasia or s.razon_social,
-        rubro=x.rubro if s is None else s.rubro,
-        domicilio=x.domicilio if s is None else f"{s.calle} {s.numero_puerta}".strip(),
-        nomenclatura=x.nomenclatura if s is None else s.nomenclatura_catastral,
-        numero=x.numero or "",
-        condicion=Condicion(x.condicion),
-        inicio_el=x.inicio_el,
-        celular=x.celular,
-        correo=x.correo,
-        latitud=x.latitud,
-        longitud=x.longitud,
-        observaciones=x.observaciones,
-        baja_el=x.baja_el,
-        motivo_baja=x.motivo_baja,
-        version=x.version,
-        actualizado_en=x.actualizado_en,
-        actualizado_por=x.actualizado_por,
+    )
+
+
+def _habilitacion_out(f: FichaHabilitacion | None) -> HabilitacionOut | None:
+    if f is None:
+        return None
+    h = f.habilitacion
+    return HabilitacionOut(
+        id=h.id,
+        estado=etiqueta_habilitacion(f.estado),
+        provisoria_en=h.provisoria_en,
+        definitiva_en=h.definitiva_en,
+        vence_el=h.vence_el,
+        observaciones=h.observaciones,
+        subsanar_hasta=h.subsanar_hasta,
+        inspecciones=[
+            InspeccionOut.model_validate(i, from_attributes=True) for i in f.inspecciones
+        ],
+        decretos=[
+            DecretoOut.model_validate(d, from_attributes=True)
+            for d in f.decretos
+            if d.id not in f.anulados
+        ],
     )
 
 
 # --- Contribuyentes ----------------------------------------------------------------------------
+
+
+@router.get("/listas", response_model=ListasOut)
+async def listas(alcance: AlcanceDep, session: SessionDep) -> ListasOut:
+    """Calles, barrios y rubros para elegir al cargar."""
+    return ListasOut.model_validate(
+        await _hacer(registro.listas(session, alcance)), from_attributes=True
+    )
 
 
 @router.post("/personas", response_model=IdOut, status_code=201)
@@ -329,7 +531,8 @@ async def ver_contribuyente(
     assert r.datos is not None
     c = _comun(r)
     return RegistroContribuyenteOut(
-        datos=_contribuyente_out(r.datos.contribuyente),
+        datos=_contribuyente_out(r.datos),
+        falta=r.datos.falta,
         por_unir=_por_unir_out(r.datos.por_unir),
         documentos=c.documentos,
         cambios=c.cambios,
@@ -358,7 +561,7 @@ async def crear_inmueble(
     id_persona: uuid.UUID, datos: InmuebleNuevoIn, alcance: AlcanceDep, session: SessionDep
 ) -> Response:
     await _hacer(
-        registro.crear_inmueble(session, alcance, id_persona, datos.datos(datos.nomenclatura))
+        registro.crear_inmueble(session, alcance, id_persona, datos.con(datos.nomenclatura))
     )
     return Response(status_code=204)
 
@@ -371,6 +574,7 @@ async def ver_inmueble(
     c = _comun(r)
     return RegistroInmuebleOut(
         datos=_inmueble_out(r.datos),
+        falta=[] if r.datos is None else r.datos.falta,
         documentos=c.documentos,
         cambios=c.cambios,
         puede_editar=r.puede_editar,
@@ -385,7 +589,7 @@ async def modificar_inmueble(
     session: SessionDep,
 ) -> Response:
     await _hacer(
-        registro.modificar_inmueble(session, alcance, datos.datos(nomenclatura), datos.version)
+        registro.modificar_inmueble(session, alcance, datos.con(nomenclatura), datos.version)
     )
     return Response(status_code=204)
 
@@ -413,6 +617,12 @@ async def ver_comercio(
     c = _comun(r)
     return RegistroComercioOut(
         datos=_comercio_out(r.datos),
+        falta=r.datos.falta,
+        encuadre=r.datos.encuadre,
+        habilitacion=_habilitacion_out(r.datos.habilitacion),
+        estado_solicitud=r.datos.estado_solicitud,
+        papeles=[PapelOut.model_validate(p, from_attributes=True) for p in r.datos.papeles],
+        requisitos=r.datos.requisitos,
         por_unir=_por_unir_out(r.datos.por_unir),
         documentos=c.documentos,
         cambios=c.cambios,

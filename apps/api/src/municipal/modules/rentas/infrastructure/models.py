@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import (
     Boolean,
@@ -227,11 +228,26 @@ class ContribuyenteModel(Base):
     # Lo que carga Rentas. Sin nombre: solo se conoce el documento.
     cuit: Mapped[str] = mapped_column(String(11), default="")
     nombre: Mapped[str] = mapped_column(String(200), default="")
-    domicilio: Mapped[str] = mapped_column(String(200), default="")
+    apellido: Mapped[str] = mapped_column(String(100), default="")
+    nombres: Mapped[str] = mapped_column(String(100), default="")
+    razon_social: Mapped[str] = mapped_column(String(200), default="")
+    naturaleza: Mapped[str] = mapped_column(String(20), default="")
+    condicion_iva: Mapped[str] = mapped_column(String(25), default="")
+    categoria_monotributo: Mapped[str] = mapped_column(String(1), default="")
+    ingresos_brutos: Mapped[str] = mapped_column(String(30), default="")
+    riva: Mapped[bool] = mapped_column(Boolean, default=False)
+    domicilio: Mapped[str] = mapped_column(String(700), default="")  # el real, en un renglón
+    real: Mapped[dict[str, str] | None] = mapped_column(JSONB(none_as_null=True))
+    fiscal: Mapped[dict[str, str] | None] = mapped_column(JSONB(none_as_null=True))
+    avisos: Mapped[dict[str, str] | None] = mapped_column(JSONB(none_as_null=True))
     celular: Mapped[str] = mapped_column(String(40), default="")
     telefono: Mapped[str] = mapped_column(String(40), default="")
     correo: Mapped[str] = mapped_column(String(255), default="")
     representante: Mapped[str] = mapped_column(String(200), default="")
+    representante_documento: Mapped[str] = mapped_column(String(11), default="")
+    representante_cargo: Mapped[str] = mapped_column(String(80), default="")
+    representante_celular: Mapped[str] = mapped_column(String(40), default="")
+    representante_correo: Mapped[str] = mapped_column(String(255), default="")
     observaciones: Mapped[str] = mapped_column(String(1000), default="")
     baja_el: Mapped[date | None] = mapped_column(Date, nullable=True)
     motivo_baja: Mapped[str] = mapped_column(String(300), default="")
@@ -264,12 +280,20 @@ class InmuebleModel(Base):
     __table_args__ = ESQUEMA
 
     nomenclatura: Mapped[str] = mapped_column(String(15), primary_key=True)
-    domicilio: Mapped[str] = mapped_column(String(200))
-    barrio: Mapped[str] = mapped_column(String(120))
+    domicilio: Mapped[str] = mapped_column(String(700))  # ``partes`` en un renglón
+    partes: Mapped[dict[str, str]] = mapped_column(JSONB)
+    distrito: Mapped[str] = mapped_column(String(20))
     tipo: Mapped[str] = mapped_column(String(10))
     categoria: Mapped[str] = mapped_column(String(1))  # vacía: falta definirla
     propiedad_horizontal: Mapped[bool] = mapped_column(Boolean)
+    unidades_excedentes: Mapped[int] = mapped_column(Integer)
+    subdivision: Mapped[str] = mapped_column(String(10))
+    unidades_resultantes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    consorcio: Mapped[str] = mapped_column(String(200))
+    cloaca: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     superficie: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    superficie_cubierta: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    vivienda_unica: Mapped[bool] = mapped_column(Boolean)
     latitud: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
     longitud: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
     observaciones: Mapped[str] = mapped_column(String(1000))
@@ -294,10 +318,28 @@ class ComercioModel(Base):
     )
     nombre: Mapped[str] = mapped_column(String(200))
     rubro: Mapped[str] = mapped_column(String(120))
-    domicilio: Mapped[str] = mapped_column(String(200))
+    domicilio: Mapped[str] = mapped_column(String(700))  # ``partes`` en un renglón
+    partes: Mapped[dict[str, str]] = mapped_column(JSONB)
     nomenclatura: Mapped[str] = mapped_column(String(15))
-    condicion: Mapped[str] = mapped_column(String(20))
-    inicio_el: Mapped[date] = mapped_column(Date)
+    modalidad: Mapped[str] = mapped_column(String(20))
+    regimen: Mapped[str] = mapped_column(String(20))
+    zona: Mapped[str] = mapped_column(String(1))
+    inicio_el: Mapped[date | None] = mapped_column(Date, nullable=True)
+    inscripto_el: Mapped[date | None] = mapped_column(Date, nullable=True)
+    superficie: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    tenencia: Mapped[str] = mapped_column(String(10))
+    galeria: Mapped[str] = mapped_column(String(200))
+    ingresos: Mapped[Decimal | None] = mapped_column(Importe, nullable=True)
+    ingresos_mes: Mapped[date | None] = mapped_column(Date, nullable=True)
+    declarado_el: Mapped[date | None] = mapped_column(Date, nullable=True)
+    estacional: Mapped[bool] = mapped_column(Boolean)
+    alumnos: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    libreta_vence_el: Mapped[date | None] = mapped_column(Date, nullable=True)
+    manipulacion_vence_el: Mapped[date | None] = mapped_column(Date, nullable=True)
+    concesion_hasta: Mapped[date | None] = mapped_column(Date, nullable=True)
+    mesas_m2: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    boxes: Mapped[int] = mapped_column(Integer)
+    anuncios: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
     celular: Mapped[str] = mapped_column(String(40))
     correo: Mapped[str] = mapped_column(String(255))
     latitud: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)

@@ -3,7 +3,8 @@ import Link from 'next/link';
 export interface Pestana {
   clave: string;
   titulo: string;
-  cantidad: number;
+  /** Sin cantidad si no es una lista. */
+  cantidad?: number;
 }
 
 /** La pestaña pedida en la dirección, o la primera si no existe. */
@@ -30,7 +31,9 @@ export function Pestanas({ base, pestanas, actual }: { base: string; pestanas: P
           }`}
         >
           {p.titulo}
-          <span className="rounded-full border border-borde bg-white px-2 text-xs tabular-nums">{p.cantidad}</span>
+          {p.cantidad !== undefined && (
+            <span className="rounded-full border border-borde bg-white px-2 text-xs tabular-nums">{p.cantidad}</span>
+          )}
         </Link>
       ))}
     </nav>

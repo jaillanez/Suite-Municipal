@@ -24,10 +24,13 @@ export function Documentacion({
   duenio,
   documentos,
   edita,
+  papeles = [],
 }: {
   duenio: Duenio;
   documentos: DocumentoRentasApi[];
   edita: boolean;
+  /** Los que suelen pedirse, para elegir el nombre. */
+  papeles?: string[];
 }) {
   return (
     <div className="space-y-4">
@@ -51,8 +54,14 @@ export function Documentacion({
             maxLength={120}
             autoComplete="off"
             placeholder="Escritura, DNI, plano…"
+            list="d-papeles"
             className={CLASE_CAMPO}
           />
+          <datalist id="d-papeles">
+            {papeles.map((p) => (
+              <option key={p} value={p} />
+            ))}
+          </datalist>
           <p className="mt-4 text-sm font-medium">Archivos</p>
           <SelectorArchivos
             id="d-archivos"
@@ -180,3 +189,33 @@ export function Datos({ datos }: { datos: [string, React.ReactNode][] }) {
     </dl>
   );
 }
+
+/** Todos los datos cargados, por grupo; los grupos vacíos no se muestran. */
+export function DatosPorGrupo({ grupos }: { grupos: [string, [string, React.ReactNode][]][] }) {
+  const conAlgo = grupos.filter(([, datos]) => datos.some(([, valor]) => valor));
+  if (conAlgo.length === 0) return <Vacio>Todavía no se cargó ningún dato.</Vacio>;
+  return (
+    <div className="divide-y divide-borde">
+      {conAlgo.map(([titulo, datos]) => (
+        <div key={titulo} className="py-4 first:pt-0 last:pb-0">
+          <h3 className="font-semibold">{titulo}</h3>
+          <Datos datos={datos} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function Falta({ falta }: { falta: string[] }) {
+  if (falta.length === 0) return null;
+  return (
+    <p className="mt-3 text-sm">
+      <span className="font-medium">Falta completar:</span> {falta.join(', ').toLowerCase().replace(/\b(iva|cuit)\b/g, (s) => s.toUpperCase())}
+    </p>
+  );
+}
+
+export const siNo = (valor: boolean | null | undefined) => (valor == null ? '' : valor ? 'Sí' : 'No');
+export const fecha = (valor: string | null | undefined) => (valor ? fechaCalendario(valor) : '');
+export const metros = (valor: string | null | undefined) =>
+  valor ? `${Number(valor).toLocaleString('es-AR')} m²` : '';

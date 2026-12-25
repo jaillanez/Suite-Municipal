@@ -103,8 +103,25 @@ async function seccion(pagina, titulo) {
   return s;
 }
 
-const foto = (pagina, nombre) =>
-  pagina.screenshot({ path: path.join(CAPTURAS, `registro-${nombre}.png`) });
+/** Entera, sin la barra de Guardar en el medio: en una captura larga queda flotando. */
+async function foto(pagina, nombre, fullPage = false) {
+  const estilo = fullPage && (await pagina.addStyleTag({ content: 'form .sticky { position: static !important }' }));
+  await pagina.screenshot({ path: path.join(CAPTURAS, `registro-${nombre}.png`), fullPage });
+  if (estilo) await estilo.evaluate((e) => e.remove());
+}
+
+async function formulario(pagina, nombre) {
+  const f = pagina.getByRole('form', { name: nombre });
+  await f.waitFor();
+  await pagina.waitForLoadState('networkidle');
+  return f;
+}
+
+/** El último número de un CUIT ficticio. */
+function verificador(diez) {
+  const resto = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2].reduce((n, f, i) => n + f * Number(diez[i]), 0) % 11;
+  return (11 - resto) % 11;
+}
 
 /** Abre una ventana con su botón. Recién cargada, la página puede no responder al primer clic. */
 async function abrir(pagina, boton, titulo = boton) {
@@ -147,95 +164,157 @@ async function main() {
     return p;
   };
   try {
+    let d;
     const p = await nueva();
     await ingresar(p, 'contador.prueba', 'Prueba-Contador-2026');
 
     // --- Contribuyente ---
     await p.goto(`${WEB}/rentas/contribuyentes`);
-    let d = await abrir(p, 'Nuevo contribuyente');
-    await d.getByLabel('DNI o CUIT').fill('20.000.050');
-    await d.getByLabel('Apellido y nombre, o razón social').fill('PRUEBA-E2E Laura');
-    await d.getByRole('button', { name: 'Guardar' }).click();
-    await d.getByText('Cargá el celular o el correo, para poder avisarle.').waitFor();
-    await d.getByLabel(/^Celular/).fill('264 4000000');
-    await d.getByLabel(/^Correo/).fill('laura@prueba.test');
-    await d.getByLabel(/^Domicilio/).fill('Calle PRUEBA 50');
-    await foto(p, 'contribuyente');
-    await d.getByRole('button', { name: 'Guardar' }).click();
-    await p.waitForURL(/contribuyentes\/personas\/[0-9a-f-]{36}/);
+    await p.getByRole('link', { name: 'Nuevo contribuyente' }).click();
+    let f = await formulario(p, 'Nuevo contribuyente');
+    await f.getByLabel('Empresa o institución').check();
+    await f.getByLabel(/^Razón social/).waitFor();
+    assert.equal(await f.getByLabel(/^Apellido y nombre/).count(), 1); // el del representante
+    await f.getByLabel('Persona', { exact: true }).check();
+    await f.getByLabel(/^DNI o CUIT/).fill('30-00000000-7');
+    await f.getByLabel(/^Apellido/).fill('PRUEBA-E2E');
+    await f.getByLabel(/^Nombres/).fill('Laura');
+    await f.getByRole('button', { name: 'Guardar' }).click();
+    await f.getByText('Ese CUIT es de una empresa').waitFor();
+    await f.getByLabel(/^DNI o CUIT/).fill('20.000.050');
+    assert.equal(await f.getByRole('alert').count(), 0, 'el aviso se va al corregir');
+    await f.getByRole('button', { name: 'Guardar' }).click();
+    await p.waitForURL(/contribuyentes\/personas\/[0-9a-f-]{36}$/);
     const ficha = p.url();
     await p.getByRole('heading', { name: 'PRUEBA-E2E Laura' }).waitFor();
-    ok('da de alta un contribuyente y abre su ficha');
+    await p.getByText('Falta completar: condición ante el IVA, domicilio real, celular o correo').waitFor();
+    await foto(p, 'falta');
+    ok('con el DNI y el nombre ya se guarda, y la ficha dice qué falta');
 
-    await p.goto(`${WEB}/rentas/contribuyentes`);
-    d = await abrir(p, 'Nuevo contribuyente');
-    await d.getByLabel('DNI o CUIT').fill('20000050');
-    await d.getByLabel('Apellido y nombre, o razón social').fill('PRUEBA-E2E Otra');
-    await d.getByLabel(/^Celular/).fill('264 4000000');
-    await d.getByRole('button', { name: 'Guardar' }).click();
-    await d.getByText('Ya hay un contribuyente con ese DNI o CUIT.').waitFor();
-    await d.getByRole('button', { name: 'Ver su ficha' }).click();
+    await p.getByRole('link', { name: 'Modificar' }).click();
+    f = await formulario(p, 'Datos del contribuyente');
+    await f.getByLabel(/^DNI o CUIT/).fill(`20-20000050-${verificador('2020000050')}`);
+    await f.getByLabel('Condición ante el IVA').selectOption('monotributo');
+    await f.getByLabel('Categoría de monotributo').selectOption('C');
+    await f.getByLabel('Número de Ingresos Brutos').fill('000-000000-0');
+    await f.getByLabel(/Tarjeta RIVA/).check();
+    const real = f.getByRole('group', { name: 'Domicilio real' });
+    await real.getByLabel('Calle').fill('Calle PRUEBA');
+    await real.getByLabel('Número').fill('50');
+    await real.getByLabel('Cardinal').selectOption('O');
+    await real.getByLabel('Barrio').fill('PRUEBA-E2E Barrio');
+    await real.getByLabel('Localidad').fill('Rivadavia');
+    await real.getByLabel('Provincia').fill('San Juan');
+    await real.getByLabel('Código postal').fill('5400');
+    const avisos = f.getByRole('group', { name: 'Dónde recibe los avisos y las boletas' });
+    await avisos.getByLabel('Es el mismo que el domicilio real').uncheck();
+    await avisos.getByLabel('Calle').fill('Calle PRUEBA');
+    await avisos.getByLabel('Número').fill('99');
+    await f.getByLabel('Celular', { exact: true }).fill('264 4000000');
+    await f.getByLabel('Correo', { exact: true }).fill('laura@prueba.test');
+    await foto(p, 'contribuyente', true);
+    await f.getByRole('button', { name: 'Guardar' }).click();
+    await aviso(p, 'Se guardaron los datos.');
+    let s = p.getByRole('region', { name: 'Datos', exact: true });
+    await s.getByText('Calle PRUEBA 50 Oeste, barrio PRUEBA-E2E Barrio, Rivadavia, San Juan, CP 5400', { exact: true }).waitFor();
+    await s.getByText('Calle PRUEBA 99').waitFor();
+    assert.equal(await p.getByText('Falta completar').count(), 0);
+    await foto(p, 'contribuyente-ficha', true);
+    ok('completa la situación impositiva y los domicilios, y deja de faltar');
+
+    await p.goto(`${WEB}/rentas/contribuyentes/personas/nueva`);
+    f = await formulario(p, 'Nuevo contribuyente');
+    await f.getByLabel(/^DNI o CUIT/).fill('20000050');
+    await f.getByLabel(/^Apellido/).fill('PRUEBA-E2E');
+    await f.getByLabel(/^Nombres/).fill('Otra');
+    await f.getByRole('button', { name: 'Guardar' }).click();
+    await f.getByText('Ya hay un contribuyente con ese DNI o CUIT.').waitFor();
+    await f.getByRole('button', { name: 'Ver su ficha' }).click();
     await p.waitForURL(ficha);
     ok('avisa si el DNI ya está y lleva a su ficha');
 
     // --- Inmueble, con la ubicación del equipo ---
     await seccion(p, 'Inmuebles');
-    d = await abrir(p, 'Nuevo inmueble');
-    await d.getByLabel('Nomenclatura catastral').fill(NOMENCLATURA);
-    await d.getByLabel('Calle y número').fill('Calle PRUEBA 50');
-    await d.getByLabel('Edificado o baldío').selectOption('edificado');
-    await d.getByLabel(/^Categoría/).selectOption('C');
-    await d.getByLabel(/^Superficie/).fill('250,50');
-    await d.getByRole('button', { name: 'Usar mi ubicación' }).click();
-    await d.getByText('con un margen de 12 metros').waitFor();
-    assert.equal(await d.getByLabel('Latitud').inputValue(), '-31.537500');
+    await p.getByRole('link', { name: 'Nuevo inmueble' }).click();
+    f = await formulario(p, /^Nuevo inmueble de/);
+    await f.getByLabel(/^Nomenclatura catastral/).fill(NOMENCLATURA);
+    await f.getByLabel('Calle').fill('Calle PRUEBA');
+    await f.getByLabel('Número').fill('50');
+    await f.getByLabel('Edificado o baldío').selectOption('edificado');
+    await f.getByLabel('Categoría').selectOption('C');
+    await f.getByLabel('Red cloacal').selectOption('si');
+    await f.getByLabel('Superficie del terreno, en m²').fill('250,50');
+    await f.getByLabel('Superficie cubierta, en m²').fill('78');
+    await f.getByLabel('Es la primera y única vivienda del titular').check();
+    await f.getByRole('button', { name: 'Usar mi ubicación' }).click();
+    await f.getByText('con un margen de 12 metros').waitFor();
+    assert.equal(await f.getByLabel('Latitud').inputValue(), '-31.537500');
     // El mapa no pide nada afuera hasta que se abre. Sin MAPA_IMAGENES_URL no está el botón.
-    const abrirMapa = d.getByRole('button', { name: 'Marcar en el mapa' });
+    const abrirMapa = f.getByRole('button', { name: 'Marcar en el mapa' });
     if (await abrirMapa.count()) {
       assert.equal(imagenes, 0);
       await abrirMapa.click();
-      const mapa = d.getByRole('region', { name: 'Mapa para marcar la ubicación' });
+      const mapa = f.getByRole('region', { name: 'Mapa para marcar la ubicación' });
       await mapa.getByTitle('Ubicación').waitFor();
       const c = await mapa.boundingBox();
       await mapa.click({ position: { x: c.width / 2 + 40, y: c.height / 2 + 20 } });
-      assert.notEqual(await d.getByLabel('Longitud').inputValue(), '-68.598000');
+      assert.notEqual(await f.getByLabel('Longitud').inputValue(), '-68.598000');
       assert.ok(imagenes > 0);
       await mapa.scrollIntoViewIfNeeded();
       await foto(p, 'mapa');
-      await d.getByRole('button', { name: 'Usar mi ubicación' }).click();
-      await d.getByText('con un margen de 12 metros').waitFor();
-      assert.equal(await d.getByLabel('Longitud').inputValue(), '-68.598000');
-      await d.getByRole('button', { name: 'Cerrar el mapa' }).click();
+      await f.getByRole('button', { name: 'Usar mi ubicación' }).click();
+      await f.getByText('con un margen de 12 metros').waitFor();
+      assert.equal(await f.getByLabel('Longitud').inputValue(), '-68.598000');
+      await f.getByRole('button', { name: 'Cerrar el mapa' }).click();
     }
-    await foto(p, 'inmueble');
-    await d.getByRole('button', { name: 'Guardar' }).click();
+    await foto(p, 'inmueble', true);
+    await f.getByRole('button', { name: 'Guardar' }).click();
     await aviso(p, 'Se cargó el inmueble.');
+    await p.getByText(/^Categoría C · Nomenclatura/).waitFor();
     await p.getByRole('link', { name: 'Calle PRUEBA 50' }).click();
-    await p.getByText('250,5 m²').waitFor();
     await p.getByText('-31,537500 · -68,598000').waitFor();
-    d = await abrir(p, 'Modificar', `Inmueble ${NOMENCLATURA}`);
-    assert.equal(await d.getByLabel(/^Superficie/).inputValue(), '250,50');
-    await d.getByLabel(/^Barrio/).fill('PRUEBA-E2E Barrio');
-    await d.getByRole('button', { name: 'Guardar' }).click();
+    await p.getByRole('link', { name: 'Modificar' }).click();
+    f = await formulario(p, `Inmueble ${NOMENCLATURA}`);
+    assert.equal(await f.getByLabel('Superficie del terreno, en m²').inputValue(), '250,50');
+    await f.getByLabel('Subdivisión').selectOption('mensura');
+    await f.getByLabel('Unidades resultantes').fill('3');
+    await f.getByRole('button', { name: 'Guardar' }).click();
     await aviso(p, 'Se guardaron los datos.');
-    await p.getByText('PRUEBA-E2E Barrio').waitFor();
-    ok('carga un inmueble con su ubicación y lo modifica');
+    s = p.getByRole('region', { name: 'Datos', exact: true });
+    await s.getByText('Con mensura en trámite').waitFor();
+    await s.getByText('250,5 m²').waitFor();
+    await foto(p, 'inmueble-ficha', true);
+    ok('carga un inmueble con lo que pide la ordenanza y lo modifica');
 
     // --- Comercio: el de Habilitaciones se une, no se repite ---
     await p.goto(`${ficha}?ver=comercios`);
-    d = await abrir(p, 'Nuevo comercio');
-    await d.getByLabel(/comercios de Habilitaciones/).selectOption({ label: 'PRUEBA-E2E Kiosco, Calle PRUEBA 50' });
-    assert.equal(await d.getByLabel('Nombre del comercio').count(), 0);
-    await d.getByLabel('Condición ante ARCA').selectOption('monotributo');
-    await d.getByLabel('Inicio de actividades').fill('01/05/2026');
-    await d.getByLabel('Inicio de actividades').press('Tab');
-    await d.getByLabel(/^Número de comercio/).fill('PRUEBA-E2E-1');
-    await foto(p, 'comercio');
-    await d.getByRole('button', { name: 'Guardar' }).click();
+    await p.getByRole('link', { name: 'Nuevo comercio' }).click();
+    f = await formulario(p, /^Nuevo comercio de/);
+    await f.getByLabel(/comercios de Habilitaciones/).selectOption({ label: 'PRUEBA-E2E Kiosco, Calle PRUEBA 50' });
+    assert.equal(await f.getByLabel(/^Nombre del comercio/).count(), 0);
+    assert.equal(await f.getByLabel('Calle').count(), 0);
+    await f.getByLabel('Inicio de actividades').fill('01/05/2026');
+    await f.getByLabel('Inicio de actividades').press('Tab');
+    await f.getByLabel('Número de comercio').fill('PRUEBA-E2E-1');
+    await f.getByLabel('Superficie en m²').fill('35');
+    await f.getByLabel('Cómo ocupa el local').selectOption('alquilado');
+    await f.getByLabel('Mesas y sillas en la vereda, en m²').fill('12');
+    await f.getByRole('button', { name: 'Agregar cartel' }).click();
+    const cartel = f.getByRole('group', { name: 'Cartel 1' });
+    await cartel.getByLabel('Tipo').selectOption('led');
+    await cartel.getByLabel('m² cada uno').fill('4,5');
+    await foto(p, 'comercio', true);
+    await f.getByRole('button', { name: 'Guardar' }).click();
     await aviso(p, 'Se cargó el comercio.');
-    await p.getByRole('link', { name: 'PRUEBA-E2E Kiosco' }).click();
-    await p.getByText('Monotributo').waitFor();
+    await p.waitForURL(/\/comercios\/[0-9a-f-]{36}$/);
+    await p.getByRole('heading', { name: 'PRUEBA-E2E Kiosco' }).waitFor();
+    await p.getByText('Monotributo, categoría C').first().waitFor();
+    await p.getByText('Pantalla LED: 1 de 4,5 m²').waitFor();
+    await p.getByText('Falta completar: fecha de inscripción municipal').waitFor();
+    await foto(p, 'comercio-ficha', true);
     const comercio = p.url();
+    s = await seccion(p, 'Habilitación');
+    await s.getByText(/tu oficina tiene que figurar/).waitFor();
     d = await abrir(p, 'Dar de baja', /^Dar de baja/);
     await d.getByLabel('Motivo').fill('PRUEBA cerró');
     await d.getByRole('button', { name: 'Dar de baja' }).click();
@@ -243,7 +322,7 @@ async function main() {
     d = await abrir(p, 'Volver a dar de alta');
     await d.getByRole('button', { name: 'Dar de alta', exact: true }).click();
     await aviso(p, 'Está activo de nuevo.');
-    ok('une el comercio de Habilitaciones, lo da de baja y lo reactiva');
+    ok('une el comercio de Habilitaciones con sus datos para la tasa, lo da de baja y lo reactiva');
 
     // --- Documentación ---
     await p.goto(`${ficha}?ver=documentos`);
@@ -284,15 +363,27 @@ async function main() {
     await foto(p, 'cambios');
     ok('queda quién cambió qué');
 
+    // --- Un administrador ve lo que lleva Habilitaciones ---
+    const admin = await nueva();
+    await ingresar(admin, 'admin.prueba', 'Prueba-Admin-2026');
+    await admin.goto(comercio);
+    s = await seccion(admin, 'Habilitación');
+    await s.getByText('Recibida').waitFor();
+    await s.getByText('Constancia de CUIT').waitFor();
+    assert.ok((await s.getByText('Falta', { exact: true }).count()) > 0);
+    await foto(admin, 'comercio-habilitacion', true);
+    ok('muestra el estado y los papeles que lleva Habilitaciones');
+
     // --- Celular ---
     const movil = await nueva({ ...devices['iPhone 13'] });
     await ingresar(movil, 'contador.prueba', 'Prueba-Contador-2026');
-    for (const url of [`${WEB}/rentas/contribuyentes`, ficha, comercio, `${WEB}/rentas/contribuyentes/${NOMENCLATURA}`]) {
+    for (const url of [`${WEB}/rentas/contribuyentes`, ficha, `${ficha}/editar`, comercio, `${comercio}/editar`, `${WEB}/rentas/contribuyentes/${NOMENCLATURA}/editar`]) {
       await movil.goto(url);
       const sobra = await movil.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       assert.ok(sobra <= 0, `en el celular no se desplaza a lo ancho: ${url.replace(WEB, '')}`);
     }
-    await abrir(movil, 'Modificar', `Inmueble ${NOMENCLATURA}`);
+    await movil.goto(`${ficha}/editar`);
+    await formulario(movil, 'Datos del contribuyente');
     await foto(movil, 'celular');
     ok('se usa desde el celular');
 
