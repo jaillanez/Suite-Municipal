@@ -29,7 +29,7 @@ from municipal.modules.habilitaciones.domain.reglas import HabilitacionInvalida
 from municipal.modules.habilitaciones.infrastructure.models import CalleModel, VarianteCalleModel
 from municipal.shared.domain.tiempo import ahora_utc
 
-POR_PAGINA = 30
+POR_PAGINA = 20
 
 
 @dataclass(frozen=True, slots=True)

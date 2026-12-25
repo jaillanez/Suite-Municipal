@@ -4,7 +4,9 @@ import Link from 'next/link';
 import { fechaHora } from '@/lib/fechas';
 import { ETIQUETA_SOLICITUD, claseEstado, tamano, type SolicitudDetalleApi } from '@/lib/habilitaciones';
 
+import { PorPaginas } from '../../../comercio/PorPaginas';
 import { Accion } from '../../../presupuesto/Accion';
+import { Pestanas, elegida } from '../../../rentas/contribuyentes/Pestanas';
 import { cambiarEstadoSolicitud, emitirProvisoria, tomarSolicitud } from '../../acciones';
 import { accesoHabilitaciones, leer } from '../../datos';
 import { UnirComercio } from './UnirComercio';
@@ -29,7 +31,13 @@ function Dato({ etiqueta, valor }: { etiqueta: string; valor: string }) {
   );
 }
 
-export default async function FichaSolicitud({ params }: { params: Promise<{ id: string }> }) {
+export default async function FichaSolicitud({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ ver?: string | string[] }>;
+}) {
   const acceso = await accesoHabilitaciones();
   if (!acceso.ok || !acceso.datos.ve) return null;
   const { id } = await params;
@@ -47,6 +55,12 @@ export default async function FichaSolicitud({ params }: { params: Promise<{ id:
   const s = r.datos;
   const opera = acceso.datos.opera;
   const requiereMotivo = new Set(s.requieren_motivo);
+  const pestanas = [
+    { clave: 'datos', titulo: 'Datos' },
+    { clave: 'papeles', titulo: 'Papeles', cantidad: s.archivos.length },
+    { clave: 'historial', titulo: 'Historial', cantidad: s.historial.length },
+  ];
+  const ver = elegida(pestanas, (await searchParams).ver);
 
   return (
     <div className="space-y-5">
@@ -123,94 +137,102 @@ export default async function FichaSolicitud({ params }: { params: Promise<{ id:
         )}
       </section>
 
-      <div className="grid gap-5 lg:grid-cols-2">
-        <section className="rounded-lg border border-borde bg-white p-4 sm:p-5" aria-labelledby="t-datos">
-          <h3 id="t-datos" className="font-semibold">
-            Datos
-          </h3>
-          <dl className="mt-3 grid grid-cols-[9rem_1fr] gap-x-3 gap-y-1.5 text-sm">
-            <Dato etiqueta="Titular" valor={`${s.titular_nombre} ${s.titular_apellido}`} />
-            <Dato etiqueta="DNI" valor={s.dni} />
-            <Dato etiqueta="Razón social" valor={s.razon_social} />
-            <Dato etiqueta="Nombre de fantasía" valor={s.nombre_fantasia} />
-            <Dato etiqueta="Rubro" valor={s.fila.rubro} />
-            <Dato etiqueta="Domicilio" valor={`${s.calle} ${s.numero_puerta}`} />
-            <Dato etiqueta="Nomenclatura" valor={s.nomenclatura_catastral} />
-            <Dato etiqueta="Teléfono" valor={s.telefono} />
-            <Dato etiqueta="Correo" valor={s.email} />
-          </dl>
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-borde pt-3 text-sm">
-            <p>
-              <span className="text-suave">Comercio del padrón: </span>
-              {s.comercio ? (
-                <Link href={`/comercio/padron/${s.comercio.id}`} prefetch={false} className="text-marca-700 underline">
-                  {s.comercio.nombre}
-                </Link>
-              ) : (
-                'sin unir'
-              )}
-            </p>
-            {opera && <UnirComercio solicitud={s.fila.id} unido={s.comercio?.id ?? ''} sugerencia={s.fila.nombre} />}
-          </div>
-          {s.requisitos_rubro.length > 0 && (
-            <div className="mt-4 rounded-md bg-fondo p-3 text-sm">
-              <p className="font-medium">Requisitos del rubro (a controlar)</p>
-              <ul className="mt-1 list-disc pl-5">
-                {s.requisitos_rubro.map((q) => (
-                  <li key={q}>{q}</li>
+      <Pestanas base={`/habilitaciones/solicitudes/${s.fila.id}`} pestanas={pestanas} actual={ver} />
+
+        {ver === 'datos' && (
+          <section className="rounded-lg border border-borde bg-white p-4 sm:p-5" aria-labelledby="t-datos">
+            <h3 id="t-datos" className="font-semibold">
+              Datos
+            </h3>
+            <dl className="mt-3 grid grid-cols-[9rem_1fr] gap-x-3 gap-y-1.5 text-sm">
+              <Dato etiqueta="Titular" valor={`${s.titular_nombre} ${s.titular_apellido}`} />
+              <Dato etiqueta="DNI" valor={s.dni} />
+              <Dato etiqueta="Razón social" valor={s.razon_social} />
+              <Dato etiqueta="Nombre de fantasía" valor={s.nombre_fantasia} />
+              <Dato etiqueta="Rubro" valor={s.fila.rubro} />
+              <Dato etiqueta="Domicilio" valor={`${s.calle} ${s.numero_puerta}`} />
+              <Dato etiqueta="Nomenclatura" valor={s.nomenclatura_catastral} />
+              <Dato etiqueta="Teléfono" valor={s.telefono} />
+              <Dato etiqueta="Correo" valor={s.email} />
+            </dl>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-borde pt-3 text-sm">
+              <p>
+                <span className="text-suave">Comercio del padrón: </span>
+                {s.comercio ? (
+                  <Link href={`/comercio/padron/${s.comercio.id}`} prefetch={false} className="text-marca-700 underline">
+                    {s.comercio.nombre}
+                  </Link>
+                ) : (
+                  'sin unir'
+                )}
+              </p>
+              {opera && <UnirComercio solicitud={s.fila.id} unido={s.comercio?.id ?? ''} sugerencia={s.fila.nombre} />}
+            </div>
+            {s.requisitos_rubro.length > 0 && (
+              <div className="mt-4 rounded-md bg-fondo p-3 text-sm">
+                <p className="font-medium">Requisitos del rubro (a controlar)</p>
+                <ul className="mt-1 list-disc pl-5">
+                  {s.requisitos_rubro.map((q) => (
+                    <li key={q}>{q}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </section>
+        )}
+
+        {ver === 'papeles' && (
+          <section className="rounded-lg border border-borde bg-white p-4 sm:p-5" aria-labelledby="t-papeles">
+            <h3 id="t-papeles" className="font-semibold">
+              Papeles presentados
+            </h3>
+            {s.archivos.length === 0 ? (
+              <p className="mt-2 text-sm text-suave">No hay papeles adjuntos.</p>
+            ) : (
+              <ul className="mt-2 divide-y divide-borde text-sm">
+                {s.archivos.map((a) => (
+                  <li key={a.id} className="py-2">
+                    <p className="font-medium">{a.documento}</p>
+                    <a
+                      href={`/habilitaciones/archivos/${a.id}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-marca-700 underline"
+                    >
+                      {a.nombre_archivo}
+                    </a>{' '}
+                    <span className="text-xs text-suave">
+                      ({tamano(a.tamano)} · {fechaHora(a.subido_en)} · {a.subido_por})
+                    </span>
+                  </li>
                 ))}
               </ul>
-            </div>
-          )}
-        </section>
+            )}
+          </section>
+        )}
 
-        <section className="rounded-lg border border-borde bg-white p-4 sm:p-5" aria-labelledby="t-papeles">
-          <h3 id="t-papeles" className="font-semibold">
-            Papeles presentados
+        {ver === 'historial' && (
+          <section className="rounded-lg border border-borde bg-white p-4 sm:p-5" aria-labelledby="t-hist">
+          <h3 id="t-hist" className="font-semibold">
+            Historial
           </h3>
-          {s.archivos.length === 0 ? (
-            <p className="mt-2 text-sm text-suave">No hay papeles adjuntos.</p>
-          ) : (
-            <ul className="mt-2 divide-y divide-borde text-sm">
-              {s.archivos.map((a) => (
-                <li key={a.id} className="py-2">
-                  <p className="font-medium">{a.documento}</p>
-                  <a
-                    href={`/habilitaciones/archivos/${a.id}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-marca-700 underline"
-                  >
-                    {a.nombre_archivo}
-                  </a>{' '}
-                  <span className="text-xs text-suave">
-                    ({tamano(a.tamano)} · {fechaHora(a.subido_en)} · {a.subido_por})
+          <PorPaginas
+            className="mt-2 space-y-2 text-sm"
+            renglones={s.historial.map((h, i) => (
+              <li key={i} className="border-l-2 border-borde pl-3">
+                <p>
+                  <span className="font-medium">{ETIQUETA_SOLICITUD[h.estado_nuevo] ?? h.estado_nuevo}</span>{' '}
+                  <span className="text-suave">
+                    · {fechaHora(h.fecha)} · {h.por}
                   </span>
-                </li>
-              ))}
-            </ul>
-          )}
+                </p>
+                {h.detalle && <p className="whitespace-pre-line text-suave">{h.detalle}</p>}
+              </li>
+            ))}
+          />
         </section>
-      </div>
+        )}
 
-      <section className="rounded-lg border border-borde bg-white p-4 sm:p-5" aria-labelledby="t-hist">
-        <h3 id="t-hist" className="font-semibold">
-          Historial
-        </h3>
-        <ol className="mt-2 space-y-2 text-sm">
-          {s.historial.map((h, i) => (
-            <li key={i} className="border-l-2 border-borde pl-3">
-              <p>
-                <span className="font-medium">{ETIQUETA_SOLICITUD[h.estado_nuevo] ?? h.estado_nuevo}</span>{' '}
-                <span className="text-suave">
-                  · {fechaHora(h.fecha)} · {h.por}
-                </span>
-              </p>
-              {h.detalle && <p className="whitespace-pre-line text-suave">{h.detalle}</p>}
-            </li>
-          ))}
-        </ol>
-      </section>
-    </div>
+        </div>
   );
 }

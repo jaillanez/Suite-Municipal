@@ -7,6 +7,7 @@ import { CLASE_BOTON_PRINCIPAL, CLASE_CAMPO } from '@/lib/clases';
 import { fechaHora } from '@/lib/fechas';
 import { ETIQUETA_SOLICITUD, claseEstado, type SolicitudFilaApi } from '@/lib/habilitaciones';
 
+import { PorPaginas } from '../../comercio/PorPaginas';
 import { buscarSolicitudes } from '../acciones';
 
 const CERRADAS = new Set(['APROBADA', 'RECHAZADA']);
@@ -21,7 +22,7 @@ export function ListaSolicitudes({
   estadoInicial: string;
   opera: boolean;
 }) {
-  const [busqueda, setBusqueda] = useState<{ filas: SolicitudFilaApi[]; estado: string; filtrada: boolean } | null>(null);
+  const [busqueda, setBusqueda] = useState<{ filas: SolicitudFilaApi[]; estado: string; filtrada: boolean; version: number } | null>(null);
   const [error, setError] = useState('');
   const [buscando, empezar] = useTransition();
   // Sin una búsqueda, lo que trajo la página: así se ve lo recién cargado.
@@ -35,7 +36,7 @@ export function ListaSolicitudes({
     empezar(async () => {
       const r = await buscarSolicitudes({ estado: estado === 'ABIERTAS' ? null : estado || null, q, mias });
       setError(r.ok ? '' : r.mensaje);
-      if (r.ok) setBusqueda({ filas: r.datos, estado, filtrada: Boolean(q || estado || mias) });
+      if (r.ok) setBusqueda({ filas: r.datos, estado, filtrada: Boolean(q || estado || mias), version: (busqueda?.version ?? 0) + 1 });
     });
   }
 
@@ -90,20 +91,23 @@ export function ListaSolicitudes({
           {actual.filtrada ? 'No hay solicitudes que coincidan.' : 'Todavía no llegó ninguna solicitud.'}
         </p>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-borde bg-white">
-          <table className="w-full text-sm">
-            <thead className="bg-fondo text-left text-suave">
-              <tr>
-                <th className="px-3 py-2 font-medium">N.º</th>
-                <th className="px-3 py-2 font-medium">Comercio</th>
-                <th className="px-3 py-2 font-medium">Titular</th>
-                <th className="px-3 py-2 font-medium">Estado</th>
-                <th className="px-3 py-2 font-medium">Presentada</th>
-                <th className="px-3 py-2 font-medium">La atiende</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filas.map((s) => (
+        <div className="overflow-x-auto rounded-lg border border-borde bg-white pb-3 [&_nav]:px-3">
+          <PorPaginas
+            key={String(busqueda?.version ?? 0)}
+            className="w-full text-sm"
+            encabezado={
+              <thead className="bg-fondo text-left text-suave">
+                <tr>
+                  <th className="px-3 py-2 font-medium">N.º</th>
+                  <th className="px-3 py-2 font-medium">Comercio</th>
+                  <th className="hidden px-3 py-2 font-medium sm:table-cell">Titular</th>
+                  <th className="px-3 py-2 font-medium">Estado</th>
+                  <th className="hidden px-3 py-2 font-medium sm:table-cell">Presentada</th>
+                  <th className="hidden px-3 py-2 font-medium sm:table-cell">La atiende</th>
+                </tr>
+              </thead>
+            }
+            renglones={filas.map((s) => (
                 <tr key={s.id} className="border-t border-borde align-top">
                   <td className="px-3 py-2">
                     <Link href={`/habilitaciones/solicitudes/${s.id}`} className="font-medium text-marca-700 underline">
@@ -113,22 +117,25 @@ export function ListaSolicitudes({
                   <td className="px-3 py-2">
                     {s.nombre}
                     <p className="text-xs text-suave">
+                      <span className="sm:hidden">
+                        {s.titular} · {fechaHora(s.presentada_en)}
+                        {s.tomada_por && ` · la atiende ${s.tomada_por}`} ·{' '}
+                      </span>
                       {s.domicilio} · {s.rubro}
                       {s.origen === 'MANUAL' && ' · cargada por el área'}
                     </p>
                   </td>
-                  <td className="px-3 py-2">{s.titular}</td>
+                  <td className="hidden px-3 py-2 sm:table-cell">{s.titular}</td>
                   <td className="px-3 py-2">
                     <span className={`inline-block rounded-full border px-2 py-0.5 text-xs ${claseEstado(s.estado)}`}>
                       {s.estado_etiqueta}
                     </span>
                   </td>
-                  <td className="px-3 py-2">{fechaHora(s.presentada_en)}</td>
-                  <td className="px-3 py-2">{s.tomada_por || <span className="text-suave">Nadie</span>}</td>
+                  <td className="hidden px-3 py-2 sm:table-cell">{fechaHora(s.presentada_en)}</td>
+                  <td className="hidden px-3 py-2 sm:table-cell">{s.tomada_por || <span className="text-suave">Nadie</span>}</td>
                 </tr>
               ))}
-            </tbody>
-          </table>
+          />
         </div>
       )}
       </div>

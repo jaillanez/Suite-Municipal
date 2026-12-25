@@ -35,7 +35,7 @@ from municipal.modules.habilitaciones.infrastructure.models import (
 )
 from municipal.shared.domain.tiempo import ahora_utc
 
-POR_PAGINA = 20
+POR_PAGINA = 10
 UMBRAL = 0.4  # parecido mínimo de una palabra (tolera errores de tipeo)
 FOTO_MAX_BYTES = 6 * 1024 * 1024
 FOTOS = ("image/jpeg", "image/png", "image/webp")
