@@ -287,6 +287,18 @@ def test_habilitacion_completa(cliente: TestClient, correo: CorreoDePrueba) -> N
     # Recibida no salta a aprobada; «falta documentación» exige decir qué falta.
     assert c.post(estado, json={"estado": "APROBADA"}, headers=com).status_code == 422
     assert c.post(estado, json={"estado": "FALTA_DOCUMENTACION"}, headers=com).status_code == 422
+    # Código que la persona anotó en el sitio de Comercio: sigue sirviendo aunque cambie el enlace.
+    _sql(
+        [
+            (
+                "UPDATE habilitaciones.solicitud SET codigo_hash = "
+                "encode(sha256('SOL-PRUE-BA22'), 'hex'), codigo_vence_en = now() + '1 day' "
+                "WHERE id = :id",
+                {"id": sid},
+            )
+        ]
+    )
+    viejo = correo.ultimo_enlace("titular@prueba.test")
     r = c.post(
         estado,
         json={"estado": "FALTA_DOCUMENTACION", "motivo": "La boleta está ilegible."},
@@ -294,6 +306,17 @@ def test_habilitacion_completa(cliente: TestClient, correo: CorreoDePrueba) -> N
     )
     assert r.status_code == 200, r.text
     token = correo.ultimo_enlace("titular@prueba.test")
+    assert c.get(f"{PUB}/seguimiento/{viejo}").status_code == 404
+    assert c.get(f"{PUB}/seguimiento/SOL-PRUE-BA22").json()["puede_completar"]
+    _sql(
+        [
+            (
+                "UPDATE habilitaciones.solicitud SET codigo_vence_en = now() WHERE id = :id",
+                {"id": sid},
+            )
+        ]
+    )
+    assert c.get(f"{PUB}/seguimiento/SOL-PRUE-BA22").status_code == 404
     seg = c.get(f"{PUB}/seguimiento/{token}").json()
     assert seg["puede_completar"] and "ilegible" in seg["motivo"]
     r = c.post(

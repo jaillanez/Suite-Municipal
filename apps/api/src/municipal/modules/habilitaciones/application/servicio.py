@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import ColumnElement, func, or_, select, update
+from sqlalchemy import ColumnElement, and_, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -799,11 +799,18 @@ async def cargar_manual(
 async def por_enlace(
     session: AsyncSession, token: str, para_modificar: bool = False
 ) -> SolicitudModel:
-    consulta = select(SolicitudModel).where(SolicitudModel.enlace_hash == _hash(token))
+    """Por el enlace del correo o por el código SOL-… que anotó la persona."""
+    huella, momento = _hash(token), ahora_utc()
+    consulta = select(SolicitudModel).where(
+        or_(
+            and_(SolicitudModel.enlace_hash == huella, SolicitudModel.enlace_vence_en > momento),
+            and_(SolicitudModel.codigo_hash == huella, SolicitudModel.codigo_vence_en > momento),
+        )
+    )
     if para_modificar:
         consulta = consulta.with_for_update()
     fila = (await session.execute(consulta)).scalar_one_or_none()
-    if fila is None or fila.enlace_vence_en <= ahora_utc():
+    if fila is None:
         raise EnlaceInvalido()
     return fila
 

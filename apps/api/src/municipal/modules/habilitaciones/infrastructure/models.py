@@ -176,6 +176,9 @@ class SolicitudModel(Base):
     tomada_en: Mapped[datetime | None] = mapped_column(TS, nullable=True)
     enlace_hash: Mapped[str] = mapped_column(String(64), unique=True)
     enlace_vence_en: Mapped[datetime] = mapped_column(TS)
+    # Huella del código SOL-XXXX-XXXX que anotó la persona: no cambia al renovar el enlace.
+    codigo_hash: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
+    codigo_vence_en: Mapped[datetime | None] = mapped_column(TS, nullable=True)
     presentada_en: Mapped[datetime] = mapped_column(TS)
     actualizado_en: Mapped[datetime] = mapped_column(TS)
     padron_id: Mapped[uuid.UUID | None] = mapped_column(ID, _fk("padron"), nullable=True)

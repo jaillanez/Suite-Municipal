@@ -136,7 +136,7 @@ def test_pase_completo_y_deshacer(origen: Path) -> None:
 
     # El código SOL de suite-tarjeta abre el seguimiento; la calle conserva el cardinal.
     huella = hashlib.sha256(b"SOL-AAAA-2222").hexdigest()
-    sol = _uno(f"SELECT id FROM {H}.solicitud WHERE enlace_hash = %s", huella)
+    sol = _uno(f"SELECT id FROM {H}.solicitud WHERE codigo_hash = %s", huella)
     assert sol is not None
     assert _uno(f"SELECT calle FROM {H}.solicitud WHERE id = %s", sol) == "Calle Prueba Uno (Oeste)"
     assert _uno(f"SELECT estado FROM {H}.solicitud WHERE id = %s", sol) == "RECIBIDA"
@@ -205,9 +205,8 @@ def test_segunda_corrida_trae_solo_lo_que_entro_despues(origen: Path) -> None:
     huella = hashlib.sha256(b"SOL-AAAA-2222").hexdigest()
     with psycopg.connect(_url()) as con:
         con.execute(
-            f"UPDATE {H}.solicitud SET estado = 'EN_REVISION', enlace_hash = %s "
-            "WHERE enlace_hash = %s",
-            ("f" * 64, huella),
+            f"UPDATE {H}.solicitud SET estado = 'EN_REVISION' WHERE codigo_hash = %s",
+            (huella,),
         )
         con.execute(
             f"UPDATE {H}.padron SET nombre_fantasia = 'Editado PRUEBA', version = version + 1 "
@@ -233,9 +232,9 @@ def test_segunda_corrida_trae_solo_lo_que_entro_despues(origen: Path) -> None:
         assert _pase(origen, "--aplicar") == 0
         assert _conteos() == antes | {"solicitud": antes["solicitud"] + 1}
         nueva = hashlib.sha256(b"SOL-TARD-9999").hexdigest()
-        estado = f"SELECT estado FROM {H}.solicitud WHERE enlace_hash = %s"
+        estado = f"SELECT estado FROM {H}.solicitud WHERE codigo_hash = %s"
         assert _uno(estado, nueva) == "RECIBIDA"
-        assert _uno(estado, "f" * 64) == "EN_REVISION"
+        assert _uno(estado, huella) == "EN_REVISION"
         nombre = f"SELECT nombre_fantasia FROM {H}.padron WHERE id = %s"
         assert _uno(nombre, copia_ficticia.PADRON) == "Editado PRUEBA"
     finally:
@@ -289,7 +288,7 @@ def test_padron_rutas_y_visitas(origen: Path, capsys: pytest.CaptureFixture[str]
     )
     # El trámite apuntaba al buscador de suite-tarjeta: queda unido al padrón.
     huella = hashlib.sha256(b"SOL-AAAA-2222").hexdigest()
-    assert _uno(f"SELECT padron_id FROM {H}.solicitud WHERE enlace_hash = %s", huella) == (
+    assert _uno(f"SELECT padron_id FROM {H}.solicitud WHERE codigo_hash = %s", huella) == (
         copia_ficticia.PADRON
     )
     pedida = f"SELECT inspeccion_pedida_en IS NOT NULL FROM {H}.habilitacion WHERE codigo = %s"

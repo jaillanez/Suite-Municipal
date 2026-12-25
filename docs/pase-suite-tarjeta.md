@@ -55,10 +55,11 @@ a 1908». Esta página es la guía técnica para correrlo.
 | Paradas de reclamos | `derivacion` | Solo los reclamos que ya están en una ruta, sin datos de quien reclamó |
 | Lista de control, oficina de descargo y horas sin señal | `item_control` y `configuracion` | |
 
-**Código SOL-… viejo:** el enlace de seguimiento de 1908 se guarda como huella (sha256) del
-texto, así que `/habilitacion/seguimiento/SOL-XXXX-XXXX` abre el trámite, y la página
-`/habilitacion/seguimiento?codigo=…` acepta el código como lo tipee la persona. El enlace vence a
-los 180 días del pase (`--enlace-dias`), igual que uno nuevo.
+**Código SOL-… viejo:** se guarda la huella (sha256) del texto en `codigo_hash`,
+así que `/habilitacion/seguimiento/SOL-XXXX-XXXX` abre el trámite, y la página
+`/habilitacion/seguimiento?codigo=…` acepta el código como lo tipee la persona. Vence a los
+`--enlace-dias` del pase (180; el guion del servidor usa 365) y no se pierde cuando 1908 renueva el
+enlace del correo al pedir papeles.
 
 **Interpretaciones propias, a confirmar si Comercio objeta:** se cargan las calles del callejero
 de suite-tarjeta (con eso la lista de calles deja de ser texto libre); el requisito «checklist» se
