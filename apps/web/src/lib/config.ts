@@ -36,6 +36,23 @@ export const config = {
   get mapaImagenes() {
     return process.env.MAPA_IMAGENES_URL ?? '';
   },
+  /** Portal del comercio. Sin PORTAL_OIDC_ISSUER está apagado y sus páginas no existen. */
+  get portalPrendido() {
+    return Boolean(process.env.PORTAL_OIDC_ISSUER);
+  },
+  /** Dirección pública del portal (la del sitio de Comercio), sin la barra final. */
+  get portalUrl() {
+    return requerida('PORTAL_URL').replace(/\/$/, '');
+  },
+  get portalOidcIssuer() {
+    return requerida('PORTAL_OIDC_ISSUER');
+  },
+  get portalOidcClientId() {
+    return requerida('PORTAL_OIDC_CLIENT_ID');
+  },
+  get portalOidcClientSecret() {
+    return requerida('PORTAL_OIDC_CLIENT_SECRET');
+  },
   get cookieSegura() {
     return requerida('APP_URL').startsWith('https://');
   },

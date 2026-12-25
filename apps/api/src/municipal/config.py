@@ -45,6 +45,12 @@ class Settings(BaseSettings):
     def jwks_url(self) -> str:
         return self.oidc_jwks_url or f"{self.oidc_issuer}/protocol/openid-connect/certs"
 
+    # Portal del comercio: sus cuentas son otro realm, sin relación con las del municipio.
+    # Sin emisor, el portal está apagado.
+    comercio_oidc_issuer: str = ""
+    comercio_oidc_audience: str = "portal-comercio-api"
+    comercio_oidc_jwks_url: str = ""
+
     # CORS
     cors_origins: list[str] = ["http://localhost:3000"]
 

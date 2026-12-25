@@ -590,6 +590,34 @@ async def modificar_comercio(
     await _guardar(session, COMERCIO_REPETIDO)
 
 
+async def comercios_del_titular(session: AsyncSession, documento: str) -> list[ComercioModel]:
+    """Los comercios activos de quien tiene ese DNI o CUIT. El permiso lo controla quien llama."""
+    filas = await session.scalars(
+        select(ComercioModel)
+        .join(ContribuyenteModel, ContribuyenteModel.id == ComercioModel.contribuyente_id)
+        .where(ContribuyenteModel.documento == clave(documento), ComercioModel.baja_el.is_(None))
+        .order_by(ComercioModel.nombre)
+    )
+    return list(filas)
+
+
+async def anotar_declaracion(
+    session: AsyncSession,
+    alcance: Alcance,
+    id_: uuid.UUID,
+    documento: str,
+    datos: dict[str, object],
+) -> None:
+    """Pasa a la ficha lo que se aceptó en una declaración jurada, sin confirmar la transacción.
+    El permiso lo controla quien llama."""
+    if id_ not in {x.id for x in await comercios_del_titular(session, documento)}:
+        raise RentasInvalida("Ese comercio no es del CUIT que declaró.")
+    x = await _comercio_para_editar(session, id_)
+    cambios = _aplicar(x, datos, alcance)
+    if cambios:
+        _anotar(session, alcance, De(comercio_id=id_), "Declaración jurada aceptada", cambios)
+
+
 async def _comercio_para_editar(session: AsyncSession, id_: uuid.UUID) -> ComercioModel:
     x = await session.get(ComercioModel, id_, with_for_update=True, populate_existing=True)
     if x is None:

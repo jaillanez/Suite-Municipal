@@ -4,6 +4,7 @@ import * as client from 'openid-client';
 import { config as ajustes } from '@/lib/config';
 import { COOKIE_SESION, opcionesSesion } from '@/lib/cookies';
 import { proveedor } from '@/lib/oidc';
+import { proxyPortal } from '@/lib/portal/proxy';
 import { abrirSesion, requiereRenovacion, sellarSesion } from '@/lib/sesion';
 import { sesionDesdeTokens } from '@/lib/tokens';
 
@@ -12,6 +13,7 @@ import { sesionDesdeTokens } from '@/lib/tokens';
  * La autorización real la hace la API con cada pedido.
  */
 export async function proxy(request: NextRequest) {
+  if (/^\/mi-cuenta(\/|$)/.test(request.nextUrl.pathname)) return proxyPortal(request);
   const alLogin = () => {
     // Al guardar un formulario no se redirige: se perdería lo escrito. La API contesta que la
     // sesión venció y la pantalla muestra el aviso sin borrar nada.
@@ -49,7 +51,7 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Todas las carpetas de app/(privado), más /inspector. Si falta una, ahí la sesión no se renueva y vence a los
+  // Todas las carpetas de app/(privado), más /inspector y el portal del comercio (/mi-cuenta). Si falta una, ahí la sesión no se renueva y vence a los
   // 5 minutos: proxy.test.ts controla que estén todas.
   matcher: [
     '/inicio/:path*',
@@ -62,6 +64,7 @@ export const config = {
     '/gasto/:path*',
     '/habilitaciones/:path*',
     '/inspector/:path*',
+    '/mi-cuenta/:path*',
     '/presupuesto/:path*',
     '/registro-proveedores/:path*',
     '/rentas/:path*',

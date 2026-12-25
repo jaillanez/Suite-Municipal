@@ -80,3 +80,13 @@ def roles_conocidos(nombres: list[str] | tuple[str, ...] | set[str]) -> frozense
     """Filtra los roles que suite-municipal reconoce e ignora el resto."""
     validos = {r.value for r in Rol}
     return frozenset(Rol(n) for n in nombres if n in validos)
+
+
+@dataclass(frozen=True, slots=True)
+class Cuenta:
+    """Un comercio en el portal. No es un usuario del municipio: no tiene roles ni permisos, y su
+    ingreso es otro. Solo existe con el correo confirmado."""
+
+    id: str
+    nombre: str
+    correo: str

@@ -5,6 +5,7 @@ import { CompletarPapeles } from '@/components/habilitaciones/CompletarPapeles';
 import { ErrorApi, llamarApi } from '@/lib/api';
 import { fechaCalendario, fechaHora } from '@/lib/fechas';
 import { claseEstado, type SeguimientoHabilitacionApi } from '@/lib/habilitaciones';
+import { completarSolicitud } from '@/lib/habilitaciones-acciones';
 import { datosMunicipio } from '@/lib/municipio';
 
 export const metadata: Metadata = { title: 'Seguimiento de la habilitación', referrer: 'no-referrer' };
@@ -84,7 +85,7 @@ export default async function Seguimiento({ params }: { params: Promise<{ token:
             )}
 
             <CompletarPapeles
-              token={token}
+              enviar={completarSolicitud.bind(null, token)}
               documentos={s.documentos}
               maxMb={s.archivo_max_mb}
               puedeCompletar={s.puede_completar}

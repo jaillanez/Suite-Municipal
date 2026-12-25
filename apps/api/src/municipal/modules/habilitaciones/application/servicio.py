@@ -820,8 +820,51 @@ async def por_enlace(
 async def completar(
     session: AsyncSession, cfg: Settings, token: str, recibidos: Sequence[ArchivoRecibido]
 ) -> SolicitudModel:
+    return await _completar(
+        session, cfg, await por_enlace(session, token, para_modificar=True), recibidos
+    )
+
+
+async def de_la_cuenta(session: AsyncSession, correo: str) -> list[SolicitudModel]:
+    """Las solicitudes hechas con el correo que esa cuenta del portal tiene confirmado."""
+    filas = await session.scalars(
+        select(SolicitudModel)
+        .where(SolicitudModel.email == correo)
+        .order_by(SolicitudModel.presentada_en.desc())
+        .limit(100)
+    )
+    return list(filas)
+
+
+async def una_de_la_cuenta(
+    session: AsyncSession, correo: str, id_: uuid.UUID, para_modificar: bool = False
+) -> SolicitudModel:
+    consulta = select(SolicitudModel).where(
+        SolicitudModel.id == id_, SolicitudModel.email == correo
+    )
+    if para_modificar:
+        consulta = consulta.with_for_update()
+    s = (await session.execute(consulta)).scalar_one_or_none()
+    if s is None:
+        raise NoExiste("No encontramos esa solicitud en tu cuenta.")
+    return s
+
+
+async def completar_desde_cuenta(
+    session: AsyncSession,
+    cfg: Settings,
+    correo: str,
+    id_: uuid.UUID,
+    recibidos: Sequence[ArchivoRecibido],
+) -> SolicitudModel:
+    s = await una_de_la_cuenta(session, correo, id_, para_modificar=True)
+    return await _completar(session, cfg, s, recibidos)
+
+
+async def _completar(
+    session: AsyncSession, cfg: Settings, s: SolicitudModel, recibidos: Sequence[ArchivoRecibido]
+) -> SolicitudModel:
     """El titular adjunta lo que le pidieron; la solicitud vuelve a revisión."""
-    s = await por_enlace(session, token, para_modificar=True)
     if s.estado != EstadoSolicitud.FALTA_DOCUMENTACION.value:
         raise HabilitacionInvalida("Tu solicitud no tiene papeles pendientes.")
     if not recibidos:

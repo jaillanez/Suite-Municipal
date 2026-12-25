@@ -21,19 +21,24 @@ const MENSAJE_SIN_CONEXION =
 const MENSAJE_SESION_VENCIDA =
   'Tu sesión venció. Para no perder lo que escribiste, ingresá en otra pestaña y volvé a intentarlo acá.';
 
-async function tokenActual(): Promise<string | null> {
+async function tokenActual(cookie: string): Promise<string | null> {
   const almacen = await cookies();
-  const sesion = await abrirSesion(almacen.get(COOKIE_SESION)?.value, config.sessionSecret);
+  const sesion = await abrirSesion(almacen.get(cookie)?.value, config.sessionSecret);
   return sesion?.accessToken ?? null;
 }
 
-/** Llama a la API desde el servidor de Next con el token de la sesión. */
-export async function llamarApi<T>(ruta: string, init: RequestInit = {}, conSesion = true): Promise<T> {
+/** Llama a la API desde el servidor de Next con el token de la sesión (la del municipio, salvo que se indique otra). */
+export async function llamarApi<T>(
+  ruta: string,
+  init: RequestInit = {},
+  conSesion = true,
+  cookie = COOKIE_SESION,
+): Promise<T> {
   const encabezados = new Headers(init.headers);
   encabezados.set('Accept', 'application/json');
   if (init.body) encabezados.set('Content-Type', 'application/json');
   if (conSesion) {
-    const token = await tokenActual();
+    const token = await tokenActual(cookie);
     if (!token) throw new ErrorApi(401, MENSAJE_SESION_VENCIDA);
     encabezados.set('Authorization', `Bearer ${token}`);
   }
