@@ -63,6 +63,7 @@ def _conteos() -> dict[str, int]:
         "solicitud_archivo",
         "habilitacion",
         "inspeccion",
+        "decreto",
         "calle",
         "rubro",
         *COMERCIO,
@@ -128,6 +129,8 @@ def test_pase_completo_y_deshacer(origen: Path) -> None:
     assert despues["habilitacion"] == antes["habilitacion"] + 5
     assert despues["solicitud_archivo"] == antes["solicitud_archivo"] + 4  # uno no tenía archivo
     assert despues["inspeccion"] == antes["inspeccion"] + 3
+    decretos = despues["decreto"] - antes["decreto"]
+    assert decretos == 2
     assert despues["calle"] == antes["calle"] + 4  # Este y Oeste son dos calles
     for tabla, cuantas in COMERCIO.items():
         assert despues[tabla] == antes[tabla] + cuantas, tabla
@@ -181,8 +184,42 @@ def test_pase_completo_y_deshacer(origen: Path) -> None:
         == "Habilitación cargada en suite-tarjeta sin solicitud web."
     )
 
-    # Correr otra vez no duplica.
+    # Correr otra vez no duplica, y el informe cuenta lo que ya estaba.
     assert _pase(origen, "--aplicar") == 0
+    assert _conteos() == despues
+    for tabla, cuantas in {
+        "decreto": decretos,
+        "inspeccion": 3,
+        "solicitud_archivo": 4,
+        "habilitacion": 5,
+        "padron_foto": 2,
+        "relevamiento_foto": 2,
+    }.items():
+        assert (
+            _uno(
+                "SELECT (resumen->'reutilizado'->>%s)::int FROM pase.lote "
+                "ORDER BY iniciado_en DESC LIMIT 1",
+                tabla,
+            )
+            == cuantas
+        ), tabla
+
+    # Un papel que entró después en un trámite ya copiado no se pierde en silencio: corta.
+    with psycopg.connect(_origen_url()) as con:
+        con.execute(
+            "INSERT INTO solicitud_documento SELECT (jsonb_populate_record(d, "
+            "jsonb_build_object('id', %s::text))).* FROM solicitud_documento d "
+            "WHERE nombre_archivo = 'dni.pdf' LIMIT 1",
+            (str(copia_ficticia.U(991)),),
+        )
+        doc = con.execute(
+            "SELECT id_solicitud FROM solicitud_documento WHERE id = %s", (copia_ficticia.U(991),)
+        ).fetchone()
+    assert doc is not None
+    (origen / "solicitud" / str(doc[0]) / str(copia_ficticia.U(991))).write_bytes(
+        copia_ficticia.PDF
+    )
+    assert _pase(origen, "--aplicar") == 1
     assert _conteos() == despues
 
     # Deshacer deja todo como estaba (también la configuración).

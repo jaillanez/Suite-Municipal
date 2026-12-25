@@ -125,6 +125,14 @@ class PaseHabilitaciones:
             ("requisito_rubro", "requisito"),
         ):
             self.inf.origen[tabla_destino] = contar(self.o, tabla_origen)
+        self.inf.origen["inspeccion"] = (
+            self.o.execute(
+                "SELECT count(*) AS n FROM habilitacion_evento "
+                "WHERE motivo LIKE 'Inspección conforme%' OR motivo LIKE 'Inspección no conforme%'"
+            )
+            .fetchone()
+            .n
+        )
         self._configuracion()
         self._documentos()
         self._rubros_y_requisitos()
@@ -353,6 +361,7 @@ class PaseHabilitaciones:
             if ya:
                 self.sol[str(s.id)] = uuid.UUID(ya)
                 self.inf.reutilizado["solicitud"] += 1
+                self._archivos_ya_copiados(s.id)
                 continue
             dni = re.sub(r"\D", "", s.dni or "")
             nomenclatura = re.sub(r"\D", "", s.nomenclatura_catastral or "")
@@ -411,6 +420,36 @@ class PaseHabilitaciones:
             )
             self._archivos(s.id, nuevo)
 
+    def _ya_estaban(self, tabla: str, marca: str, ids: list[str]) -> list[str]:
+        """Cuenta lo que ya trajo un pase anterior y devuelve lo que no está en 1908."""
+        faltan = [i for i in ids if self.lote.ya_copiado(marca, i) is None]
+        self.inf.reutilizado[tabla] += len(ids) - len(faltan)
+        return faltan
+
+    def _archivos_ya_copiados(self, id_origen: uuid.UUID) -> None:
+        docs = self.o.execute(
+            "SELECT id FROM solicitud_documento WHERE id_solicitud = %s", (id_origen,)
+        ).fetchall()
+        for falta in self._ya_estaban("solicitud_archivo", T_ARCH, [str(d.id) for d in docs]):
+            # El que no se pudo copiar la primera vez vuelve a avisarse. Uno sano que no está es
+            # posterior al pase: queda sin contar y verificar() lo da como error.
+            self._leer_papel(id_origen, falta)
+
+    def _leer_papel(self, id_solicitud: uuid.UUID, id_doc: object) -> tuple[bytes, str] | None:
+        """El contenido y el tipo de un papel, o None (con su aviso) si no se puede copiar."""
+        ruta = self.archivos / "solicitud" / str(id_solicitud) / str(id_doc)
+        if not ruta.is_file():
+            self.inf.aviso(f"Falta el archivo de un papel en suite-tarjeta (documento {id_doc}).")
+            self.inf.copiado["solicitud_archivo (sin archivo en suite-tarjeta)"] += 1
+            return None
+        datos = ruta.read_bytes()
+        tipo = tipo_real(datos)
+        if tipo is None or len(datos) > MAX_ARCHIVO:
+            self.inf.aviso(f"Papel con formato o tamaño no aceptado (documento {id_doc}).")
+            self.inf.copiado["solicitud_archivo (no aceptado)"] += 1
+            return None
+        return datos, tipo
+
     def _archivos(self, id_origen: uuid.UUID, id_destino: uuid.UUID) -> None:
         docs = self.o.execute(
             "SELECT id, tipo, nombre_archivo, subido_en FROM solicitud_documento "
@@ -419,17 +458,10 @@ class PaseHabilitaciones:
         ).fetchall()
         ultimo_por_tipo = {d.tipo.strip().lower(): d.id for d in docs}
         for d in docs:
-            ruta = self.archivos / "solicitud" / str(id_origen) / str(d.id)
-            if not ruta.is_file():
-                self.inf.aviso(f"Falta el archivo de un papel en suite-tarjeta (documento {d.id}).")
-                self.inf.copiado["solicitud_archivo (sin archivo en suite-tarjeta)"] += 1
+            leido = self._leer_papel(id_origen, d.id)
+            if leido is None:
                 continue
-            datos = ruta.read_bytes()
-            tipo = tipo_real(datos)
-            if tipo is None or len(datos) > MAX_ARCHIVO:
-                self.inf.aviso(f"Papel con formato o tamaño no aceptado (documento {d.id}).")
-                self.inf.copiado["solicitud_archivo (no aceptado)"] += 1
-                continue
+            datos, tipo = leido
             nuevo = uuid.uuid4()
             self.d.execute(
                 f"INSERT INTO {H}.solicitud_archivo (id, solicitud_id, documento_id, "
@@ -501,6 +533,7 @@ class PaseHabilitaciones:
             if ya:
                 self.hab[str(h.id)] = uuid.UUID(ya)
                 self.inf.reutilizado["habilitacion"] += 1
+                self._actos_ya_copiados(h.id)
                 continue
             eventos = self.o.execute(
                 "SELECT * FROM habilitacion_evento WHERE id_habilitacion = %s "
@@ -572,6 +605,19 @@ class PaseHabilitaciones:
                 f"{cambiadas} habilitación(es) figuraban vencidas o caducadas: 1908 lo vuelve a "
                 "calcular con la fecha de vencimiento (no se pierde)."
             )
+
+    def _actos_ya_copiados(self, id_origen: uuid.UUID) -> None:
+        """Los decretos y las inspecciones de una habilitación que ya estaba en 1908."""
+        decretos = self.o.execute(
+            "SELECT id FROM decreto WHERE id_habilitacion = %s", (id_origen,)
+        ).fetchall()
+        self._ya_estaban("decreto", T_DEC, [str(d.id) for d in decretos])
+        inspecciones = self.o.execute(
+            "SELECT id FROM habilitacion_evento WHERE id_habilitacion = %s AND "
+            "(motivo LIKE 'Inspección conforme%%' OR motivo LIKE 'Inspección no conforme%%')",
+            (id_origen,),
+        ).fetchall()
+        self._ya_estaban("inspeccion", T_INSP, [f"inspeccion:{e.id}" for e in inspecciones])
 
     def _inspeccion_pedida(self, h: Any, estado: str) -> datetime | None:
         """Sigue pendiente si se pidió y nadie fue todavía. Si ya fueron y no dio conforme, en 1908
@@ -685,9 +731,15 @@ class PaseHabilitaciones:
             "solicitud_historial": self.inf.origen["solicitud_historial"],
             "habilitacion_historial": self.inf.origen["habilitacion_historial"],
             "decreto": self.inf.origen["decreto"],
+            "inspeccion": self.inf.origen["inspeccion"],
+            "solicitud_archivo": self.inf.origen["solicitud_archivo"],
         }
         for tabla, cantidad in esperado.items():
             tiene = self.inf.copiado.get(tabla, 0) + self.inf.reutilizado.get(tabla, 0)
+            if tabla == "solicitud_archivo":  # los que no se pudieron copiar ya tienen su aviso
+                tiene += sum(
+                    n for k, n in self.inf.copiado.items() if k.startswith("solicitud_archivo (")
+                )
             if tabla.endswith("historial"):
                 tiene = (
                     self.d.execute(

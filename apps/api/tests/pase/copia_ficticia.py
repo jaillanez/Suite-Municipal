@@ -217,6 +217,13 @@ def _habilitaciones(con: psycopg.Connection[object]) -> None:
                     "Inspección no conforme: observaciones (subsanar hasta 2027-01-15).",
                 )
             )
+        if estado == "definitiva":
+            con.execute(
+                "INSERT INTO decreto (id, id_habilitacion, numero, anio, fecha, firmante, texto, "
+                "texto_version, emitido_por, creado_en) VALUES "
+                "(%s, %s, %s, 2099, %s, 'Firmante PRUEBA', 'Texto PRUEBA', 'v1', %s, %s)",
+                (U(4000 + i), hid, 9000 + i, creado.date(), AGENTE, creado + timedelta(days=2)),
+            )
         for j, (ant, nuevo, actor, motivo) in enumerate(eventos):
             con.execute(
                 "INSERT INTO habilitacion_evento (id, id_habilitacion, estado_anterior, "
