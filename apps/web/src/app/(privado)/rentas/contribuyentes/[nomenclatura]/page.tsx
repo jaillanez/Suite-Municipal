@@ -1,138 +1,259 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
+import { CLASE_BOTON_SECUNDARIO, CLASE_CAMPO } from '@/components/Modal';
 import { fechaCalendario } from '@/lib/fechas';
 import { pesos } from '@/lib/presupuesto';
-import { type CuotaApi, type FichaInmuebleApi, type PlanApi, porAnio } from '@/lib/rentas';
+import {
+  CATEGORIAS_INMUEBLE,
+  type CuotaApi,
+  type DatosInmuebleApi,
+  type DelInmuebleApi,
+  DISTRITOS,
+  type FichaInmuebleApi,
+  porAnio,
+  type RegistroApi,
+  SUBDIVISIONES,
+  TIPOS_INMUEBLE,
+} from '@/lib/rentas';
 
+import { Accion } from '../../../presupuesto/Accion';
+import { cargarTitular } from '../../acciones';
 import { accesoRentas, leer } from '../../datos';
-import { Impagas } from '../Impagas';
+import { elegida, type Pestana, Pestanas } from '../Pestanas';
+import {
+  Baja,
+  Cambios,
+  DadoDeBaja,
+  Datos,
+  DatosPorGrupo,
+  Documentacion,
+  type Duenio,
+  Falta,
+  metros,
+  siNo,
+} from '../Registro';
+import { VerEnMapa } from '../VerEnMapa';
+import { CAJA, Comercios, Parte, Planes, Tramites, Vacio } from '../Listas';
 
 export const metadata: Metadata = { title: 'Inmueble · Rentas' };
 
-const CAJA = 'rounded-lg border border-borde bg-white p-4';
-
-export default async function Inmueble({ params }: { params: Promise<{ nomenclatura: string }> }) {
+export default async function Inmueble({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ nomenclatura: string }>;
+  searchParams: Promise<{ ver?: string | string[] }>;
+}) {
   const acceso = await accesoRentas();
   if (!acceso.ok || !acceso.datos.ve_contribuyentes) return null;
   const { nomenclatura } = await params;
-  const r = await leer<FichaInmuebleApi>(
-    `/api/v1/rentas/contribuyentes/inmuebles/${encodeURIComponent(nomenclatura)}`,
-    'No pudimos cargar el inmueble.',
-  );
-  if (!r.ok) {
+  const url = `/api/v1/rentas/contribuyentes/inmuebles/${encodeURIComponent(nomenclatura)}`;
+  const [r, m, g] = await Promise.all([
+    leer<FichaInmuebleApi>(url, 'No pudimos cargar el inmueble.'),
+    leer<DelInmuebleApi>(`${url}/movimientos`, 'No pudimos cargar los trámites del inmueble.'),
+    leer<RegistroApi<DatosInmuebleApi | null>>(`${url}/registro`, 'No pudimos cargar los datos del inmueble.'),
+  ]);
+  if (!r.ok || !g.ok) {
     return (
       <p role="alert" className="rounded-md border border-borde bg-white p-4 text-error">
-        {r.mensaje}
+        {r.ok ? (g.ok ? '' : g.mensaje) : r.mensaje}
       </p>
     );
   }
   const { inmueble: i, planes, cuotas, cuenta_al } = r.datos;
   const plan = planes[0];
-  const datos: [string, string | undefined][] = [
+  const { datos: d, falta, documentos, cambios, puede_editar } = g.datos;
+  const duenio: Duenio = { que: 'inmueble', cual: r.datos.nomenclatura };
+  const deInforme = i?.domicilio ?? plan?.domicilio;
+  const datos: [string, React.ReactNode][] = [
     ['Nomenclatura', r.datos.nomenclatura],
-    ['Domicilio', i?.domicilio ?? plan?.domicilio],
-    ['Barrio', i?.barrio],
+    ['Domicilio', d?.partes.linea || deInforme],
+    // Lo cargado en 1908 manda; lo del informe queda a la vista si es distinto.
+    ['Domicilio en el informe', d?.partes.linea && deInforme !== d.partes.linea ? deInforme : ''],
+    ['Barrio', !d?.partes.barrio && i?.barrio],
+    ['Categoría', d?.categoria && `${d.categoria}${d.propiedad_horizontal ? ' PH' : ''}`],
+    ['Edificado o baldío', d && TIPOS_INMUEBLE[d.tipo]],
+    ['Ubicación', d?.latitud && d.longitud && <VerEnMapa key="u" latitud={d.latitud} longitud={d.longitud} />],
     ['Parcela', i?.parcela],
     ['Alta', i?.alta ? fechaCalendario(i.alta) : undefined],
     ['Baja', i?.baja ? fechaCalendario(i.baja) : undefined],
   ];
   const al = i?.al ?? plan?.al;
+  const pestanas: Pestana[] = [
+    { clave: 'cuotas', titulo: 'Cuotas', cantidad: cuotas.length },
+    { clave: 'planes', titulo: 'Planes', cantidad: planes.length },
+    ...(m.ok ? [{ clave: 'tramites', titulo: 'Trámites y certificados', cantidad: m.datos.tramites.length }] : []),
+    ...(m.ok ? [{ clave: 'comercios', titulo: 'Comercios', cantidad: m.datos.comercios.length }] : []),
+    { clave: 'datos', titulo: 'Datos' },
+    { clave: 'documentos', titulo: 'Documentación', cantidad: documentos.length },
+    { clave: 'cambios', titulo: 'Cambios', cantidad: cambios.length },
+  ];
+  // Sin su cuenta corriente, abre en los planes si tiene.
+  const ver = elegida(pestanas, (await searchParams).ver, cuenta_al === null && planes.length > 0 ? 'planes' : 'cuotas');
   return (
     <div className="space-y-5">
       <section aria-labelledby="t-titular" className={CAJA}>
         <h2 id="t-titular" className="text-lg font-semibold">
-          {i?.titular || plan?.titular || 'Sin titular'}
+          {i?.titular || plan?.titular || (m.ok && m.datos.titulares[0]?.nombre) || 'Sin titular'}
         </h2>
-        <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
-          {datos.map(
-            ([etiqueta, valor]) =>
-              valor && (
-                <div key={etiqueta}>
-                  <dt className="text-suave">{etiqueta}</dt>
-                  <dd>{valor}</dd>
-                </div>
-              ),
-          )}
-        </dl>
-        <p className="mt-3 text-xs text-suave">
-          {al && `Datos al ${fechaCalendario(al)}.`} {!i && 'Salen del plan de pago: el inmueble no está en los padrones subidos.'}
-        </p>
-        <Link
-          href={`/rentas/liquidaciones?q=${r.datos.nomenclatura}`}
-          prefetch={false}
-          className="mt-2 inline-block text-sm text-marca-700 underline"
-        >
-          Ver las liquidaciones de aranceles de este inmueble en 1908
-        </Link>
-      </section>
-      <section aria-labelledby="t-planes" className={CAJA}>
-        <h2 id="t-planes" className="font-semibold">
-          Planes de pago
-        </h2>
-        {planes.length === 0 ? (
-          <p className="mt-2 text-sm">No figura en los informes de planes subidos.</p>
-        ) : (
-          <>
-            <ul className="mt-2 divide-y divide-borde text-sm">
-              {planes.map((p) => (
-                <Plan key={p.numero} plan={p} />
-              ))}
-            </ul>
-            <p className="mt-3 text-xs text-suave">
-              El informe de planes dice cuántas cuotas están impagas, pero no cuáles son ni sus importes.
-            </p>
-          </>
+        <DadoDeBaja el={d?.baja_el ?? null} motivo={d?.motivo_baja ?? ''} />
+        <Datos datos={datos} />
+        {al && (
+          <p className="mt-3 text-xs text-suave">
+            {d ? 'Informe' : 'Datos'} al {fechaCalendario(al)}.
+            {!i && ' Salen del plan de pago: el inmueble no está en los padrones subidos.'}
+          </p>
         )}
-      </section>
-      <section aria-labelledby="t-cuenta" className={CAJA}>
-        <h2 id="t-cuenta" className="font-semibold">
-          Cuenta corriente
-        </h2>
-        {cuenta_al === null ? (
-          <div className="mt-2 space-y-2 text-sm">
-            <p>Falta subir la cuenta corriente de este inmueble. Por eso no se ve el detalle de sus cuotas.</p>
-            <p>
-              Es el informe «vista completa» de la cuenta corriente, del sistema actual de Rentas, para la nomenclatura{' '}
-              {r.datos.nomenclatura}.{' '}
-              {acceso.datos.opera ? (
-                <>
-                  Se sube en{' '}
-                  <Link href="/rentas/contribuyentes/informes" className="text-marca-700 underline">
-                    Informes subidos
-                  </Link>
-                  .
-                </>
-              ) : (
-                'Lo sube la oficina de Rentas.'
-              )}
-            </p>
+        <Falta falta={falta} />
+        {puede_editar && (
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Link href={`/rentas/contribuyentes/${r.datos.nomenclatura}/editar`} className={CLASE_BOTON_SECUNDARIO}>
+              {d ? 'Modificar' : 'Completar sus datos'}
+            </Link>
+            {d && <Baja duenio={duenio} nombre={`Inmueble ${r.datos.nomenclatura}`} bajaEl={d.baja_el} />}
           </div>
-        ) : (
-          <Cuenta cuotas={cuotas} al={cuenta_al} />
         )}
+        {m.ok && <Titulares nomenclatura={r.datos.nomenclatura} datos={m.datos} />}
       </section>
+      <Pestanas base={`/rentas/contribuyentes/${r.datos.nomenclatura}`} pestanas={pestanas} actual={ver} />
+      {ver === 'cuotas' && (
+        <Parte id="t-cuotas" titulo="Cuotas">
+          {cuenta_al === null ? (
+            <div className="space-y-2 text-sm">
+              <p>Falta subir la cuenta corriente de este inmueble. Por eso no se ve el detalle de sus cuotas.</p>
+              <p>
+                Es el informe «vista completa» de la cuenta corriente, del sistema actual de Rentas, para la nomenclatura{' '}
+                {r.datos.nomenclatura}.{' '}
+                {acceso.datos.opera ? (
+                  <>
+                    Se sube en{' '}
+                    <Link href="/rentas/contribuyentes/informes" className="text-marca-700 underline">
+                      Informes subidos
+                    </Link>
+                    .
+                  </>
+                ) : (
+                  'Lo sube la oficina de Rentas.'
+                )}
+              </p>
+            </div>
+          ) : (
+            <Cuenta cuotas={cuotas} al={cuenta_al} />
+          )}
+        </Parte>
+      )}
+      {ver === 'planes' && (
+        <Parte id="t-planes" titulo="Planes">
+          {planes.length === 0 ? <Vacio>No figura en los informes de planes.</Vacio> : <Planes planes={planes} abreFicha />}
+        </Parte>
+      )}
+      {ver === 'tramites' && m.ok && (
+        <Parte id="t-tramites" titulo="Trámites y certificados">
+          <Tramites tramites={m.datos.tramites} conNombre />
+        </Parte>
+      )}
+      {ver === 'datos' && (
+        <Parte id="t-datos" titulo="Datos">
+          <DatosPorGrupo
+            grupos={
+              d
+                ? [
+                    [
+                      'Domicilio',
+                      [
+                        ['Domicilio', d.partes.linea],
+                        ['Distrito', DISTRITOS[d.distrito]],
+                      ],
+                    ],
+                    [
+                      'Para la tasa',
+                      [
+                        ['Edificado o baldío', TIPOS_INMUEBLE[d.tipo]],
+                        ['Categoría', d.categoria && `${d.categoria}: ${CATEGORIAS_INMUEBLE[d.categoria]}`],
+                        ['Propiedad horizontal', d.propiedad_horizontal && 'Sí'],
+                        ['Unidades funcionales de más', d.unidades_excedentes || ''],
+                        ['Subdivisión', SUBDIVISIONES[d.subdivision]],
+                        ['Unidades resultantes', d.unidades_resultantes],
+                        ['Consorcio que cobra la tasa', d.consorcio],
+                        ['Red cloacal', siNo(d.cloaca)],
+                      ],
+                    ],
+                    [
+                      'Superficie y uso',
+                      [
+                        ['Superficie del terreno', metros(d.superficie)],
+                        ['Superficie cubierta', metros(d.superficie_cubierta)],
+                        ['Primera y única vivienda', d.vivienda_unica && 'Sí'],
+                      ],
+                    ],
+                    ['Otros datos', [['Observaciones', d.observaciones]]],
+                  ]
+                : []
+            }
+          />
+        </Parte>
+      )}
+      {ver === 'documentos' && (
+        <Parte id="t-documentos" titulo="Documentación">
+          <Documentacion duenio={duenio} documentos={documentos} edita={puede_editar} />
+        </Parte>
+      )}
+      {ver === 'cambios' && (
+        <Parte id="t-cambios" titulo="Cambios">
+          <Cambios cambios={cambios} />
+        </Parte>
+      )}
+      {ver === 'comercios' && m.ok && (
+        <Parte id="t-comercios" titulo="Comercios">
+          <Comercios comercios={m.datos.comercios} />
+        </Parte>
+      )}
+      {!m.ok && (
+        <p role="alert" className="text-sm text-error">
+          {m.mensaje}
+        </p>
+      )}
     </div>
   );
 }
 
-function Plan({ plan: p }: { plan: PlanApi }) {
-  const contacto = [p.documento && `DNI o CUIT ${p.documento}`, p.telefono && `Tel. ${p.telefono}`, p.correo].filter(Boolean);
+function Titulares({ nomenclatura, datos }: { nomenclatura: string; datos: DelInmuebleApi }) {
   return (
-    <li className="py-3 first:pt-0 last:pb-0">
-      <p className="flex flex-wrap items-center gap-2">
-        <span className="font-medium">
-          Plan {p.numero}, de {p.cuotas} cuotas
-        </span>
-        <Impagas n={p.impagas} />
-      </p>
-      <p>
-        Lo firmó {p.suscriptor || 'alguien sin nombre cargado'}
-        {p.emitido_el && ` el ${fechaCalendario(p.emitido_el)}`}
-      </p>
-      {contacto.length > 0 && <p className="break-words text-suave">{contacto.join(' · ')}</p>}
-      <p className="text-xs text-suave">Dato al {fechaCalendario(p.al)}</p>
-    </li>
+    <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
+      {datos.titulares.map((t) => (
+        <Link
+          key={t.id}
+          href={`/rentas/contribuyentes/personas/${t.id}`}
+          prefetch={false}
+          className="text-marca-700 underline"
+        >
+          Ver la ficha de {t.nombre}, {t.documento}
+        </Link>
+      ))}
+      {datos.puede_confirmar && (
+        <Accion
+          accion={cargarTitular}
+          ocultos={{ nomenclatura }}
+          texto={datos.titulares.length ? 'Agregar otro titular' : 'Cargar DNI o CUIT del titular'}
+          titulo="Titular del inmueble"
+          textoConfirmar="Guardar"
+        >
+          <label htmlFor="t-documento" className="text-sm font-medium">
+            DNI o CUIT
+          </label>
+          <input
+            id="t-documento"
+            name="documento"
+            required
+            maxLength={20}
+            inputMode="numeric"
+            autoComplete="off"
+            className={CLASE_CAMPO}
+          />
+        </Accion>
+      )}
+    </div>
   );
 }
 
@@ -140,7 +261,7 @@ function Cuenta({ cuotas, al }: { cuotas: CuotaApi[]; al: string }) {
   const sinPago = cuotas.filter((c) => !c.pagada_el).length;
   return (
     <>
-      <p className="mt-1 text-sm">
+      <p className="text-sm">
         {cuotas.length} cuotas al {fechaCalendario(al)}.{' '}
         {sinPago === 0
           ? 'Todas tienen fecha de pago.'

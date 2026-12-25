@@ -1,3 +1,6 @@
+import { ProveedorMapa } from '@/components/Mapa';
+import { config } from '@/lib/config';
+
 import { accesoRentas } from '../datos';
 import { Secciones } from './Secciones';
 
@@ -12,9 +15,11 @@ export default async function LayoutContribuyentes({ children }: { children: Rea
     );
   }
   return (
-    <div className="space-y-5">
-      <Secciones />
-      {children}
-    </div>
+    <ProveedorMapa imagenes={config.mapaImagenes}>
+      <div className="space-y-5">
+        <Secciones />
+        {children}
+      </div>
+    </ProveedorMapa>
   );
 }

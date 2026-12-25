@@ -209,6 +209,12 @@ export interface ResumenContribuyentesApi {
   planes_con_impagas: number;
 }
 
+export interface PersonasApi {
+  /** Personas y empresas con DNI o CUIT. */
+  filas: { nombre: string; documento: string }[];
+  hay_mas: boolean;
+}
+
 export interface BusquedaApi {
   filas: {
     nomenclatura: string;
@@ -311,3 +317,340 @@ export const ETIQUETA_MODO: Record<MultiplicadorApi['modo'], string> = {
   exacta: 'puede llevar decimales',
   pesos: 'importe en pesos',
 };
+
+// --- Ficha de una persona o empresa ------------------------------------------------------------
+
+export interface TramiteApi {
+  id: string;
+  numero: string;
+  fecha: string;
+  aranceles: string[];
+  contribuyente: string;
+  objeto: ObjetoLiquidacion;
+  objeto_numero: string;
+  importe: string;
+  estado: EstadoLiquidacion;
+  recibo: string | null;
+  pagada_el: string | null;
+  medio: string;
+}
+
+export interface InmuebleSuyoApi {
+  nomenclatura: string;
+  titular: string;
+  domicilio: string;
+  /** Por qué figura en la ficha. */
+  relaciones: string[];
+  confirmado: boolean;
+  planes: number;
+  impagas: number;
+  /** null: no se subió su cuenta corriente. */
+  cuotas: number | null;
+  sin_pago: number;
+  ultimo_pago: string | null;
+  /** «C», «C PH»; vacía si no se cargó. */
+  categoria: string;
+}
+
+export interface ComercioApi {
+  /** null: está en Habilitaciones y todavía no se cargó en Rentas. */
+  id: string | null;
+  numero: string | null;
+  /** null: no tiene trámite en 1908, o quien mira no ve Habilitaciones. */
+  solicitud_id: string | null;
+  habilitacion_id: string | null;
+  nombre: string;
+  rubro: string;
+  domicilio: string;
+  estado: string;
+  encuadre: string;
+  desde: string | null;
+  vence_el: string | null;
+  baja_el: string | null;
+}
+
+export interface FichaPersonaApi {
+  id: string;
+  nombre: string;
+  documento: string;
+  telefonos: string[];
+  correos: string[];
+  inmuebles: InmuebleSuyoApi[];
+  /** A un nombre parecido: falta que alguien confirme que son suyos. */
+  posibles: InmuebleSuyoApi[];
+  planes: PlanApi[];
+  tramites: TramiteApi[];
+  pagos: {
+    fecha: string;
+    recibo: string;
+    medio: string;
+    importe: string;
+    lineas: { concepto: string; detalle: string; importe: string }[];
+  }[];
+  comercios: ComercioApi[];
+  proveedor: { id: string; razon_social: string; estado: string; desde: string } | null;
+  movimientos: { fecha: string; que: string; detalle: string; importe: string | null }[];
+  puede_confirmar: boolean;
+}
+
+/** Lo que 1908 sabe de un inmueble, además de los informes. */
+export interface DelInmuebleApi {
+  titulares: { id: string; nombre: string; documento: string }[];
+  tramites: TramiteApi[];
+  comercios: ComercioApi[];
+  puede_confirmar: boolean;
+}
+
+// --- Lo que carga Rentas: contribuyentes, inmuebles, comercios y su documentación ----------------
+
+export interface DocumentoRentasApi {
+  id: string;
+  descripcion: string;
+  nombre_archivo: string;
+  tipo: string;
+  tamano: number;
+  subido_en: string;
+  subido_por: string;
+}
+
+export interface CambioRentasApi {
+  en: string;
+  por: string;
+  que: string;
+  /** Qué cambió: [antes, después]. */
+  campos: Record<string, [string, string]>;
+}
+
+interface ControlApi {
+  observaciones: string;
+  baja_el: string | null;
+  motivo_baja: string;
+  version: number;
+  actualizado_en: string | null;
+  actualizado_por: string;
+}
+
+export interface UbicacionApi {
+  latitud: string | null;
+  longitud: string | null;
+}
+
+export interface DomicilioApi {
+  calle: string;
+  numero: string;
+  cardinal: string;
+  piso: string;
+  depto: string;
+  barrio: string;
+  manzana: string;
+  casa: string;
+  localidad: string;
+  provincia: string;
+  codigo_postal: string;
+  /** Todo en un renglón. */
+  linea: string;
+}
+
+export interface DatosContribuyenteApi extends ControlApi {
+  documento: string;
+  empresa: boolean;
+  nombre: string;
+  apellido: string;
+  nombres: string;
+  razon_social: string;
+  naturaleza: string;
+  condicion_iva: string;
+  categoria_monotributo: string;
+  ingresos_brutos: string;
+  riva: boolean;
+  real: DomicilioApi;
+  /** null: el mismo que el real. */
+  fiscal: DomicilioApi | null;
+  avisos: DomicilioApi | null;
+  celular: string;
+  telefono: string;
+  correo: string;
+  representante: string;
+  representante_documento: string;
+  representante_cargo: string;
+  representante_celular: string;
+  representante_correo: string;
+}
+
+export interface DatosInmuebleApi extends ControlApi, UbicacionApi {
+  partes: DomicilioApi;
+  distrito: string;
+  tipo: string;
+  categoria: string;
+  propiedad_horizontal: boolean;
+  unidades_excedentes: number;
+  subdivision: string;
+  unidades_resultantes: number | null;
+  consorcio: string;
+  cloaca: boolean | null;
+  superficie: string | null;
+  superficie_cubierta: string | null;
+  vivienda_unica: boolean;
+}
+
+export interface AnuncioApi {
+  tipo: string;
+  m2: string;
+  cantidad: number;
+  linea: string;
+}
+
+export interface DatosComercioApi extends ControlApi, UbicacionApi {
+  id: string;
+  titular_id: string;
+  titular: string;
+  titular_documento: string;
+  titular_condicion_iva: string;
+  solicitud_id: string | null;
+  nombre: string;
+  rubro: string;
+  partes: DomicilioApi;
+  nomenclatura: string;
+  numero: string;
+  modalidad: string;
+  regimen: string;
+  zona: string;
+  inicio_el: string | null;
+  inscripto_el: string | null;
+  superficie: string | null;
+  tenencia: string;
+  galeria: string;
+  ingresos: string | null;
+  ingresos_mes: string | null;
+  declarado_el: string | null;
+  estacional: boolean;
+  alumnos: number | null;
+  libreta_vence_el: string | null;
+  manipulacion_vence_el: string | null;
+  concesion_hasta: string | null;
+  mesas_m2: string | null;
+  boxes: number;
+  anuncios: AnuncioApi[];
+  celular: string;
+  correo: string;
+}
+
+/** Lo que lleva Habilitaciones de un comercio. */
+export interface HabilitacionDelComercioApi {
+  id: string;
+  estado: string;
+  provisoria_en: string;
+  definitiva_en: string | null;
+  vence_el: string | null;
+  observaciones: string;
+  subsanar_hasta: string | null;
+  inspecciones: { fecha: string; inspector: string; conforme: boolean; observaciones: string }[];
+  decretos: { tipo: string; numero: number; anio: number; fecha: string }[];
+}
+
+export interface RegistroComercioApi extends RegistroApi<DatosComercioApi> {
+  por_unir: PorUnirApi[];
+  /** Cómo paga la Tasa Comercial. */
+  encuadre: string;
+  habilitacion: HabilitacionDelComercioApi | null;
+  estado_solicitud: string;
+  papeles: { nombre: string; obligatorio: boolean; presentado: boolean }[];
+  requisitos: string[];
+}
+
+/** Para elegir al cargar; se puede escribir otro. */
+export interface ListasApi {
+  calles: string[];
+  barrios: string[];
+  rubros: string[];
+  papeles: string[];
+}
+
+/** Un trámite de Habilitaciones que falta unir a un comercio de Rentas. */
+export interface PorUnirApi {
+  id: string;
+  nombre: string;
+  domicilio: string;
+}
+
+export interface RegistroApi<T> {
+  datos: T;
+  /** Lo que todavía no se cargó. */
+  falta: string[];
+  documentos: DocumentoRentasApi[];
+  cambios: CambioRentasApi[];
+  puede_editar: boolean;
+}
+
+type Etiquetas = Record<string, string>;
+
+export const CONDICIONES_IVA: Etiquetas = {
+  responsable_inscripto: 'Responsable Inscripto',
+  monotributo: 'Monotributo',
+  exento: 'Exento',
+  no_alcanzado: 'No alcanzado',
+  sin_inscripcion: 'Sin inscripción en ARCA',
+};
+
+export const NATURALEZAS: Etiquetas = {
+  sa: 'Sociedad anónima (SA)',
+  srl: 'Sociedad de responsabilidad limitada (SRL)',
+  sas: 'Sociedad por acciones simplificada (SAS)',
+  simple: 'Sociedad simple o de hecho',
+  cooperativa: 'Cooperativa',
+  mutual: 'Mutual',
+  asociacion: 'Asociación civil o club',
+  fundacion: 'Fundación',
+  sindicato: 'Sindicato',
+  consorcio: 'Consorcio de propietarios',
+  union_vecinal: 'Unión vecinal',
+  religiosa: 'Institución religiosa',
+  organismo: 'Organismo público',
+  otra: 'Otra',
+};
+
+/** Resumen del artículo 12 de la OTA 2027. */
+export const CATEGORIAS_INMUEBLE: Etiquetas = {
+  A: 'Viviendas sociales',
+  B: 'Barrios del IPV, villas, Marquesado y La Bebida',
+  C: 'Loteos y barrios privados, mixtos con el IPV y frentistas',
+  D: 'Barrios semiprivados, consorcios abiertos y complejos',
+  E: 'Barrios cerrados y countries',
+  F: 'Centros comerciales, shoppings e hipermercados',
+};
+
+export const DISTRITOS: Etiquetas = { marquesado: 'Marquesado', la_bebida: 'La Bebida', otro: 'Otro' };
+export const TIPOS_INMUEBLE: Etiquetas = { edificado: 'Edificado', baldio: 'Baldío' };
+export const SUBDIVISIONES: Etiquetas = { de_hecho: 'Subdividido de hecho', mensura: 'Con mensura en trámite' };
+
+export const MODALIDADES: Etiquetas = {
+  local: 'Local',
+  ambulante: 'Venta ambulante sin vehículo motorizado',
+  ambulante_motor: 'Venta ambulante con vehículo motorizado',
+  kiosco: 'Kiosco o proveeduría en concesión',
+  diarios: 'Puesto de diarios y revistas',
+};
+
+export const REGIMENES_ESPECIALES: Etiquetas = {
+  seguros: 'Seguros, riesgos del trabajo y cobranzas no bancarias',
+  bancos: 'Bancos y entidades financieras',
+  bebidas: 'Distribución mayorista exclusiva de bebidas o cigarrillos',
+  combustibles: 'Venta minorista de combustibles y GNC',
+  educativo: 'Establecimiento educativo privado con fines de lucro',
+  agropecuaria: 'Industria agropecuaria',
+  frutas: 'Procesadora de frutas, hortalizas o legumbres',
+  minas: 'Minas, canteras e industria manufacturera',
+};
+
+export const TENENCIAS: Etiquetas = { propio: 'Propio', alquilado: 'Alquilado', comodato: 'En comodato' };
+
+export const ANUNCIOS: Etiquetas = {
+  avisos: 'Aviso, marquesina, toldo o letrero con sponsor',
+  totem: 'Tótem',
+  rutas: 'Aviso en ruta, terminal o baldío',
+  led: 'Pantalla LED',
+  edificio: 'Cartel sobre edificio o cerramiento',
+  otra: 'Otra publicidad',
+};
+
+export const TIPOS_A_LA_VISTA = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];

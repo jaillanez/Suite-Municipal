@@ -630,3 +630,23 @@ siembra la OTA 2027 desde `migrations/data/rentas_ota_2027.csv`.
   entiende. Vale el informe de fecha más nueva por inmueble y por plan. Son datos personales reales: se
   busca por POST, el registro de eventos lleva solo tipo, fecha y cantidad, y Caja y las liquidaciones
   no los leen.
+- Ficha de una persona o empresa (`application/fichas.py`, migración `0066_rentas_contribuyentes`): se arma
+  en el momento con las tablas de Rentas, Caja, Habilitaciones y Proveedores, por DNI o CUIT; no copia
+  datos. `contribuyente` guarda solo el documento, para que la dirección lleve un identificador y no el
+  DNI, y `contribuyente_inmueble` quién confirmó que un inmueble es suyo. `domain/contribuyente.py`
+  compara nombres: uno parecido se propone y nunca se une solo. Comercios y proveedor respetan el permiso
+  de su módulo.
+- Alta y edición (`application/registro.py`, `domain/registro.py`, migración `0067_rentas_registro`):
+  `contribuyente` suma sus datos; `inmueble` va aparte de `informe_inmueble`, así un informe nuevo o borrado
+  no lo toca; `comercio` es la inscripción de la OTA (art. 23) y se une a la solicitud de Habilitaciones sin
+  copiar su nombre, rubro, domicilio, papeles ni inspecciones: se leen de ahí. Son obligatorios solo el
+  documento y el nombre, la nomenclatura, o el nombre del comercio; `falta_*` calcula lo que resta. La
+  condición ante el IVA es de la persona, y con ella `encuadre` dice cómo paga cada comercio la Tasa
+  Comercial. Los domicilios van por partes, en JSONB. A quien carga se le ofrecen los trámites de esa persona aunque no vea
+  ese módulo, para que no los repita. Nada se borra: baja con fecha y motivo, y `documento.quitado_en`.
+  `cambio` guarda lo anterior y lo nuevo; `auditoria.evento`, solo qué campos. `version` evita pisar lo que
+  cambió otro (409). Los archivos van en la base, como en Expedientes: entran en su copia de seguridad. El
+  tipo se reconoce por el contenido y no se aceptan macros.
+- Mapa (`components/Mapa.tsx`): Leaflet 1.9.4, el mismo de suite-tarjeta, y apagado sin `MAPA_IMAGENES_URL`. El
+  servicio de imágenes ve la dirección de internet de quien abre el mapa, el sitio y la zona; no recibe
+  nombres, documentos ni nomenclaturas. Por eso se pide recién al tocar «Marcar en el mapa».

@@ -1250,16 +1250,56 @@ cementerio y demás).
 
 ### Contribuyentes
 
-Copias de los informes que exporta el sistema actual de Rentas, para consultar. Cada dato dice de qué
-fecha es. **No sirven para cobrar ni para certificar si hay deuda**, y ni la caja ni las liquidaciones
-los usan. Los ven Rentas, las oficinas de consulta y los administradores.
+Todo lo que 1908 sabe de una persona, una empresa o un inmueble. Los ven Rentas, las oficinas de
+consulta y los administradores. Los datos de inmuebles, cuotas y planes son copias de los informes del
+sistema actual de Rentas, cada una con su fecha: **no sirven para cobrar ni para certificar si hay
+deuda**.
 
-- **Buscar**: por nombre, nomenclatura, domicilio, DNI o CUIT. Por DNI aparece solo quien firmó un plan
-  de pago, porque el padrón no lo trae.
-- **El inmueble**: titular y domicilio, sus planes de pago y su cuenta corriente año por año. Si no se
-  subió su cuenta corriente, no se ve el detalle de las cuotas y la pantalla lo dice: no significa que
-  no deba. **Ver los que tienen el detalle de cuotas**, en Buscar, lista los que sí la tienen. «Sin fecha de pago» es lo
-  que figura en el informe.
+- **Buscar**: por nombre, DNI o CUIT, nomenclatura o domicilio. Arriba salen las personas y empresas, y
+  abajo los inmuebles. **Ver los que tienen el detalle de cuotas** lista los que tienen subida su
+  cuenta corriente.
+- **La ficha de una persona o empresa** se abre tocando su nombre, también en el plan de pago de un
+  inmueble. Arriba queda siempre quién es; abajo, una pestaña para cada cosa que tiene su DNI o CUIT:
+  inmuebles, comercios, trámites y certificados (con el recibo y cómo se pagó cada uno), planes, pagos
+  en la caja, todos sus movimientos por fecha, su documentación y los cambios en sus datos. El número de
+  cada pestaña dice cuántos hay. La habilitación de cada comercio se ve solo si además tenés acceso a
+  Habilitaciones, y la inscripción como proveedor, si revisás proveedores.
+- **Nuevo contribuyente** (Rentas y administradores): alcanza con el DNI o CUIT y el nombre o la razón social.
+  Lo demás se completa cuando se tiene: condición ante el IVA y categoría de monotributo, Tarjeta RIVA+,
+  domicilio real, fiscal y para avisos, contacto y, en una empresa, su representante. **Falta completar**, en
+  la ficha, dice qué falta. Si el DNI ya está, avisa y ofrece abrir su ficha. **Completar sus datos** hace
+  lo mismo con quien ya aparecía por un pago o un plan.
+- **Nuevo inmueble**, en la pestaña Inmuebles: alcanza con la nomenclatura. Los demás datos son los que
+  cambian la tasa o un trámite según la OTA: categoría, distrito, edificado o baldío, PH, unidades de más,
+  subdivisión, consorcio, red cloacal y superficies. Si la nomenclatura ya existe, usá **Vincular uno ya
+  cargado**. Un inmueble del padrón se corrige con **Completar sus datos**: lo que cargás se muestra
+  primero, y subir o borrar un informe no lo cambia.
+- **Nuevo comercio**, en la pestaña Comercios: si ya tiene trámite en Habilitaciones, elegilo de la lista, y el
+  nombre, el rubro, el domicilio y la nomenclatura salen de ahí. Se suma lo que pide la OTA: modalidad, régimen,
+  zona, ingresos declarados, inscripción municipal, superficie, mesas en la vereda y carteles. **Cómo paga la
+  Tasa Comercial** se arma solo con la condición ante el IVA del contribuyente.
+- Las calles, los barrios y los rubros se sugieren al escribir, y se puede escribir otro.
+- **Usar mi ubicación** guarda dónde está el celular o la computadora en ese momento: usalo parado en el
+  lugar. También se puede escribir la latitud y la longitud y, si el mapa está habilitado, **Marcar en el
+  mapa**.
+- **Documentación**: PDF, fotos, Excel y Word, de hasta 10 MB cada uno, o una foto sacada en el momento. Los PDF
+  y las fotos se ven en la pantalla; Excel y Word se descargan.
+- **Dar de baja** pide la fecha y el motivo. No borra nada y se puede volver atrás. En **Cambios** queda quién
+  cambió qué, con lo anterior y lo nuevo.
+- **¿Son suyos?**: el padrón trae el nombre del titular, pero no su DNI. Por eso los inmuebles a un
+  nombre parecido aparecen aparte. Rentas toca **Es suyo** para sumarlos a la ficha, y **No es suyo** para
+  deshacerlo. Confirmalo con el documento a la vista: puede ser otra persona con el mismo nombre.
+- **La ficha de un inmueble**: sus datos y las pestañas cuotas, planes, trámites y comercios. Con **Cargar
+  DNI o CUIT del titular**, Rentas lo une a la ficha de esa persona o empresa. Si no se subió su cuenta
+  corriente, no se ve el detalle de las cuotas: no significa que no deba. «Sin fecha de pago» es lo que
+  figura en el informe.
+- **La ficha de un comercio** se abre desde la persona o el inmueble. En la pestaña **Habilitación** están el
+  estado, el vencimiento, las inspecciones, los papeles y los requisitos del rubro. Se ve si tu oficina está
+  entre las que consultan Habilitaciones, en la Configuración de ese módulo. Si todavía no se cargó en Rentas, abre la
+  de Habilitaciones.
+- **Lo que todavía no está**: pagos en Rapipago, el banco o la web, certificados emitidos por el sistema
+  actual, e importes y pagos de cada cuota de los planes. Los expedientes tampoco, porque la carátula no
+  tiene el DNI de quien inicia.
 - **Planes de pago**: los que tienen cuotas impagas, primero los que más deben. **Ver todos los
   planes** suma los que están al día.
 - **Informes subidos** (suben y borran Rentas y los administradores): **Subir informe** acepta el
