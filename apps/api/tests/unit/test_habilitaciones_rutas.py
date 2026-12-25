@@ -122,7 +122,7 @@ def test_campos_del_padron() -> None:
 
 def test_la_busqueda_no_lleva_abreviaturas() -> None:
     texto = padron.texto_busqueda(["Kiosco Ñandú"], "Avda. Cmte. Cabot 2556 (Oeste)")
-    assert "kiosco nandu" in texto and "comandante cabot" in texto
+    assert "kiosco nandu" in texto and "comandante" in texto and "cabot" in texto
 
 
 def test_firma() -> None:

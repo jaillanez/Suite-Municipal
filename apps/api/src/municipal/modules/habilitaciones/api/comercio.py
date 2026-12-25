@@ -475,7 +475,7 @@ async def ver_calle(id_calle: uuid.UUID, alcance: AlcanceDep, session: SessionDe
 
 class CalleGuardarIn(BaseModel):
     nombre: str = Field(max_length=200)
-    cardinal: str = Field(default="", max_length=10)
+    cardinal: str = Field(default="SIN", max_length=10)
     activa: bool = True
 
 

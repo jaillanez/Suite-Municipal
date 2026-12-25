@@ -109,19 +109,19 @@ Corto = Annotated[str, Field(max_length=300)]
 
 
 class IdentidadIn(BaseModel):
-    nombre: Corto = ""
+    """Los mismos datos que toma la ficha de la app actual."""
+
     razon_social: Corto = ""
+    nombre_fantasia: Corto = ""
     titular: Corto = ""
-    cuit: Corto = ""
-    telefono: Corto = ""
-    rubro: Corto = ""
+    dni_propietario: Corto = ""
 
 
 class DomicilioIn(BaseModel):
     calle: Corto = ""
     numero: Corto = ""
-    localidad: Corto = ""
-    referencia: Corto = ""
+    cardinal: Corto = ""
+    nomenclatura_catastral: Corto = ""
 
 
 class ControlIn(BaseModel):

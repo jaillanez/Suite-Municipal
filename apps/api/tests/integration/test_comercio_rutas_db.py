@@ -159,7 +159,7 @@ def _visita(clave: str, **cambios: Any) -> dict[str, Any]:
     return {
         "clave": clave,
         "fecha": datetime.now(UTC).isoformat(),
-        "identidad": {"nombre": "PRUEBA-Kiosco"},
+        "identidad": {"nombre_fantasia": "PRUEBA-Kiosco"},
         "firma": {"estado": "se_nego", "motivo": "No quiso"},
         **cambios,
     }
