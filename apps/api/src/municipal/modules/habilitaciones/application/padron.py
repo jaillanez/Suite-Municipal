@@ -48,6 +48,7 @@ class Filtros:
     localidad: str = ""
     revisar_domicilio: bool = False
     investigado: bool | None = None
+    posibles: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,7 +87,14 @@ def nombre_de(c: PadronModel) -> str:
 
 def _texto_busqueda(c: PadronModel) -> str:
     return reglas.texto_busqueda(
-        [c.razon_social, c.nombre_fantasia, c.nombre_titular, c.inscripcion, c.cuit, c.rubro],
+        [
+            c.razon_social,
+            c.nombre_fantasia,
+            c.nombre_titular,
+            c.inscripcion_visible,
+            c.cuit,
+            c.rubro,
+        ],
         domicilio_de(c),
     )
 
@@ -124,6 +132,8 @@ async def listar(
         consulta = consulta.where(PadronModel.revisar_domicilio)
     if filtros.investigado is not None:
         consulta = consulta.where(PadronModel.investigado.is_(filtros.investigado))
+    if filtros.posibles is not None:
+        consulta = consulta.where(PadronModel.posible_nuevo.is_(filtros.posibles))
     if filtros.q.strip():
         consulta = await buscando(session, consulta, filtros.q)
     else:

@@ -77,6 +77,7 @@ class PanelOut(BaseModel):
     listas_definitiva: int
     inspecciones_mes: int
     padron: int
+    a_investigar: int
 
 
 @router.get("/panel", response_model=PanelOut)
@@ -92,6 +93,7 @@ async def ver_panel(alcance: AlcanceDep, session: SessionDep) -> PanelOut:
         listas_definitiva=p.listas_definitiva,
         inspecciones_mes=p.inspecciones_mes,
         padron=p.padron,
+        a_investigar=p.a_investigar,
     )
 
 
@@ -115,7 +117,7 @@ class ComercioFilaOut(BaseModel):
 def _comercio(c: PadronModel) -> ComercioFilaOut:
     return ComercioFilaOut(
         id=c.id,
-        inscripcion=c.inscripcion,
+        inscripcion=c.inscripcion_visible,
         nombre=padron.nombre_de(c),
         titular=c.nombre_titular,
         rubro=c.rubro,
@@ -148,6 +150,7 @@ class BuscarPadronIn(BaseModel):
     localidad: str = Field(default="", max_length=80)
     revisar_domicilio: bool = False
     investigado: bool | None = None
+    posibles: bool | None = None  # verdadero: solo los no inscriptos; falso: solo los inscriptos
     pagina: int = Field(default=1, ge=1, le=10_000)
 
 
@@ -157,7 +160,12 @@ async def lista_padron(
 ) -> PaginaPadronOut:
     """Es un POST para que un nombre o un CUIT no quede en la dirección ni en los registros."""
     filtros = padron.Filtros(
-        cuerpo.q, cuerpo.rubro, cuerpo.localidad, cuerpo.revisar_domicilio, cuerpo.investigado
+        cuerpo.q,
+        cuerpo.rubro,
+        cuerpo.localidad,
+        cuerpo.revisar_domicilio,
+        cuerpo.investigado,
+        cuerpo.posibles,
     )
     r = await _hacer(padron.listar(session, alcance, filtros, cuerpo.pagina))
     t = r.totales

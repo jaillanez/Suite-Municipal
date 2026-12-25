@@ -47,6 +47,7 @@ a 1908». Esta página es la guía técnica para correrlo.
 | eventos «Inspección conforme / no conforme» + `parada_ruta`/`relevamiento` | `inspeccion` | Inspector = quien hizo el relevamiento. Sin acta (en suite-tarjeta no había archivo) |
 | `decreto` | `decreto` | Según Comercio no hay; si aparece alguno, se copia y avisa |
 | `padron_comercio` (con sus notas, fotos y cambios) | `padron`, `padron_nota`, `padron_foto`, `padron_cambio` | Todo el padrón comercial. La marca de adhesión a la tarjeta no se copia |
+| `prospecto` (comercios relevados) | `padron` con `posible_nuevo`, más `padron_nota` | Grupo «A investigar»: solo los que no están unidos a un comercio del padrón. Pasan nombre, rubro, domicilio, ubicación, contacto, redes, procedencia y horarios (como nota). No pasan el CUIT (era provisorio), las promociones ni el seguimiento de captación |
 | Usuarios con visitas, rutas o credencial de inspector | `inspector` | Por correo verificado. Sin correo pasa sin usuario y avisa: hay que cargárselo en Comercio → Inspecciones → Inspectores |
 | `relevamiento` y `relevamiento_foto` | `relevamiento` y `relevamiento_foto` | Solo visitas municipales, con sus fotos y firma. Las de adhesión quedan en Riva+ y se cuentan en los avisos |
 | `ruta` y `parada_ruta` | `ruta` y `parada` | Solo `TipoRuta.HABILITACION`. Dos rutas abiertas del mismo inspector y día: si es futura, error; si ya pasó, se cierra y avisa |

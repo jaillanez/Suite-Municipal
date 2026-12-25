@@ -16,12 +16,13 @@ const SIN_FILTROS: FiltrosPadron = {
   localidad: '',
   revisar_domicilio: false,
   investigado: null,
+  posibles: false,
   pagina: 1,
 };
 
 export function Etiquetas({ c }: { c: ComercioFilaApi }) {
   const etiquetas = [
-    c.posible_nuevo && 'No está inscripto',
+    c.posible_nuevo && 'A investigar',
     c.revisar_domicilio && 'Domicilio a revisar',
     c.investigado && 'Relevado',
   ].filter(Boolean);
@@ -38,9 +39,17 @@ export function Etiquetas({ c }: { c: ComercioFilaApi }) {
 }
 
 /** El texto no va en la dirección de la página: puede ser un nombre o un CUIT. */
-export function ListaPadron({ inicial, opciones }: { inicial: PadronApi; opciones: OpcionesPadronApi }) {
+export function ListaPadron({
+  inicial,
+  opciones,
+  posibles,
+}: {
+  inicial: PadronApi;
+  opciones: OpcionesPadronApi;
+  posibles: boolean;
+}) {
   const [datos, setDatos] = useState(inicial);
-  const [filtros, setFiltros] = useState(SIN_FILTROS);
+  const [filtros, setFiltros] = useState<FiltrosPadron>({ ...SIN_FILTROS, posibles });
   const [error, setError] = useState('');
   const [buscando, empezar] = useTransition();
   const [abiertos, setAbiertos] = useState(false);
@@ -67,6 +76,7 @@ export function ListaPadron({ inicial, opciones }: { inicial: PadronApi; opcione
       localidad: String(f.get('localidad') ?? ''),
       revisar_domicilio: mostrar === 'revisar',
       investigado: mostrar === 'relevados' ? true : mostrar === 'sin-relevar' ? false : null,
+      posibles: mostrar === 'posibles' ? true : mostrar === '' ? false : null,
       pagina: 1,
     });
   }
@@ -124,8 +134,10 @@ export function ListaPadron({ inicial, opciones }: { inicial: PadronApi; opcione
             <label htmlFor="p-mostrar" className="text-sm font-medium">
               Mostrar
             </label>
-            <select id="p-mostrar" name="mostrar" className={CLASE_CAMPO}>
-              <option value="">Todos ({t.todos})</option>
+            <select id="p-mostrar" name="mostrar" defaultValue={posibles ? 'posibles' : ''} className={CLASE_CAMPO}>
+              <option value="">En el padrón municipal ({t.todos - t.posibles})</option>
+              <option value="posibles">A investigar ({t.posibles})</option>
+              <option value="todos">Todos ({t.todos})</option>
               <option value="relevados">Relevados ({t.investigados})</option>
               <option value="sin-relevar">Sin relevar ({t.todos - t.investigados})</option>
               <option value="revisar">Domicilio a revisar ({t.revisar_domicilio})</option>

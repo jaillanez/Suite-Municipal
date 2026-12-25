@@ -28,8 +28,8 @@ H = "habilitaciones"
 # Tabla → cuántas filas trae la copia ficticia.
 COMERCIO = {
     "calle_variante": 2,
-    "padron": 2,
-    "padron_nota": 1,
+    "padron": 4,  # 2 del padrón y 2 a investigar
+    "padron_nota": 3,  # una de su ficha, una por dudoso y una de horarios
     "padron_cambio": 1,
     "padron_foto": 1,  # la otra no tiene archivo
     "item_control": 1,
@@ -212,6 +212,22 @@ def test_padron_rutas_y_visitas(origen: Path, capsys: pytest.CaptureFixture[str]
     # El informe no lleva datos de nadie.
     for privado in ("Vecina Reservada", "2641111111", "prueba.invalid", "30-99999999", "90000000"):
         assert privado not in salida
+
+    assert "De 3 relevado(s), 1 ya están unidos" in salida
+    assert "padrón con datos de investigación | 1 | 1 | 0" in salida
+
+    # Los relevados sin inscripción entran aparte, sin el CUIT provisorio ni lo de la tarjeta.
+    posible = _fila(
+        f"SELECT posible_nuevo, cuit, domicilio_encontrado, origen FROM {H}.padron WHERE id = %s",
+        u(401),
+    )
+    assert posible == (True, "", "Calle Muñoz Prueba 401", "CAPTACION")
+    assert _uno(f"SELECT count(*) FROM {H}.padron WHERE id = %s", u(403)) == 0
+    dudoso = _uno(f"SELECT texto FROM {H}.padron_nota WHERE padron_id = %s", u(402))
+    horario = _uno(f"SELECT texto FROM {H}.padron_nota WHERE padron_id = %s", u(401))
+    assert horario == "Horarios relevados: lunes 09:00 a 13:00."
+    assert "PRUEBA-0001, PRUEBA-0002" in str(dudoso)
+    assert "comercio a investigar | 2 | 2 | 0" in salida
 
     # El comercio conserva su id; la ñ se puede buscar.
     padron = _fila(

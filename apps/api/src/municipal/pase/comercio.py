@@ -38,6 +38,8 @@ H = "habilitaciones"
 ZONA = ZoneInfo("America/Argentina/San_Juan")
 OBJETO = "/api/v1/contenido/objeto/"
 FOTO_MAX = 8 * 1024 * 1024
+DIAS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+POSIBLE = "comercio a investigar"  # va en padron con posible_nuevo; se cuenta aparte
 # Con el que suite-tarjeta arma los ids de su buscador de comercios (construir_busqueda.py).
 NS_BUSCADOR = uuid.UUID("a7f3c2d1-9b8e-4a5f-6c7d-8e9f0a1b2c3d")
 
@@ -108,6 +110,7 @@ class PaseComercio:
     def antes(self) -> None:
         self._callejero()
         self._padron()
+        self._posibles()
         self._configuracion()
         self._control()
         self._inspectores()
@@ -121,7 +124,14 @@ class PaseComercio:
     def _total(self, sql: str) -> int:
         return int(self.o.execute(f"SELECT count(*) AS n FROM ({sql}) x").fetchone().n)  # noqa: S608
 
-    def _insertar(self, tabla: str, marca: str, id_origen: object, datos: dict[str, Any]) -> None:
+    def _insertar(
+        self,
+        tabla: str,
+        marca: str,
+        id_origen: object,
+        datos: dict[str, Any],
+        contar_como: str = "",
+    ) -> None:
         columnas = ", ".join(datos)
         marcas = ", ".join(["%s"] * len(datos))
         self.d.execute(
@@ -129,7 +139,7 @@ class PaseComercio:
             tuple(datos.values()),
         )
         self.lote.anotar(marca, datos["id"], id_origen)
-        self.inf.copiado[tabla] += 1
+        self.inf.copiado[contar_como or tabla] += 1
 
     def _ya(self, tabla: str, marca: str, id_origen: object) -> uuid.UUID | None:
         ya = self.lote.ya_copiado(marca, id_origen)
@@ -322,6 +332,103 @@ class PaseComercio:
                 "actualizado_en": c.actualizado_en,
             },
         )
+
+    # --- comercios a investigar (relevados en la calle o por internet, sin inscripción) -----------
+
+    def _posibles(self) -> None:
+        """Los relevados que no están unidos a un comercio del padrón. De captación no viene más:
+        ni el embudo, ni las promociones, ni el CUIT (en suite-tarjeta era provisorio)."""
+        relevados = self._total("SELECT 1 FROM prospecto")
+        filas = self.o.execute(
+            "SELECT p.* FROM prospecto p WHERE NOT EXISTS (SELECT 1 FROM padron_comercio c "
+            "WHERE c.id_prospecto = p.id::text) ORDER BY p.id"
+        ).fetchall()
+        self.inf.origen[POSIBLE] = len(filas)
+        if relevados > len(filas):
+            self.inf.aviso(
+                f"De {relevados} relevado(s), {relevados - len(filas)} ya están unidos a un "
+                "comercio del padrón y no se repiten."
+            )
+        dudosos = 0
+        for p in filas:
+            dudosos += p.estado_padron != "NO_INSCRIPTO"
+            ya = self.lote.ya_copiado(T_PAD, f"prospecto:{p.id}")
+            if ya is None:
+                self._posible(p)
+            else:
+                self.inf.reutilizado[POSIBLE] += 1
+            destino = uuid.UUID(ya) if ya else p.id
+            self.padron[str(uuid.uuid5(NS_BUSCADOR, f"prospecto:{p.id}"))] = destino
+        if dudosos:
+            self.inf.aviso(
+                f"{dudosos} comercio(s) a investigar podrían ser uno ya inscripto: quedan marcados "
+                "con una nota en su ficha."
+            )
+
+    def _posible(self, p: Any) -> None:
+        campos = {"nombre": "nombre_fantasia", "direccion": "domicilio_encontrado"}
+        procedencia = {
+            campos.get(k, k): v if isinstance(v, dict) else {"fuente": str(v), "url": ""}
+            for k, v in (p.origen_por_campo or {}).items()
+        }
+        self._insertar(
+            "padron",
+            T_PAD,
+            f"prospecto:{p.id}",
+            {
+                "id": p.id,
+                "inscripcion": f"CAP-{p.id}",  # la misma clave que usa suite-tarjeta
+                "cuit": "",
+                "razon_social": "",
+                "nombre_titular": "",
+                "nombre_fantasia": p.nombre,
+                "rubro": p.rubro,
+                "localidad": p.localidad[:80],
+                "domicilio_declarado": "",
+                "domicilio_encontrado": p.direccion,
+                "revisar_domicilio": False,
+                "nomenclatura": "",
+                "telefono": p.telefono[:40],
+                "lat": p.lat,
+                "lon": p.lon,
+                "instagram": p.instagram,
+                "facebook": p.facebook,
+                "web": p.web,
+                "whatsapp": p.whatsapp[:40],
+                "investigado": True,
+                "posible_nuevo": True,
+                "origen": "CAPTACION",
+                "procedencia": json.dumps(procedencia),
+                "busqueda": reglas.texto_busqueda([p.nombre, p.rubro], p.direccion),
+                "version": 1,
+                "creado_en": p.fecha_relevamiento,
+                "actualizado_en": p.fecha_relevamiento,
+            },
+            contar_como=POSIBLE,
+        )
+        notas = []
+        if p.estado_padron != "NO_INSCRIPTO":
+            parecidos = ", ".join(str(c) for c in (p.candidatos_padron or [])[:5])
+            notas.append(
+                "Puede que ya esté inscripto: revisarlo antes de pedirle que se habilite."
+                + (f" Inscripciones parecidas: {parecidos}." if parecidos else "")
+            )
+        if horarios := _horarios(p.horarios):
+            notas.append(f"Horarios relevados: {horarios}.")
+        for n, texto in enumerate(notas):
+            self._insertar(
+                "padron_nota",
+                T_NOTA,
+                f"prospecto:{p.id}:{n}",
+                {
+                    "id": uuid.uuid4(),
+                    "padron_id": p.id,
+                    "texto": texto,
+                    "por": "suite-tarjeta",
+                    "fecha": p.fecha_relevamiento,
+                },
+                contar_como="nota de comercio a investigar",
+            )
 
     def _quien(self, valor: object) -> str:
         quien = _uuid(valor)
@@ -723,6 +830,7 @@ class PaseComercio:
             "calle",
             "calle_variante",
             "padron",
+            POSIBLE,
             "padron_nota",
             "padron_cambio",
             "padron_foto",
@@ -739,7 +847,7 @@ class PaseComercio:
                 + self.inf.reutilizado[tabla]
                 + (faltan if tabla != "inspector" else 0)
             )
-            esperado = self.inf.origen[tabla]
+            esperado = self.inf.origen.get(tabla, 0)
             if tiene != esperado:
                 self.inf.error(f"{tabla}: en suite-tarjeta hay {esperado} y en 1908 {tiene}.")
         for tabla, id_fila, huella in self.huellas:
@@ -750,7 +858,37 @@ class PaseComercio:
             ).fetchone()
             if f is None or f.h != huella:
                 self.inf.error(f"Una foto no quedó igual que en suite-tarjeta ({tabla}).")
+        self._investigacion()
         self._relaciones()
+
+    def _investigacion(self) -> None:
+        """Los comercios investigados, uno por uno: el nombre original, el encontrado y el resto."""
+        campos = (
+            "inscripcion, nombre_titular, razon_social, nombre_fantasia, rubro, localidad, "
+            "domicilio_declarado, domicilio_encontrado, telefono, lat, lon, instagram, facebook, "
+            "web, whatsapp"
+        )
+        antes = self.o.execute(
+            f"SELECT id, {campos} FROM padron_comercio WHERE estado_cruce = 'ENRIQUECIDO'"  # noqa: S608
+        ).fetchall()
+        # Lo que ya se editó en 1908 (versión 2 en adelante) puede ser distinto.
+        ahora = {
+            str(f.id): f
+            for f in self.d.execute(
+                f"SELECT id, version, investigado, {campos} FROM {H}.padron"  # noqa: S608
+            ).fetchall()
+        }
+        iguales = 0
+        for f in antes:
+            d = ahora.get(str(self.padron[str(f.id)]))
+            iguales += d is not None and (
+                d.version > 1 or (d.investigado and tuple(d)[3:] == tuple(f)[1:])
+            )
+        clave = "padrón con datos de investigación"
+        self.inf.origen[clave] = len(antes)
+        self.inf.copiado[clave] = iguales
+        if iguales != len(antes):
+            self.inf.error(f"{len(antes) - iguales} comercio(s) perdieron datos de investigación.")
 
     def _relaciones(self) -> None:
         """Cada parada, visita y trámite sigue unido a lo mismo que en suite-tarjeta."""
@@ -787,6 +925,19 @@ class PaseComercio:
                 f"{sueltos} trámite(s) nombran un comercio que no está en el padrón (se vinculan a "
                 "mano desde la solicitud)."
             )
+
+
+def _horarios(crudo: str) -> str:
+    """Los horarios de suite-tarjeta (día 0 = lunes) en una línea. Si no se entiende, igual."""
+    try:
+        return "; ".join(
+            f"{DIAS[int(d['dia'])]} "
+            + " y ".join(f"{f['desde']} a {f['hasta']}" for f in d["franjas"])
+            for d in json.loads(crudo or "[]")
+            if d["franjas"]
+        )
+    except ValueError, TypeError, KeyError, IndexError:
+        return crudo.strip()
 
 
 def _resumen(r: dict[str, Any]) -> dict[str, Any]:

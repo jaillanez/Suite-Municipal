@@ -141,6 +141,36 @@ CREATE TABLE public.padron_comercio (
     nomenclatura_catastral_registrada_en date,
     CONSTRAINT ck_padron_comercio_nomenclatura_catastral_12_digitos CHECK (((nomenclatura_catastral IS NULL) OR ((nomenclatura_catastral)::text ~ '^[0-9]{12}$'::text)))
 );
+CREATE TABLE public.prospecto (
+    id uuid NOT NULL,
+    clave character varying(300) NOT NULL,
+    nombre character varying(200) NOT NULL,
+    rubro character varying(80) NOT NULL,
+    direccion character varying(300) NOT NULL,
+    localidad character varying(120) NOT NULL,
+    lat double precision,
+    lon double precision,
+    telefono character varying(60) NOT NULL,
+    whatsapp character varying(60) NOT NULL,
+    horarios text NOT NULL,
+    instagram text NOT NULL,
+    facebook text NOT NULL,
+    web text NOT NULL,
+    promociones_bancarias text NOT NULL,
+    origen_por_campo jsonb NOT NULL,
+    fecha_relevamiento timestamp with time zone NOT NULL,
+    nivel_completitud character varying(10) NOT NULL,
+    resenas integer NOT NULL,
+    cuit character varying(13),
+    estado_padron character varying(20) NOT NULL,
+    candidatos_padron jsonb NOT NULL,
+    puntaje_cruce integer NOT NULL,
+    estado_embudo character varying(20) NOT NULL,
+    prioridad character varying(10) NOT NULL,
+    proxima_accion text NOT NULL,
+    historial jsonb NOT NULL,
+    requiere_revision boolean NOT NULL
+);
 CREATE TABLE public.parada_ruta (
     id uuid NOT NULL,
     id_ruta uuid NOT NULL,

@@ -18,6 +18,7 @@ export interface PanelApi {
   listas_definitiva: number;
   inspecciones_mes: number;
   padron: number;
+  a_investigar: number;
 }
 
 export interface ComercioFilaApi {
@@ -284,7 +285,7 @@ export function mover<T>(lista: readonly T[], desde: number, paso: -1 | 1): T[] 
 /** Los datos de un comercio en texto, para pegar en una nota o un mensaje. Solo los que están cargados. */
 export function textoDeFicha(f: Pick<FichaPadronApi, 'fila' | 'campos'>): string {
   return [
-    `Inscripción: ${f.fila.inscripcion}`,
+    ...(f.fila.inscripcion ? [`Inscripción: ${f.fila.inscripcion}`] : []),
     ...f.campos.filter((c) => c.valor).map((c) => `${c.etiqueta}: ${c.valor}`),
   ].join('\n');
 }

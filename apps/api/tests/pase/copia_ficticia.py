@@ -279,6 +279,47 @@ def _comercio(con: psycopg.Connection[object], archivos: Path) -> None:
                 T0,
             ),
         )
+    for n, nombre, estado, candidatos in (
+        (401, "Posible PRUEBA", "NO_INSCRIPTO", []),
+        (402, "Dudoso PRUEBA", "AMBIGUO", ["PRUEBA-0001", "PRUEBA-0002"]),
+        (403, "Ya inscripto PRUEBA", "INSCRIPTO", ["PRUEBA-0001"]),
+    ):
+        columnas = {
+            "id": U(n),
+            "clave": f"prueba-{n}",
+            "nombre": nombre,
+            "rubro": "Kiosco PRUEBA",
+            "direccion": f"Calle Muñoz Prueba {n}",
+            "localidad": "Rivadavia",
+            "telefono": "2640000001",
+            "whatsapp": "",
+            "horarios": json.dumps(
+                [{"dia": 0, "franjas": [{"desde": "09:00", "hasta": "13:00"}]}] if n == 401 else []
+            ),
+            "instagram": "",
+            "facebook": "",
+            "web": "",
+            "promociones_bancarias": "PRUEBA promo que no pasa",
+            "origen_por_campo": json.dumps({"direccion": {"fuente": "PRUEBA", "url": ""}}),
+            "fecha_relevamiento": T0,
+            "nivel_completitud": "MEDIA",
+            "resenas": 0,
+            "cuit": "30-88888888-1",
+            "estado_padron": estado,
+            "candidatos_padron": json.dumps(candidatos),
+            "puntaje_cruce": 0,
+            "estado_embudo": "PRIORIZADO",
+            "prioridad": "MEDIA",
+            "proxima_accion": "",
+            "historial": "[]",
+            "requiere_revision": False,
+        }
+        con.execute(
+            f"INSERT INTO prospecto ({', '.join(columnas)}) "  # noqa: S608
+            f"VALUES ({', '.join(['%s'] * len(columnas))})",
+            tuple(columnas.values()),
+        )
+    con.execute("UPDATE padron_comercio SET id_prospecto = %s WHERE id = %s", (str(U(403)), PADRON))
     con.execute(
         "INSERT INTO calle (id, nombre_canonico, nombre_normalizado, tipo_via, cardinal, "
         "creado_en, actualizado_en) VALUES "

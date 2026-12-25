@@ -333,6 +333,11 @@ class PadronModel(Base):
     creado_en: Mapped[datetime] = mapped_column(TS)
     actualizado_en: Mapped[datetime] = mapped_column(TS)
 
+    @property
+    def inscripcion_visible(self) -> str:
+        """Un posible comercio no está inscripto: su clave interna no se muestra."""
+        return "" if self.posible_nuevo else self.inscripcion
+
 
 class NotaPadronModel(Base):
     __tablename__ = "padron_nota"

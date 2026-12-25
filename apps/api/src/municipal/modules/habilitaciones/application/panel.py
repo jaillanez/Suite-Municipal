@@ -35,6 +35,7 @@ class Panel:
     listas_definitiva: int
     inspecciones_mes: int
     padron: int
+    a_investigar: int
 
 
 ABIERTAS = (
@@ -56,6 +57,7 @@ async def panel(session: AsyncSession, alcance: Alcance) -> Panel:
     # Vencida y caducada se calculan por fecha: se usa la misma regla que en la bandeja.
     filas = [fila(h, p, dia) for h in await session.scalars(select(HabilitacionModel))]
     abiertas = (EstadoHabilitacion.PROVISORIA.value, EstadoHabilitacion.CON_OBSERVACIONES.value)
+    t = await padron.totales(session)
     return Panel(
         solicitudes=[
             (e.value, ETIQUETA_SOLICITUD[e], cantidades.get(e.value, 0)) for e in EstadoSolicitud
@@ -75,5 +77,6 @@ async def panel(session: AsyncSession, alcance: Alcance) -> Panel:
             f.estado in abiertas and f.habilitacion.inspeccion_conforme for f in filas
         ),
         inspecciones_mes=await rutas.inspecciones_del_mes(session),
-        padron=(await padron.totales(session)).todos,
+        padron=t.todos - t.posibles,
+        a_investigar=t.posibles,
     )

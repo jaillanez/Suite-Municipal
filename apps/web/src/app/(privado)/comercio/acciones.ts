@@ -103,6 +103,7 @@ export interface FiltrosPadron {
   localidad: string;
   revisar_domicilio: boolean;
   investigado: boolean | null;
+  posibles: boolean | null;
   pagina: number;
 }
 

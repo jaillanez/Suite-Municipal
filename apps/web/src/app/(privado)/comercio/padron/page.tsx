@@ -9,14 +9,15 @@ import { ListaPadron } from './ListaPadron';
 
 export const metadata: Metadata = { title: 'Padrón · Comercio' };
 
-export default async function Padron() {
+export default async function Padron({ searchParams }: { searchParams: Promise<{ ver?: string }> }) {
+  const posibles = (await searchParams).ver === 'investigar';
   const acceso = await accesoHabilitaciones();
   if (!acceso.ok || !acceso.datos.ve) return null;
   const [inicial, opciones] = await Promise.all([
-    buscarPadron({}),
+    buscarPadron({ posibles }),
     leer<OpcionesPadronApi>(`${API_COMERCIO}/padron/opciones`, 'No pudimos cargar los filtros.'),
   ]);
   if (!inicial.ok) return <Problema mensaje={inicial.mensaje} />;
   if (!opciones.ok) return <Problema mensaje={opciones.mensaje} />;
-  return <ListaPadron inicial={inicial.datos} opciones={opciones.datos} />;
+  return <ListaPadron posibles={posibles} inicial={inicial.datos} opciones={opciones.datos} />;
 }

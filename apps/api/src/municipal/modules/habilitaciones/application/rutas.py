@@ -258,7 +258,14 @@ async def _crudas(
     derivaciones: Sequence[uuid.UUID],
 ) -> list[_Cruda]:
     salida = [
-        _Cruda(nombre_de(c), domicilio_de(c), c.lat, c.lon, c.inscripcion, refs={"padron_id": c.id})
+        _Cruda(
+            nombre_de(c),
+            domicilio_de(c),
+            c.lat,
+            c.lon,
+            c.inscripcion_visible,
+            refs={"padron_id": c.id},
+        )
         for c in await _por_ids(session, PadronModel, comercios)
     ]
     for h in await _por_ids(session, HabilitacionModel, habilitaciones):
@@ -271,7 +278,7 @@ async def _crudas(
                 h.domicilio,
                 c.lat if c else None,
                 c.lon if c else None,
-                c.inscripcion if c else "",
+                c.inscripcion_visible if c else "",
                 MOTIVO_HABILITACION,
                 {"habilitacion_id": h.id, "padron_id": h.padron_id},
             )

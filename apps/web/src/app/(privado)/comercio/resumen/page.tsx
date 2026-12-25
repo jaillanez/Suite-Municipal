@@ -65,6 +65,7 @@ export default async function Resumen() {
           <Numero ruta="/habilitaciones?todas=1" etiqueta="Habilitaciones vigentes" cantidad={p.vigentes} />
           <Numero ruta="/comercio/inspecciones" etiqueta="Inspecciones de este mes" cantidad={p.inspecciones_mes} />
           <Numero ruta="/comercio/padron" etiqueta="Comercios en el padrón" cantidad={p.padron} />
+          <Numero ruta="/comercio/padron?ver=investigar" etiqueta="Comercios a investigar" cantidad={p.a_investigar} />
         </div>
       </section>
     </div>
