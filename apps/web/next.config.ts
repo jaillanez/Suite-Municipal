@@ -21,6 +21,11 @@ const nextConfig: NextConfig = {
         source: '/tesoreria/correo/adjunto',
         headers: [{ key: 'X-Frame-Options', value: 'SAMEORIGIN' }],
       },
+      {
+        // Igual, los documentos de un contribuyente, un inmueble o un comercio.
+        source: '/rentas/contribuyentes/documento/:id',
+        headers: [{ key: 'X-Frame-Options', value: 'SAMEORIGIN' }],
+      },
     ];
   },
 };

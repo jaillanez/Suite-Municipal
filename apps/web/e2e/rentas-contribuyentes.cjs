@@ -76,6 +76,7 @@ function limpiar() {
   sql('DELETE FROM rentas.informe'); // no había ninguno al empezar
   const fichas = `SELECT id FROM rentas.contribuyente WHERE documento IN (${DOCUMENTOS})`;
   sql(`DELETE FROM rentas.contribuyente_inmueble WHERE contribuyente_id IN (${fichas})`);
+  sql(`DELETE FROM rentas.cambio WHERE contribuyente_id IN (${fichas})`);
   sql(`DELETE FROM rentas.contribuyente WHERE documento IN (${DOCUMENTOS})`);
   const cobros = "SELECT id FROM caja.cobro WHERE creado_por = 'PRUEBA-E2E'";
   sql(`DELETE FROM caja.liquidacion_cobrada WHERE cobro_id IN (${cobros})`);
@@ -295,7 +296,8 @@ async function main() {
     assert.match(rentas.url(), /\?ver=tramites$/);
     assert.equal(await (await seccion(rentas, 'Pagos')).getByText(/Recibo/).count(), 2);
     await (await seccion(rentas, 'Planes')).getByText('Plan 907001, de 11 cuotas').waitFor();
-    assert.equal(await rentas.getByRole('link', { name: /^Comercios/ }).count(), 0, 'sin permiso no ve los comercios');
+    // Sin permiso en Habilitaciones ve solo los comercios cargados en Rentas: acá, ninguno.
+    await (await seccion(rentas, 'Comercios')).getByText('No hay ninguno cargado.').waitFor();
     const inmuebles = await seccion(rentas, 'Inmuebles');
     // Un nombre parecido no se une solo: lo confirma Rentas.
     await inmuebles.getByText('Con un nombre parecido: ¿son suyos?').waitFor();

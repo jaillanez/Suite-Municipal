@@ -366,6 +366,7 @@ Contribuyentes de Rentas (necesita `E2E_DB_URL` y `uv`; sin informes subidos):
 
 ```bash
 E2E_DB_URL=postgresql://postgres@localhost:5433/municipal node apps/web/e2e/rentas-contribuyentes.cjs
+E2E_DB_URL=postgresql://postgres@localhost:5433/municipal node apps/web/e2e/rentas-registro.cjs
 ```
 
 Arma tres Excel ficticios con la forma de los reales, los sube, busca, abre un inmueble, revisa los
@@ -489,6 +490,7 @@ Todas llevan el prefijo `MUNICIPAL_`. Ver `apps/api/.env.example`.
 | `MUNICIPAL_FLOTA_QR_BASE_URL` | Dirección que llevan los QR del parabrisas. Vacía: `MUNICIPAL_WEB_URL` + `/f`. Una vez impresos, no cambiarla |
 | `MUNICIPAL_HABILITACIONES_ENLACE_DIAS` | Vigencia del enlace de seguimiento de la solicitud de habilitación (180) |
 | `MUNICIPAL_HABILITACIONES_ARCHIVO_MAX_MB` | Tamaño máximo de cada papel o acta de Habilitaciones (8) |
+| `MUNICIPAL_RENTAS_ARCHIVO_MAX_MB` | Tamaño máximo de cada documento de un contribuyente, un inmueble o un comercio (10) |
 | `MUNICIPAL_EXPEDIENTES_ARCHIVO_MAX_MB` | Tamaño máximo de cada archivo de una actuación (10). Hasta 10 archivos y 30 MB por actuación |
 | `MUNICIPAL_IA_API_KEY` | Clave del servicio de IA del asistente de expedientes (secreta: solo en el `.env` del servidor, nunca en el código). Vacía: el asistente no responde |
 | `MUNICIPAL_IA_BASE_URL` | Dirección del servicio, compatible con OpenAI (`https://api.deepseek.com`). Solo https, salvo `http://127.0.0.1:` o `http://localhost:` para un servicio falso local |

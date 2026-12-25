@@ -351,7 +351,11 @@ export interface InmuebleSuyoApi {
 }
 
 export interface ComercioApi {
-  solicitud_id: string;
+  /** null: está en Habilitaciones y todavía no se cargó en Rentas. */
+  id: string | null;
+  numero: string | null;
+  /** null: no tiene trámite en 1908, o quien mira no ve Habilitaciones. */
+  solicitud_id: string | null;
   habilitacion_id: string | null;
   nombre: string;
   rubro: string;
@@ -359,6 +363,7 @@ export interface ComercioApi {
   estado: string;
   desde: string;
   vence_el: string | null;
+  baja_el: string | null;
 }
 
 export interface FichaPersonaApi {
@@ -379,8 +384,7 @@ export interface FichaPersonaApi {
     importe: string;
     lineas: { concepto: string; detalle: string; importe: string }[];
   }[];
-  /** null: no puede ver Habilitaciones. */
-  comercios: ComercioApi[] | null;
+  comercios: ComercioApi[];
   proveedor: { id: string; razon_social: string; estado: string; desde: string } | null;
   movimientos: { fecha: string; que: string; detalle: string; importe: string | null }[];
   puede_confirmar: boolean;
@@ -390,6 +394,98 @@ export interface FichaPersonaApi {
 export interface DelInmuebleApi {
   titulares: { id: string; nombre: string; documento: string }[];
   tramites: TramiteApi[];
-  comercios: ComercioApi[] | null;
+  comercios: ComercioApi[];
   puede_confirmar: boolean;
 }
+
+// --- Lo que carga Rentas: contribuyentes, inmuebles, comercios y su documentación ----------------
+
+export interface DocumentoRentasApi {
+  id: string;
+  descripcion: string;
+  nombre_archivo: string;
+  tipo: string;
+  tamano: number;
+  subido_en: string;
+  subido_por: string;
+}
+
+export interface CambioRentasApi {
+  en: string;
+  por: string;
+  que: string;
+  /** Qué cambió: [antes, después]. */
+  campos: Record<string, [string, string]>;
+}
+
+interface ControlApi {
+  observaciones: string;
+  baja_el: string | null;
+  motivo_baja: string;
+  version: number;
+  actualizado_en: string | null;
+  actualizado_por: string;
+}
+
+export interface UbicacionApi {
+  latitud: string | null;
+  longitud: string | null;
+}
+
+export interface DatosContribuyenteApi extends ControlApi {
+  documento: string;
+  nombre: string;
+  domicilio: string;
+  celular: string;
+  telefono: string;
+  correo: string;
+  representante: string;
+}
+
+export interface DatosInmuebleApi extends ControlApi, UbicacionApi {
+  domicilio: string;
+  barrio: string;
+  tipo: 'edificado' | 'baldio';
+  categoria: string;
+  propiedad_horizontal: boolean;
+  superficie: string | null;
+}
+
+export interface DatosComercioApi extends ControlApi, UbicacionApi {
+  id: string;
+  titular_id: string;
+  titular: string;
+  titular_documento: string;
+  solicitud_id: string | null;
+  nombre: string;
+  rubro: string;
+  domicilio: string;
+  nomenclatura: string;
+  numero: string;
+  condicion: keyof typeof CONDICIONES;
+  inicio_el: string;
+  celular: string;
+  correo: string;
+}
+
+/** Un trámite de Habilitaciones que falta unir a un comercio de Rentas. */
+export interface PorUnirApi {
+  id: string;
+  nombre: string;
+  domicilio: string;
+}
+
+export interface RegistroApi<T> {
+  datos: T;
+  documentos: DocumentoRentasApi[];
+  cambios: CambioRentasApi[];
+  puede_editar: boolean;
+}
+
+export const CONDICIONES = {
+  monotributo: 'Monotributo',
+  general: 'Régimen general',
+  sin_inscripcion: 'Sin inscripción',
+} as const;
+
+export const TIPOS_A_LA_VISTA = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];

@@ -3,14 +3,32 @@ import Link from 'next/link';
 
 import { fechaCalendario } from '@/lib/fechas';
 import { pesos } from '@/lib/presupuesto';
-import type { FichaPersonaApi, InmuebleSuyoApi } from '@/lib/rentas';
+import type {
+  DatosContribuyenteApi,
+  FichaPersonaApi,
+  InmuebleSuyoApi,
+  PorUnirApi,
+  RegistroApi,
+} from '@/lib/rentas';
 
 import { Accion } from '../../../../presupuesto/Accion';
-import { confirmarInmueble, quitarInmueble } from '../../../acciones';
+import {
+  confirmarInmueble,
+  crearComercio,
+  crearInmueble,
+  guardarContribuyente,
+  quitarInmueble,
+  vincularInmueble,
+} from '../../../acciones';
 import { accesoRentas, leer } from '../../../datos';
+import { Texto } from '../../Campos';
+import { CamposComercio } from '../../FormComercio';
+import { CamposContribuyente } from '../../FormContribuyente';
+import { CamposInmueble } from '../../FormInmueble';
 import { Impagas } from '../../Impagas';
 import { elegida, type Pestana, Pestanas } from '../../Pestanas';
 import { CAJA, Comercios, Parte, Planes, Tramites, Vacio } from '../../Listas';
+import { Baja, Cambios, DadoDeBaja, Datos, Documentacion, type Duenio } from '../../Registro';
 
 export const metadata: Metadata = { title: 'Contribuyente · Rentas' };
 
@@ -26,27 +44,44 @@ export default async function Persona({
   const acceso = await accesoRentas();
   if (!acceso.ok || !acceso.datos.ve_contribuyentes) return null;
   const { id } = await params;
-  const r = await leer<FichaPersonaApi>(
-    `/api/v1/rentas/contribuyentes/personas/${encodeURIComponent(id)}`,
-    'No pudimos cargar la ficha.',
-  );
-  if (!r.ok) {
+  const url = `/api/v1/rentas/contribuyentes/personas/${encodeURIComponent(id)}`;
+  const [r, g] = await Promise.all([
+    leer<FichaPersonaApi>(url, 'No pudimos cargar la ficha.'),
+    leer<RegistroApi<DatosContribuyenteApi> & { por_unir: PorUnirApi[] }>(
+      `${url}/registro`,
+      'No pudimos cargar los datos del contribuyente.',
+    ),
+  ]);
+  if (!r.ok || !g.ok) {
     return (
       <p role="alert" className="rounded-md border border-borde bg-white p-4 text-error">
-        {r.mensaje}
+        {r.ok ? (g.ok ? '' : g.mensaje) : r.mensaje}
       </p>
     );
   }
   const f = r.datos;
+  const { datos: d, documentos, cambios, por_unir, puede_editar } = g.datos;
+  const duenio: Duenio = { que: 'persona', cual: f.id };
+  // Lo que todavía no cargó Rentas se propone con lo que ya se sabe.
+  const valores = d.version
+    ? d
+    : {
+        ...d,
+        nombre: f.nombre === 'Sin nombre cargado' ? '' : f.nombre,
+        celular: f.telefonos[0] ?? '',
+        correo: f.correos[0] ?? '',
+      };
   const impagas = f.planes.reduce((n, p) => n + p.impagas, 0);
   const pendientes = f.tramites.filter((t) => t.estado === 'pendiente').length;
   const pestanas: Pestana[] = [
     { clave: 'inmuebles', titulo: 'Inmuebles', cantidad: f.inmuebles.length },
-    ...(f.comercios ? [{ clave: 'comercios', titulo: 'Comercios', cantidad: f.comercios.length }] : []),
+    { clave: 'comercios', titulo: 'Comercios', cantidad: f.comercios.length },
     { clave: 'tramites', titulo: 'Trámites y certificados', cantidad: f.tramites.length },
     { clave: 'planes', titulo: 'Planes', cantidad: f.planes.length },
     { clave: 'pagos', titulo: 'Pagos', cantidad: f.pagos.length },
     { clave: 'movimientos', titulo: 'Movimientos', cantidad: f.movimientos.length },
+    { clave: 'documentos', titulo: 'Documentación', cantidad: documentos.length },
+    { clave: 'cambios', titulo: 'Cambios', cantidad: cambios.length },
   ];
   const ver = elegida(pestanas, (await searchParams).ver);
   return (
@@ -55,11 +90,17 @@ export default async function Persona({
         <h2 id="t-persona" className="text-lg font-semibold">
           {f.nombre}
         </h2>
-        <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-3">
-          <Dato etiqueta="DNI o CUIT" valores={[f.documento]} />
-          <Dato etiqueta="Teléfono" valores={f.telefonos} />
-          <Dato etiqueta="Correo" valores={f.correos} />
-        </dl>
+        <DadoDeBaja el={d.baja_el} motivo={d.motivo_baja} />
+        <Datos
+          datos={[
+            ['DNI o CUIT', d.documento],
+            ['Teléfono', f.telefonos.join('\n')],
+            ['Correo', f.correos.join('\n')],
+            ['Domicilio', d.domicilio],
+            ['Representante', d.representante],
+            ['Observaciones', d.observaciones],
+          ]}
+        />
         {f.proveedor && (
           <p className="mt-3 text-sm">
             Proveedor del municipio:{' '}
@@ -77,12 +118,53 @@ export default async function Persona({
             )}
           </p>
         )}
+        {puede_editar && (
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Accion
+              accion={guardarContribuyente}
+              ocultos={{ persona: f.id, version: String(d.version) }}
+              texto={d.version ? 'Modificar' : 'Completar sus datos'}
+              titulo="Datos del contribuyente"
+              textoConfirmar="Guardar"
+              ancho="44rem"
+            >
+              <CamposContribuyente valor={valores} />
+            </Accion>
+            {d.version > 0 && <Baja duenio={duenio} nombre={f.nombre} bajaEl={d.baja_el} />}
+          </div>
+        )}
       </section>
 
       <Pestanas base={`/rentas/contribuyentes/personas/${f.id}`} pestanas={pestanas} actual={ver} />
 
       {ver === 'inmuebles' && (
         <Parte id="t-inmuebles" titulo="Inmuebles">
+          {puede_editar && (
+            <div className="mb-4 flex flex-wrap gap-2">
+              <Accion
+                accion={crearInmueble}
+                ocultos={{ persona: f.id }}
+                texto="Nuevo inmueble"
+                titulo="Nuevo inmueble"
+                textoConfirmar="Guardar"
+                variante="principal"
+                ancho="44rem"
+              >
+                <CamposInmueble nueva />
+              </Accion>
+              <Accion
+                accion={vincularInmueble}
+                ocultos={{ persona: f.id }}
+                texto="Vincular uno ya cargado"
+                titulo="Vincular un inmueble ya cargado"
+                textoConfirmar="Vincular"
+              >
+                <div className="mt-4">
+                  <Texto id="v-nomenclatura" name="nomenclatura" etiqueta="Nomenclatura catastral" maximo={30} modo="numeric" />
+                </div>
+              </Accion>
+            </div>
+          )}
           {f.inmuebles.length === 0 ? (
             <Vacio>No hay ninguno vinculado a su DNI o CUIT.</Vacio>
           ) : (
@@ -129,8 +211,23 @@ export default async function Persona({
         </Parte>
       )}
 
-      {ver === 'comercios' && f.comercios && (
+      {ver === 'comercios' && (
         <Parte id="t-comercios" titulo="Comercios">
+          {puede_editar && (
+            <div className="mb-4">
+              <Accion
+                accion={crearComercio}
+                ocultos={{ persona: f.id }}
+                texto="Nuevo comercio"
+                titulo="Nuevo comercio"
+                textoConfirmar="Guardar"
+                variante="principal"
+                ancho="44rem"
+              >
+                <CamposComercio porUnir={por_unir} />
+              </Accion>
+            </div>
+          )}
           <Comercios comercios={f.comercios} />
         </Parte>
       )}
@@ -194,20 +291,18 @@ export default async function Persona({
           )}
         </Parte>
       )}
-    </div>
-  );
-}
 
-function Dato({ etiqueta, valores }: { etiqueta: string; valores: string[] }) {
-  if (valores.length === 0) return null;
-  return (
-    <div className="min-w-0">
-      <dt className="text-suave">{etiqueta}</dt>
-      {valores.map((v) => (
-        <dd key={v} className="break-words">
-          {v}
-        </dd>
-      ))}
+      {ver === 'documentos' && (
+        <Parte id="t-documentos" titulo="Documentación">
+          <Documentacion duenio={duenio} documentos={documentos} edita={puede_editar} />
+        </Parte>
+      )}
+
+      {ver === 'cambios' && (
+        <Parte id="t-cambios" titulo="Cambios">
+          <Cambios cambios={cambios} />
+        </Parte>
+      )}
     </div>
   );
 }

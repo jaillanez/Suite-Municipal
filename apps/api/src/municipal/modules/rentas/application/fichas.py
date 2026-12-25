@@ -54,6 +54,7 @@ from municipal.modules.rentas.domain.contribuyente import clave, palabras, se_pa
 from municipal.modules.rentas.domain.informes import TipoInforme
 from municipal.modules.rentas.domain.liquidacion import Estado, Objeto, estado, numero_visible
 from municipal.modules.rentas.infrastructure.models import (
+    CambioModel,
     ComercioModel,
     ContribuyenteInmuebleModel,
     ContribuyenteModel,
@@ -358,6 +359,19 @@ async def _que_exista(session: AsyncSession, nomenclatura: str) -> None:
     raise NoExiste("Esa nomenclatura no está cargada ni en los informes subidos.")
 
 
+def _anotar_titular(session: AsyncSession, alcance: Alcance, id_: uuid.UUID, que: str) -> None:
+    session.add(
+        CambioModel(
+            id=uuid.uuid4(),
+            contribuyente_id=id_,
+            en=ahora_utc(),
+            por=_firma(alcance.actor),
+            que=que,
+            campos={},
+        )
+    )
+
+
 async def _confirmar(
     session: AsyncSession, alcance: Alcance, id_: uuid.UUID, nomenclatura: str
 ) -> None:
@@ -375,6 +389,7 @@ async def _confirmar(
     )
     if nuevo is not None:
         _evento(session, alcance.actor, "rentas.titular_confirmado", "contribuyente", str(id_), {})
+        _anotar_titular(session, alcance, id_, f"Vinculó el inmueble {nomenclatura}")
 
 
 async def cargar_titular(
@@ -412,6 +427,7 @@ async def quitar_inmueble(
     if quitado is None:
         raise NoExiste("Ese inmueble no estaba confirmado como suyo.")
     _evento(session, alcance.actor, "rentas.titular_quitado", "contribuyente", str(id_), {})
+    _anotar_titular(session, alcance, id_, f"Quitó el inmueble {nomenclatura}")
     await session.commit()
 
 

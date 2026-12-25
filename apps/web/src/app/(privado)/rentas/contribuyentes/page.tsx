@@ -5,6 +5,7 @@ import type { ResumenContribuyentesApi } from '@/lib/rentas';
 
 import { accesoRentas, leer } from '../datos';
 import { Buscador } from './Buscador';
+import { NuevoContribuyente } from './NuevoContribuyente';
 
 export const metadata: Metadata = { title: 'Contribuyentes · Rentas' };
 
@@ -55,6 +56,7 @@ export default async function Contribuyentes() {
           ))}
         </dl>
       )}
+      {acceso.datos.opera && <NuevoContribuyente />}
       <Buscador cuentas={r.datos.cuentas} />
     </>
   );

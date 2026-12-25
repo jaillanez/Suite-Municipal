@@ -10,7 +10,7 @@ import re
 import zipfile
 from dataclasses import dataclass, replace
 from datetime import date
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from enum import StrEnum
 
 from municipal.modules.rentas.domain.calculo import CATEGORIAS_INMUEBLE
@@ -183,20 +183,6 @@ def validar_comercio(d: DatosComercio, hoy: date) -> DatosComercio:
         longitud=longitud,
         observaciones=_texto(d.observaciones, 1000, "Observaciones"),
     )
-
-
-def leer_decimal(valor: str, que: str) -> Decimal | None:
-    """«250,5» o «-31.5375»; vacío es None."""
-    limpio = valor.strip().replace(",", ".")
-    if not limpio:
-        return None
-    try:
-        numero = Decimal(limpio)
-    except InvalidOperation:
-        numero = Decimal("NaN")
-    if not numero.is_finite() or len(limpio) > 20:
-        raise RentasInvalida(f"{que}: escribí un número.")
-    return numero
 
 
 # --- Archivos ----------------------------------------------------------------------------------

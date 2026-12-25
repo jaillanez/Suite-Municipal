@@ -68,28 +68,40 @@ export function Tramites({ tramites, conNombre = false }: { tramites: TramiteApi
   );
 }
 
+const enHabilitaciones = (c: ComercioApi) =>
+  c.habilitacion_id ? `/habilitaciones/${c.habilitacion_id}` : `/habilitaciones/solicitudes/${c.solicitud_id}`;
+
 export function Comercios({ comercios }: { comercios: ComercioApi[] }) {
-  if (comercios.length === 0) return <Vacio>No figura ninguno en Habilitaciones.</Vacio>;
+  if (comercios.length === 0) return <Vacio>No hay ninguno cargado.</Vacio>;
   return (
     <ul className={LISTA}>
       {comercios.map((c) => (
-        <li key={c.solicitud_id} className={RENGLON}>
+        <li key={c.id ?? c.solicitud_id} className={RENGLON}>
           <div className="min-w-0">
-            <Link
-              href={
-                c.habilitacion_id
-                  ? `/habilitaciones/${c.habilitacion_id}`
-                  : `/habilitaciones/solicitudes/${c.solicitud_id}`
-              }
-              prefetch={false}
-              className="font-medium text-marca-700 underline"
-            >
-              {c.nombre}
-            </Link>
-            <p className="text-suave">{[c.rubro, c.domicilio].filter(Boolean).join(' · ')}</p>
+            {c.id || c.solicitud_id ? (
+              <Link
+                href={c.id ? `/rentas/contribuyentes/comercios/${c.id}` : enHabilitaciones(c)}
+                prefetch={false}
+                className="font-medium text-marca-700 underline"
+              >
+                {c.nombre}
+              </Link>
+            ) : (
+              <span className="font-medium">{c.nombre}</span>
+            )}
+            <p className="text-suave">
+              {[c.numero && `N.º ${c.numero}`, c.rubro, c.domicilio].filter(Boolean).join(' · ')}
+            </p>
           </div>
           <div className="sm:text-right">
-            <p>{c.estado}</p>
+            {c.baja_el && <p className="text-error">De baja desde el {fechaCalendario(c.baja_el)}</p>}
+            {c.id && c.solicitud_id ? (
+              <Link href={enHabilitaciones(c)} prefetch={false} className="text-marca-700 underline">
+                {c.estado}
+              </Link>
+            ) : (
+              <p>{c.estado}</p>
+            )}
             {c.vence_el && <p className="text-xs text-suave">Vence el {fechaCalendario(c.vence_el)}</p>}
           </div>
         </li>

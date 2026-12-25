@@ -12,6 +12,14 @@ function texto(datos: FormData, campo: string): string {
   return String(datos.get(campo) ?? '').trim();
 }
 
+const opcional = (datos: FormData, campo: string) => texto(datos, campo) || null;
+/** «1.250,50» o «1250.5» a «1250.50»; vacío, null. */
+const decimal = (datos: FormData, campo: string) => {
+  const t = texto(datos, campo);
+  if (!t) return null;
+  // «1.250» son mil doscientos cincuenta; las coordenadas llevan signo y no entran acá.
+  return t.includes(',') || /^\d{1,3}(\.\d{3})+$/.test(t) ? t.replace(/\./g, '').replace(',', '.') : t;
+};
 const marcado = (datos: FormData, campo: string) => datos.get(campo) === 'on';
 const ruta = (datos: FormData, campo: string) => encodeURIComponent(texto(datos, campo));
 
@@ -314,5 +322,180 @@ export async function cargarTitular(_: EstadoAccion | null, datos: FormData): Pr
     { documento: texto(datos, 'documento').slice(0, 20) },
     'Se cargó el titular.',
     'No pudimos cargar el titular.',
+  );
+}
+
+// --- Alta, edición y baja ----------------------------------------------------------------------
+
+const PERSONAS = `${API}/contribuyentes/personas`;
+
+/** La dirección de la API del contribuyente, el inmueble o el comercio que viaja en el formulario. */
+function duenio(datos: FormData): string {
+  const que = texto(datos, 'que');
+  const base = que === 'inmueble' ? 'inmuebles' : que === 'comercio' ? 'comercios' : 'personas';
+  return `${API}/contribuyentes/${base}/${ruta(datos, 'cual')}`;
+}
+
+const datosContribuyente = (datos: FormData) => ({
+  documento: texto(datos, 'documento'),
+  nombre: texto(datos, 'nombre'),
+  domicilio: texto(datos, 'domicilio'),
+  celular: texto(datos, 'celular'),
+  telefono: texto(datos, 'telefono'),
+  correo: texto(datos, 'correo'),
+  representante: texto(datos, 'representante'),
+  observaciones: texto(datos, 'observaciones'),
+});
+
+export async function crearContribuyente(
+  datos: FormData,
+): Promise<{ ok: true; id: string } | { ok: false; mensaje: string; yaEsta: boolean }> {
+  try {
+    const { id } = await llamarApi<{ id: string }>(PERSONAS, {
+      method: 'POST',
+      body: JSON.stringify(datosContribuyente(datos)),
+    });
+    revalidatePath('/rentas', 'layout');
+    return { ok: true, id };
+  } catch (e) {
+    return {
+      ok: false,
+      mensaje: e instanceof ErrorApi ? e.message : 'No pudimos guardar el contribuyente.',
+      yaEsta: e instanceof ErrorApi && e.estado === 409,
+    };
+  }
+}
+
+export async function guardarContribuyente(_: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${PERSONAS}/${ruta(datos, 'persona')}/registro`,
+    'PUT',
+    { ...datosContribuyente(datos), version: Number(texto(datos, 'version')) },
+    'Se guardaron los datos.',
+    'No pudimos guardar los datos.',
+  );
+}
+
+const ubicacion = (datos: FormData) => ({
+  latitud: decimal(datos, 'latitud'),
+  longitud: decimal(datos, 'longitud'),
+});
+
+const datosInmueble = (datos: FormData) => ({
+  domicilio: texto(datos, 'domicilio'),
+  barrio: texto(datos, 'barrio'),
+  tipo: texto(datos, 'tipo'),
+  categoria: texto(datos, 'categoria'),
+  propiedad_horizontal: marcado(datos, 'propiedad_horizontal'),
+  superficie: decimal(datos, 'superficie'),
+  observaciones: texto(datos, 'observaciones'),
+  ...ubicacion(datos),
+});
+
+export async function crearInmueble(_: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${PERSONAS}/${ruta(datos, 'persona')}/inmuebles`,
+    'POST',
+    { nomenclatura: texto(datos, 'nomenclatura'), ...datosInmueble(datos) },
+    'Se cargó el inmueble.',
+    'No pudimos cargar el inmueble.',
+  );
+}
+
+export async function vincularInmueble(_: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const nomenclatura = texto(datos, 'nomenclatura').replace(/[\s.\-/]/g, '');
+  if (!/^(\d{12}|\d{15})$/.test(nomenclatura)) {
+    return { ok: false, mensaje: 'La nomenclatura catastral lleva 12 o 15 números.' };
+  }
+  datos.set('nomenclatura', nomenclatura);
+  return confirmarInmueble(null, datos);
+}
+
+export async function guardarInmueble(_: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${API}/contribuyentes/inmuebles/${ruta(datos, 'nomenclatura')}/registro`,
+    'PUT',
+    { ...datosInmueble(datos), version: Number(texto(datos, 'version')) },
+    'Se guardaron los datos.',
+    'No pudimos guardar los datos.',
+  );
+}
+
+const datosComercio = (datos: FormData) => ({
+  solicitud_id: opcional(datos, 'solicitud'),
+  nombre: texto(datos, 'nombre'),
+  rubro: texto(datos, 'rubro'),
+  domicilio: texto(datos, 'domicilio'),
+  nomenclatura: texto(datos, 'nomenclatura'),
+  numero: texto(datos, 'numero'),
+  condicion: texto(datos, 'condicion'),
+  inicio_el: texto(datos, 'inicio_el'),
+  celular: texto(datos, 'celular'),
+  correo: texto(datos, 'correo'),
+  observaciones: texto(datos, 'observaciones'),
+  ...ubicacion(datos),
+});
+
+export async function crearComercio(_: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${PERSONAS}/${ruta(datos, 'persona')}/comercios`,
+    'POST',
+    datosComercio(datos),
+    'Se cargó el comercio.',
+    'No pudimos cargar el comercio.',
+  );
+}
+
+export async function guardarComercio(_: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${API}/contribuyentes/comercios/${ruta(datos, 'comercio')}/registro`,
+    'PUT',
+    { ...datosComercio(datos), version: Number(texto(datos, 'version')) },
+    'Se guardaron los datos.',
+    'No pudimos guardar los datos.',
+  );
+}
+
+export async function darDeBaja(_: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${duenio(datos)}/baja`,
+    'POST',
+    { desde: texto(datos, 'desde'), motivo: texto(datos, 'observacion') },
+    'Quedó dado de baja.',
+    'No pudimos darlo de baja.',
+  );
+}
+
+export async function reactivar(_: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(`${duenio(datos)}/baja`, 'DELETE', undefined, 'Está activo de nuevo.', 'No pudimos reactivarlo.');
+}
+
+/** Sube los archivos de a uno: si uno no sirve, los demás quedan igual. */
+export async function subirDocumentos(_: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const archivos = datos.getAll('archivos').filter((a): a is File => a instanceof File && a.size > 0);
+  if (archivos.length === 0) return { ok: false, mensaje: 'Elegí al menos un archivo o sacá una foto.' };
+  const errores: string[] = [];
+  for (const archivo of archivos) {
+    const cuerpo = {
+      descripcion: texto(datos, 'descripcion'),
+      nombre: archivo.name,
+      contenido: Buffer.from(await archivo.arrayBuffer()).toString('base64'),
+    };
+    const r = await ejecutar(`${duenio(datos)}/documentos`, 'POST', cuerpo, '', `${archivo.name}: no pudimos subirlo.`);
+    if (!r.ok) errores.push(r.mensaje);
+  }
+  const subidos = archivos.length - errores.length;
+  if (subidos === 0) return { ok: false, mensaje: errores.join(' ') };
+  const cuantos = subidos === 1 ? 'Se subió 1 archivo.' : `Se subieron ${subidos} archivos.`;
+  return { ok: true, mensaje: errores.length ? `${cuantos} No se subió: ${errores.join(' ')}` : cuantos };
+}
+
+export async function quitarDocumento(_: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${API}/contribuyentes/documentos/${ruta(datos, 'documento')}`,
+    'DELETE',
+    undefined,
+    'Se quitó el documento.',
+    'No pudimos quitar el documento.',
   );
 }

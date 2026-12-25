@@ -4,12 +4,21 @@ import Link from 'next/link';
 import { CLASE_CAMPO } from '@/components/Modal';
 import { fechaCalendario } from '@/lib/fechas';
 import { pesos } from '@/lib/presupuesto';
-import { type CuotaApi, type DelInmuebleApi, type FichaInmuebleApi, porAnio } from '@/lib/rentas';
+import {
+  type CuotaApi,
+  type DatosInmuebleApi,
+  type DelInmuebleApi,
+  type FichaInmuebleApi,
+  porAnio,
+  type RegistroApi,
+} from '@/lib/rentas';
 
 import { Accion } from '../../../presupuesto/Accion';
-import { cargarTitular } from '../../acciones';
+import { cargarTitular, guardarInmueble } from '../../acciones';
 import { accesoRentas, leer } from '../../datos';
+import { CamposInmueble } from '../FormInmueble';
 import { elegida, type Pestana, Pestanas } from '../Pestanas';
+import { Baja, Cambios, DadoDeBaja, Datos, Documentacion, type Duenio, lugar } from '../Registro';
 import { CAJA, Comercios, Parte, Planes, Tramites, Vacio } from '../Listas';
 
 export const metadata: Metadata = { title: 'Inmueble · Rentas' };
@@ -25,23 +34,35 @@ export default async function Inmueble({
   if (!acceso.ok || !acceso.datos.ve_contribuyentes) return null;
   const { nomenclatura } = await params;
   const url = `/api/v1/rentas/contribuyentes/inmuebles/${encodeURIComponent(nomenclatura)}`;
-  const [r, m] = await Promise.all([
+  const [r, m, g] = await Promise.all([
     leer<FichaInmuebleApi>(url, 'No pudimos cargar el inmueble.'),
     leer<DelInmuebleApi>(`${url}/movimientos`, 'No pudimos cargar los trámites del inmueble.'),
+    leer<RegistroApi<DatosInmuebleApi | null>>(`${url}/registro`, 'No pudimos cargar los datos del inmueble.'),
   ]);
-  if (!r.ok) {
+  if (!r.ok || !g.ok) {
     return (
       <p role="alert" className="rounded-md border border-borde bg-white p-4 text-error">
-        {r.mensaje}
+        {r.ok ? (g.ok ? '' : g.mensaje) : r.mensaje}
       </p>
     );
   }
   const { inmueble: i, planes, cuotas, cuenta_al } = r.datos;
   const plan = planes[0];
-  const datos: [string, string | undefined][] = [
+  const { datos: d, documentos, cambios, puede_editar } = g.datos;
+  const duenio: Duenio = { que: 'inmueble', cual: r.datos.nomenclatura };
+  const deInforme = i?.domicilio ?? plan?.domicilio;
+  const datos: [string, React.ReactNode][] = [
     ['Nomenclatura', r.datos.nomenclatura],
-    ['Domicilio', i?.domicilio ?? plan?.domicilio],
-    ['Barrio', i?.barrio],
+    ['Domicilio', d?.domicilio ?? deInforme],
+    // Lo cargado en 1908 manda; lo del informe queda a la vista si es distinto.
+    ['Domicilio en el informe', d && deInforme !== d.domicilio ? deInforme : ''],
+    ['Barrio', d?.barrio || i?.barrio],
+    ['Edificado o baldío', d && (d.tipo === 'baldio' ? 'Baldío' : 'Edificado')],
+    ['Categoría', d?.categoria && `${d.categoria}${d.propiedad_horizontal ? ' PH' : ''}`],
+    ['Propiedad horizontal', d?.propiedad_horizontal && !d.categoria && 'Sí'],
+    ['Superficie', d?.superficie && `${Number(d.superficie).toLocaleString('es-AR')} m²`],
+    ['Ubicación', d && lugar(d)],
+    ['Observaciones', d?.observaciones],
     ['Parcela', i?.parcela],
     ['Alta', i?.alta ? fechaCalendario(i.alta) : undefined],
     ['Baja', i?.baja ? fechaCalendario(i.baja) : undefined],
@@ -51,9 +72,9 @@ export default async function Inmueble({
     { clave: 'cuotas', titulo: 'Cuotas', cantidad: cuotas.length },
     { clave: 'planes', titulo: 'Planes', cantidad: planes.length },
     ...(m.ok ? [{ clave: 'tramites', titulo: 'Trámites y certificados', cantidad: m.datos.tramites.length }] : []),
-    ...(m.ok && m.datos.comercios
-      ? [{ clave: 'comercios', titulo: 'Comercios', cantidad: m.datos.comercios.length }]
-      : []),
+    ...(m.ok ? [{ clave: 'comercios', titulo: 'Comercios', cantidad: m.datos.comercios.length }] : []),
+    { clave: 'documentos', titulo: 'Documentación', cantidad: documentos.length },
+    { clave: 'cambios', titulo: 'Cambios', cantidad: cambios.length },
   ];
   // Sin su cuenta corriente, abre en los planes si tiene.
   const ver = elegida(pestanas, (await searchParams).ver, cuenta_al === null && planes.length > 0 ? 'planes' : 'cuotas');
@@ -61,22 +82,31 @@ export default async function Inmueble({
     <div className="space-y-5">
       <section aria-labelledby="t-titular" className={CAJA}>
         <h2 id="t-titular" className="text-lg font-semibold">
-          {i?.titular || plan?.titular || 'Sin titular'}
+          {i?.titular || plan?.titular || (m.ok && m.datos.titulares[0]?.nombre) || 'Sin titular'}
         </h2>
-        <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
-          {datos.map(
-            ([etiqueta, valor]) =>
-              valor && (
-                <div key={etiqueta}>
-                  <dt className="text-suave">{etiqueta}</dt>
-                  <dd>{valor}</dd>
-                </div>
-              ),
-          )}
-        </dl>
-        <p className="mt-3 text-xs text-suave">
-          {al && `Datos al ${fechaCalendario(al)}.`} {!i && 'Salen del plan de pago: el inmueble no está en los padrones subidos.'}
-        </p>
+        <DadoDeBaja el={d?.baja_el ?? null} motivo={d?.motivo_baja ?? ''} />
+        <Datos datos={datos} />
+        {al && (
+          <p className="mt-3 text-xs text-suave">
+            {d ? 'Informe' : 'Datos'} al {fechaCalendario(al)}.
+            {!i && ' Salen del plan de pago: el inmueble no está en los padrones subidos.'}
+          </p>
+        )}
+        {puede_editar && (
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Accion
+              accion={guardarInmueble}
+              ocultos={{ nomenclatura: r.datos.nomenclatura, version: String(d?.version ?? 0) }}
+              texto={d ? 'Modificar' : 'Completar sus datos'}
+              titulo={`Inmueble ${r.datos.nomenclatura}`}
+              textoConfirmar="Guardar"
+              ancho="44rem"
+            >
+              <CamposInmueble valor={d ?? { domicilio: deInforme, barrio: i?.barrio }} />
+            </Accion>
+            {d && <Baja duenio={duenio} nombre={`Inmueble ${r.datos.nomenclatura}`} bajaEl={d.baja_el} />}
+          </div>
+        )}
         {m.ok && <Titulares nomenclatura={r.datos.nomenclatura} datos={m.datos} />}
       </section>
       <Pestanas base={`/rentas/contribuyentes/${r.datos.nomenclatura}`} pestanas={pestanas} actual={ver} />
@@ -116,7 +146,17 @@ export default async function Inmueble({
           <Tramites tramites={m.datos.tramites} conNombre />
         </Parte>
       )}
-      {ver === 'comercios' && m.ok && m.datos.comercios && (
+      {ver === 'documentos' && (
+        <Parte id="t-documentos" titulo="Documentación">
+          <Documentacion duenio={duenio} documentos={documentos} edita={puede_editar} />
+        </Parte>
+      )}
+      {ver === 'cambios' && (
+        <Parte id="t-cambios" titulo="Cambios">
+          <Cambios cambios={cambios} />
+        </Parte>
+      )}
+      {ver === 'comercios' && m.ok && (
         <Parte id="t-comercios" titulo="Comercios">
           <Comercios comercios={m.datos.comercios} />
         </Parte>

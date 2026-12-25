@@ -1261,9 +1261,24 @@ deuda**.
 - **La ficha de una persona o empresa** se abre tocando su nombre, también en el plan de pago de un
   inmueble. Arriba queda siempre quién es; abajo, una pestaña para cada cosa que tiene su DNI o CUIT:
   inmuebles, comercios, trámites y certificados (con el recibo y cómo se pagó cada uno), planes, pagos
-  en la caja y todos sus movimientos por fecha. El número de cada pestaña dice cuántos hay. Los
-  comercios se ven solo si además tenés acceso a Habilitaciones, y la inscripción como proveedor, si
-  revisás proveedores.
+  en la caja, todos sus movimientos por fecha, su documentación y los cambios en sus datos. El número de
+  cada pestaña dice cuántos hay. La habilitación de cada comercio se ve solo si además tenés acceso a
+  Habilitaciones, y la inscripción como proveedor, si revisás proveedores.
+- **Nuevo contribuyente** (Rentas y administradores): son obligatorios el DNI o CUIT, el nombre o la razón
+  social, y el celular o el correo. Si el DNI ya está, avisa y ofrece abrir su ficha. **Completar sus
+  datos** hace lo mismo con quien ya aparecía por un pago o un plan.
+- **Nuevo inmueble**, en la pestaña Inmuebles: nomenclatura, calle y número, y si es edificado o baldío. Si
+  la nomenclatura ya existe, usá **Vincular uno ya cargado**. Un inmueble del padrón se corrige con
+  **Completar sus datos**: lo que cargás se muestra primero, y subir o borrar un informe no lo cambia.
+- **Nuevo comercio**, en la pestaña Comercios: si ya tiene trámite en Habilitaciones, elegilo de la lista, y el
+  nombre, el rubro y el domicilio salen de ahí. Si no, se escriben. También van la condición ante ARCA y el
+  inicio de actividades.
+- **Usar mi ubicación** guarda dónde está el celular o la computadora en ese momento: usalo parado en el
+  lugar. También se puede escribir la latitud y la longitud.
+- **Documentación**: PDF, fotos, Excel y Word, de hasta 10 MB cada uno, o una foto sacada en el momento. Los PDF
+  y las fotos se ven en la pantalla; Excel y Word se descargan.
+- **Dar de baja** pide la fecha y el motivo. No borra nada y se puede volver atrás. En **Cambios** queda quién
+  cambió qué, con lo anterior y lo nuevo.
 - **¿Son suyos?**: el padrón trae el nombre del titular, pero no su DNI. Por eso los inmuebles a un
   nombre parecido aparecen aparte. Rentas toca **Es suyo** para sumarlos a la ficha, y **No es suyo** para
   deshacerlo. Confirmalo con el documento a la vista: puede ser otra persona con el mismo nombre.
@@ -1271,7 +1286,8 @@ deuda**.
   DNI o CUIT del titular**, Rentas lo une a la ficha de esa persona o empresa. Si no se subió su cuenta
   corriente, no se ve el detalle de las cuotas: no significa que no deba. «Sin fecha de pago» es lo que
   figura en el informe.
-- **La ficha de un comercio** es la de Habilitaciones: se abre desde la persona o el inmueble.
+- **La ficha de un comercio** se abre desde la persona o el inmueble. Si todavía no se cargó en Rentas, abre la
+  de Habilitaciones.
 - **Lo que todavía no está**: pagos en Rapipago, el banco o la web, certificados emitidos por el sistema
   actual, e importes y pagos de cada cuota de los planes. Los expedientes tampoco, porque la carátula no
   tiene el DNI de quien inicia.
