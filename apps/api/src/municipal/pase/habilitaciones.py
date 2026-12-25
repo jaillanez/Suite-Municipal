@@ -31,6 +31,7 @@ from zoneinfo import ZoneInfo
 import psycopg
 
 from municipal.modules.habilitaciones.domain import reglas
+from municipal.pase import ejemplos
 from municipal.pase.comercio import PaseComercio
 from municipal.pase.comun import (
     Informe,
@@ -138,8 +139,7 @@ class PaseHabilitaciones:
             .fetchone()
             .n
         )
-        if self.sin_decretos:
-            self._excluir_con_decreto()
+        self._excluir()
         self._configuracion()
         self._documentos()
         self._rubros_y_requisitos()
@@ -429,13 +429,15 @@ class PaseHabilitaciones:
             )
             self._archivos(s.id, nuevo)
 
-    def _excluir_con_decreto(self) -> None:
+    def _excluir(self) -> None:
         """Deja en suite-tarjeta el trámite entero (solicitud, papeles, habilitación y decreto) de
-        las habilitaciones con decreto. No queda una solicitud aprobada sin habilitación, y otra
-        corrida sin esta opción los trae. Lo que ya se copió no se toca."""
+        las habilitaciones de ejemplo y, con ``sin_decretos``, de las que tienen decreto. No queda
+        una solicitud aprobada sin habilitación. Lo que ya se copió no se toca."""
         filas = self.o.execute(
-            "SELECT id, id_solicitud FROM habilitacion h "
-            "WHERE EXISTS (SELECT 1 FROM decreto d WHERE d.id_habilitacion = h.id)"
+            "SELECT id, id_solicitud, observaciones = %s AS ejemplo FROM habilitacion h "
+            "WHERE observaciones = %s OR (%s AND EXISTS "
+            "(SELECT 1 FROM decreto d WHERE d.id_habilitacion = h.id))",
+            (ejemplos.MARCA, ejemplos.MARCA, self.sin_decretos),
         ).fetchall()
         filas = [f for f in filas if self.lote.ya_copiado(T_HAB, f.id) is None]
         self.hab_excluidas = {str(f.id) for f in filas}
@@ -466,11 +468,16 @@ class PaseHabilitaciones:
             cuantas = self.o.execute(f"SELECT count(*) AS n FROM {sql}", (ids,)).fetchone().n  # noqa: S608
             if cuantas:
                 self.inf.excluido[tabla] = cuantas
-        if habs:
+        de_ejemplo = sum(f.ejemplo for f in filas)
+        if de_ejemplo:
             self.inf.aviso(
-                f"{len(habs)} habilitación(es) con decreto de suite-tarjeta y {len(sols)} "
-                "solicitud(es) suyas quedaron afuera a pedido. Siguen en Riva+: se traen "
-                "repitiendo el pase sin --sin-decretos."
+                f"{de_ejemplo} habilitación(es) de ejemplo de suite-tarjeta no se copian."
+            )
+        if len(habs) > de_ejemplo:
+            self.inf.aviso(
+                f"{len(habs) - de_ejemplo} habilitación(es) con decreto de suite-tarjeta "
+                f"y {len(sols)} solicitud(es) suyas quedaron afuera a pedido. "
+                "Siguen en Riva+: se traen repitiendo el pase sin --sin-decretos."
             )
 
     def _ya_estaban(self, tabla: str, marca: str, ids: list[str]) -> list[str]:
