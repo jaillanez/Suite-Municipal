@@ -9,6 +9,9 @@
 #   bash pase-comercio.sh ensayo     Sobre la base de 1908, sin guardar nada.
 #   bash pase-comercio.sh aplicar    Pase real. Solo si «prueba» y «ensayo» dieron bien hoy con esa
 #                                    misma copia. Necesita autorización de Jorgeilla.
+#   bash pase-comercio.sh quitar-ejemplos            Copia de la base de 1908, saca los datos de
+#                                    ejemplo sobre esa copia y después cuenta sobre 1908 sin guardar.
+#   bash pase-comercio.sh quitar-ejemplos --autorizado   Lo mismo y, si dio igual, los saca de 1908.
 #   bash pase-comercio.sh limpiar    Borra la copia aislada (las copias de seguridad quedan).
 #
 # En Riva+ solo se lee: pg_dump de su base y los archivos en solo lectura. No manda correos.
@@ -41,7 +44,40 @@ correr() { # correr <nombre del informe> [opciones del pase]
     $([[ -f "$TRABAJO/sin-decretos" ]] && echo --sin-decretos) "$@"
 }
 
+copiar_1908() { # copiar_1908 <copia de seguridad>: la levanta como pase_prueba y apunta ahí
+  local clave; clave="$(sed -n 's/^PRUEBAS_MIGRATOR_PASSWORD=//p' .env)"
+  db psql -q -U postgres -d postgres -c 'DROP DATABASE IF EXISTS pase_prueba WITH (FORCE)'
+  db createdb -U postgres --template=template0 pase_prueba
+  trap 'db psql -q -U postgres -d postgres -c "DROP DATABASE IF EXISTS pase_prueba WITH (FORCE)"' EXIT
+  db pg_restore -U postgres --exit-on-error -d pase_prueba < "$1"
+  export MUNICIPAL_DATABASE_MIGRATOR_URL="postgresql+psycopg://municipal_migrator:$clave@m1908-db:5432/pase_prueba"
+}
+
+quitar() { "${C[@]}" run --rm --no-deps -T "$@"; } # quitar [opciones de docker] m1908-api ...
+
 case "${1:-}" in
+quitar-ejemplos)
+  case "${2:-}" in "" | --autorizado) ;; *) echo "Opción desconocida: $2"; exit 1 ;; esac
+  sello="$(date -u +%Y%m%d-%H%M%S)"
+  mkdir -p respaldos
+  respaldo="respaldos/municipal-antes-quitar-ejemplos-$sello.dump"
+  db pg_dump -U postgres -Fc municipal > "$respaldo"
+  copiar_1908 "$respaldo"
+  orden=(m1908-api python -m municipal.pase quitar-ejemplos)
+  echo "Sobre una copia:"
+  en_copia="$(quitar -e MUNICIPAL_DATABASE_MIGRATOR_URL "${orden[@]}" --aplicar)"
+  echo "${en_copia/GUARDADO en 1908./Guardado en la copia.}"
+  unset MUNICIPAL_DATABASE_MIGRATOR_URL
+  echo "Sobre 1908, sin guardar:"
+  en_1908="$(quitar "${orden[@]}")"
+  echo "$en_1908"
+  [[ "$(grep '":' <<<"$en_copia")" == "$(grep '":' <<<"$en_1908")" ]] || { echo "ERROR: no dio lo mismo"; exit 1; }
+  if [[ "${2:-}" == --autorizado ]]; then
+    echo "Sobre 1908, guardando:"
+    quitar "${orden[@]}" --aplicar
+  fi
+  ls -l "$respaldo"
+  ;;
 preparar)
   [[ -n "$ORIGEN_DB" ]] || { echo "No se encontró la base de Riva+"; exit 1; }
   docker volume inspect "$ORIGEN_VOLUMEN" >/dev/null
@@ -108,13 +144,8 @@ prueba)
     --sin-decretos) touch "$TRABAJO/sin-decretos" ;;
     *) echo "Opción desconocida: $2"; exit 1 ;;
   esac
-  clave_migrador="$(sed -n 's/^PRUEBAS_MIGRATOR_PASSWORD=//p' .env)"
-  db psql -q -U postgres -d postgres -c 'DROP DATABASE IF EXISTS pase_prueba WITH (FORCE)'
-  db createdb -U postgres --template=template0 pase_prueba
-  trap 'db psql -q -U postgres -d postgres -c "DROP DATABASE IF EXISTS pase_prueba WITH (FORCE)"' EXIT
-  db pg_restore -U postgres --exit-on-error -d pase_prueba < "respaldos/municipal-antes-comercio-$(cat "$TRABAJO/sello").dump"
+  copiar_1908 "respaldos/municipal-antes-comercio-$(cat "$TRABAJO/sello").dump"
   export DESTINO_COPIA=si
-  export MUNICIPAL_DATABASE_MIGRATOR_URL="postgresql+psycopg://municipal_migrator:$clave_migrador@m1908-db:5432/pase_prueba"
   contar() {
     db psql -U postgres -d pase_prueba -Atc "SELECT concat_ws(' ',
       (SELECT count(*) FROM habilitaciones.solicitud), (SELECT count(*) FROM habilitaciones.solicitud_archivo),
@@ -145,5 +176,5 @@ limpiar)
   rm -rf -- "$TRABAJO"
   echo "Copia aislada borrada. Las copias de seguridad siguen en respaldos/ (tienen datos personales)."
   ;;
-*) sed -n '2,16p' "$0"; exit 1 ;;
+*) sed -n '2,19p' "$0"; exit 1 ;;
 esac

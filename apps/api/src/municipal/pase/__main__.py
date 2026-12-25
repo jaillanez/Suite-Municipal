@@ -8,6 +8,9 @@ Uso (ver docs/pase-suite-tarjeta.md):
     # Pase real: igual, pero guarda (solo el día del pase y con autorización).
     python -m municipal.pase habilitaciones --origen "$ORIGEN_URL" --archivos ... --aplicar
 
+    # Borrar de 1908 los datos de ejemplo que trajo el pase (sin --aplicar, solo cuenta).
+    python -m municipal.pase quitar-ejemplos --aplicar
+
     # Volver atrás un lote ya guardado.
     python -m municipal.pase deshacer --lote <id> --aplicar
 
@@ -27,7 +30,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from municipal.pase import comun
+from municipal.pase import comun, ejemplos
 from municipal.pase.habilitaciones import PaseHabilitaciones
 
 
@@ -74,12 +77,20 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("--destino")
     d.add_argument("--aplicar", action="store_true")
 
+    q = sub.add_parser("quitar-ejemplos", help="Borrar los datos de ejemplo que trajo el pase")
+    q.add_argument("--destino")
+    q.add_argument("--aplicar", action="store_true")
+
     a = p.parse_args(argv)
     destino = comun.abrir_destino(_destino_url(a.destino))
     try:
         if a.comando == "deshacer":
             borradas = comun.deshacer(destino, a.lote)
             print(json.dumps(borradas, ensure_ascii=False, indent=2))
+            return _terminar(destino, a.aplicar, ok=True)
+
+        if a.comando == "quitar-ejemplos":
+            print(json.dumps(ejemplos.quitar(destino), ensure_ascii=False, indent=2))
             return _terminar(destino, a.aplicar, ok=True)
 
         if not a.origen:
