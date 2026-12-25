@@ -182,6 +182,10 @@ class SolicitudModel(Base):
     presentada_en: Mapped[datetime] = mapped_column(TS)
     actualizado_en: Mapped[datetime] = mapped_column(TS)
     padron_id: Mapped[uuid.UUID | None] = mapped_column(ID, _fk("padron"), nullable=True)
+    # Repetida de otra solicitud: no está en la bandeja y sus papeles se ven desde esa.
+    unificada_en_id: Mapped[uuid.UUID | None] = mapped_column(
+        ID, _fk("solicitud"), nullable=True, index=True
+    )
 
 
 class ArchivoSolicitudModel(Base):

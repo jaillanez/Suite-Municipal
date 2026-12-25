@@ -215,9 +215,11 @@ async function main() {
     // --- Comercio carga calles (pegando una lista) y un rubro con su requisito ---
     await com.goto(`${WEB}/habilitaciones/configuracion`);
     assert.equal(await com.getByRole('combobox', { name: 'Oficina de Comercio (opera el trámite)' }).count(), 0);
+    await com.getByRole('link', { name: /^Calles/ }).click();
     d = await abrir(com, 'Pegar lista de calles', 'Pegar una lista de calles');
     await d.getByLabel('Calles').fill(`${CALLE}\nPRUEBA-E2E Calle Dos\n${CALLE}`);
     await confirmar(com, d, 'Agregar', 'Se agregaron 2 calle(s).');
+    await com.getByRole('link', { name: /^Rubros/ }).click();
     d = await abrir(com, 'Agregar rubro', 'Agregar rubro');
     await d.getByLabel('Nombre').fill(RUBRO);
     await confirmar(com, d, 'Agregar', 'Rubro agregado.');
@@ -268,6 +270,7 @@ async function main() {
     await com.getByRole('row', { name: new RegExp(FANTASIA) }).getByRole('link').click();
     await com.getByRole('heading', { name: new RegExp(`Solicitud .* · ${FANTASIA}`) }).waitFor();
     await com.getByText(REQUISITO).waitFor();
+    await com.getByRole('link', { name: /^Papeles/ }).click();
     const archivo = await com.getByRole('link', { name: 'prueba-e2e-papel.pdf' }).first().getAttribute('href');
     const bajada = await com.request.get(`${WEB}${archivo}`);
     assert.equal(bajada.status(), 200);
@@ -320,6 +323,7 @@ async function main() {
     await d.getByLabel(/^Acta escaneada/).setInputFiles(PDF);
     await confirmar(com, d, 'Registrar', 'Inspección conforme registrada.');
     await com.getByText('Lista para la definitiva').first().waitFor();
+    await com.getByRole('link', { name: /^Inspecciones \d/ }).click();
     const acta = await com.getByRole('link', { name: /^Acta:/ }).getAttribute('href');
     assert.equal((await com.request.get(`${WEB}${acta}`)).status(), 200);
     ok('inspección no conforme (abre plazo para subsanar) y después conforme con el acta');
@@ -332,6 +336,7 @@ async function main() {
     await d.getByLabel('Número de decreto').fill(String(NUMERO_DECRETO));
     await confirmar(com, d, 'Registrar', 'Decreto registrado.');
     const anio = new Date().getFullYear();
+    await com.getByRole('link', { name: /^Decretos/ }).click();
     await com.getByText(`Decreto ${NUMERO_DECRETO}/${anio} · Otorga la habilitación`).waitFor();
     await com.getByRole('link', { name: 'Ver para imprimir' }).click();
     await com.getByText(`DECRETO N.º ${NUMERO_DECRETO}/${anio}`).waitFor();
@@ -352,6 +357,36 @@ async function main() {
     await publica.goto(`${WEB}/verificar-habilitacion?codigo=HAB-ZZZZ-ZZZZ`);
     await publica.getByText('No encontramos una habilitación con ese código.', { exact: false }).waitFor();
     ok('certificado con QR y verificación pública sin sesión (sin datos del titular)');
+
+    // --- Comercio carga una solicitud en papel, por pasos ---
+    await com.goto(`${WEB}/habilitaciones/solicitudes/nueva`);
+    await com.waitForLoadState('networkidle');
+    const siguiente = com.getByRole('button', { name: 'Siguiente' });
+    await siguiente.click();
+    assert.equal(await com.getByLabel('Teléfono').isVisible(), false, 'no avanza si falta algo del paso');
+    await com.getByLabel('Nombre', { exact: true }).fill('Luis');
+    await com.getByLabel('Apellido').fill('PRUEBA-E2E');
+    await com.getByRole('textbox', { name: 'DNI' }).fill('30123457');
+    await com.getByLabel('Razón social o nombre del titular').fill(`${RAZON} en papel`);
+    await com.getByRole('combobox', { name: 'Rubro' }).selectOption(RUBRO);
+    await siguiente.click();
+    await com.getByRole('combobox', { name: 'Calle' }).selectOption(CALLE);
+    await com.getByLabel('Número', { exact: true }).fill('124');
+    await com.getByLabel('Nomenclatura catastral').fill('041234567891');
+    await com.getByLabel('Teléfono').fill('264 400 0001');
+    await com.getByLabel('Correo electrónico').fill(`papel-${EMAIL}`);
+    await com.getByRole('button', { name: 'Anterior' }).click();
+    assert.equal(await com.getByLabel('Apellido').inputValue(), 'PRUEBA-E2E', 'al volver no se pierde lo cargado');
+    await siguiente.click();
+    assert.equal(await com.getByLabel('Número', { exact: true }).inputValue(), '124');
+    await siguiente.click();
+    await com.locator('input[type=file]').first().setInputFiles(PDF);
+    await com.getByRole('button', { name: 'Cargar solicitud' }).click();
+    await com.waitForURL(/\/habilitaciones\/solicitudes\/[0-9a-f-]{36}$/);
+    await com.getByText('264 400 0001').waitFor();
+    await com.getByRole('link', { name: 'Papeles 1' }).click();
+    await com.getByRole('link', { name: 'prueba-e2e-papel.pdf' }).waitFor();
+    ok('Comercio carga por pasos una solicitud en papel, sin perder datos al volver');
 
     // --- La oficina de consulta ve sin operar ---
     const con = await nueva();

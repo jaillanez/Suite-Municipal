@@ -283,9 +283,11 @@ async function main() {
     await secciones(p).getByRole('link', { name: 'Inspecciones' }).click();
     const esperan = p.getByRole('region', { name: /^Esperan inspección/ });
     await esperan.getByRole('listitem').filter({ hasText: 'PRUEBA-E2E Panadería' }).waitFor();
+    await p.getByRole('link', { name: /^Hechas/ }).click();
     const hechas = p.getByRole('region', { name: 'Hechas' });
     await hechas.getByRole('listitem').filter({ hasText: 'Falta el matafuegos' }).getByText('No conforme').waitFor();
     await foto(p, 'inspecciones');
+    await p.getByRole('link', { name: /^Esperan inspección/ }).click();
     await esperan.getByRole('link', { name: 'PRUEBA-E2E Panadería' }).click();
     await p.getByRole('button', { name: 'Registrar inspección' }).waitFor();
     await secciones(p).getByRole('link', { name: 'DDJJ' }).click();

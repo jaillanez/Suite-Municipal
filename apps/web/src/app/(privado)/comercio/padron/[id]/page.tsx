@@ -10,10 +10,12 @@ import { fechaHora } from '@/lib/fechas';
 import { accesoHabilitaciones, leer } from '../../../habilitaciones/datos';
 import { Accion } from '../../../presupuesto/Accion';
 import { CAJA, Vacio } from '../../../rentas/contribuyentes/Listas';
+import { Pestanas, elegida } from '../../../rentas/contribuyentes/Pestanas';
 import { Problema } from '../../../rentas/contribuyentes/Problema';
 import { Ubicacion } from '../../../rentas/contribuyentes/Ubicacion';
 import { agregarFoto, anotarComercio, editarComercio, quitarFoto } from '../../acciones';
 import { Copiar } from '../../Copiar';
+import { PorPaginas } from '../../PorPaginas';
 import { Etiquetas } from '../ListaPadron';
 
 export const metadata: Metadata = { title: 'Comercio del padrón · Comercio' };
@@ -46,7 +48,13 @@ function Valor({ campo, valor }: { campo: string; valor: string }) {
   return <>{valor || '—'}</>;
 }
 
-export default async function FichaPadron({ params }: { params: Promise<{ id: string }> }) {
+export default async function FichaPadron({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ ver?: string | string[] }>;
+}) {
   const acceso = await accesoHabilitaciones();
   if (!acceso.ok || !acceso.datos.ve) return null;
   const { id } = await params;
@@ -61,6 +69,19 @@ export default async function FichaPadron({ params }: { params: Promise<{ id: st
   const listas: Record<string, string[]> = opciones.ok
     ? { rubro: opciones.datos.rubros, localidad: opciones.datos.localidades }
     : {};
+
+  const pestanas = [
+    { clave: 'datos', titulo: 'Datos' },
+    { clave: 'notas', titulo: 'Notas', cantidad: f.notas.length },
+    { clave: 'fotos', titulo: 'Fotos', cantidad: f.fotos.length },
+    {
+      clave: 'tramites',
+      titulo: 'Trámites y visitas',
+      cantidad: f.solicitudes.length + f.habilitaciones.length + f.visitas.length,
+    },
+    { clave: 'historial', titulo: 'Historial', cantidad: f.cambios.length },
+  ];
+  const ver = elegida(pestanas, (await searchParams).ver);
 
   return (
     <div className="space-y-5 text-sm">
@@ -121,156 +142,178 @@ export default async function FichaPadron({ params }: { params: Promise<{ id: st
             )}
           </div>
         </div>
-        <dl className="mt-4 grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
-          {f.campos.map((c) => (
-            <div key={c.campo} className="min-w-0">
-              <dt className="text-suave">{c.etiqueta}</dt>
-              <dd className="break-words">
-                <Valor campo={c.campo} valor={c.valor} />
-                {c.valor && c.fuente && <span className="block text-xs text-suave">Fuente: {c.fuente}</span>}
-              </dd>
-            </div>
-          ))}
-          <div>
-            <dt className="text-suave">Nomenclatura</dt>
-            <dd>{f.nomenclatura || '—'}</dd>
-          </div>
-          <div>
-            <dt className="text-suave">Ubicación</dt>
-            <dd>{f.lat === null || f.lon === null ? '—' : `${f.lat}, ${f.lon}`}</dd>
-          </div>
-        </dl>
       </section>
+      <Pestanas base={`/comercio/padron/${f.fila.id}`} pestanas={pestanas} actual={ver} />
 
-      <Seccion
-        id="t-notas"
-        titulo="Notas"
-        accion={
-          opera && (
-            <Accion accion={anotarComercio} ocultos={ocultos} texto="Agregar nota" titulo="Agregar una nota" textoConfirmar="Guardar">
-              <label htmlFor="n-texto" className="mt-4 block text-sm font-medium">
-                Nota
-              </label>
-              <textarea id="n-texto" name="texto" required maxLength={4000} rows={5} className={CLASE_CAMPO} />
-              <Dictado campo="n-texto" etiqueta="la nota" />
-            </Accion>
-          )
-        }
-      >
-        {f.notas.length === 0 ? (
-          <Vacio>No hay notas.</Vacio>
-        ) : (
-          <ul className="space-y-3">
-            {f.notas.map((n, i) => (
-              <li key={i} className="border-l-2 border-borde pl-3">
-                <p className="break-words whitespace-pre-line">{n.detalle}</p>
-                <p className="text-xs text-suave">
-                  {n.por}, {fechaHora(n.fecha)}
-                </p>
-              </li>
+      {ver === 'datos' && (
+        <section aria-label="Datos" className={CAJA}>
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-3 lg:grid-cols-3">
+            {f.campos.map((c) => (
+              <div key={c.campo} className="min-w-0">
+                <dt className="text-suave">{c.etiqueta}</dt>
+                <dd className="break-words">
+                  <Valor campo={c.campo} valor={c.valor} />
+                  {c.valor && c.fuente && <span className="block text-xs text-suave">Fuente: {c.fuente}</span>}
+                </dd>
+              </div>
             ))}
-          </ul>
-        )}
-      </Seccion>
+            <div>
+              <dt className="text-suave">Nomenclatura</dt>
+              <dd>{f.nomenclatura || '—'}</dd>
+            </div>
+            <div>
+              <dt className="text-suave">Ubicación</dt>
+              <dd>{f.lat === null || f.lon === null ? '—' : `${f.lat}, ${f.lon}`}</dd>
+            </div>
+          </dl>
+        </section>
+      )}
 
-      <Seccion
-        id="t-fotos"
-        titulo="Fotos"
-        accion={
-          opera && (
-            <Accion accion={agregarFoto} ocultos={ocultos} texto="Agregar foto" titulo="Agregar una foto" textoConfirmar="Guardar">
-              <label htmlFor="f-foto" className="mt-4 block text-sm font-medium">
-                Foto <span className="font-normal text-suave">(JPG, PNG o WebP, hasta 6 MB)</span>
-              </label>
-              <CampoArchivo id="f-foto" name="foto" accept="image/jpeg,image/png,image/webp" required />
-            </Accion>
-          )
-        }
-      >
-        {f.fotos.length === 0 ? (
-          <Vacio>No hay fotos.</Vacio>
-        ) : (
-          <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {f.fotos.map((x, i) => (
-              <li key={x.id}>
-                <a href={`/comercio/fotos/${x.id}`} target="_blank" rel="noreferrer">
-                  {/* eslint-disable-next-line @next/next/no-img-element -- sale de la API con permiso, sin copia intermedia */}
-                  <img
-                    src={`/comercio/fotos/${x.id}`}
-                    alt={`Foto ${i + 1} de ${f.fila.nombre}`}
-                    loading="lazy"
-                    className="h-48 w-full rounded-md border border-borde object-cover"
-                  />
-                </a>
-                <div className="mt-1 flex items-center justify-between gap-2">
+      {ver === 'notas' && (
+        <Seccion
+          id="t-notas"
+          titulo="Notas"
+          accion={
+            opera && (
+              <Accion accion={anotarComercio} ocultos={ocultos} texto="Agregar nota" titulo="Agregar una nota" textoConfirmar="Guardar">
+                <label htmlFor="n-texto" className="mt-4 block text-sm font-medium">
+                  Nota
+                </label>
+                <textarea id="n-texto" name="texto" required maxLength={4000} rows={5} className={CLASE_CAMPO} />
+                <Dictado campo="n-texto" etiqueta="la nota" />
+              </Accion>
+            )
+          }
+        >
+          {f.notas.length === 0 ? (
+            <Vacio>No hay notas.</Vacio>
+          ) : (
+            <PorPaginas
+              className="space-y-3"
+              renglones={f.notas.map((n, i) => (
+                <li key={i} className="border-l-2 border-borde pl-3">
+                  <p className="break-words whitespace-pre-line">{n.detalle}</p>
                   <p className="text-xs text-suave">
-                    {x.por}, {fechaHora(x.fecha)}
+                    {n.por}, {fechaHora(n.fecha)}
                   </p>
-                  {opera && (
-                    <Accion
-                      accion={quitarFoto}
-                      ocultos={{ ...ocultos, foto: x.id }}
-                      texto="Quitar"
-                      titulo="Quitar la foto"
-                      descripcion="La foto deja de verse en la ficha."
-                      variante="peligro"
-                      accesible={`foto ${i + 1}`}
+                </li>
+              ))}
+            />
+          )}
+        </Seccion>
+      )}
+
+      {ver === 'fotos' && (
+        <Seccion
+          id="t-fotos"
+          titulo="Fotos"
+          accion={
+            opera && (
+              <Accion accion={agregarFoto} ocultos={ocultos} texto="Agregar foto" titulo="Agregar una foto" textoConfirmar="Guardar">
+                <label htmlFor="f-foto" className="mt-4 block text-sm font-medium">
+                  Foto <span className="font-normal text-suave">(JPG, PNG o WebP, hasta 6 MB)</span>
+                </label>
+                <CampoArchivo id="f-foto" name="foto" accept="image/jpeg,image/png,image/webp" required />
+              </Accion>
+            )
+          }
+        >
+          {f.fotos.length === 0 ? (
+            <Vacio>No hay fotos.</Vacio>
+          ) : (
+            <PorPaginas
+              porPagina={6}
+              className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+              renglones={f.fotos.map((x, i) => (
+                <li key={x.id}>
+                  <a href={`/comercio/fotos/${x.id}`} target="_blank" rel="noreferrer">
+                    {/* eslint-disable-next-line @next/next/no-img-element -- sale de la API con permiso, sin copia intermedia */}
+                    <img
+                      src={`/comercio/fotos/${x.id}`}
+                      alt={`Foto ${i + 1} de ${f.fila.nombre}`}
+                      loading="lazy"
+                      className="h-48 w-full rounded-md border border-borde object-cover"
                     />
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Seccion>
+                  </a>
+                  <div className="mt-1 flex items-center justify-between gap-2">
+                    <p className="text-xs text-suave">
+                      {x.por}, {fechaHora(x.fecha)}
+                    </p>
+                    {opera && (
+                      <Accion
+                        accion={quitarFoto}
+                        ocultos={{ ...ocultos, foto: x.id }}
+                        texto="Quitar"
+                        titulo="Quitar la foto"
+                        descripcion="La foto deja de verse en la ficha."
+                        variante="peligro"
+                        accesible={`foto ${i + 1}`}
+                      />
+                    )}
+                  </div>
+                </li>
+              ))}
+            />
+          )}
+        </Seccion>
+      )}
 
-      <Seccion id="t-tramites" titulo="Trámites y visitas">
-        {f.solicitudes.length + f.habilitaciones.length + f.visitas.length === 0 ? (
-          <Vacio>No tiene trámites ni visitas.</Vacio>
-        ) : (
-          <ul className="divide-y divide-borde">
-            {f.habilitaciones.map((h) => (
-              <Renglon key={h.id} ruta={`/habilitaciones/${h.id}`} nombre={`Habilitación ${h.codigo}`} detalle={h.estado} fecha={h.fecha} />
-            ))}
-            {f.solicitudes.map((s) => (
-              <Renglon
-                key={s.id}
-                ruta={`/habilitaciones/solicitudes/${s.id}`}
-                nombre={`Solicitud ${s.codigo}`}
-                detalle={s.estado}
-                fecha={s.fecha}
-              />
-            ))}
-            {f.visitas.map((v) => (
-              <Renglon
-                key={v.id}
-                ruta={`/comercio/inspecciones/visitas/${v.id}`}
-                nombre={`Visita de ${v.inspector}`}
-                detalle={v.firma}
-                fecha={v.fecha}
-              />
-            ))}
-          </ul>
-        )}
-      </Seccion>
+      {ver === 'tramites' && (
+        <Seccion id="t-tramites" titulo="Trámites y visitas">
+          {f.solicitudes.length + f.habilitaciones.length + f.visitas.length === 0 ? (
+            <Vacio>No tiene trámites ni visitas.</Vacio>
+          ) : (
+            <PorPaginas
+              className="divide-y divide-borde"
+              renglones={[
+                ...f.habilitaciones.map((h) => (
+                  <Renglon key={h.id} ruta={`/habilitaciones/${h.id}`} nombre={`Habilitación ${h.codigo}`} detalle={h.estado} fecha={h.fecha} />
+                )),
+                ...f.solicitudes.map((s) => (
+                  <Renglon
+                    key={s.id}
+                    ruta={`/habilitaciones/solicitudes/${s.id}`}
+                    nombre={`Solicitud ${s.codigo}`}
+                    detalle={s.estado}
+                    fecha={s.fecha}
+                  />
+                )),
+                ...f.visitas.map((v) => (
+                  <Renglon
+                    key={v.id}
+                    ruta={`/comercio/inspecciones/visitas/${v.id}`}
+                    nombre={`Visita de ${v.inspector}`}
+                    detalle={v.firma}
+                    fecha={v.fecha}
+                  />
+                )),
+              ]}
+            />
+          )}
+        </Seccion>
+      )}
 
-      <Seccion id="t-cambios" titulo="Historial">
-        {f.cambios.length === 0 ? (
-          <Vacio>No tiene cambios.</Vacio>
-        ) : (
-          <ul className="divide-y divide-borde">
-            {f.cambios.map((c, i) => (
-              <li key={i} className="py-2">
-                {c.detalle}
-                <span className="block text-xs text-suave">
-                  {c.por}, {fechaHora(c.fecha)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Seccion>
-    </div>
+      {ver === 'historial' && (
+        <Seccion id="t-cambios" titulo="Historial">
+          {f.cambios.length === 0 ? (
+            <Vacio>No tiene cambios.</Vacio>
+          ) : (
+            <PorPaginas
+              className="divide-y divide-borde"
+              renglones={f.cambios.map((c, i) => (
+                <li key={i} className="py-2">
+                  {c.detalle}
+                  <span className="block text-xs text-suave">
+                    {c.por}, {fechaHora(c.fecha)}
+                  </span>
+                </li>
+              ))}
+            />
+          )}
+        </Seccion>
+      )}
+
+      </div>
   );
 }
 

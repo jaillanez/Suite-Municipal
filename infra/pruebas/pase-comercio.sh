@@ -12,6 +12,9 @@
 #   bash pase-comercio.sh quitar-ejemplos            Copia de la base de 1908, saca los datos de
 #                                    ejemplo sobre esa copia y después cuenta sobre 1908 sin guardar.
 #   bash pase-comercio.sh quitar-ejemplos --autorizado   Lo mismo y, si dio igual, los saca de 1908.
+#   bash pase-comercio.sh unificar [--autorizado] SOL-… SOL-…   Une solicitudes repetidas del mismo
+#                                    titular: copia de la base, prueba sobre esa copia, prueba sobre
+#                                    1908 sin guardar y, con --autorizado, lo guarda.
 #   bash pase-comercio.sh limpiar    Borra la copia aislada (las copias de seguridad quedan).
 #
 # En Riva+ solo se lee: pg_dump de su base y los archivos en solo lectura. No manda correos.
@@ -75,6 +78,33 @@ quitar-ejemplos)
   if [[ "${2:-}" == --autorizado ]]; then
     echo "Sobre 1908, guardando:"
     quitar "${orden[@]}" --aplicar
+  fi
+  ls -l "$respaldo"
+  ;;
+unificar)
+  shift
+  guardar=""
+  [[ "${1:-}" == --autorizado ]] && { guardar=si; shift; }
+  (($# >= 2)) || { echo "Faltan los códigos: al menos dos"; exit 1; }
+  sello="$(date -u +%Y%m%d-%H%M%S)"
+  mkdir -p respaldos
+  respaldo="respaldos/municipal-antes-unificar-$sello.dump"
+  db pg_dump -U postgres -Fc municipal > "$respaldo"
+  copiar_1908 "$respaldo"
+  # El programa usa la conexión de la API: en la copia se le pasa la otra dirección.
+  export MUNICIPAL_DATABASE_URL="$MUNICIPAL_DATABASE_MIGRATOR_URL"
+  orden=(m1908-api python -m municipal.modules.habilitaciones.unificar_codigos --por "A pedido de Jorgeilla")
+  echo "Sobre una copia:"
+  en_copia="$(quitar -e MUNICIPAL_DATABASE_URL "${orden[@]}" --aplicar "$@")"
+  echo "${en_copia/GUARDADO./Guardado en la copia.}"
+  unset MUNICIPAL_DATABASE_URL MUNICIPAL_DATABASE_MIGRATOR_URL
+  echo "Sobre 1908, sin guardar:"
+  en_1908="$(quitar "${orden[@]}" "$@")"
+  echo "$en_1908"
+  [[ "$(grep SOL- <<<"$en_copia")" == "$(grep SOL- <<<"$en_1908")" ]] || { echo "ERROR: no dio lo mismo"; exit 1; }
+  if [[ -n "$guardar" ]]; then
+    echo "Sobre 1908, guardando:"
+    quitar "${orden[@]}" --aplicar "$@"
   fi
   ls -l "$respaldo"
   ;;
@@ -176,5 +206,5 @@ limpiar)
   rm -rf -- "$TRABAJO"
   echo "Copia aislada borrada. Las copias de seguridad siguen en respaldos/ (tienen datos personales)."
   ;;
-*) sed -n '2,19p' "$0"; exit 1 ;;
+*) sed -n '2,22p' "$0"; exit 1 ;;
 esac

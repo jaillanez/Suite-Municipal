@@ -35,7 +35,7 @@ from municipal.modules.habilitaciones.infrastructure.models import (
 )
 from municipal.shared.domain.tiempo import ahora_utc
 
-POR_PAGINA = 20
+POR_PAGINA = 10
 UMBRAL = 0.4  # parecido mínimo de una palabra (tolera errores de tipeo)
 FOTO_MAX_BYTES = 6 * 1024 * 1024
 FOTOS = ("image/jpeg", "image/png", "image/webp")
@@ -217,7 +217,7 @@ async def ficha(session: AsyncSession, alcance: Alcance, id_padron: uuid.UUID) -
     )
     solicitudes = await session.scalars(
         select(SolicitudModel)
-        .where(SolicitudModel.padron_id == c.id)
+        .where(SolicitudModel.padron_id == c.id, SolicitudModel.unificada_en_id.is_(None))
         .order_by(SolicitudModel.presentada_en.desc())
     )
     visitas = await session.execute(

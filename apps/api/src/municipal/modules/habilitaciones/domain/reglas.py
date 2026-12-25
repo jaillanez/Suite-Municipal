@@ -61,6 +61,9 @@ _PASOS_SOLICITUD: dict[EstadoSolicitud, tuple[EstadoSolicitud, ...]] = {
     EstadoSolicitud.RECHAZADA: (),
 }
 
+# Todavía sin resolver: ni aprobadas ni rechazadas.
+ESTADOS_ABIERTOS = tuple(e for e, pasos in _PASOS_SOLICITUD.items() if pasos)
+
 # Pasos que exigen explicar el motivo (lo ve el solicitante).
 REQUIEREN_MOTIVO = frozenset({EstadoSolicitud.FALTA_DOCUMENTACION, EstadoSolicitud.RECHAZADA})
 

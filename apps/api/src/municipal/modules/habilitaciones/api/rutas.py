@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from municipal.config import Settings, get_settings
 from municipal.modules.expedientes.application import servicio as expedientes
 from municipal.modules.expedientes.application.servicio import Alcance
-from municipal.modules.habilitaciones.application import inspector, padron, servicio
+from municipal.modules.habilitaciones.application import inspector, padron, servicio, unificar
 from municipal.modules.habilitaciones.application.servicio import (
     ArchivoRecibido,
     EnlaceInvalido,
@@ -182,6 +182,7 @@ class ArchivoOut(BaseModel):
     tamano: int
     subido_en: datetime
     subido_por: str
+    solicitud: str = ""  # si viene de una repetida unificada, su número
 
 
 # --- Público -----------------------------------------------------------------------------------
@@ -625,9 +626,11 @@ class SolicitudFilaOut(BaseModel):
     rubro: str
     tomada_por: str
     presentada_en: datetime
+    unificada: bool  # repetida que ya se unió a otra
+    posible_repetida: bool
 
 
-def _fila(s: SolicitudModel) -> SolicitudFilaOut:
+def _fila(s: SolicitudModel, posible_repetida: bool = False) -> SolicitudFilaOut:
     return SolicitudFilaOut(
         id=s.id,
         numero=servicio.numero_solicitud(s),
@@ -640,6 +643,8 @@ def _fila(s: SolicitudModel) -> SolicitudFilaOut:
         rubro=s.rubro,
         tomada_por=s.tomada_por,
         presentada_en=s.presentada_en,
+        unificada=s.unificada_en_id is not None,
+        posible_repetida=posible_repetida,
     )
 
 
@@ -659,7 +664,8 @@ async def lista_solicitudes(
             session, alcance, estado=cuerpo.estado, q=cuerpo.q, mias=cuerpo.mias
         )
     )
-    return [_fila(s) for s in filas]
+    repetidas = await servicio.posibles_repetidas(session, filas)
+    return [_fila(s, s.id in repetidas) for s in filas]
 
 
 @router.post("/solicitudes", response_model=SolicitudFilaOut, status_code=201)
@@ -687,6 +693,7 @@ class HistorialOut(BaseModel):
     estado_nuevo: str
     detalle: str
     por: str
+    solicitud: str = ""  # si viene de una repetida unificada, su número
 
 
 class ComercioVinculadoOut(BaseModel):
@@ -734,6 +741,9 @@ class SolicitudDetalleOut(BaseModel):
     requisitos_rubro: list[str]
     habilitacion_id: uuid.UUID | None
     comercio: ComercioVinculadoOut | None
+    unificada_en: SolicitudFilaOut | None
+    unificadas: list[SolicitudFilaOut]
+    repetidas: list[SolicitudFilaOut]  # se le pueden unificar
 
 
 @router.get("/solicitudes/{id_solicitud}", response_model=SolicitudDetalleOut)
@@ -742,6 +752,9 @@ async def ver_solicitud(
 ) -> SolicitudDetalleOut:
     f = await _hacer(servicio.ficha_solicitud(session, alcance, id_solicitud))
     s = f.solicitud
+    unificadas = await unificar.unificadas_en(session, s.id)
+    numero_de = {u.id: servicio.numero_solicitud(u) for u in unificadas}
+    queda = await session.get(SolicitudModel, s.unificada_en_id) if s.unificada_en_id else None
     return SolicitudDetalleOut(
         fila=_fila(s),
         titular_nombre=s.titular_nombre,
@@ -758,6 +771,7 @@ async def ver_solicitud(
         pasos=[
             OpcionOut(valor=p.value, etiqueta=ETIQUETA_SOLICITUD[p])
             for p in pasos_solicitud(EstadoSolicitud(s.estado))
+            if queda is None
         ],
         requieren_motivo=[e.value for e in REQUIEREN_MOTIVO],
         archivos=[
@@ -769,6 +783,7 @@ async def ver_solicitud(
                 tamano=a.tamano,
                 subido_en=a.subido_en,
                 subido_por=a.subido_por,
+                solicitud=numero_de.get(a.solicitud_id, ""),
             )
             for a in f.archivos
         ],
@@ -779,12 +794,16 @@ async def ver_solicitud(
                 estado_nuevo=h.estado_nuevo,
                 detalle=h.detalle,
                 por=h.por,
+                solicitud=numero_de.get(h.solicitud_id, ""),
             )
             for h in f.historial
         ],
         requisitos_rubro=f.requisitos_rubro,
         habilitacion_id=f.habilitacion.id if f.habilitacion else None,
         comercio=await _vinculado(session, s.padron_id),
+        unificada_en=_fila(queda) if queda else None,
+        unificadas=[_fila(u) for u in unificadas],
+        repetidas=[_fila(r) for r in await unificar.repetidas_de(session, s)],
     )
 
 
@@ -809,6 +828,28 @@ async def tomar(
     id_solicitud: uuid.UUID, alcance: AlcanceDep, session: SessionDep
 ) -> SolicitudFilaOut:
     return _fila(await _hacer(servicio.tomar(session, alcance, id_solicitud)))
+
+
+class UnificarIn(BaseModel):
+    repetidas: list[uuid.UUID] = Field(min_length=1, max_length=20)
+
+
+@router.post("/solicitudes/{id_solicitud}/unificar", response_model=SolicitudFilaOut)
+async def unificar_repetidas(
+    id_solicitud: uuid.UUID, cuerpo: UnificarIn, alcance: AlcanceDep, session: SessionDep
+) -> SolicitudFilaOut:
+    s = await _hacer(unificar.unificar(session, alcance, id_solicitud, cuerpo.repetidas))
+    await session.commit()
+    return _fila(s)
+
+
+@router.post("/solicitudes/{id_solicitud}/separar", response_model=SolicitudFilaOut)
+async def separar(
+    id_solicitud: uuid.UUID, alcance: AlcanceDep, session: SessionDep
+) -> SolicitudFilaOut:
+    s = await _hacer(unificar.separar(session, alcance, id_solicitud))
+    await session.commit()
+    return _fila(s)
 
 
 class CambioEstadoIn(BaseModel):
