@@ -3,14 +3,17 @@
 import { Paperclip } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
-type Props = Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type' | 'value' | 'defaultValue' | 'title'>;
+type Props = Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type' | 'value' | 'defaultValue' | 'title'> & {
+  /** Texto del botón, si no es «Elegir archivo» (por ejemplo, «Sacar foto»). */
+  boton?: string;
+};
 
 /**
  * Campo para adjuntar un archivo. El del navegador escribe su botón en el idioma del equipo («Choose
  * File»); acá el botón es nuestro y el campo real queda encima, transparente: se puede hacer clic,
  * arrastrar un archivo o usar el teclado como siempre.
  */
-export function CampoArchivo({ className = '', onChange, multiple, ...resto }: Props) {
+export function CampoArchivo({ className = '', onChange, multiple, boton, ...resto }: Props) {
   const campo = useRef<HTMLInputElement>(null);
   const [nombres, setNombres] = useState<string[]>([]);
 
@@ -22,7 +25,7 @@ export function CampoArchivo({ className = '', onChange, multiple, ...resto }: P
     return () => form.removeEventListener('reset', alVaciar);
   }, []);
 
-  const elegir = multiple ? 'Elegir archivos' : 'Elegir archivo';
+  const elegir = boton ?? (multiple ? 'Elegir archivos' : 'Elegir archivo');
   const texto = nombres.length ? nombres.join(', ') : 'Ningún archivo elegido';
   return (
     <span

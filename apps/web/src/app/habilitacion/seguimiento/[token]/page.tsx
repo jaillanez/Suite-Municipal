@@ -83,18 +83,12 @@ export default async function Seguimiento({ params }: { params: Promise<{ token:
               </section>
             )}
 
-            {s.puede_completar ? (
-              <section aria-labelledby="t-completar" className="mt-6">
-                <h2 id="t-completar" className="text-lg font-semibold">
-                  Adjuntá lo que te pidieron
-                </h2>
-                <p className="mb-4 mt-1 text-sm text-suave">
-                  Elegí el papel que corresponde y adjuntá el archivo. Si un papel ya estaba presentado, el nuevo lo
-                  reemplaza.
-                </p>
-                <CompletarPapeles token={token} documentos={s.documentos} maxMb={s.archivo_max_mb} />
-              </section>
-            ) : null}
+            <CompletarPapeles
+              token={token}
+              documentos={s.documentos}
+              maxMb={s.archivo_max_mb}
+              puedeCompletar={s.puede_completar}
+            />
 
             <section aria-labelledby="t-papeles" className="mt-6 rounded-lg border border-borde bg-white">
               <h2 id="t-papeles" className="border-b border-borde px-4 py-3 font-semibold">
