@@ -279,6 +279,63 @@ def test_segunda_corrida_trae_solo_lo_que_entro_despues(origen: Path) -> None:
         main(["deshacer", "--lote", str(lote), "--destino", _url(), "--aplicar"])
 
 
+def test_se_pueden_dejar_afuera_las_que_tienen_decreto(origen: Path) -> None:
+    """Con --sin-decretos el trámite entero queda en suite-tarjeta, y otra corrida lo trae."""
+    antes = _conteos()
+    assert _pase(origen, "--sin-decretos", "--aplicar") == 0
+    sin = _conteos()
+    # Dos habilitaciones con decreto; una tenía solicitud, con un papel. La otra no tenía.
+    assert sin["decreto"] == antes["decreto"]
+    assert sin["habilitacion"] == antes["habilitacion"] + 3
+    assert sin["solicitud"] == antes["solicitud"] + 6
+    assert sin["solicitud_archivo"] == antes["solicitud_archivo"] + 3
+    assert sin["inspeccion"] == antes["inspeccion"] + 1
+    assert sin["parada"] == antes["parada"] + 4
+    parada = f"SELECT habilitacion_id FROM {H}.parada WHERE id = %s"
+    unida = copia_ficticia.U(502)
+    assert _uno(parada, unida) is None
+    excluido = _uno(
+        "SELECT resumen->'excluido' FROM pase.lote WHERE estado = 'COPIADO' "
+        "ORDER BY iniciado_en DESC LIMIT 1"
+    )
+    assert isinstance(excluido, dict)
+    assert {k: excluido.get(k) for k in ("habilitacion", "decreto", "solicitud", "inspeccion")} == {
+        "habilitacion": 2,
+        "decreto": 2,
+        "solicitud": 1,
+        "inspeccion": 2,
+    }
+    # Una solicitud aprobada nunca queda sin su habilitación.
+    assert (
+        _uno(
+            f"SELECT count(*) FROM {H}.solicitud s JOIN pase.registro r ON r.id_destino = "
+            f"s.id::text WHERE s.estado = 'APROBADA' AND NOT EXISTS (SELECT 1 FROM "
+            f"{H}.habilitacion h WHERE h.solicitud_id = s.id)"
+        )
+        == 0
+    )
+    # Repetir con la misma opción no cambia nada.
+    assert _pase(origen, "--sin-decretos", "--aplicar") == 0
+    assert _conteos() == sin
+
+    # Sin la opción entran las que faltaban y la parada vuelve a tener su habilitación.
+    assert _pase(origen, "--aplicar") == 0
+    todo = _conteos()
+    assert todo["decreto"] == antes["decreto"] + 2
+    assert todo["habilitacion"] == antes["habilitacion"] + 5
+    assert todo["solicitud"] == antes["solicitud"] + 8
+    assert todo["solicitud_archivo"] == antes["solicitud_archivo"] + 4
+    assert _uno(parada, unida) is not None
+
+    # Deshacer solo esa última tanda deja lo anterior.
+    lote = _uno(
+        "SELECT id FROM pase.lote WHERE estado = 'COPIADO' ORDER BY iniciado_en DESC LIMIT 1"
+    )
+    assert main(["deshacer", "--lote", str(lote), "--destino", _url(), "--aplicar"]) == 0
+    assert _conteos() == sin
+    assert _uno(parada, unida) is None
+
+
 def _fila(sql: str, *valores: object) -> tuple[object, ...]:
     with psycopg.connect(_url()) as con:
         fila = con.execute(sql, valores).fetchone()
