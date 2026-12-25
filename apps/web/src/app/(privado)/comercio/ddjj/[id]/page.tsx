@@ -8,6 +8,7 @@ import { claseEstadoDdjj, cuitConGuiones, type FichaDdjjApi } from '@/lib/declar
 import { fechaCalendario, fechaHora } from '@/lib/fechas';
 import { tamano } from '@/lib/habilitaciones';
 import { pesos } from '@/lib/presupuesto';
+import { VistaPrevia } from '@/components/VistaPrevia';
 
 import { leer } from '../../../habilitaciones/datos';
 import { Accion } from '../../../presupuesto/Accion';
@@ -92,14 +93,13 @@ export default async function FichaDdjj({
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <a
+            <VistaPrevia
               href={`/comercio/ddjj/${id}/comprobante`}
-              target="_blank"
-              rel="noreferrer"
+              titulo="Comprobante"
               className="rounded-md border border-borde bg-white px-3 py-1.5 text-sm hover:bg-fondo"
             >
               Comprobante
-            </a>
+            </VistaPrevia>
             {enRevision && (
               <Accion
                 accion={devolver}
@@ -212,14 +212,9 @@ export default async function FichaDdjj({
         {ver === 'papeles' && (
           <PorPaginas porPagina={8} className="-my-1.5 divide-y divide-borde text-sm" renglones={papeles.map((p) => (
               <li key={p.id} className="py-1.5">
-                <a
-                  href={`/comercio/ddjj/archivos/${p.id}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-marca-700 underline"
-                >
+                <VistaPrevia href={`/comercio/ddjj/archivos/${p.id}`} titulo={p.etiqueta} detalle={p.nombre}>
                   {p.etiqueta}
-                </a>
+                </VistaPrevia>
                 <p className="break-words text-xs text-suave">
                   {p.nombre} · {tamano(p.tamano)}
                 </p>

@@ -16,6 +16,7 @@ import { Ubicacion } from '../../../rentas/contribuyentes/Ubicacion';
 import { agregarFoto, anotarComercio, editarComercio, quitarFoto } from '../../acciones';
 import { Copiar } from '../../Copiar';
 import { PorPaginas } from '@/components/PorPaginas';
+import { VistaPrevia } from '@/components/VistaPrevia';
 import { Etiquetas } from '../ListaPadron';
 
 export const metadata: Metadata = { title: 'Comercio del padrón · Comercio' };
@@ -226,7 +227,12 @@ export default async function FichaPadron({
               className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
               renglones={f.fotos.map((x, i) => (
                 <li key={x.id}>
-                  <a href={`/comercio/fotos/${x.id}`} target="_blank" rel="noreferrer">
+                  <VistaPrevia
+                    href={`/comercio/fotos/${x.id}`}
+                    titulo={`Foto ${i + 1} de ${f.fila.nombre}`}
+                    detalle={`${x.por}, ${fechaHora(x.fecha)}`}
+                    className="block w-full"
+                  >
                     {/* eslint-disable-next-line @next/next/no-img-element -- sale de la API con permiso, sin copia intermedia */}
                     <img
                       src={`/comercio/fotos/${x.id}`}
@@ -234,7 +240,7 @@ export default async function FichaPadron({
                       loading="lazy"
                       className="h-48 w-full rounded-md border border-borde object-cover"
                     />
-                  </a>
+                  </VistaPrevia>
                   <div className="mt-1 flex items-center justify-between gap-2">
                     <p className="text-xs text-suave">
                       {x.por}, {fechaHora(x.fecha)}

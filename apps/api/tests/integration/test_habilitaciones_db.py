@@ -229,6 +229,9 @@ def test_habilitacion_completa(cliente: TestClient, correo: CorreoDePrueba) -> N
     r = c.post(f"{API}/rubros", json={"nombre": "PRUEBA-Almacén"}, headers=com)
     assert r.status_code == 201, r.text
     rubro = r.json()["id"]
+    # El mismo rubro escrito de otra forma queda guardado, pero el vecino lo ve una sola vez.
+    otro = c.post(f"{API}/rubros", json={"nombre": "prueba-almacen"}, headers=com)
+    assert otro.status_code == 201, otro.text
     r = c.post(
         f"{API}/rubros/{rubro}/requisitos",
         json={"texto": "PRUEBA-Libreta sanitaria"},
@@ -247,6 +250,7 @@ def test_habilitacion_completa(cliente: TestClient, correo: CorreoDePrueba) -> N
     assert "PRUEBA-Calle Uno" in req["calles"]
     almacen = next(x for x in req["rubros"] if x["nombre"] == "PRUEBA-Almacén")
     assert almacen["requisitos"] == ["PRUEBA-Libreta sanitaria"]
+    assert "prueba-almacen" not in [x["nombre"] for x in req["rubros"]]
     obligatorios = [d for d in req["documentos"] if d["obligatorio"]]
     assert obligatorios, "La migración carga los papeles de suite-tarjeta"
 

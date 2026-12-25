@@ -5,6 +5,7 @@ import {
   claseEstado,
   codigoSolicitudAnterior,
   cuerpoSolicitud,
+  porPapel,
   tamano,
   vistaPreviaDecreto,
 } from "./habilitaciones";
@@ -72,5 +73,17 @@ describe("codigoSolicitudAnterior", () => {
     expect(codigoSolicitudAnterior("HAB-AB23-CD45")).toBeNull();
     expect(codigoSolicitudAnterior("SOL-AB23-CD4")).toBeNull();
     expect(codigoSolicitudAnterior("SOL-AB10-CD45")).toBeNull();
+  });
+});
+
+describe("porPapel", () => {
+  it("junta los del mismo papel sin perder ninguno", () => {
+    const archivo = (id: string, documento: string) =>
+      ({ id, documento }) as Parameters<typeof porPapel>[0][number];
+    const grupos = porPapel([archivo("1", "DNI"), archivo("2", "CUIT"), archivo("3", "DNI")]);
+    expect(grupos.map(([papel, a]) => [papel, a.map((x) => x.id)])).toEqual([
+      ["DNI", ["1", "3"]],
+      ["CUIT", ["2"]],
+    ]);
   });
 });

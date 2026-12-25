@@ -196,7 +196,7 @@ async def requisitos(session: SessionDep, cfg: SettingsDep) -> RequisitosOut:
         ],
         rubros=[
             RubroPublicoOut(nombre=r.rubro.nombre, requisitos=[q.texto for q in r.requisitos])
-            for r in await servicio.rubros(session, solo_activos=True)
+            for r in await servicio.rubros_para_elegir(session)
         ],
         documentos=[
             DocumentoPedidoOut(
