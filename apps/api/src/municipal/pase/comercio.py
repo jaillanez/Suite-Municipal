@@ -105,6 +105,9 @@ class PaseComercio:
         self.padron: dict[str, uuid.UUID] = {}
         self.inspector: dict[str, uuid.UUID] = {}
         self.visita: dict[str, uuid.UUID] = {}
+        self.hab_excluidas: set[str] = set()  # se quedan en suite-tarjeta a pedido
+        # Lo que hay que desvincular antes de borrar, si se deshace este lote.
+        self.soltar: list[dict[str, Any]] = []
         self.huellas: list[tuple[str, uuid.UUID, str]] = []  # tabla, id, sha256 del archivo
 
     def antes(self) -> None:
@@ -763,8 +766,23 @@ class PaseComercio:
             )
         for p in self.o.execute(f"{paradas_sql} ORDER BY id_ruta, orden, id").fetchall():
             if self._ya("parada", T_PARADA, p.id):
+                self._unir_habilitacion(p, hab)
                 continue
             self._parada(p, hab, str(p.id_ruta) in cerradas)
+
+    def _unir_habilitacion(self, p: Any, hab: dict[str, uuid.UUID]) -> None:
+        """Una parada que se copió sin su habilitación (excluida) la recupera al traerla."""
+        id_hab = hab.get(str(p.id_habilitacion)) if p.id_habilitacion else None
+        if id_hab is None:
+            return
+        unidas = self.d.execute(
+            f"UPDATE {H}.parada SET habilitacion_id = %s "  # noqa: S608
+            "WHERE id = %s AND habilitacion_id IS NULL",
+            (id_hab, p.id),
+        ).rowcount
+        if unidas:
+            sql = f"UPDATE {H}.parada SET habilitacion_id = NULL WHERE id = %s"  # noqa: S608
+            self.soltar.append({"sql": sql, "valores": [str(p.id)]})
 
     def _parada(self, p: Any, hab: dict[str, uuid.UUID], cerrada: bool) -> None:
         resultado, observaciones = p.resultado, ""
@@ -950,6 +968,8 @@ class PaseComercio:
                 (p.id_reclamo, d.derivacion_id, "su reclamo"),
                 (p.id_relevamiento, d.relevamiento_id, "su visita"),
             ):
+                if str(antes) in self.hab_excluidas:
+                    continue
                 if antes is not None and despues is None:
                     self.inf.error(f"Una parada perdió {que}.")
         sueltos = 0

@@ -62,6 +62,11 @@ def main(argv: list[str] | None = None) -> int:
     h.add_argument("--destino")
     h.add_argument("--enlace-dias", type=int, default=180)
     h.add_argument("--informe", type=Path, help="Carpeta donde dejar el informe")
+    h.add_argument(
+        "--sin-decretos",
+        action="store_true",
+        help="Dejar afuera las habilitaciones con decreto de suite-tarjeta, con su solicitud",
+    )
     h.add_argument("--aplicar", action="store_true", help="Guardar (sin esto, es un ensayo)")
 
     d = sub.add_parser("deshacer", help="Borrar lo que trajo un lote")
@@ -84,9 +89,17 @@ def main(argv: list[str] | None = None) -> int:
         origen = comun.abrir_origen(a.origen)
         try:
             lote = comun.Lote(destino, "habilitaciones", "suite-tarjeta")
-            pase = PaseHabilitaciones(origen, destino, lote, a.archivos, a.enlace_dias)
+            pase = PaseHabilitaciones(
+                origen, destino, lote, a.archivos, a.enlace_dias, sin_decretos=a.sin_decretos
+            )
             informe = pase.correr()
-            lote.cerrar(informe, {"restaurar_al_deshacer": pase.restaurar})
+            lote.cerrar(
+                informe,
+                {
+                    "restaurar_al_deshacer": pase.restaurar,
+                    "soltar_al_deshacer": pase.comercio.soltar,
+                },
+            )
             ok = not informe.errores
             texto = informe.como_texto() + f"\n\nLote: {lote.id}"
             _guardar_informe(a.informe, "habilitaciones", texto, informe.como_dict())

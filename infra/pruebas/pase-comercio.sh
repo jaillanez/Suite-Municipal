@@ -4,6 +4,8 @@
 #   bash pase-comercio.sh preparar   Copia de seguridad de las dos bases y de los archivos, y una
 #                                    copia aislada de Riva+ (contenedor m1908-pase) para leer de ahí.
 #   bash pase-comercio.sh prueba     Pase completo, dos veces, sobre una COPIA de la base de 1908.
+#                                    Con --sin-decretos deja en Riva+ las habilitaciones que tienen
+#                                    decreto, con su solicitud. «ensayo» y «aplicar» usan lo mismo.
 #   bash pase-comercio.sh ensayo     Sobre la base de 1908, sin guardar nada.
 #   bash pase-comercio.sh aplicar    Pase real. Solo si «prueba» y «ensayo» dieron bien hoy con esa
 #                                    misma copia. Necesita autorización de Jorgeilla.
@@ -35,7 +37,8 @@ correr() { # correr <nombre del informe> [opciones del pase]
     "${C[@]}" run --rm --no-deps -T -e PASE_ORIGEN_URL ${DESTINO_COPIA:+-e MUNICIPAL_DATABASE_MIGRATOR_URL} \
     -v "$TRABAJO/contenido:/pase/contenido:ro" -v "$TRABAJO/informes:/pase/informes" \
     m1908-api python -m municipal.pase habilitaciones --archivos /pase/contenido \
-    --informe "/pase/informes/$nombre" --enlace-dias "$ENLACE_DIAS" "$@"
+    --informe "/pase/informes/$nombre" --enlace-dias "$ENLACE_DIAS" \
+    $([[ -f "$TRABAJO/sin-decretos" ]] && echo --sin-decretos) "$@"
 }
 
 case "${1:-}" in
@@ -98,6 +101,13 @@ SQL
   ;;
 prueba)
   [[ -f "$TRABAJO/sello" ]] || { echo "Falta correr «preparar»"; exit 1; }
+  # Cambiar la opción obliga a repetir la prueba y el ensayo.
+  rm -f "$TRABAJO"/{prueba-ok,ensayo-ok,sin-decretos}
+  case "${2:-}" in
+    "") ;;
+    --sin-decretos) touch "$TRABAJO/sin-decretos" ;;
+    *) echo "Opción desconocida: $2"; exit 1 ;;
+  esac
   clave_migrador="$(sed -n 's/^PRUEBAS_MIGRATOR_PASSWORD=//p' .env)"
   db psql -q -U postgres -d postgres -c 'DROP DATABASE IF EXISTS pase_prueba WITH (FORCE)'
   db createdb -U postgres --template=template0 pase_prueba
