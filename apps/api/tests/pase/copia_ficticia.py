@@ -27,7 +27,10 @@ def U(n: int) -> uuid.UUID:  # noqa: N802 — ids fijos y legibles
     return uuid.UUID(f"00000000-0000-4000-8000-{n:012d}")
 
 
-AGENTE, INSPECTOR = U(1), U(2)
+AGENTE, INSPECTOR, SIN_CORREO = U(1), U(2), U(3)
+PADRON, PADRON_OTRO = U(601), U(602)
+BUSCADOR = uuid.UUID("a7f3c2d1-9b8e-4a5f-6c7d-8e9f0a1b2c3d")
+CLAVE = "prueba-visita-1"
 T0 = datetime(2026, 11, 2, 13, 0, tzinfo=UTC)
 
 # (id, código, estado, origen, cardinal, rubro)
@@ -120,13 +123,16 @@ def cargar(url: str, archivos: Path) -> None:
                     (U(1100 + i), sid, estado, AGENTE, creado + timedelta(hours=3)),
                 )
         _documentos(con, archivos)
+        _comercio(con, archivos)
         _habilitaciones(con)
+        _rutas(con, archivos)
 
 
 def _personas(con: psycopg.Connection[object]) -> None:
     for pid, nombre, apellido in (
         (AGENTE, "Agente", "Comercio PRUEBA"),
         (INSPECTOR, "Inés", "Inspectora PRUEBA"),
+        (SIN_CORREO, "Saúl", "Suplente PRUEBA"),
     ):
         con.execute(
             "INSERT INTO persona (id, dni_hash, dni_cifrado, apellido, nombre, email, "
@@ -227,19 +233,205 @@ def _habilitaciones(con: psycopg.Connection[object]) -> None:
                     creado + timedelta(days=j),
                 ),
             )
+
+
+def _archivo(archivos: Path, clave: str, datos: bytes) -> None:
+    ruta = archivos / clave
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    ruta.write_bytes(datos)
+
+
+def _comercio(con: psycopg.Connection[object], archivos: Path) -> None:
+    """Padrón, callejero, inspectores y lista de control. Va antes de las habilitaciones."""
+    cuando = T0.isoformat()
+    foto = f"comercio/{PADRON}/abc.png"
+    _archivo(archivos, foto, PNG + b"local")
+    for pid, inscripcion, nombre, cruce, fotos, notas, historial in (
+        (
+            PADRON,
+            "PRUEBA-0001",
+            "Kiosco Ñandú PRUEBA",
+            "ENRIQUECIDO",
+            [
+                {"url": f"/api/v1/contenido/objeto/{foto}", "por": str(AGENTE), "fecha": cuando},
+                {"url": "/api/v1/contenido/objeto/comercio/x/perdida.png", "por": "", "fecha": ""},
+            ],
+            [{"texto": "Nota PRUEBA", "por": str(AGENTE), "fecha": cuando}],
+            [{"accion": "nota", "por": str(AGENTE), "fecha": cuando, "detalle": "Nota PRUEBA"}],
+        ),
+        (PADRON_OTRO, "PRUEBA-0002", "Almacén PRUEBA", "SIN_CRUZAR", [], [], []),
+    ):
+        con.execute(
+            "INSERT INTO padron_comercio (id, inscripcion, cuit, razon_social, rubro, "
+            "domicilio_declarado, telefono, estado_cruce, origen_por_campo, fotos, notas, "
+            "historial, creado_en, actualizado_en) VALUES (%s, %s, '30-99999999-1', %s, "
+            "'Kiosco PRUEBA', 'Calle Muñoz Prueba 100', '2640000000', %s, %s, %s, %s, %s, %s, %s)",
+            (
+                pid,
+                inscripcion,
+                nombre,
+                cruce,
+                json.dumps({"telefono": {"fuente": "PRUEBA", "url": ""}}),
+                json.dumps(fotos),
+                json.dumps(notas),
+                json.dumps(historial),
+                T0,
+                T0,
+            ),
+        )
+    for n, nombre, estado, candidatos in (
+        (401, "Posible PRUEBA", "NO_INSCRIPTO", []),
+        (402, "Dudoso PRUEBA", "AMBIGUO", ["PRUEBA-0001", "PRUEBA-0002"]),
+        (403, "Ya inscripto PRUEBA", "INSCRIPTO", ["PRUEBA-0001"]),
+        (404, "Otro cartel PRUEBA", "INSCRIPTO", ["PRUEBA-0001"]),  # misma inscripción que el 403
+    ):
+        columnas = {
+            "id": U(n),
+            "clave": f"prueba-{n}",
+            "nombre": nombre,
+            "rubro": "Kiosco PRUEBA",
+            "direccion": f"Calle Muñoz Prueba {n}",
+            "localidad": "Rivadavia",
+            "telefono": "2640000001",
+            "whatsapp": "",
+            "horarios": json.dumps(
+                [{"dia": 0, "franjas": [{"desde": "09:00", "hasta": "13:00"}]}] if n == 401 else []
+            ),
+            "instagram": "",
+            "facebook": "",
+            "web": "",
+            "promociones_bancarias": "PRUEBA promo que no pasa",
+            "origen_por_campo": json.dumps({"direccion": {"fuente": "PRUEBA", "url": ""}}),
+            "fecha_relevamiento": T0,
+            "nivel_completitud": "MEDIA",
+            "resenas": 0,
+            "cuit": "30-88888888-1",
+            "estado_padron": estado,
+            "candidatos_padron": json.dumps(candidatos),
+            "puntaje_cruce": 0,
+            "estado_embudo": "PRIORIZADO",
+            "prioridad": "MEDIA",
+            "proxima_accion": "",
+            "historial": "[]",
+            "requiere_revision": False,
+        }
+        con.execute(
+            f"INSERT INTO prospecto ({', '.join(columnas)}) "  # noqa: S608
+            f"VALUES ({', '.join(['%s'] * len(columnas))})",
+            tuple(columnas.values()),
+        )
+    con.execute("UPDATE padron_comercio SET id_prospecto = %s WHERE id = %s", (str(U(403)), PADRON))
     con.execute(
-        "INSERT INTO relevamiento (id, clave_idempotencia, id_inspector, fecha_visita, datos, "
-        "firma_estado, firmante_nombre, firmante_dni, creado_en) VALUES "
-        "(%s, 'prueba-1', %s, %s, %s, 'sin_firma', '', '', %s)",
-        (U(501), INSPECTOR, T0, json.dumps({"prueba": True}), T0),
+        "INSERT INTO calle (id, nombre_canonico, nombre_normalizado, tipo_via, cardinal, "
+        "creado_en, actualizado_en) VALUES "
+        "(%s, 'Muñoz Prueba', 'mu oz prueba', 'CALLE', 'ESTE', %s, %s), "
+        "(%s, 'Muñoz Prueba', 'mu oz prueba', 'CALLE', 'OESTE', %s, %s)",
+        (U(323), T0, T0, U(324), T0, T0),
     )
     con.execute(
-        "INSERT INTO parada_ruta (id, id_ruta, orden, nombre, domicilio, calle, cardinal, "
-        "precision, resultado, id_relevamiento, marcada_en, motivo, id_habilitacion) VALUES "
-        "(%s, %s, 1, 'Comercio PRUEBA H2', '', '', 'SIN', 'sin_resolver', 'visitada', %s, %s, "
-        "'Inspección de habilitación provisoria', %s)",
-        (U(502), U(503), U(501), T0, U(202)),
+        "INSERT INTO calle_variante (id, id_calle, variante_normalizada, variante_original, "
+        "origen, confirmada_por, confirmada_en, impacto, creado_en) VALUES "
+        "(%s, %s, 'prueva uno', 'Calle Prueva Uno', 'MANUAL', %s, %s, 3, %s), "
+        "(%s, %s, 'prueba dos', 'Av. Prueba Dos', 'MODELO', NULL, NULL, 7, %s)",
+        (U(331), U(321), str(AGENTE), T0, T0, U(332), U(322), T0),
     )
+    con.execute(
+        "INSERT INTO item_checklist (id, texto, orden, creado_en) VALUES "
+        "(%s, 'Matafuegos PRUEBA', 1, %s)",
+        (U(341), T0),
+    )
+    con.execute(
+        "INSERT INTO config_texto (clave, valor) VALUES ('descargo_oficina', 'Comercio PRUEBA') "
+        "ON CONFLICT (clave) DO UPDATE SET valor = excluded.valor"
+    )
+    con.execute("UPDATE persona SET email_verificado = false WHERE id = %s", (SIN_CORREO,))
+    con.execute(
+        "INSERT INTO agente_municipal (id_persona, rol, activo, credencial_foto_ref) VALUES "
+        "(%s, 'INSPECTOR', true, %s), (%s, 'INSPECTOR', false, NULL)",
+        (INSPECTOR, f"credenciales-inspector/{INSPECTOR}.png", SIN_CORREO),
+    )
+    _archivo(archivos, f"credenciales-inspector/{INSPECTOR}.png", PNG + b"cara")
+    # El trámite apunta al buscador de suite-tarjeta, no al padrón.
+    con.execute(
+        "UPDATE solicitud SET id_comercio = %s WHERE id = %s",
+        (uuid.uuid5(BUSCADOR, f"padron:{PADRON}"), U(101)),
+    )
+
+
+def _rutas(con: psycopg.Connection[object], archivos: Path) -> None:
+    con.execute(
+        "UPDATE habilitacion SET inspeccion_solicitada = true, id_comercio_padron = %s "
+        "WHERE id = %s",
+        (PADRON_OTRO, U(201)),
+    )
+    con.execute(
+        "INSERT INTO reclamo (id, codigo, tipo, estado, reclamante_nombre, reclamante_telefono, "
+        "detalle, calle, cardinal, numero) VALUES (%s, 'REC-PRUEBA-1', 'reclamo', "
+        "'derivado_a_inspeccion', 'Vecina Reservada', '2641111111', 'Ruidos PRUEBA', "
+        "'Prueba Uno', 'ESTE', '50')",
+        (U(511),),
+    )
+    resumen = {
+        "paradas": 2,
+        "hechas": 1,
+        "pendientes": 1,
+        "por_resultado": {"visitada": 1},
+        "relevamientos_en_ruta": 1,
+        "relevamientos_fuera_de_ruta": 0,
+    }
+    for rid, fecha, estado, tipo, res in (
+        (U(503), date(2026, 11, 14), "cerrada", "habilitacion", json.dumps(resumen)),
+        (U(504), date(2026, 11, 16), "entregada", "habilitacion", None),
+        (U(505), date(2026, 11, 17), "planificada", "adhesion", None),
+    ):
+        con.execute(
+            "INSERT INTO ruta (id, nombre, fecha, id_inspector, estado, creado_por, creado_en, "
+            "cerrada_en, resumen, tipo) VALUES (%s, 'Ruta PRUEBA', %s, %s, %s, %s, %s, %s, %s, %s)",
+            (rid, fecha, INSPECTOR, estado, AGENTE, T0, T0 if res else None, res, tipo),
+        )
+    for vid, clave, padron, datos, estado in (
+        (
+            U(501),
+            CLAVE,
+            PADRON,
+            {
+                "identidad": {"nombre_fantasia": "Kiosco PRUEBA"},
+                "checklist": [{"id_item": str(U(341)), "respuesta": "cumple", "nota": ""}],
+            },
+            "firmada",
+        ),
+        (U(506), "prueba-adhesion", None, {}, "se_nego"),
+    ):
+        con.execute(
+            "INSERT INTO relevamiento (id, clave_idempotencia, id_comercio_padron, id_inspector, "
+            "fecha_visita, datos, firma_estado, firma_texto, firmante_nombre, creado_en) VALUES "
+            "(%s, %s, %s, %s, %s, %s, %s, 'Acta PRUEBA', 'Firmante PRUEBA', %s)",
+            (vid, clave, padron, INSPECTOR, T0, json.dumps(datos), estado, T0),
+        )
+    for n, tipo in enumerate(("fachada", "firma")):
+        clave = f"relevamiento/{CLAVE}/{tipo}"
+        _archivo(archivos, clave, PNG + tipo.encode())
+        con.execute(
+            "INSERT INTO relevamiento_foto (id, clave_relevamiento, tipo, url) VALUES "
+            "(%s, %s, %s, %s)",
+            (U(521 + n), CLAVE, tipo, f"/api/v1/contenido/objeto/{clave}"),
+        )
+    # La conforme de la definitiva U(202) se registró a la vez que se marcó su parada.
+    conforme = T0 + timedelta(days=12)
+    paradas: list[tuple[object, ...]] = [
+        (U(502), U(503), 0, U(202), None, None, "visitada", U(501), conforme),
+        (U(507), U(503), 1, None, None, PADRON, None, None, None),
+        (U(508), U(504), 0, U(201), None, PADRON_OTRO, None, None, None),
+        (U(509), U(504), 1, None, U(511), None, None, None, None),
+        (U(510), U(505), 0, None, None, None, "visitada", U(506), T0),
+    ]
+    for p in paradas:
+        con.execute(
+            "INSERT INTO parada_ruta (id, id_ruta, orden, id_habilitacion, id_reclamo, "
+            "id_comercio_padron, resultado, id_relevamiento, marcada_en, nombre) VALUES "
+            "(%s, %s, %s, %s, %s, %s, %s, %s, %s, 'Parada PRUEBA')",
+            p,
+        )
 
 
 if __name__ == "__main__":

@@ -49,7 +49,7 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Todas las carpetas de app/(privado). Si falta una, ahí la sesión no se renueva y vence a los
+  // Todas las carpetas de app/(privado), más /inspector. Si falta una, ahí la sesión no se renueva y vence a los
   // 5 minutos: proxy.test.ts controla que estén todas.
   matcher: [
     '/inicio/:path*',
@@ -61,6 +61,7 @@ export const config = {
     '/flota/:path*',
     '/gasto/:path*',
     '/habilitaciones/:path*',
+    '/inspector/:path*',
     '/presupuesto/:path*',
     '/registro-proveedores/:path*',
     '/rentas/:path*',

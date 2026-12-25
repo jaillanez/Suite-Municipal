@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 
 import { CLASE_CAMPO } from '@/components/Modal';
 import { fechaHora } from '@/lib/fechas';
@@ -12,7 +13,6 @@ import {
 
 import { Accion } from '../../presupuesto/Accion';
 import {
-  guardarCalle,
   guardarConfiguracion,
   guardarDocumento,
   guardarRequisito,
@@ -280,65 +280,33 @@ export default async function ConfiguracionHabilitaciones() {
             </p>
           </div>
           {opera && (
-            <div className="flex flex-wrap gap-2">
-              <Accion accion={guardarCalle} ocultos={{ calle: '' }} texto="Agregar calle" titulo="Agregar calle" variante="principal" textoConfirmar="Agregar">
-                <label htmlFor="n-calle" className={ETIQUETA}>
-                  Nombre
-                </label>
-                <input id="n-calle" name="nombre" required maxLength={200} placeholder="Av. Libertador General San Martín" className={CLASE_CAMPO} />
-              </Accion>
-              <Accion
-                accion={importarCalles}
-                ocultos={{}}
-                texto="Pegar lista de calles"
-                titulo="Pegar una lista de calles"
-                descripcion="Una calle por renglón (por ejemplo, copiada de una planilla). Las que ya están no se repiten."
-                textoConfirmar="Agregar"
-                ancho="40rem"
-              >
-                <label htmlFor="i-calles" className={ETIQUETA}>
-                  Calles
-                </label>
-                <textarea id="i-calles" name="texto" rows={10} required placeholder={'Av. Libertador\nCalle 5\nRawson'} className={CLASE_CAMPO} />
-              </Accion>
-            </div>
+            <Accion
+              accion={importarCalles}
+              ocultos={{}}
+              texto="Pegar lista de calles"
+              titulo="Pegar una lista de calles"
+              descripcion="Una calle por renglón (por ejemplo, copiada de una planilla). Las que ya están no se repiten."
+              textoConfirmar="Agregar"
+              ancho="40rem"
+            >
+              <label htmlFor="i-calles" className={ETIQUETA}>
+                Calles
+              </label>
+              <textarea id="i-calles" name="texto" rows={10} required placeholder={'Av. Libertador\nCalle 5\nRawson'} className={CLASE_CAMPO} />
+            </Accion>
           )}
         </div>
         {!calles.ok ? (
           <Error mensaje={calles.mensaje} />
-        ) : calles.datos.length === 0 ? (
-          <p className="mt-3 text-sm text-suave">Todavía no hay calles cargadas.</p>
         ) : (
-          <details className="mt-3">
-            <summary className="cursor-pointer text-sm">
-              {calles.datos.length} calle(s) ({calles.datos.filter((x) => !x.activa).length} inactiva(s))
-            </summary>
-            <ul className="mt-2 grid gap-1 text-sm sm:grid-cols-2 lg:grid-cols-3">
-              {calles.datos.map((x) => (
-                <li key={x.id} className="flex items-center justify-between gap-2 rounded-md border border-borde px-2 py-1">
-                  <span className={x.activa ? '' : 'text-suave line-through'}>{x.nombre}</span>
-                  {opera && (
-                    <Accion
-                      accion={guardarCalle}
-                      ocultos={{ calle: x.id }}
-                      texto="Modificar"
-                      titulo="Modificar calle"
-                      accesible={x.nombre}
-                      textoConfirmar="Guardar"
-                    >
-                      <label htmlFor={`c-${x.id}`} className={ETIQUETA}>
-                        Nombre
-                      </label>
-                      <input id={`c-${x.id}`} name="nombre" required maxLength={200} defaultValue={x.nombre} className={CLASE_CAMPO} />
-                      <label className="mt-3 flex items-center gap-2 text-sm">
-                        <input type="checkbox" name="activa" defaultChecked={x.activa} /> Activa (aparece en el formulario)
-                      </label>
-                    </Accion>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </details>
+          <p className="mt-3 text-sm">
+            {calles.datos.length === 0
+              ? 'Todavía no hay calles cargadas. '
+              : `${calles.datos.length} calle(s), ${calles.datos.filter((x) => !x.activa).length} inactiva(s). `}
+            <Link href="/comercio/callejero" className="text-marca-700 underline">
+              Ver y modificar en el Callejero
+            </Link>
+          </p>
         )}
       </section>
 

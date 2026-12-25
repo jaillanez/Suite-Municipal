@@ -1162,7 +1162,7 @@ el teléfono de contacto; listas de **sedes** (con sigla de 3 letras), **tipos**
 
 Menú **Comercio**, al lado de Rentas. Es otra oficina, pero **comparte con Rentas un solo registro de
 contribuyentes**: la misma persona o empresa puede tener varios inmuebles y varios comercios, y lo que carga
-una oficina lo ve la otra. Tiene cinco secciones:
+una oficina lo ve la otra. Tiene estas secciones:
 
 - **Propietarios**: quienes tienen un comercio, con cuántos comercios e inmuebles tiene cada uno. Al buscar
   por nombre, DNI o CUIT aparece cualquiera del registro, aunque todavía no tenga comercios. Tocando el nombre
@@ -1170,14 +1170,29 @@ una oficina lo ve la otra. Tiene cinco secciones:
 - **Comercios**: todos, con su dueño. Se busca por nombre, número, rubro, domicilio o propietario. Uno nuevo se
   carga desde la ficha de su dueño, en la pestaña Comercios.
 - **Habilitaciones**: el trámite completo, explicado abajo.
-- **Inspecciones**: las habilitaciones que esperan una inspección y las inspecciones hechas, con su acta. El
-  resultado se registra en la habilitación. Las rutas de inspección siguen en suite-tarjeta.
+- **Resumen**: lo que hay para atender hoy.
+- **Inspecciones**: rutas, resultados, inspectores y visitas (explicado abajo).
+- **Padrón**: los comercios relevados por el municipio, con su ficha, notas y fotos. Es otra lista que
+  **Comercios**, que son los inscriptos en el registro que se comparte con Rentas.
+- **Callejero**: las calles y las distintas formas en que se escriben. **Por confirmar** muestra las dudosas.
 - **DDJJ**: todavía no está disponible.
 
 La oficina de Comercio carga y modifica contribuyentes y comercios. Los inmuebles los ve sin cambiarlos, y la
 baja de un contribuyente la hace Rentas. No ve cuotas, planes, liquidaciones ni pagos. Un administrador puede
 cambiar qué carga y si ve la deuda en **Rentas → Configuración → Modificar configuración**. La oficina de
 Comercio es la que se elige en la configuración de Habilitaciones.
+
+### Inspecciones
+
+1. En **Inspectores**, **Agregar inspector** con el correo con que esa persona ingresa a 1908. Ahí también se
+   cargan la oficina donde se presenta un descargo y qué se controla en cada visita.
+2. En la ficha de la habilitación, **Mandar a inspeccionar**.
+3. En **Rutas**, creá una ruta: elegí las inspecciones pedidas o sumá comercios, el día y el inspector.
+4. Cuando el inspector termina, abrí la ruta, mirá los resultados y tocá **Cerrar ruta**. Se puede reabrir.
+
+El inspector trabaja con el celular en **/inspector**: con conexión espera a que diga **Funciona sin señal**,
+toca **Iniciar jornada** y carga cada visita con fotos y firma. Lo que no pudo mandar queda en el celular y se
+manda solo al volver la conexión. Antes de **Salir** no tiene que quedar nada por mandar.
 
 ## Habilitaciones comerciales
 
@@ -1202,7 +1217,8 @@ cierran la revisión.
 ### De la provisoria al decreto
 
 1. Con la solicitud aprobada, **Emitir provisoria**: se crea la habilitación con su código.
-2. En la ficha de la habilitación: **Registrar inspección** con lo que trae el inspector. Si no es
+2. En la ficha de la habilitación: **Mandar a inspeccionar** para sumarla a una ruta, o **Registrar inspección**
+   si el resultado llegó en papel. Si no es
    conforme, corre el plazo para subsanar; se registra otra cuando vuelve.
 3. **Prorrogar** (con motivo) si hace falta más tiempo, hasta las prórrogas permitidas.
 4. **Otorgar definitiva** cuando hay una inspección conforme.
@@ -1219,7 +1235,7 @@ listas para la definitiva. **Ver todas** muestra el resto.
 
 Plazos (días de la provisoria y de cada prórroga, cuántas prórrogas, días para subsanar, si la
 definitiva vence), si la inspección es obligatoria, el firmante sugerido y el texto del decreto (con
-una vista de ejemplo). Las listas de **calles** (se puede pegar una lista entera), **rubros** con sus
+una vista de ejemplo). Las **calles** se cargan en **Comercio → Callejero**. Acá están las listas de **rubros** con sus
 requisitos y **papeles que se piden**. Lo que ya se usó se desactiva, no se borra.
 
 ## Rentas

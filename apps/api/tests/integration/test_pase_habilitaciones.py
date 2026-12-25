@@ -25,6 +25,21 @@ pytestmark = pytest.mark.integration
 ESQUEMA = "pase_prueba_origen"
 DDL = Path(__file__).parent.parent / "pase" / "tarjeta_minima.sql"
 H = "habilitaciones"
+# Tabla → cuántas filas trae la copia ficticia.
+COMERCIO = {
+    "calle_variante": 2,
+    "padron": 4,  # 2 del padrón y 2 a investigar
+    "padron_nota": 4,  # su ficha, un dudoso, unos horarios y otro relevado del mismo comercio
+    "padron_cambio": 1,
+    "padron_foto": 1,  # la otra no tiene archivo
+    "item_control": 1,
+    "inspector": 2,
+    "relevamiento": 1,  # la de adhesión queda en Riva+
+    "relevamiento_foto": 2,
+    "derivacion": 1,
+    "ruta": 2,
+    "parada": 4,
+}
 
 
 def _url() -> str:
@@ -43,7 +58,15 @@ def _uno(sql: str, *valores: object) -> object:
 
 
 def _conteos() -> dict[str, int]:
-    tablas = ("solicitud", "solicitud_archivo", "habilitacion", "inspeccion", "calle", "rubro")
+    tablas = (
+        "solicitud",
+        "solicitud_archivo",
+        "habilitacion",
+        "inspeccion",
+        "calle",
+        "rubro",
+        *COMERCIO,
+    )
     return {t: int(_uno(f"SELECT count(*) FROM {H}.{t}")) for t in tablas}  # type: ignore[arg-type]
 
 
@@ -105,12 +128,15 @@ def test_pase_completo_y_deshacer(origen: Path) -> None:
     assert despues["habilitacion"] == antes["habilitacion"] + 5
     assert despues["solicitud_archivo"] == antes["solicitud_archivo"] + 4  # uno no tenía archivo
     assert despues["inspeccion"] == antes["inspeccion"] + 3
+    assert despues["calle"] == antes["calle"] + 4  # Este y Oeste son dos calles
+    for tabla, cuantas in COMERCIO.items():
+        assert despues[tabla] == antes[tabla] + cuantas, tabla
     assert _uno(f"SELECT provisoria_dias FROM {H}.configuracion WHERE id = 1") == 20
     assert _uno(f"SELECT dias_subsanar FROM {H}.configuracion WHERE id = 1") == 45
 
     # El código SOL de suite-tarjeta abre el seguimiento; la calle conserva el cardinal.
     huella = hashlib.sha256(b"SOL-AAAA-2222").hexdigest()
-    sol = _uno(f"SELECT id FROM {H}.solicitud WHERE enlace_hash = %s", huella)
+    sol = _uno(f"SELECT id FROM {H}.solicitud WHERE codigo_hash = %s", huella)
     assert sol is not None
     assert _uno(f"SELECT calle FROM {H}.solicitud WHERE id = %s", sol) == "Calle Prueba Uno (Oeste)"
     assert _uno(f"SELECT estado FROM {H}.solicitud WHERE id = %s", sol) == "RECIBIDA"
@@ -168,3 +194,170 @@ def test_pase_completo_y_deshacer(origen: Path) -> None:
     assert _conteos() == antes
     assert _uno(f"SELECT provisoria_dias FROM {H}.configuracion WHERE id = 1") == config_antes
     assert _uno("SELECT estado FROM pase.lote WHERE id = %s", lote) == "DESHECHO"
+
+
+def test_segunda_corrida_trae_solo_lo_que_entro_despues(origen: Path) -> None:
+    """Lo que un vecino presenta entre el pase y el cambio del sitio público entra con otra corrida,
+    sin pisar lo que Comercio ya cambió en 1908."""
+    u = copia_ficticia.U
+    assert _pase(origen, "--aplicar") == 0
+    antes = _conteos()
+    huella = hashlib.sha256(b"SOL-AAAA-2222").hexdigest()
+    with psycopg.connect(_url()) as con:
+        con.execute(
+            f"UPDATE {H}.solicitud SET estado = 'EN_REVISION' WHERE codigo_hash = %s",
+            (huella,),
+        )
+        con.execute(
+            f"UPDATE {H}.padron SET nombre_fantasia = 'Editado PRUEBA', version = version + 1 "
+            "WHERE id = %s",
+            (copia_ficticia.PADRON,),
+        )
+    with psycopg.connect(_origen_url()) as con:
+        columnas = [
+            f[0]
+            for f in con.execute(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = %s "
+                "AND table_name = 'solicitud' AND column_name NOT IN ('id', 'codigo')",
+                (ESQUEMA,),
+            ).fetchall()
+        ]
+        resto = ", ".join(columnas)
+        con.execute(
+            f"INSERT INTO solicitud (id, codigo, {resto}) SELECT %s, 'SOL-TARD-9999', {resto} "
+            "FROM solicitud WHERE codigo = 'SOL-AAAA-2222'",
+            (u(990),),
+        )
+    try:
+        assert _pase(origen, "--aplicar") == 0
+        assert _conteos() == antes | {"solicitud": antes["solicitud"] + 1}
+        nueva = hashlib.sha256(b"SOL-TARD-9999").hexdigest()
+        estado = f"SELECT estado FROM {H}.solicitud WHERE codigo_hash = %s"
+        assert _uno(estado, nueva) == "RECIBIDA"
+        assert _uno(estado, huella) == "EN_REVISION"
+        nombre = f"SELECT nombre_fantasia FROM {H}.padron WHERE id = %s"
+        assert _uno(nombre, copia_ficticia.PADRON) == "Editado PRUEBA"
+    finally:
+        lote = _uno("SELECT id FROM pase.lote WHERE estado = 'COPIADO' ORDER BY id DESC LIMIT 1")
+        main(["deshacer", "--lote", str(lote), "--destino", _url(), "--aplicar"])
+
+
+def _fila(sql: str, *valores: object) -> tuple[object, ...]:
+    with psycopg.connect(_url()) as con:
+        fila = con.execute(sql, valores).fetchone()
+        assert fila is not None
+        return tuple(fila)
+
+
+def test_padron_rutas_y_visitas(origen: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    u = copia_ficticia.U
+    assert _pase(origen, "--aplicar") == 0
+    salida = capsys.readouterr().out
+    assert "1 ruta(s) de adhesión a la tarjeta quedan en Riva+." in salida
+    assert "Solicitudes que parecen de prueba" in salida
+    # El informe no lleva datos de nadie.
+    for privado in ("Vecina Reservada", "2641111111", "prueba.invalid", "30-99999999", "90000000"):
+        assert privado not in salida
+
+    assert "De 4 relevado(s), 1 ya están unidos a un comercio del padrón y 1 coinciden" in salida
+    assert "padrón con datos de investigación | 1 | 1 | 0" in salida
+
+    # Los relevados sin inscripción entran aparte, sin el CUIT provisorio ni lo de la tarjeta.
+    posible = _fila(
+        f"SELECT posible_nuevo, cuit, domicilio_encontrado, origen FROM {H}.padron WHERE id = %s",
+        u(401),
+    )
+    assert posible == (True, "", "Calle Muñoz Prueba 401", "CAPTACION")
+    assert _uno(f"SELECT count(*) FROM {H}.padron WHERE id = %s", u(403)) == 0
+    assert _uno(f"SELECT count(*) FROM {H}.padron WHERE id = %s", u(404)) == 0
+    repetido = f"SELECT padron_id::text FROM {H}.padron_nota WHERE texto LIKE 'También relevado%%'"
+    assert _uno(repetido) == str(copia_ficticia.PADRON)
+    dudoso = _uno(f"SELECT texto FROM {H}.padron_nota WHERE padron_id = %s", u(402))
+    horario = _uno(f"SELECT texto FROM {H}.padron_nota WHERE padron_id = %s", u(401))
+    assert horario == "Horarios relevados: lunes 09:00 a 13:00."
+    assert "PRUEBA-0001, PRUEBA-0002" in str(dudoso)
+    assert "comercio a investigar | 2 | 2 | 0" in salida
+
+    # El comercio conserva su id; la ñ se puede buscar.
+    padron = _fila(
+        f"SELECT cuit, investigado, busqueda FROM {H}.padron WHERE id = %s", copia_ficticia.PADRON
+    )
+    assert padron[:2] == ("30999999991", True) and "nandu" in str(padron[2])
+    assert _fila(f"SELECT nombre_normalizado FROM {H}.calle WHERE id = %s", u(323)) == (
+        "munoz prueba",
+    )
+    # El trámite apuntaba al buscador de suite-tarjeta: queda unido al padrón.
+    huella = hashlib.sha256(b"SOL-AAAA-2222").hexdigest()
+    assert _uno(f"SELECT padron_id FROM {H}.solicitud WHERE codigo_hash = %s", huella) == (
+        copia_ficticia.PADRON
+    )
+    pedida = f"SELECT inspeccion_pedida_en IS NOT NULL FROM {H}.habilitacion WHERE codigo = %s"
+    assert _uno(pedida, "HAB-HHHH-2222") is True
+    assert _uno(pedida, "HAB-JJJJ-3333") is False
+
+    parada = f"SELECT resultado, conforme, relevamiento_id FROM {H}.parada WHERE id = %s"
+    assert _fila(parada, u(502)) == ("visitada", True, u(501))
+    assert _uno(f"SELECT estado FROM {H}.ruta WHERE id = %s", u(504)) == "planificada"
+    assert _uno(f"SELECT resumen->>'visitas_en_ruta' FROM {H}.ruta WHERE id = %s", u(503)) == "1"
+    derivacion = f"SELECT estado, domicilio FROM {H}.derivacion WHERE externo_id = %s"
+    assert _fila(derivacion, str(u(511))) == ("EN_RUTA", "Prueba Uno 50 (Este)")
+    assert (
+        _uno(f"SELECT datos->'control'->0->>'texto' FROM {H}.relevamiento WHERE id = %s", u(501))
+        == "Matafuegos PRUEBA"
+    )
+    foto = (
+        f"SELECT contenido FROM {H}.relevamiento_foto WHERE relevamiento_id = %s "
+        "AND tipo_foto = 'firma'"
+    )
+    assert _uno(foto, u(501)) == copia_ficticia.PNG + b"firma"
+    # Credencial: pasa la foto, no el QR. Sin correo verificado queda sin usuario.
+    inspector = f"SELECT email, activo, credencial_codigo, foto FROM {H}.inspector WHERE id = %s"
+    assert _fila(inspector, copia_ficticia.INSPECTOR) == (
+        "inés@prueba.invalid",
+        True,
+        None,
+        copia_ficticia.PNG + b"cara",
+    )
+    assert _fila(inspector, copia_ficticia.SIN_CORREO)[:2] == ("", False)
+
+
+def test_con_errores_no_queda_nada(origen: Path) -> None:
+    """Un problema al final de la copia deshace todo lo anterior."""
+    u = copia_ficticia.U
+    antes = _conteos()
+    with psycopg.connect(_origen_url()) as con:
+        for n in (1, 2):
+            con.execute(
+                "INSERT INTO ruta (id, nombre, fecha, id_inspector, estado, creado_por) VALUES "
+                "(%s, 'Ruta PRUEBA', current_date + 5, %s, 'planificada', %s)",
+                (u(900 + n), copia_ficticia.INSPECTOR, copia_ficticia.AGENTE),
+            )
+    assert _pase(origen, "--aplicar") == 1
+    assert _conteos() == antes
+    # También si se corta de golpe, sin llegar a armar el informe.
+    with psycopg.connect(_origen_url()) as con:
+        con.execute("DELETE FROM ruta WHERE id = %s", (u(902),))
+        con.execute("ALTER TABLE parada_ruta RENAME TO parada_rota")
+    with pytest.raises(psycopg.errors.UndefinedTable):
+        _pase(origen, "--aplicar")
+    assert _conteos() == antes
+
+
+def test_no_se_deshace_si_ya_se_trabajo_encima(origen: Path) -> None:
+    """Después del corte, volver atrás no puede llevarse lo que cargó la oficina."""
+    assert _pase(origen, "--aplicar") == 0
+    lote = str(
+        _uno("SELECT id FROM pase.lote WHERE estado = 'COPIADO' ORDER BY iniciado_en DESC LIMIT 1")
+    )
+    nota = "INSERT INTO habilitaciones.padron_nota (id, padron_id, texto, por, fecha) VALUES "
+    nota += "(gen_random_uuid(), %s, 'PRUEBA posterior', 'PRUEBA', now())"
+    with psycopg.connect(_url()) as con:
+        con.execute(nota, (copia_ficticia.PADRON,))
+    despues = _conteos()
+    try:
+        with pytest.raises(psycopg.errors.ForeignKeyViolation):
+            main(["deshacer", "--lote", lote, "--destino", _url(), "--aplicar"])
+        assert _conteos() == despues
+    finally:
+        with psycopg.connect(_url()) as con:
+            con.execute(f"DELETE FROM {H}.padron_nota WHERE texto = 'PRUEBA posterior'")

@@ -1,14 +1,20 @@
 import { accesoHabilitaciones } from '../habilitaciones/datos';
 import { accesoRentas } from '../rentas/datos';
+import { accesoInspector } from './datos';
 import { Pestanas } from './Pestanas';
 
 /** El título de la sección y sus pestañas, según lo que ve cada oficina. También está en Habilitaciones. */
 export async function Encabezado() {
-  const [registro, habilitaciones] = await Promise.all([accesoRentas(), accesoHabilitaciones()]);
+  const [registro, habilitaciones, inspector] = await Promise.all([
+    accesoRentas(),
+    accesoHabilitaciones(),
+    accesoInspector(),
+  ]);
   const falla = [registro, habilitaciones].find((a) => !a.ok);
   const ve = {
     registro: registro.ok && registro.datos.ve_registro,
     habilitaciones: habilitaciones.ok && habilitaciones.datos.ve,
+    inspector,
   };
   return (
     <div className="print:hidden">

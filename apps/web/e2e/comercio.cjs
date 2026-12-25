@@ -149,7 +149,16 @@ async function formulario(pagina, nombre) {
 
 const aviso = (pagina, texto) => pagina.getByRole('status').filter({ hasText: texto }).waitFor();
 
-const PESTANAS = ['Propietarios', 'Comercios', 'Habilitaciones', 'Inspecciones', 'DDJJ'];
+const PESTANAS = [
+  'Resumen',
+  'Propietarios',
+  'Comercios',
+  'Habilitaciones',
+  'Inspecciones',
+  'Padrón',
+  'Callejero',
+  'DDJJ',
+];
 const secciones = (pagina) => pagina.getByRole('navigation', { name: 'Secciones de Comercio' });
 const pestanas = (pagina, nombre) =>
   pagina.getByRole('navigation', { name: nombre }).getByRole('link').allInnerTexts();
@@ -176,14 +185,14 @@ async function main() {
     assert.equal(await menu.getByRole('link', { name: 'Habilitaciones' }).count(), 0);
     const entrada = menu.getByRole('link', { name: 'Comercio', exact: true });
     await entrada.click();
-    await p.waitForURL(`${WEB}/comercio/propietarios`);
+    await p.waitForURL(`${WEB}/comercio/resumen`);
     assert.deepEqual(await pestanas(p, 'Secciones de Comercio'), PESTANAS);
     await secciones(p).getByRole('link', { name: 'Habilitaciones' }).click();
     await p.waitForURL(`${WEB}/habilitaciones`);
     assert.equal(await entrada.getAttribute('aria-current'), 'page');
     assert.deepEqual(await pestanas(p, 'Secciones de Comercio'), PESTANAS);
     await foto(p, 'habilitaciones');
-    ok('Comercio está en el menú al lado de Rentas, con sus cinco secciones');
+    ok('Comercio está en el menú al lado de Rentas, con sus secciones');
 
     // --- Un propietario con dos comercios ---
     await secciones(p).getByRole('link', { name: 'Propietarios' }).click();
@@ -308,7 +317,7 @@ async function main() {
     // --- Celular ---
     const movil = await nueva({ ...devices['iPhone 13'] });
     await ingresar(movil, 'usuario.prueba', 'Prueba-Usuario-2026');
-    for (const url of ['propietarios', 'comercios', 'inspecciones', 'ddjj']
+    for (const url of ['resumen', 'propietarios', 'comercios', 'inspecciones', 'ddjj']
       .map((x) => `${WEB}/comercio/${x}`)
       .concat(ficha, comercio, `${WEB}/habilitaciones`)) {
       await movil.goto(url);

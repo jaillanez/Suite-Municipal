@@ -5,15 +5,16 @@ Qué se copia (tablas de suite-tarjeta → esquema ``habilitaciones`` de 1908):
   poder volver atrás);
 - ``tipo_documento`` → ``documento_requerido`` (si ya existe uno con el mismo nombre, se usa ese);
 - rubros usados (requisitos, solicitudes y habilitaciones) → ``rubro``; ``requisito_rubro`` →
-  ``requisito``; callejero ``calle`` → ``calle``;
+  ``requisito``;
+- padrón, callejero con sus variantes, inspectores, rutas, visitas y fotos: ver ``comercio.py``;
 - ``solicitud`` + ``solicitud_documento`` (con los archivos) + ``solicitud_evento`` →
   ``solicitud``, ``solicitud_archivo`` y ``solicitud_historial``;
 - ``habilitacion`` + ``habilitacion_evento`` → ``habilitacion`` y ``habilitacion_historial``;
   los resultados de inspección que quedaron en el historial → ``inspeccion``;
 - ``decreto`` → ``decreto`` (según Comercio no hay; si aparece alguno se copia y se avisa).
 
-El código SOL-… de cada solicitud sigue sirviendo: el enlace de seguimiento de 1908 se guarda como
-huella (sha256) del texto, así que ``/habilitacion/seguimiento/SOL-XXXX-XXXX`` abre el trámite.
+El código SOL-… de cada solicitud sigue sirviendo: se guarda su huella (sha256), así que
+``/habilitacion/seguimiento/SOL-XXXX-XXXX`` abre el trámite aunque 1908 renueve el enlace.
 El código HAB-… de cada habilitación (el del QR del certificado) se conserva igual.
 """
 
@@ -30,7 +31,18 @@ from zoneinfo import ZoneInfo
 import psycopg
 
 from municipal.modules.habilitaciones.domain import reglas
-from municipal.pase.comun import Informe, Lote, Personas, ahora, borrable, contar, sha256
+from municipal.pase.comercio import PaseComercio
+from municipal.pase.comun import (
+    Informe,
+    Lote,
+    Personas,
+    ahora,
+    borrable,
+    contar,
+    sha256,
+    sha256_bytes,
+    tipo_real,
+)
 
 ZONA = ZoneInfo("America/Argentina/San_Juan")
 H = "habilitaciones"
@@ -39,7 +51,6 @@ MAX_ARCHIVO = 8 * 1024 * 1024
 T_DOC = borrable("habilitaciones.documento_requerido", H, "documento_requerido")
 T_RUBRO = borrable("habilitaciones.rubro", H, "rubro")
 T_REQ = borrable("habilitaciones.requisito", H, "requisito")
-T_CALLE = borrable("habilitaciones.calle", H, "calle")
 T_SOL = borrable("habilitaciones.solicitud", H, "solicitud")
 T_ARCH = borrable("habilitaciones.solicitud_archivo", H, "solicitud_archivo")
 T_HSOL = borrable("habilitaciones.solicitud_historial", H, "solicitud_historial")
@@ -72,18 +83,6 @@ def _dia(instante: datetime | None) -> date | None:
     return instante.astimezone(ZONA).date() if instante else None
 
 
-def _tipo_real(datos: bytes) -> str | None:
-    if datos[:3] == b"\xff\xd8\xff":
-        return "image/jpeg"
-    if datos[:8] == b"\x89PNG\r\n\x1a\n":
-        return "image/png"
-    if datos[:4] == b"RIFF" and datos[8:12] == b"WEBP":
-        return "image/webp"
-    if datos[:5] == b"%PDF-":
-        return "application/pdf"
-    return None
-
-
 class PaseHabilitaciones:
     def __init__(
         self,
@@ -103,8 +102,12 @@ class PaseHabilitaciones:
         self.personas = Personas(origen)
         self.restaurar: list[dict[str, Any]] = []
         self.correlativo_inicial: dict[int, int | None] = {}
+        self.comercio = PaseComercio(
+            origen, destino, lote, archivos, self.inf, self.personas, self.restaurar
+        )
         self.docs: dict[str, uuid.UUID] = {}
         self.sol: dict[str, uuid.UUID] = {}
+        self.hab: dict[str, uuid.UUID] = {}
         self.sol_con_habilitacion: set[uuid.UUID] = set()
 
     # --- orquestación ---------------------------------------------------------------------------
@@ -120,17 +123,19 @@ class PaseHabilitaciones:
             ("habilitacion_evento", "habilitacion_historial"),
             ("decreto", "decreto"),
             ("requisito_rubro", "requisito"),
-            ("calle", "calle"),
         ):
             self.inf.origen[tabla_destino] = contar(self.o, tabla_origen)
         self._configuracion()
         self._documentos()
         self._rubros_y_requisitos()
-        self._calles()
+        self.comercio.antes()
         self._solicitudes()
         self._habilitaciones()
+        self.comercio.despues(self.hab)
         self._cerrar_correlativos()
         self.verificar()
+        self.comercio.verificar()
+        self._parecen_de_prueba()
         return self.inf
 
     # --- configuración --------------------------------------------------------------------------
@@ -263,23 +268,6 @@ class PaseHabilitaciones:
             self.lote.anotar(T_REQ, nuevo, r.id)
             self.inf.copiado["requisito"] += 1
 
-    def _calles(self) -> None:
-        for c in self.o.execute(
-            "SELECT DISTINCT ON (lower(nombre_canonico)) id, nombre_canonico FROM calle "
-            "WHERE trim(coalesce(nombre_canonico, '')) <> '' ORDER BY lower(nombre_canonico), id"
-        ).fetchall():
-            nombre = c.nombre_canonico.strip()[:200]
-            if self._existente("calle", nombre):
-                self.inf.reutilizado["calle"] += 1
-                continue
-            nuevo = uuid.uuid4()
-            self.d.execute(
-                f"INSERT INTO {H}.calle (id, nombre, activa) VALUES (%s, %s, true)",
-                (nuevo, nombre),
-            )
-            self.lote.anotar(T_CALLE, nuevo, c.id)
-            self.inf.copiado["calle"] += 1
-
     # --- solicitudes ----------------------------------------------------------------------------
 
     def _numero(self, anio: int) -> int:
@@ -398,10 +386,13 @@ class PaseHabilitaciones:
                     "motivo": s.falta_detalle or "",
                     "tomada_por": self.personas.nombre(s.tomada_por) if s.tomada_por else "",
                     "tomada_en": s.tomada_en,
-                    "enlace_hash": sha256(s.codigo.strip().upper()),
+                    "enlace_hash": sha256(secrets.token_urlsafe(32)),
                     "enlace_vence_en": vence,
+                    "codigo_hash": sha256(s.codigo.strip().upper()),
+                    "codigo_vence_en": vence,
                     "presentada_en": s.creado_en,
                     "actualizado_en": s.actualizado_en,
+                    "padron_id": self.comercio.padron_de(s.id_comercio),
                 },
                 s.id,
             )
@@ -434,7 +425,7 @@ class PaseHabilitaciones:
                 self.inf.copiado["solicitud_archivo (sin archivo en suite-tarjeta)"] += 1
                 continue
             datos = ruta.read_bytes()
-            tipo = _tipo_real(datos)
+            tipo = tipo_real(datos)
             if tipo is None or len(datos) > MAX_ARCHIVO:
                 self.inf.aviso(f"Papel con formato o tamaño no aceptado (documento {d.id}).")
                 self.inf.copiado["solicitud_archivo (no aceptado)"] += 1
@@ -506,7 +497,9 @@ class PaseHabilitaciones:
     def _habilitaciones(self) -> None:
         cambiadas = 0
         for h in self.o.execute("SELECT * FROM habilitacion ORDER BY creado_en, id").fetchall():
-            if self.lote.ya_copiado(T_HAB, h.id):
+            ya = self.lote.ya_copiado(T_HAB, h.id)
+            if ya:
+                self.hab[str(h.id)] = uuid.UUID(ya)
                 self.inf.reutilizado["habilitacion"] += 1
                 continue
             eventos = self.o.execute(
@@ -537,8 +530,9 @@ class PaseHabilitaciones:
             self.d.execute(
                 f"INSERT INTO {H}.habilitacion (id, codigo, estado, solicitud_id, nombre, rubro, "
                 "domicilio, provisoria_en, definitiva_en, vence_el, prorrogas_usadas, "
-                "observaciones, subsanar_hasta, inspeccion_conforme, creada_en, actualizado_en) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                "observaciones, subsanar_hasta, inspeccion_conforme, creada_en, actualizado_en, "
+                "padron_id, inspeccion_pedida_en) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, "
+                "%s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (
                     nuevo,
                     h.codigo_verificacion.strip().upper(),
@@ -556,8 +550,12 @@ class PaseHabilitaciones:
                     h.inspeccion_conforme,
                     h.creado_en,
                     h.actualizado_en,
+                    self.comercio.padron_de(h.id_comercio_padron)
+                    or self.comercio.padron_de(h.id_comercio),
+                    self._inspeccion_pedida(h, estado),
                 ),
             )
+            self.hab[str(h.id)] = nuevo
             self.lote.anotar(T_HAB, nuevo, h.id)
             self.inf.copiado["habilitacion"] += 1
             self._historial("habilitacion_historial", "habilitacion_id", nuevo, eventos, T_HHAB)
@@ -574,6 +572,20 @@ class PaseHabilitaciones:
                 f"{cambiadas} habilitación(es) figuraban vencidas o caducadas: 1908 lo vuelve a "
                 "calcular con la fecha de vencimiento (no se pierde)."
             )
+
+    def _inspeccion_pedida(self, h: Any, estado: str) -> datetime | None:
+        """Sigue pendiente si se pidió y nadie fue todavía. Si ya fueron y no dio conforme, en 1908
+        se vuelve a pedir."""
+        if not h.inspeccion_solicitada or h.inspeccion_conforme:
+            return None
+        if estado not in ("PROVISORIA", "CON_OBSERVACIONES"):
+            return None
+        hecha = self.o.execute(
+            "SELECT 1 FROM parada_ruta WHERE id_habilitacion = %s AND resultado IS NOT NULL",
+            (h.id,),
+        ).fetchone()
+        instante: datetime = h.actualizado_en
+        return None if hecha else instante
 
     def _inspector(self, id_hab: uuid.UUID) -> str:
         fila = self.o.execute(
@@ -649,6 +661,20 @@ class PaseHabilitaciones:
                 "había. Revisarlos a mano."
             )
 
+    def _parecen_de_prueba(self) -> None:
+        """Se copian igual (nadie borra historia por suposición), pero se avisa cuáles son."""
+        filas = self.d.execute(
+            f"SELECT s.numero, s.anio FROM {H}.solicitud s JOIN pase.registro r "
+            "ON r.id_destino = s.id::text AND r.tabla = %s WHERE r.lote_id = %s AND "
+            "concat_ws(' ', s.razon_social, s.nombre_fantasia, s.titular_nombre, "
+            "s.titular_apellido) ~* '\\m(prueba|demo|test|ejemplo)\\M' "
+            "ORDER BY s.anio, s.numero",
+            (T_SOL, self.lote.id),
+        ).fetchall()
+        if filas:
+            numeros = ", ".join(f"{f.numero}/{f.anio}" for f in filas)
+            self.inf.aviso(f"Solicitudes que parecen de prueba (se copiaron igual): {numeros}.")
+
     # --- verificación ---------------------------------------------------------------------------
 
     def verificar(self) -> None:
@@ -684,7 +710,7 @@ class PaseHabilitaciones:
                 self.inf.error("Un código de verificación de suite-tarjeta no está en 1908.")
         for s in self.o.execute("SELECT codigo FROM solicitud").fetchall():
             ok = self.d.execute(
-                f"SELECT 1 FROM {H}.solicitud WHERE enlace_hash = %s",
+                f"SELECT 1 FROM {H}.solicitud WHERE codigo_hash = %s",
                 (sha256(s.codigo.strip().upper()),),
             ).fetchone()
             if not ok:
@@ -702,9 +728,3 @@ class PaseHabilitaciones:
             ruta = self.archivos / "solicitud" / str(doc.id_solicitud) / f.id_origen
             if sha256_bytes(ruta.read_bytes()) != f.huella:
                 self.inf.error(f"El archivo del documento {f.id_origen} no quedó igual.")
-
-
-def sha256_bytes(datos: bytes) -> str:
-    import hashlib
-
-    return hashlib.sha256(datos).hexdigest()

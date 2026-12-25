@@ -8,6 +8,7 @@ import { fechaCalendario, fechaHora } from '@/lib/fechas';
 import { ETIQUETA_HABILITACION, claseAlerta, claseEstado, type FichaHabilitacionApi } from '@/lib/habilitaciones';
 
 import { Accion } from '../../presupuesto/Accion';
+import { pedirInspeccion } from '../../comercio/acciones';
 import { darDeBaja, otorgarDefinitiva, prorrogar, registrarDecreto, registrarInspeccion } from '../acciones';
 import { accesoHabilitaciones, leer } from '../datos';
 
@@ -110,6 +111,17 @@ export default async function FichaHabilitacion({ params }: { params: Promise<{ 
             )}
             {opera && enCurso && (
               <>
+                {!f.inspeccion_conforme && !f.inspeccion_pedida_en && (
+                  <Accion
+                    accion={pedirInspeccion}
+                    ocultos={{ habilitacion: h.id }}
+                    texto="Mandar a inspeccionar"
+                    titulo="Mandar a inspeccionar"
+                    descripcion="Aparece entre las inspecciones pedidas para sumarla a una ruta."
+                    variante="principal"
+                    textoConfirmar="Mandar"
+                  />
+                )}
                 <Accion
                   accion={registrarInspeccion}
                   ocultos={{ habilitacion: h.id }}
@@ -219,6 +231,16 @@ export default async function FichaHabilitacion({ params }: { params: Promise<{ 
             {f.prorroga && <li>Prórroga: {f.prorroga}</li>}
           </ul>
         )}
+        {f.inspeccion_pedida_en && enCurso && (
+          <p className="mt-3 text-sm">
+            Inspección pedida el {fechaHora(f.inspeccion_pedida_en)}.{' '}
+            {opera && (
+              <Link href="/comercio/inspecciones/rutas/nueva" className="text-marca-700 underline">
+                Armar una ruta
+              </Link>
+            )}
+          </p>
+        )}
         {f.observaciones && (
           <div className="mt-3 rounded-md bg-amber-50 p-3 text-sm">
             <p className="font-medium">Observaciones a subsanar</p>
@@ -249,6 +271,16 @@ export default async function FichaHabilitacion({ params }: { params: Promise<{ 
             <dt className="text-suave">Contacto</dt>
             <dd>
               {f.telefono} · {f.email}
+            </dd>
+            <dt className="text-suave">Comercio</dt>
+            <dd>
+              {f.comercio ? (
+                <Link href={`/comercio/padron/${f.comercio.id}`} prefetch={false} className="text-marca-700 underline">
+                  {f.comercio.nombre}
+                </Link>
+              ) : (
+                'Sin unir al padrón (se une en la solicitud)'
+              )}
             </dd>
             <dt className="text-suave">Solicitud</dt>
             <dd>
@@ -301,6 +333,33 @@ export default async function FichaHabilitacion({ params }: { params: Promise<{ 
                 </li>
               ))}
             </ul>
+          )}
+          {f.visitas.length > 0 && (
+            <>
+              <h4 className="mt-4 text-sm font-medium">En rutas</h4>
+              <ul className="divide-y divide-borde text-sm">
+                {f.visitas.map((v) => (
+                  <li key={`${v.ruta_id}-${v.fecha}`} className="py-2">
+                    <Link href={`/comercio/inspecciones/rutas/${v.ruta_id}`} prefetch={false} className="text-marca-700 underline">
+                      Ruta del {fechaCalendario(v.fecha)}
+                    </Link>{' '}
+                    · {v.inspector || 'Sin inspector'} · {v.resultado_etiqueta}
+                    {v.relevamiento_id && (
+                      <>
+                        {' · '}
+                        <Link
+                          href={`/comercio/inspecciones/visitas/${v.relevamiento_id}`}
+                          prefetch={false}
+                          className="text-marca-700 underline"
+                        >
+                          Ver la visita
+                        </Link>
+                      </>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </>
           )}
         </section>
       </div>

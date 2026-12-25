@@ -880,7 +880,10 @@ async def listas(session: AsyncSession, alcance: Alcance) -> Listas:
         .union(select(barrio).where(barrio.is_not(None)))
     )
     return Listas(
-        calles=[c.nombre for c in await habilitaciones.calles(session, solo_activas=True)],
+        calles=[
+            habilitaciones.etiqueta_calle(c)
+            for c in await habilitaciones.calles(session, solo_activas=True)
+        ],
         barrios=sorted(barrios),
         rubros=[r.rubro.nombre for r in await habilitaciones.rubros(session, solo_activos=True)],
         papeles=[d.nombre for d in await habilitaciones.documentos(session, solo_activos=True)],

@@ -7,6 +7,7 @@ import { ETIQUETA_SOLICITUD, claseEstado, tamano, type SolicitudDetalleApi } fro
 import { Accion } from '../../../presupuesto/Accion';
 import { cambiarEstadoSolicitud, emitirProvisoria, tomarSolicitud } from '../../acciones';
 import { accesoHabilitaciones, leer } from '../../datos';
+import { UnirComercio } from './UnirComercio';
 
 export const metadata: Metadata = { title: 'Solicitud · Habilitaciones' };
 
@@ -138,6 +139,19 @@ export default async function FichaSolicitud({ params }: { params: Promise<{ id:
             <Dato etiqueta="Teléfono" valor={s.telefono} />
             <Dato etiqueta="Correo" valor={s.email} />
           </dl>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-borde pt-3 text-sm">
+            <p>
+              <span className="text-suave">Comercio del padrón: </span>
+              {s.comercio ? (
+                <Link href={`/comercio/padron/${s.comercio.id}`} prefetch={false} className="text-marca-700 underline">
+                  {s.comercio.nombre}
+                </Link>
+              ) : (
+                'sin unir'
+              )}
+            </p>
+            {opera && <UnirComercio solicitud={s.fila.id} unido={s.comercio?.id ?? ''} sugerencia={s.fila.nombre} />}
+          </div>
           {s.requisitos_rubro.length > 0 && (
             <div className="mt-4 rounded-md bg-fondo p-3 text-sm">
               <p className="font-medium">Requisitos del rubro (a controlar)</p>

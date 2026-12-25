@@ -563,7 +563,7 @@ Migración `0023_flota`.
 ## Habilitaciones comerciales
 
 Traída de suite-tarjeta (rama `produccion`), alcance elegido por el usuario el 2026-12-08: «trámite
-completo, sin rutas». Código en `modules/habilitaciones`; pantallas en `app/(privado)/habilitaciones`
+completo, sin rutas», ampliado el 2026-12-25 con todo Comercio (ver el final de esta sección). Código en `modules/habilitaciones`; pantallas en `app/(privado)/habilitaciones`
 y públicas en `app/habilitacion`, `app/habilitacion/seguimiento/[token]` y `app/verificar-habilitacion`.
 Migración `0024_habilitaciones`.
 
@@ -583,7 +583,18 @@ Migración `0024_habilitaciones`.
   del callejero y de los comercios de su base); con la lista vacía, el formulario acepta texto libre.
 - Acceso por oficina igual que Flota. El formulario público tiene un campo trampa (`apodo`) contra
   robots; los correos se mandan después de confirmar la transacción.
-- No se trajo: rutas de inspección ni app del inspector (siguen en suite-tarjeta).
+- Mudanza completa de Comercio (pedido del usuario, 2026-12-25; migración `0069`): padrón, callejero, rutas
+  e inspector están en este mismo módulo. Pantallas en `app/(privado)/comercio` y `app/inspector`.
+  - `padron` es el padrón comercial municipal. No es el listado de comercios adheridos a la tarjeta ni el
+    `comercio` de Rentas; una solicitud y una habilitación se pueden unir a una fila del padrón.
+  - `inspector` se reconoce por correo verificado y no necesita oficina. Solo accede a su ruta y sus visitas.
+  - El paquete sin señal sale de una lista permitida de campos (actividad comercial y callejero) y su
+    versión es la huella del contenido.
+  - En el celular: `lib/inspector` guarda en IndexedDB una cola por inspector. Primero va la visita, con un id
+    creado en el celular que evita duplicados, y después sus fotos. `app/inspector/sw.js` guarda la pantalla.
+    El navegador habla con `app/inspector/api`, que solo deja pasar las rutas del inspector.
+  - Reclamos: `/api/v1/integraciones/derivaciones/{id}` con la cabecera `X-Clave-Integracion`. El reclamo es de
+    Riva+ y la visita es de 1908 (contrato en `docs/mudanza-comercio.md`).
 
 ## Rentas (valores de la OTA, calculadora y aranceles)
 

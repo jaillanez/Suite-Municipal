@@ -1,4 +1,5 @@
-"""Casos de uso de Habilitaciones (traído de suite-tarjeta, sin rutas ni app del inspector).
+"""Casos de uso de Habilitaciones (traído de suite-tarjeta). El callejero, el padrón, las rutas y
+el inspector están en sus propios archivos de esta carpeta.
 
 La solicitud entra por el formulario público (o la carga el municipio), Comercio la revisa y,
 aprobada, emite la provisoria; después registra la inspección, otorga la definitiva y registra el
@@ -19,7 +20,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import ColumnElement, func, or_, select, update
+from sqlalchemy import ColumnElement, and_, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -32,6 +33,7 @@ from municipal.modules.expedientes.application.servicio import Alcance
 from municipal.modules.expedientes.infrastructure.models import OficinaModel
 from municipal.modules.gasto.application.servicio import _evento, _firma, _hoy
 from municipal.modules.gasto.infrastructure.models import DecretoModel as DecretoGastoModel
+from municipal.modules.habilitaciones.domain import callejero as dominio_calles
 from municipal.modules.habilitaciones.domain.reglas import (
     ETIQUETA_HABILITACION,
     ETIQUETA_SOLICITUD,
@@ -78,7 +80,7 @@ from municipal.modules.habilitaciones.infrastructure.models import (
     RubroModel,
     SolicitudModel,
 )
-from municipal.modules.identidad.domain.actor import Permiso
+from municipal.modules.identidad.domain.actor import Actor, Permiso
 from municipal.shared.domain.tiempo import ahora_utc
 from municipal.shared.infrastructure.correo import Mensaje
 
@@ -250,19 +252,44 @@ async def _guardar(session: AsyncSession, mensaje: str) -> None:
 
 
 async def calles(session: AsyncSession, solo_activas: bool = False) -> list[CalleModel]:
-    consulta = select(CalleModel).order_by(func.lower(CalleModel.nombre))
+    consulta = select(CalleModel).order_by(func.lower(CalleModel.nombre), CalleModel.cardinal)
     if solo_activas:
         consulta = consulta.where(CalleModel.activa.is_(True))
     return list((await session.execute(consulta)).scalars())
 
 
+def etiqueta_calle(c: CalleModel) -> str:
+    return dominio_calles.etiqueta(c.nombre, c.cardinal)
+
+
+def _calle_nueva(nombre: str, cardinal: str, activa: bool = True) -> CalleModel:
+    return CalleModel(
+        id=uuid.uuid4(),
+        nombre=nombre,
+        activa=activa,
+        nombre_normalizado=dominio_calles.nombre_normalizado(nombre),
+        tipo_via=dominio_calles.tipo_via(nombre),
+        cardinal=cardinal,
+        rango_aproximado=False,
+        origen="MANUAL",
+    )
+
+
 async def guardar_calle(
-    session: AsyncSession, alcance: Alcance, id_calle: uuid.UUID | None, nombre: str, activa: bool
+    session: AsyncSession,
+    alcance: Alcance,
+    id_calle: uuid.UUID | None,
+    nombre: str,
+    activa: bool,
+    cardinal: str | None = None,
 ) -> CalleModel:
+    """Sin ``cardinal`` se conserva el que tenía la calle."""
     await exigir_opera(session, alcance)
     limpio = _nombre(nombre, 200)
+    if cardinal is not None and cardinal not in dominio_calles.CARDINALES:
+        raise HabilitacionInvalida("El cardinal es Norte, Sur, Este, Oeste o ninguno.")
     if id_calle is None:
-        fila = CalleModel(id=uuid.uuid4(), nombre=limpio, activa=activa)
+        fila = _calle_nueva(limpio, cardinal or dominio_calles.CARDINALES[0], activa)
         session.add(fila)
     else:
         encontrada = await session.get(CalleModel, id_calle)
@@ -270,13 +297,16 @@ async def guardar_calle(
             raise NoExiste("La calle no existe.")
         fila = encontrada
         fila.nombre, fila.activa = limpio, activa
+        fila.nombre_normalizado = dominio_calles.nombre_normalizado(limpio)
+        fila.tipo_via = dominio_calles.tipo_via(limpio)
+        fila.cardinal = cardinal or fila.cardinal
     _evento(
         session,
         alcance.actor,
         "habilitaciones.calle",
         "calle",
         str(fila.id),
-        {"nombre": limpio, "activa": activa},
+        {"nombre": limpio, "cardinal": fila.cardinal, "activa": activa},
     )
     await _guardar(session, f"La calle «{limpio}» ya está en la lista.")
     return fila
@@ -301,7 +331,7 @@ async def importar_calles(session: AsyncSession, alcance: Alcance, texto: str) -
         raise HabilitacionInvalida("Pegá hasta 5.000 calles por vez.")
     total = len([r for r in (texto or "").splitlines() if r.strip()])
     for n in nuevas:
-        session.add(CalleModel(id=uuid.uuid4(), nombre=n, activa=True))
+        session.add(_calle_nueva(n, dominio_calles.CARDINALES[0]))
     if nuevas:
         _evento(
             session,
@@ -471,7 +501,7 @@ class _Adjunto:
 
 async def _validar_listas(session: AsyncSession, d: DatosSolicitud) -> None:
     lista_calles = await calles(session, solo_activas=True)
-    if lista_calles and d.calle.lower() not in {c.nombre.lower() for c in lista_calles}:
+    if lista_calles and d.calle.lower() not in {etiqueta_calle(c).lower() for c in lista_calles}:
         raise DatoInvalido("calle", "Elegí la calle de la lista.")
     activos = {r.rubro.nombre.lower() for r in await rubros(session, solo_activos=True)}
     if activos and d.rubro.lower() not in activos:
@@ -577,13 +607,13 @@ async def archivos_vigentes(
 # --- Enlace de seguimiento y correos -----------------------------------------------------------
 
 
-def _hash(token: str) -> str:
+def huella(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
 def _nuevo_enlace(fila: SolicitudModel, cfg: Settings, momento: datetime) -> str:
     token = secrets.token_urlsafe(32)
-    fila.enlace_hash = _hash(token)
+    fila.enlace_hash = huella(token)
     fila.enlace_vence_en = momento + timedelta(days=cfg.habilitaciones_enlace_dias)
     return f"{cfg.web_url.rstrip('/')}/habilitacion/seguimiento/{token}"
 
@@ -650,7 +680,7 @@ def _auditables(d: DatosSolicitud) -> dict[str, str]:
     }
 
 
-async def _crear_solicitud(
+async def crear_solicitud(
     session: AsyncSession,
     cfg: Settings,
     datos: DatosSolicitud,
@@ -659,9 +689,11 @@ async def _crear_solicitud(
     origen: str,
     por: str,
     exigir_obligatorios: bool,
+    exigir_listas: bool = True,
 ) -> tuple[SolicitudModel, str]:
     d = validar_solicitud(datos)
-    await _validar_listas(session, d)
+    if exigir_listas:
+        await _validar_listas(session, d)
     adjuntos = await _validar_archivos(session, cfg, recibidos, set(), exigir_obligatorios)
     momento = ahora_utc()
     anio = _hoy().year
@@ -709,7 +741,7 @@ async def presentar(
     recibidos: Sequence[ArchivoRecibido],
 ) -> Resultado[SolicitudModel]:
     """Formulario público: la solicitud entra «recibida» y el titular recibe el enlace."""
-    s, enlace = await _crear_solicitud(
+    s, enlace = await crear_solicitud(
         session, cfg, datos, recibidos, origen="WEB", por=POR_TITULAR, exigir_obligatorios=True
     )
     registrar_evento(
@@ -741,7 +773,7 @@ async def cargar_manual(
     """Una solicitud que entró por otra vía (en papel, por correo) la carga Comercio. Los papeles
     obligatorios no se exigen: se pueden pedir después con «Falta documentación»."""
     await exigir_opera(session, alcance)
-    s, enlace = await _crear_solicitud(
+    s, enlace = await crear_solicitud(
         session,
         cfg,
         datos,
@@ -769,11 +801,18 @@ async def cargar_manual(
 async def por_enlace(
     session: AsyncSession, token: str, para_modificar: bool = False
 ) -> SolicitudModel:
-    consulta = select(SolicitudModel).where(SolicitudModel.enlace_hash == _hash(token))
+    """Por el enlace del correo o por el código SOL-… que anotó la persona."""
+    buscada, momento = huella(token), ahora_utc()
+    consulta = select(SolicitudModel).where(
+        or_(
+            and_(SolicitudModel.enlace_hash == buscada, SolicitudModel.enlace_vence_en > momento),
+            and_(SolicitudModel.codigo_hash == buscada, SolicitudModel.codigo_vence_en > momento),
+        )
+    )
     if para_modificar:
         consulta = consulta.with_for_update()
     fila = (await session.execute(consulta)).scalar_one_or_none()
-    if fila is None or fila.enlace_vence_en <= ahora_utc():
+    if fila is None:
         raise EnlaceInvalido()
     return fila
 
@@ -816,16 +855,45 @@ async def completar(
     return s
 
 
+async def agregar_papel(
+    session: AsyncSession, cfg: Settings, s: SolicitudModel, recibido: ArchivoRecibido
+) -> str:
+    """Un papel suelto, en cualquier momento del trámite. Si faltaba documentación y ya están todos
+    los obligatorios, la solicitud vuelve a revisión. Devuelve el nombre con que quedó."""
+    momento = ahora_utc()
+    adjuntos = await _validar_archivos(session, cfg, [recibido], set(), exigir_obligatorios=False)
+    await _guardar_archivos(session, s.id, adjuntos, momento, POR_TITULAR)
+    await session.flush()
+    anterior = s.estado
+    s.actualizado_en = momento
+    if s.estado == EstadoSolicitud.FALTA_DOCUMENTACION.value:
+        tiene = {a.documento_id for a in await archivos_vigentes(session, s.id)}
+        pedidos = await documentos(session, solo_activos=True)
+        if all(d.id in tiene for d in pedidos if d.obligatorio):
+            s.estado = EstadoSolicitud.EN_REVISION.value
+    _historial_solicitud(
+        session, s, anterior, f"El titular adjuntó: {adjuntos[0].documento.nombre}.", POR_TITULAR
+    )
+    return adjuntos[0].nombre_archivo
+
+
 # --- Solicitud: bandeja y revisión -------------------------------------------------------------
 
 
 async def listar_solicitudes(
-    session: AsyncSession, alcance: Alcance, *, estado: EstadoSolicitud | None, q: str
+    session: AsyncSession,
+    alcance: Alcance,
+    *,
+    estado: EstadoSolicitud | None,
+    q: str,
+    mias: bool = False,
 ) -> list[SolicitudModel]:
     await exigir_ve(session, alcance)
     consulta = select(SolicitudModel).order_by(SolicitudModel.presentada_en.desc()).limit(500)
     if estado is not None:
         consulta = consulta.where(SolicitudModel.estado == estado.value)
+    if mias:
+        consulta = consulta.where(SolicitudModel.tomada_por == _firma(alcance.actor))
     texto = " ".join((q or "").split())
     if texto:
         patron = f"%{texto}%"
@@ -836,8 +904,11 @@ async def listar_solicitudes(
             SolicitudModel.calle.ilike(patron),
         ]
         partes = texto.split("/")
-        if partes[0].isdigit():
+        if partes[0].isdigit() and len(partes[0]) < 10:
             condiciones.append(SolicitudModel.numero == int(partes[0]))
+        documento = "".join(c for c in texto if c.isdigit())
+        if len(documento) >= 6 and not any(c.isalpha() for c in texto):
+            condiciones.append(SolicitudModel.dni == documento)
         consulta = consulta.where(or_(*condiciones))
     return list((await session.execute(consulta)).scalars())
 
@@ -1027,6 +1098,7 @@ async def emitir_provisoria(
         nombre=nombre_comercio(s.razon_social, s.nombre_fantasia),
         rubro=s.rubro,
         domicilio=domicilio(s.calle, s.numero_puerta),
+        padron_id=s.padron_id,
         provisoria_en=dia,
         definitiva_en=None,
         vence_el=vencimiento_provisoria(dia, p),
@@ -1110,6 +1182,39 @@ async def prorrogar(
     return h
 
 
+async def pedir_inspeccion(
+    session: AsyncSession, alcance: Alcance, id_habilitacion: uuid.UUID
+) -> HabilitacionModel:
+    """La deja lista para sumarla a una ruta."""
+    await exigir_opera(session, alcance)
+    h = await _habilitacion(session, id_habilitacion, bloquear=True)
+    _exigir_inspeccionable(h)
+    if h.inspeccion_conforme:
+        raise HabilitacionInvalida("La inspección ya está conforme.")
+    if h.inspeccion_pedida_en is not None:
+        return h
+    h.inspeccion_pedida_en = h.actualizado_en = ahora_utc()
+    _historial(session, h, h.estado, "Se pidió la inspección.", _firma(alcance.actor))
+    _evento(
+        session,
+        alcance.actor,
+        "habilitaciones.inspeccion_pedida",
+        "habilitacion",
+        str(h.id),
+        {},
+    )
+    await session.commit()
+    return h
+
+
+def _exigir_inspeccionable(h: HabilitacionModel) -> None:
+    if h.estado not in (
+        EstadoHabilitacion.PROVISORIA.value,
+        EstadoHabilitacion.CON_OBSERVACIONES.value,
+    ):
+        raise HabilitacionInvalida("La inspección se registra sobre una habilitación provisoria.")
+
+
 async def registrar_inspeccion(
     session: AsyncSession,
     alcance: Alcance,
@@ -1123,15 +1228,47 @@ async def registrar_inspeccion(
     acta: bytes | None,
     maximo_bytes: int,
 ) -> HabilitacionModel:
-    """Carga el resultado que trae el inspector (las rutas siguen en suite-tarjeta). Conforme
-    habilita la definitiva; no conforme abre el plazo para subsanar."""
+    """Carga a mano una inspección hecha sin ruta. Las de una ruta entran con el inspector."""
     a = await exigir_opera(session, alcance)
     h = await _habilitacion(session, id_habilitacion, bloquear=True)
-    if h.estado not in (
-        EstadoHabilitacion.PROVISORIA.value,
-        EstadoHabilitacion.CON_OBSERVACIONES.value,
-    ):
-        raise HabilitacionInvalida("La inspección se registra sobre una habilitación provisoria.")
+    tipo = ""
+    if acta:
+        if len(acta) > maximo_bytes:
+            raise HabilitacionInvalida(f"El acta supera {maximo_bytes // (1024 * 1024)} MB.")
+        detectado = tipo_por_contenido(acta)
+        if detectado is None:
+            raise HabilitacionInvalida("El acta tiene que ser una foto (JPG, PNG, WebP) o un PDF.")
+        tipo = detectado
+    aplicar_inspeccion(
+        session,
+        alcance.actor,
+        h,
+        parametros(a.config),
+        fecha=fecha,
+        inspector=inspector,
+        conforme=conforme,
+        observaciones=observaciones,
+        acta=(nombre_archivo(acta_nombre), tipo, acta) if acta else None,
+    )
+    await session.commit()
+    return h
+
+
+def aplicar_inspeccion(
+    session: AsyncSession,
+    actor: Actor,
+    h: HabilitacionModel,
+    p: Parametros,
+    *,
+    fecha: date,
+    inspector: str,
+    conforme: bool,
+    observaciones: str,
+    acta: tuple[str, str, bytes] | None = None,
+) -> None:
+    """El resultado de una inspección, venga de una ruta o cargado a mano. No hace commit.
+    Conforme habilita la definitiva; no conforme abre el plazo para subsanar."""
+    _exigir_inspeccionable(h)
     dia = _hoy()
     if fecha > dia:
         raise HabilitacionInvalida("La fecha de la inspección no puede ser posterior a hoy.")
@@ -1143,15 +1280,6 @@ async def registrar_inspeccion(
     obs = (observaciones or "").strip()[:4000]
     if not conforme and len(obs) < 5:
         raise HabilitacionInvalida("Escribí qué tiene que subsanar el comercio.")
-    tipo = ""
-    if acta:
-        if len(acta) > maximo_bytes:
-            raise HabilitacionInvalida(f"El acta supera {maximo_bytes // (1024 * 1024)} MB.")
-        detectado = tipo_por_contenido(acta)
-        if detectado is None:
-            raise HabilitacionInvalida("El acta tiene que ser una foto (JPG, PNG, WebP) o un PDF.")
-        tipo = detectado
-    p = parametros(a.config)
     session.add(
         InspeccionModel(
             id=uuid.uuid4(),
@@ -1160,10 +1288,10 @@ async def registrar_inspeccion(
             inspector=quien,
             conforme=conforme,
             observaciones=obs,
-            acta_nombre=nombre_archivo(acta_nombre) if acta else "",
-            acta_tipo=tipo,
-            acta=acta or None,
-            registrada_por=_firma(alcance.actor),
+            acta_nombre=acta[0] if acta else "",
+            acta_tipo=acta[1] if acta else "",
+            acta=acta[2] if acta else None,
+            registrada_por=_firma(actor),
             registrada_en=ahora_utc(),
         )
     )
@@ -1180,18 +1308,17 @@ async def registrar_inspeccion(
             f"Inspección no conforme del {fecha:%d/%m/%Y} ({quien}). Subsanar hasta el "
             f"{h.subsanar_hasta:%d/%m/%Y}: {obs}"
         )
+    h.inspeccion_pedida_en = None
     h.actualizado_en = ahora_utc()
-    _historial(session, h, anterior, detalle, _firma(alcance.actor))
+    _historial(session, h, anterior, detalle, _firma(actor))
     _evento(
         session,
-        alcance.actor,
+        actor,
         "habilitaciones.inspeccion",
         "habilitacion",
         str(h.id),
         {"fecha": fecha.isoformat(), "inspector": quien, "conforme": conforme},
     )
-    await session.commit()
-    return h
 
 
 async def otorgar_definitiva(

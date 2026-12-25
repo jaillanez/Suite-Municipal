@@ -49,6 +49,22 @@ def sha256(texto: str) -> str:
     return hashlib.sha256(texto.encode()).hexdigest()
 
 
+def sha256_bytes(datos: bytes) -> str:
+    return hashlib.sha256(datos).hexdigest()
+
+
+def tipo_real(datos: bytes) -> str | None:
+    if datos[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if datos[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if datos[:4] == b"RIFF" and datos[8:12] == b"WEBP":
+        return "image/webp"
+    if datos[:5] == b"%PDF-":
+        return "application/pdf"
+    return None
+
+
 def ahora() -> datetime:
     return datetime.now(UTC)
 
@@ -96,7 +112,10 @@ class Informe:
         filas.append("")
         filas.append(f"Archivos copiados: {self.archivos_bytes:,} bytes".replace(",", "."))
         if self.avisos:
-            filas += ["", "Avisos (revisar a mano):"] + [f"- {a}" for a in self.avisos]
+            filas += ["", "Avisos (revisar a mano):"] + [
+                f"- {a}" + (f" ({n} veces)" if n > 1 else "")
+                for a, n in Counter(self.avisos).items()
+            ]
         if self.errores:
             filas += ["", "ERRORES (el pase no debe seguir):"] + [f"- {e}" for e in self.errores]
         return "\n".join(filas)

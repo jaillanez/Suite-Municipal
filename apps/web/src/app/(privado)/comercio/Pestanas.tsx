@@ -5,11 +5,12 @@ import { usePathname } from 'next/navigation';
 
 const REGISTRO = '/comercio/contribuyentes';
 
-export function Pestanas({ ve }: { ve: { registro: boolean; habilitaciones: boolean } }) {
+export function Pestanas({ ve }: { ve: { registro: boolean; habilitaciones: boolean; inspector: boolean } }) {
   const ruta = usePathname();
   const en = (...rutas: string[]) => rutas.some((r) => ruta === r || ruta.startsWith(`${r}/`));
   const fichaDeComercio = en(`${REGISTRO}/comercios`);
   const pestanas = [
+    ...(ve.habilitaciones ? [{ ruta: '/comercio/resumen', etiqueta: 'Resumen', activa: en('/comercio/resumen') }] : []),
     ...(ve.registro
       ? [
           {
@@ -24,9 +25,12 @@ export function Pestanas({ ve }: { ve: { registro: boolean; habilitaciones: bool
       ? [
           { ruta: '/habilitaciones', etiqueta: 'Habilitaciones', activa: en('/habilitaciones') },
           { ruta: '/comercio/inspecciones', etiqueta: 'Inspecciones', activa: en('/comercio/inspecciones') },
+          { ruta: '/comercio/padron', etiqueta: 'Padrón', activa: en('/comercio/padron') },
+          { ruta: '/comercio/callejero', etiqueta: 'Callejero', activa: en('/comercio/callejero') },
         ]
       : []),
     { ruta: '/comercio/ddjj', etiqueta: 'DDJJ', activa: en('/comercio/ddjj') },
+    ...(ve.inspector ? [{ ruta: '/inspector', etiqueta: 'Mi ruta', activa: false }] : []),
   ];
   return (
     <nav aria-label="Secciones de Comercio" className="mt-4 flex flex-wrap gap-2 border-b border-borde pb-3">

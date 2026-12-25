@@ -49,7 +49,8 @@ describe('proxy de la sesión', () => {
     const carpetas = readdirSync(privado, { withFileTypes: true })
       .filter((e) => e.isDirectory())
       .map((e) => `/${e.name}/:path*`);
-    expect([...config.matcher].sort()).toEqual(carpetas.sort());
+    // La del inspector está afuera porque abre sin señal, pero también pide sesión.
+    expect([...config.matcher].sort()).toEqual([...carpetas, '/inspector/:path*'].sort());
   });
 
   it('no renueva mientras el token sirve', async () => {

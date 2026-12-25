@@ -8,15 +8,20 @@ import { CampoArchivo } from '@/components/CampoArchivo';
 import type { DocumentoPedidoApi } from '@/lib/habilitaciones';
 import { completarSolicitud, type EstadoEnvio } from '@/lib/habilitaciones-acciones';
 
-/** El titular adjunta los papeles que le pidieron (desde el enlace del correo). */
+/**
+ * El titular adjunta los papeles que le pidieron (desde el enlace del correo). Está siempre en la
+ * página: al mandarlos ya no hay nada para completar, y el aviso de que llegaron tiene que quedar.
+ */
 export function CompletarPapeles({
   token,
   documentos,
   maxMb,
+  puedeCompletar,
 }: {
   token: string;
   documentos: DocumentoPedidoApi[];
   maxMb: number;
+  puedeCompletar: boolean;
 }) {
   const [estado, setEstado] = useState<EstadoEnvio | null>(null);
   const [enviando, iniciar] = useTransition();
@@ -40,45 +45,54 @@ export function CompletarPapeles({
 
   if (estado?.ok) {
     return (
-      <p role="status" className="flex items-center gap-2 rounded-md border border-exito/30 bg-white p-4 text-exito">
+      <p role="status" className="mt-6 flex items-center gap-2 rounded-md border border-exito/30 bg-white p-4 text-exito">
         <CheckCircle2 aria-hidden className="size-5" />
         {estado.mensaje}
       </p>
     );
   }
+  if (!puedeCompletar) return null;
   return (
-    <form onSubmit={alEnviar} className="rounded-lg border border-borde bg-white p-4 sm:p-5">
-      {estado && (
-        <p role="alert" className="mb-3 text-sm text-error">
-          {estado.mensaje}
-        </p>
-      )}
-      <p className="text-sm text-suave">PDF o foto (JPG, PNG, WebP) de hasta {maxMb} MB cada uno.</p>
-      <ul className="mt-2 divide-y divide-borde">
-        {documentos.map((d) => (
-          <li key={d.id} className="py-3">
-            <label htmlFor={`c-${d.id}`} className="font-medium">
-              {d.nombre}
-            </label>
-            {d.descripcion && <p className="text-sm text-suave">{d.descripcion}</p>}
-            <CampoArchivo
-              id={`c-${d.id}`}
-              name={`archivo:${d.id}`}
-              accept="application/pdf,image/jpeg,image/png,image/webp"
-            />
-          </li>
-        ))}
-      </ul>
-      <div className="mt-4 flex justify-end">
-        <button
-          type="submit"
-          disabled={enviando}
-          className="inline-flex items-center gap-2 rounded-md bg-marca-600 px-5 py-3 font-medium text-white hover:bg-marca-700 disabled:opacity-60"
-        >
-          <Send aria-hidden className="size-4" />
-          {enviando ? 'Enviando…' : 'Enviar papeles'}
-        </button>
-      </div>
-    </form>
+    <section aria-labelledby="t-completar" className="mt-6">
+      <h2 id="t-completar" className="text-lg font-semibold">
+        Adjuntá lo que te pidieron
+      </h2>
+      <p className="mb-4 mt-1 text-sm text-suave">
+        Elegí el papel que corresponde y adjuntá el archivo. Si un papel ya estaba presentado, el nuevo lo reemplaza.
+      </p>
+      <form onSubmit={alEnviar} className="rounded-lg border border-borde bg-white p-4 sm:p-5">
+        {estado && (
+          <p role="alert" className="mb-3 text-sm text-error">
+            {estado.mensaje}
+          </p>
+        )}
+        <p className="text-sm text-suave">PDF o foto (JPG, PNG, WebP) de hasta {maxMb} MB cada uno.</p>
+        <ul className="mt-2 divide-y divide-borde">
+          {documentos.map((d) => (
+            <li key={d.id} className="py-3">
+              <label htmlFor={`c-${d.id}`} className="font-medium">
+                {d.nombre}
+              </label>
+              {d.descripcion && <p className="text-sm text-suave">{d.descripcion}</p>}
+              <CampoArchivo
+                id={`c-${d.id}`}
+                name={`archivo:${d.id}`}
+                accept="application/pdf,image/jpeg,image/png,image/webp"
+              />
+            </li>
+          ))}
+        </ul>
+        <div className="mt-4 flex justify-end">
+          <button
+            type="submit"
+            disabled={enviando}
+            className="inline-flex items-center gap-2 rounded-md bg-marca-600 px-5 py-3 font-medium text-white hover:bg-marca-700 disabled:opacity-60"
+          >
+            <Send aria-hidden className="size-4" />
+            {enviando ? 'Enviando…' : 'Enviar papeles'}
+          </button>
+        </div>
+      </form>
+    </section>
   );
 }

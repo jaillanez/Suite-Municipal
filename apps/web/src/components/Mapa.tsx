@@ -106,3 +106,58 @@ export function Mapa({ punto, alMarcar }: { punto: Punto | null; alMarcar?: (p: 
     </div>
   );
 }
+
+const escapar = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** Las paradas de un recorrido, numeradas. Como `Mapa`, se abre recién cuando alguien lo pide. */
+export function MapaRecorrido({ puntos }: { puntos: (Punto & { numero: number; nombre: string })[] }) {
+  const imagenes = useContext(Imagenes);
+  const caja = useRef<HTMLDivElement>(null);
+  const [falla, setFalla] = useState(false);
+  const datos = JSON.stringify(puntos);
+
+  useEffect(() => {
+    let cancelado = false;
+    let m: MapaLeaflet | undefined;
+    void import('leaflet').then((L) => {
+      if (cancelado || !caja.current) return;
+      const lista = JSON.parse(datos) as typeof puntos;
+      m = L.map(caja.current);
+      L.tileLayer(imagenes, {
+        maxZoom: 19,
+        attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
+      })
+        .on('tileerror', () => setFalla(true))
+        .addTo(m);
+      for (const p of lista) {
+        const icono = L.divIcon({
+          className: '',
+          html: `<span style="display:grid;place-items:center;width:28px;height:28px;border-radius:9999px;background:#1f5d99;color:#fff;font-size:12px;font-weight:600;border:2px solid #fff">${p.numero}</span>`,
+          iconSize: [28, 28],
+        });
+        L.marker(p, { icon: icono, title: `${p.numero}. ${p.nombre}` }).bindPopup(escapar(p.nombre)).addTo(m);
+      }
+      m.fitBounds(L.latLngBounds(lista), { padding: [30, 30], maxZoom: 17 });
+    });
+    return () => {
+      cancelado = true;
+      m?.remove();
+    };
+  }, [imagenes, datos]);
+
+  return (
+    <div>
+      <div
+        ref={caja}
+        role="region"
+        aria-label="Mapa con las paradas"
+        className="isolate h-96 w-full rounded-md border border-borde"
+      />
+      {falla && (
+        <p role="alert" className="mt-1 text-sm text-error">
+          No se pudieron cargar las imágenes del mapa.
+        </p>
+      )}
+    </div>
+  );
+}

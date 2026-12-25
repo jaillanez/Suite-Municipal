@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from municipal.config import Settings, get_settings
 from municipal.modules.expedientes.application import servicio as expedientes
 from municipal.modules.expedientes.application.servicio import Alcance
-from municipal.modules.habilitaciones.application import servicio
+from municipal.modules.habilitaciones.application import inspector, padron, servicio
 from municipal.modules.habilitaciones.application.servicio import (
     ArchivoRecibido,
     EnlaceInvalido,
@@ -41,6 +41,7 @@ from municipal.modules.habilitaciones.domain.reglas import (
     Parametros,
     pasos_solicitud,
 )
+from municipal.modules.habilitaciones.domain.ruta import ETIQUETA_RESULTADO, ResultadoParada
 from municipal.modules.habilitaciones.infrastructure.models import (
     DecretoModel,
     HabilitacionModel,
@@ -189,7 +190,9 @@ class ArchivoOut(BaseModel):
 @router_publico.get("/requisitos", response_model=RequisitosOut)
 async def requisitos(session: SessionDep, cfg: SettingsDep) -> RequisitosOut:
     return RequisitosOut(
-        calles=[c.nombre for c in await servicio.calles(session, solo_activas=True)],
+        calles=[
+            servicio.etiqueta_calle(c) for c in await servicio.calles(session, solo_activas=True)
+        ],
         rubros=[
             RubroPublicoOut(nombre=r.rubro.nombre, requisitos=[q.texto for q in r.requisitos])
             for r in await servicio.rubros(session, solo_activos=True)
@@ -424,33 +427,12 @@ class CalleOut(BaseModel):
     activa: bool
 
 
-class CalleIn(BaseModel):
-    nombre: str = Field(max_length=300)
-    activa: bool = True
-
-
 @router.get("/calles", response_model=list[CalleOut])
 async def lista_calles(alcance: AlcanceDep, session: SessionDep) -> list[CalleOut]:
     await _hacer(servicio.exigir_ve(session, alcance))
     return [
         CalleOut(id=c.id, nombre=c.nombre, activa=c.activa) for c in await servicio.calles(session)
     ]
-
-
-@router.post("/calles", response_model=CalleOut, status_code=201)
-async def crear_calle(cuerpo: CalleIn, alcance: AlcanceDep, session: SessionDep) -> CalleOut:
-    c = await _hacer(servicio.guardar_calle(session, alcance, None, cuerpo.nombre, cuerpo.activa))
-    return CalleOut(id=c.id, nombre=c.nombre, activa=c.activa)
-
-
-@router.put("/calles/{id_calle}", response_model=CalleOut)
-async def editar_calle(
-    id_calle: uuid.UUID, cuerpo: CalleIn, alcance: AlcanceDep, session: SessionDep
-) -> CalleOut:
-    c = await _hacer(
-        servicio.guardar_calle(session, alcance, id_calle, cuerpo.nombre, cuerpo.activa)
-    )
-    return CalleOut(id=c.id, nombre=c.nombre, activa=c.activa)
 
 
 class ImportarCallesIn(BaseModel):
@@ -661,18 +643,20 @@ def _fila(s: SolicitudModel) -> SolicitudFilaOut:
     )
 
 
-@router.get("/solicitudes", response_model=list[SolicitudFilaOut])
+class BuscarSolicitudesIn(BaseModel):
+    estado: EstadoSolicitud | None = None
+    q: str = Field(default="", max_length=100)
+    mias: bool = False
+
+
+@router.post("/solicitudes/buscar", response_model=list[SolicitudFilaOut])
 async def lista_solicitudes(
-    alcance: AlcanceDep,
-    session: SessionDep,
-    estado: Annotated[
-        str, Query(pattern="^(|RECIBIDA|EN_REVISION|FALTA_DOCUMENTACION|APROBADA|RECHAZADA)$")
-    ] = "",
-    q: Annotated[str, Query(max_length=100)] = "",
+    cuerpo: BuscarSolicitudesIn, alcance: AlcanceDep, session: SessionDep
 ) -> list[SolicitudFilaOut]:
+    """Es un POST para que un nombre o un DNI no quede en la dirección ni en los registros."""
     filas = await _hacer(
         servicio.listar_solicitudes(
-            session, alcance, estado=EstadoSolicitud(estado) if estado else None, q=q
+            session, alcance, estado=cuerpo.estado, q=cuerpo.q, mias=cuerpo.mias
         )
     )
     return [_fila(s) for s in filas]
@@ -705,6 +689,31 @@ class HistorialOut(BaseModel):
     por: str
 
 
+class ComercioVinculadoOut(BaseModel):
+    """El comercio del padrón al que corresponde el trámite."""
+
+    id: uuid.UUID
+    nombre: str
+    inscripcion: str
+    domicilio: str
+
+
+async def _vinculado(
+    session: AsyncSession, id_padron: uuid.UUID | None
+) -> ComercioVinculadoOut | None:
+    c = await padron.comercio_vinculado(session, id_padron)
+    return (
+        ComercioVinculadoOut(
+            id=c.id,
+            nombre=padron.nombre_de(c),
+            inscripcion=c.inscripcion,
+            domicilio=padron.domicilio_de(c),
+        )
+        if c
+        else None
+    )
+
+
 class SolicitudDetalleOut(BaseModel):
     fila: SolicitudFilaOut
     titular_nombre: str
@@ -724,6 +733,7 @@ class SolicitudDetalleOut(BaseModel):
     historial: list[HistorialOut]
     requisitos_rubro: list[str]
     habilitacion_id: uuid.UUID | None
+    comercio: ComercioVinculadoOut | None
 
 
 @router.get("/solicitudes/{id_solicitud}", response_model=SolicitudDetalleOut)
@@ -774,6 +784,7 @@ async def ver_solicitud(
         ],
         requisitos_rubro=f.requisitos_rubro,
         habilitacion_id=f.habilitacion.id if f.habilitacion else None,
+        comercio=await _vinculado(session, s.padron_id),
     )
 
 
@@ -955,6 +966,17 @@ class DecretoOut(BaseModel):
     registrado_en: datetime
 
 
+class VisitaDeRutaOut(BaseModel):
+    ruta_id: uuid.UUID
+    fecha: date
+    inspector: str
+    resultado: str | None
+    resultado_etiqueta: str
+    conforme: bool | None
+    observaciones: str
+    relevamiento_id: uuid.UUID | None
+
+
 class FichaOut(BaseModel):
     fila: HabilitacionFilaOut
     vigente: bool
@@ -976,6 +998,9 @@ class FichaOut(BaseModel):
     definitiva: str | None
     parametros: ParametrosIO
     firmante_sugerido: str
+    comercio: ComercioVinculadoOut | None
+    inspeccion_pedida_en: datetime | None
+    visitas: list[VisitaDeRutaOut]
 
 
 def _numero(d: DecretoModel) -> str:
@@ -1049,6 +1074,23 @@ async def ficha(id_habilitacion: uuid.UUID, alcance: AlcanceDep, session: Sessio
             **{k: getattr(f.parametros, k) for k in Parametros.__dataclass_fields__}
         ),
         firmante_sugerido=cfg.firmante,
+        comercio=await _vinculado(session, h.padron_id),
+        inspeccion_pedida_en=h.inspeccion_pedida_en,
+        visitas=[
+            VisitaDeRutaOut(
+                ruta_id=r.id,
+                fecha=r.fecha,
+                inspector=nombre,
+                resultado=p.resultado,
+                resultado_etiqueta=(
+                    ETIQUETA_RESULTADO[ResultadoParada(p.resultado)] if p.resultado else "Pendiente"
+                ),
+                conforme=p.conforme,
+                observaciones=p.observaciones,
+                relevamiento_id=p.relevamiento_id,
+            )
+            for p, r, nombre in await inspector.visitas_de_habilitacion(session, h.id)
+        ],
     )
 
 

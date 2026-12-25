@@ -183,7 +183,7 @@ def _formulario(documentos: list[dict[str, Any]], **cambios: Any) -> dict[str, A
 
 
 def _id_solicitud(c: TestClient, razon: str) -> str:
-    filas = c.get(f"{API}/solicitudes", params={"q": razon}, headers=_de("comercio")).json()
+    filas = c.post(f"{API}/solicitudes/buscar", json={"q": razon}, headers=_de("comercio")).json()
     assert len(filas) == 1, filas
     return str(filas[0]["id"])
 
@@ -194,7 +194,7 @@ def test_habilitacion_completa(cliente: TestClient, correo: CorreoDePrueba) -> N
     _oficinas(c)
 
     # --- Permisos y configuración -------------------------------------------------------------
-    assert c.get(f"{API}/solicitudes", headers=com).status_code == 403
+    assert c.post(f"{API}/solicitudes/buscar", json={}, headers=com).status_code == 403
     assert c.get(f"{API}/acceso", headers=_admin()).json()["opera"]
     assert _config(c, _admin(), oficina_comercio="NOEXISTE") == 422
     assert _config(c, _admin(), oficina_comercio="PRBHC", oficinas_consulta=["PRBHQ"]) == 200
@@ -209,10 +209,10 @@ def test_habilitacion_completa(cliente: TestClient, correo: CorreoDePrueba) -> N
     assert _config(c, com, firmante="PRUEBA Intendente", parametros={"provisoria_dias": 15}) == 200
 
     # --- Listas ---------------------------------------------------------------------------------
-    r = c.post(f"{API}/calles", json={"nombre": "PRUEBA-Calle Uno"}, headers=com)
+    r = c.post(f"{API}/callejero", json={"nombre": "PRUEBA-Calle Uno"}, headers=com)
     assert r.status_code == 201, r.text
     assert c.post(
-        f"{API}/calles", json={"nombre": "prueba-calle uno"}, headers=com
+        f"{API}/callejero", json={"nombre": "prueba-calle uno"}, headers=com
     ).status_code == (409)
     r = c.post(
         f"{API}/calles/importar",
@@ -220,9 +220,9 @@ def test_habilitacion_completa(cliente: TestClient, correo: CorreoDePrueba) -> N
         headers=com,
     )
     assert r.json() == {"agregadas": 2, "repetidas": 1}, r.text
-    assert c.post(f"{API}/calles", json={"nombre": "X"}, headers=_de("consultah")).status_code == (
-        403
-    )
+    assert c.post(
+        f"{API}/callejero", json={"nombre": "X"}, headers=_de("consultah")
+    ).status_code == (403)
     r = c.post(f"{API}/rubros", json={"nombre": "PRUEBA-Almacén"}, headers=com)
     assert r.status_code == 201, r.text
     rubro = r.json()["id"]
@@ -271,7 +271,7 @@ def test_habilitacion_completa(cliente: TestClient, correo: CorreoDePrueba) -> N
 
     # --- Bandeja de solicitudes ----------------------------------------------------------------
     sid = _id_solicitud(c, "PRUEBA-Almacén SRL")
-    assert c.get(f"{API}/solicitudes", headers=_de("consultah")).status_code == 200
+    assert c.post(f"{API}/solicitudes/buscar", json={}, headers=_de("consultah")).status_code == 200
     ficha = c.get(f"{API}/solicitudes/{sid}", headers=_de("consultah")).json()
     assert ficha["requisitos_rubro"] == ["PRUEBA-Libreta sanitaria"]
     assert len(ficha["archivos"]) == len(obligatorios)
@@ -287,6 +287,18 @@ def test_habilitacion_completa(cliente: TestClient, correo: CorreoDePrueba) -> N
     # Recibida no salta a aprobada; «falta documentación» exige decir qué falta.
     assert c.post(estado, json={"estado": "APROBADA"}, headers=com).status_code == 422
     assert c.post(estado, json={"estado": "FALTA_DOCUMENTACION"}, headers=com).status_code == 422
+    # Código que la persona anotó en el sitio de Comercio: sigue sirviendo aunque cambie el enlace.
+    _sql(
+        [
+            (
+                "UPDATE habilitaciones.solicitud SET codigo_hash = "
+                "encode(sha256('SOL-PRUE-BA22'), 'hex'), codigo_vence_en = now() + '1 day' "
+                "WHERE id = :id",
+                {"id": sid},
+            )
+        ]
+    )
+    viejo = correo.ultimo_enlace("titular@prueba.test")
     r = c.post(
         estado,
         json={"estado": "FALTA_DOCUMENTACION", "motivo": "La boleta está ilegible."},
@@ -294,6 +306,17 @@ def test_habilitacion_completa(cliente: TestClient, correo: CorreoDePrueba) -> N
     )
     assert r.status_code == 200, r.text
     token = correo.ultimo_enlace("titular@prueba.test")
+    assert c.get(f"{PUB}/seguimiento/{viejo}").status_code == 404
+    assert c.get(f"{PUB}/seguimiento/SOL-PRUE-BA22").json()["puede_completar"]
+    _sql(
+        [
+            (
+                "UPDATE habilitaciones.solicitud SET codigo_vence_en = now() WHERE id = :id",
+                {"id": sid},
+            )
+        ]
+    )
+    assert c.get(f"{PUB}/seguimiento/SOL-PRUE-BA22").status_code == 404
     seg = c.get(f"{PUB}/seguimiento/{token}").json()
     assert seg["puede_completar"] and "ilegible" in seg["motivo"]
     r = c.post(
@@ -472,7 +495,7 @@ def test_carga_manual_sin_papeles(cliente: TestClient, correo: CorreoDePrueba) -
     com = _de("comercio")
     # Sin calles ni rubros cargados no se exige elegir de la lista... salvo que la lista tenga
     # alguno: cargamos uno y probamos con ese.
-    c.post(f"{API}/calles", json={"nombre": "PRUEBA-Calle Manual"}, headers=com)
+    c.post(f"{API}/callejero", json={"nombre": "PRUEBA-Calle Manual"}, headers=com)
     c.post(f"{API}/rubros", json={"nombre": "PRUEBA-Kiosco"}, headers=com)
     cuerpo = _formulario(
         [],

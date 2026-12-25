@@ -7,7 +7,7 @@ a 1908». Esta página es la guía técnica para correrlo.
 | Módulo | Estado | Programa |
 |---|---|---|
 | Flota | No se copia: en suite-tarjeta eran datos de ejemplo (Jorge, 15/12/2026) | — |
-| Habilitaciones de comercio | Listo y ensayado con datos ficticios | `python -m municipal.pase habilitaciones` |
+| Comercio municipal (habilitaciones, padrón, callejero, rutas e inspector) | Listo y ensayado con datos ficticios | `python -m municipal.pase habilitaciones` |
 | Contabilidad (presupuesto) | Falta decidir: 1908 todavía no guarda todo lo que usa suite-tarjeta | — |
 
 ## Reglas
@@ -23,7 +23,11 @@ a 1908». Esta página es la guía técnica para correrlo.
   con su lote. `deshacer` borra solo lo de ese lote y restaura la configuración y los
   correlativos que había antes.
 - **Sin datos personales en el informe ni en el log:** solo cantidades y avisos con ids.
-- No se copia dos veces lo mismo: si se corre de nuevo, lo ya copiado se saltea.
+- No se copia dos veces lo mismo: si se corre de nuevo, lo ya copiado se saltea. **No es un pase por
+  diferencias:** si una fila ya copiada cambió después en suite-tarjeta, el cambio no pasa. Volver a
+  correrlo sirve solo para traer solicitudes nuevas, mientras en el origen nadie atienda las que ya
+  pasaron. No pisa lo que Comercio ya cambió en 1908.
+- `deshacer` se niega a borrar si en 1908 ya se trabajó sobre lo copiado.
 
 ## Qué se copia de Habilitaciones
 
@@ -34,7 +38,7 @@ a 1908». Esta página es la guía técnica para correrlo.
 | `tipo_documento` | `documento_requerido` | Si ya hay uno con el mismo nombre, se usa ese |
 | rubros de `requisito_rubro`, `solicitud` y `habilitacion` | `rubro` | Todos los usados, para que nada quede fuera de la lista |
 | `requisito_rubro` | `requisito` | |
-| `calle` (callejero) | `calle` | Nombre canónico, sin repetir |
+| `calle` y `calle_variante` (callejero) | `calle` y `calle_variante` | Nombre canónico sin repetir, con sus formas de escribirla y las que faltan confirmar |
 | `solicitud` | `solicitud` | Número nuevo de 1908 por año. Calle + cardinal («Calle (Oeste)»). El código SOL-… sigue abriendo el seguimiento |
 | `solicitud_documento` + archivo | `solicitud_archivo` | Bytes desde `contenido/solicitud/<solicitud>/<documento>`. Si hay dos del mismo tipo, queda vigente el último |
 | `solicitud_evento` | `solicitud_historial` | Con el nombre de quien actuó. Se agrega una línea «Copiada de suite-tarjeta» |
@@ -43,11 +47,19 @@ a 1908». Esta página es la guía técnica para correrlo.
 | `habilitacion_evento` | `habilitacion_historial` | |
 | eventos «Inspección conforme / no conforme» + `parada_ruta`/`relevamiento` | `inspeccion` | Inspector = quien hizo el relevamiento. Sin acta (en suite-tarjeta no había archivo) |
 | `decreto` | `decreto` | Según Comercio no hay; si aparece alguno, se copia y avisa |
+| `padron_comercio` (con sus notas, fotos y cambios) | `padron`, `padron_nota`, `padron_foto`, `padron_cambio` | Todo el padrón comercial. La marca de adhesión a la tarjeta no se copia |
+| `prospecto` (comercios relevados) | `padron` con `posible_nuevo`, más `padron_nota` | Grupo «A investigar»: solo los que no son un comercio del padrón. Si dos relevados son la misma inscripción, el segundo queda como nota en esa ficha. Pasan nombre, rubro, domicilio, ubicación, contacto, redes, procedencia y horarios (como nota). No pasan el CUIT (era provisorio), las promociones ni el seguimiento de captación |
+| Usuarios con visitas, rutas o credencial de inspector | `inspector` | Por correo verificado. Sin correo pasa sin usuario y avisa: hay que cargárselo en Comercio → Inspecciones → Inspectores |
+| `relevamiento` y `relevamiento_foto` | `relevamiento` y `relevamiento_foto` | Solo visitas municipales, con sus fotos y firma. Las de adhesión quedan en Riva+ y se cuentan en los avisos |
+| `ruta` y `parada_ruta` | `ruta` y `parada` | Solo `TipoRuta.HABILITACION`. Dos rutas abiertas del mismo inspector y día: si es futura, error; si ya pasó, se cierra y avisa |
+| Paradas de reclamos | `derivacion` | Solo los reclamos que ya están en una ruta, sin datos de quien reclamó |
+| Lista de control, oficina de descargo y horas sin señal | `item_control` y `configuracion` | |
 
-**Código SOL-… viejo:** el enlace de seguimiento de 1908 se guarda como huella (sha256) del
-texto, así que `/habilitacion/seguimiento/SOL-XXXX-XXXX` abre el trámite, y la página
-`/habilitacion/seguimiento?codigo=…` acepta el código como lo tipee la persona. El enlace vence a
-los 180 días del pase (`--enlace-dias`), igual que uno nuevo.
+**Código SOL-… viejo:** se guarda la huella (sha256) del texto en `codigo_hash`,
+así que `/habilitacion/seguimiento/SOL-XXXX-XXXX` abre el trámite, y la página
+`/habilitacion/seguimiento?codigo=…` acepta el código como lo tipee la persona. Vence a los
+`--enlace-dias` del pase (180; el guion del servidor usa 365) y no se pierde cuando 1908 renueva el
+enlace del correo al pedir papeles.
 
 **Interpretaciones propias, a confirmar si Comercio objeta:** se cargan las calles del callejero
 de suite-tarjeta (con eso la lista de calles deja de ser texto libre); el requisito «checklist» se
@@ -57,7 +69,7 @@ copia como texto igual que uno de «documento».
 
 ```bash
 cd apps/api
-# Destino: la base de 1908 con el rol migrador (MUNICIPAL_DATABASE_MIGRATOR_URL), ya en 0039.
+# Destino: la base de 1908 con el rol migrador (MUNICIPAL_DATABASE_MIGRATOR_URL), ya en 0069.
 export PASE_ORIGEN_URL='postgresql://<usuario_solo_lectura>@<host>/<copia_de_tarjeta>'
 
 # 1. Ensayo (no guarda nada). Deja el informe en la carpeta indicada.
@@ -76,7 +88,8 @@ byte a byte (sha256). Si algo no coincide, no se guarda.
 
 ## Ensayo con una copia armada desde las migraciones de suite-tarjeta
 
-Sin datos reales. Se hizo el 15/12/2026 con suite-tarjeta `produccion` 0aa9371:
+Sin datos reales. Se repitió el 25/12/2026 con suite-tarjeta `produccion` 30da9a99 (alembic `zb6a9c4432b2`),
+1.708 comercios inventados y un usuario de solo lectura; antes, el 15/12/2026 con 0aa9371:
 
 1. PostgreSQL 16 con PostGIS. Base `tarjeta_copia` con `infra/sql/00-extensions.sql` y
    `01-roles.sql` de suite-tarjeta, y `alembic upgrade head` de suite-tarjeta (no se cambia nada
@@ -89,3 +102,14 @@ con las tablas de suite-tarjeta copiadas tal cual en `tests/pase/tarjeta_minima.
 
 El ensayo con la **copia real** de producción se hace en una máquina de prueba, con autorización,
 antes del día del pase. Ahí se van a ver las cantidades reales y cuánto tarda.
+
+La matriz de funciones, las reglas distintas, los enlaces y el plan de corte están en
+[mudanza-comercio.md](mudanza-comercio.md).
+
+## En el servidor
+
+`infra/pruebas/pase-comercio.sh` hace todos los pasos: `preparar` (copias de seguridad y una copia
+aislada de Riva+), `prueba` (pase completo dos veces sobre una copia de 1908), `ensayo` (sobre 1908,
+sin guardar), `aplicar --autorizado` y `limpiar`. No se conecta a la base de Riva+ más que para
+sacar la copia. No deja aplicar si la prueba o el ensayo no dieron bien. Los enlaces de seguimiento
+viejos duran 365 días (`ENLACE_DIAS`). Las copias de seguridad tienen datos personales.
