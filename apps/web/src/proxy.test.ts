@@ -50,7 +50,7 @@ describe('proxy de la sesión', () => {
       .filter((e) => e.isDirectory())
       .map((e) => `/${e.name}/:path*`);
     // La del inspector está afuera porque abre sin señal, pero también pide sesión.
-    expect([...config.matcher].sort()).toEqual([...carpetas, '/inspector/:path*'].sort());
+    expect([...config.matcher].sort()).toEqual([...carpetas, '/inspector/:path*', '/mi-cuenta/:path*'].sort());
   });
 
   it('no renueva mientras el token sirve', async () => {

@@ -31,6 +31,7 @@ from municipal.modules.compras.api.tablero import router as compras_tablero_rout
 from municipal.modules.configuracion.api.rutas import router_publico as publico_router
 from municipal.modules.contabilidad.api.diario import router as diario_router
 from municipal.modules.contabilidad.api.rutas import router as contabilidad_router
+from municipal.modules.declaraciones.api.rutas import router as declaraciones_router
 from municipal.modules.expedientes.api.rutas import config_router as expedientes_config_router
 from municipal.modules.expedientes.api.rutas import firma_router as expedientes_firma_router
 from municipal.modules.expedientes.api.rutas import router as expedientes_router
@@ -51,6 +52,7 @@ from municipal.modules.habilitaciones.api.rutas import (
 )
 from municipal.modules.habilitaciones.api.sitio_comercio import router as sitio_comercio_router
 from municipal.modules.identidad.api.rutas import router as sesion_router
+from municipal.modules.portal.api.rutas import router as portal_router
 from municipal.modules.presupuesto.api.rutas import router as presupuesto_router
 from municipal.modules.proveedores.api.inscripcion import router as inscripcion_router
 from municipal.modules.proveedores.api.inscripcion import router_publico as proveedores_publico
@@ -129,6 +131,8 @@ def crear_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(habilitaciones_router)
     app.include_router(habilitaciones_publico_router)
     app.include_router(sitio_comercio_router)
+    app.include_router(declaraciones_router)
+    app.include_router(portal_router)
     app.include_router(rentas_router)
     app.include_router(registro_rentas_router)
 

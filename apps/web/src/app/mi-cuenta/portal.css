@@ -1,0 +1,9 @@
+/* Los verdes del sitio comercio.rivadavia.gob.ar, solo dentro del portal del comercio. */
+.portal-comercio {
+  --color-marca-50: #eef4ea;
+  --color-marca-100: #d7e6cf;
+  --color-marca-200: #b3d0a4;
+  --color-marca-600: #4a863c;
+  --color-marca-700: #3d6f31;
+  --color-marca-900: #304830;
+}

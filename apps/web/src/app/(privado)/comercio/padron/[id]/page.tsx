@@ -15,7 +15,7 @@ import { Problema } from '../../../rentas/contribuyentes/Problema';
 import { Ubicacion } from '../../../rentas/contribuyentes/Ubicacion';
 import { agregarFoto, anotarComercio, editarComercio, quitarFoto } from '../../acciones';
 import { Copiar } from '../../Copiar';
-import { PorPaginas } from '../../PorPaginas';
+import { PorPaginas } from '@/components/PorPaginas';
 import { Etiquetas } from '../ListaPadron';
 
 export const metadata: Metadata = { title: 'Comercio del padrón · Comercio' };

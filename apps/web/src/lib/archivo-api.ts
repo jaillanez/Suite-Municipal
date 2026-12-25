@@ -8,9 +8,9 @@ const texto = (mensaje: string, estado: number) =>
   new Response(mensaje, { status: estado, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
 
 /** Pasa un archivo de la API al navegador con el token de la sesión. La API controla el permiso. */
-export async function archivoDeApi(ruta: string): Promise<Response> {
+export async function archivoDeApi(ruta: string, cookie = COOKIE_SESION): Promise<Response> {
   const almacen = await cookies();
-  const sesion = await abrirSesion(almacen.get(COOKIE_SESION)?.value, config.sessionSecret);
+  const sesion = await abrirSesion(almacen.get(cookie)?.value, config.sessionSecret);
   if (!sesion) return texto('Tu sesión venció. Ingresá de nuevo.', 401);
   return traer(ruta, { Authorization: `Bearer ${sesion.accessToken}` });
 }

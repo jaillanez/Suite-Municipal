@@ -61,6 +61,19 @@ que la operación auditada.
   Mesa de Entradas (carátulas, oficinas e integrantes, desarchivo). La interfaz oculta lo que no corresponde, pero el control real es de la API.
 
 
+### Cuentas de los comercios
+
+- El portal (`/mi-cuenta`, comercio.rivadavia.gob.ar) usa otro realm, `comercios`: el comercio se registra solo y
+  sus tokens no sirven en el sistema interno, ni al revés (otro emisor y otra audiencia). Cookies propias,
+  limitadas a `/mi-cuenta`.
+- La contraseña se elige recién después de confirmar el correo: nadie puede dejar armada una cuenta con el correo
+  de otro. Por eso una solicitud de habilitación se muestra a la cuenta con el mismo correo.
+- El CUIT no se verifica al presentar. La página nunca muestra lo que el municipio tiene cargado de ese CUIT.
+- `infra/keycloak/armar_realm_comercios.py` arma los dos realms (desarrollo y servidor) y copia el tema `comercio`.
+- Los recursos de la web salen de `/m1908/_next`: el sitio de Comercio ya usa `/_next`.
+- Código: `modules/portal` junta lo de una cuenta; `modules/declaraciones` tiene la declaración jurada. Lo que
+  siga (cotizaciones, compras y licitaciones) se suma a `modules/portal`, con la misma cuenta.
+
 ## Registro de proveedores
 
 - Esquema `proveedores`: `documento_requerido` y `rubro` (configurables), `proveedor` (un CUIT, una

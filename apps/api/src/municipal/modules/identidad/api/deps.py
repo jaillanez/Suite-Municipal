@@ -10,8 +10,12 @@ from fastapi import Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 
 from municipal.config import get_settings
-from municipal.modules.identidad.domain.actor import Actor, Permiso
-from municipal.modules.identidad.infrastructure.verificador import TokenInvalido, VerificadorToken
+from municipal.modules.identidad.domain.actor import Actor, Cuenta, Permiso
+from municipal.modules.identidad.infrastructure.verificador import (
+    TokenInvalido,
+    VerificadorCuenta,
+    VerificadorToken,
+)
 
 SESION_INVALIDA = "Tu sesión no es válida o venció. Ingresá de nuevo."
 SIN_ACCESO = (
@@ -26,13 +30,38 @@ def get_verificador() -> VerificadorToken:
     return VerificadorToken(get_settings())
 
 
-async def actor_actual(
-    request: Request, verificador: Annotated[VerificadorToken, Depends(get_verificador)]
-) -> Actor:
+@lru_cache
+def get_verificador_cuenta() -> VerificadorCuenta | None:
+    cfg = get_settings()
+    return VerificadorCuenta(cfg) if cfg.comercio_oidc_issuer else None
+
+
+def _token(request: Request) -> str:
     encabezado = request.headers.get("authorization", "")
     tipo, _, token = encabezado.partition(" ")
     if tipo.lower() != "bearer" or not token:
         raise HTTPException(401, SESION_INVALIDA, headers={"WWW-Authenticate": "Bearer"})
+    return token
+
+
+async def cuenta_actual(
+    request: Request,
+    verificador: Annotated[VerificadorCuenta | None, Depends(get_verificador_cuenta)],
+) -> Cuenta:
+    """La cuenta del comercio en el portal. No sirve para nada del sistema interno."""
+    if verificador is None:
+        raise HTTPException(404, "El portal del comercio no está disponible.")
+    token = _token(request)
+    try:
+        return await run_in_threadpool(verificador.cuenta, token)
+    except TokenInvalido as exc:
+        raise HTTPException(401, SESION_INVALIDA, headers={"WWW-Authenticate": "Bearer"}) from exc
+
+
+async def actor_actual(
+    request: Request, verificador: Annotated[VerificadorToken, Depends(get_verificador)]
+) -> Actor:
+    token = _token(request)
     try:
         # La primera vez descarga las claves públicas: fuera del loop de eventos.
         actor = await run_in_threadpool(verificador.verificar, token)
@@ -53,3 +82,4 @@ def requiere(permiso: Permiso) -> Callable[[Actor], Awaitable[Actor]]:
 
 
 ActorDep = Annotated[Actor, Depends(actor_actual)]
+CuentaDep = Annotated[Cuenta, Depends(cuenta_actual)]

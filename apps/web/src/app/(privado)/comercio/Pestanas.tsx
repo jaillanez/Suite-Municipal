@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 
 const REGISTRO = '/comercio/contribuyentes';
 
-export function Pestanas({ ve }: { ve: { registro: boolean; habilitaciones: boolean; inspector: boolean } }) {
+export function Pestanas({ ve }: { ve: { registro: boolean; habilitaciones: boolean; declaraciones: boolean; inspector: boolean } }) {
   const ruta = usePathname();
   const en = (...rutas: string[]) => rutas.some((r) => ruta === r || ruta.startsWith(`${r}/`));
   const fichaDeComercio = en(`${REGISTRO}/comercios`);
@@ -29,7 +29,7 @@ export function Pestanas({ ve }: { ve: { registro: boolean; habilitaciones: bool
           { ruta: '/comercio/callejero', etiqueta: 'Callejero', activa: en('/comercio/callejero') },
         ]
       : []),
-    { ruta: '/comercio/ddjj', etiqueta: 'DDJJ', activa: en('/comercio/ddjj') },
+    ...(ve.declaraciones ? [{ ruta: '/comercio/ddjj', etiqueta: 'DDJJ', activa: en('/comercio/ddjj') }] : []),
     ...(ve.inspector ? [{ ruta: '/inspector', etiqueta: 'Mi ruta', activa: false }] : []),
   ];
   return (

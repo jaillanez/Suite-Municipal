@@ -247,7 +247,13 @@ class SeguimientoOut(BaseModel):
 
 @router_publico.get("/seguimiento/{token}", response_model=SeguimientoOut)
 async def seguimiento(token: str, session: SessionDep, cfg: SettingsDep) -> SeguimientoOut:
-    s = await _hacer(servicio.por_enlace(session, token))
+    return await armar_seguimiento(session, cfg, await _hacer(servicio.por_enlace(session, token)))
+
+
+async def armar_seguimiento(
+    session: AsyncSession, cfg: Settings, s: SolicitudModel
+) -> SeguimientoOut:
+    """Lo que ve el titular de su solicitud; nada interno."""
     hab = await servicio.habilitacion_de_solicitud(session, s)
     estado = EstadoSolicitud(s.estado)
     return SeguimientoOut(

@@ -1175,12 +1175,41 @@ una oficina lo ve la otra. Tiene estas secciones:
 - **Padrón**: los comercios relevados por el municipio, con su ficha, notas y fotos. Es otra lista que
   **Comercios**, que son los inscriptos en el registro que se comparte con Rentas.
 - **Callejero**: las calles y las distintas formas en que se escriben. **Por confirmar** muestra las dudosas.
-- **DDJJ**: todavía no está disponible.
+- **DDJJ**: las declaraciones juradas anuales de los comercios (explicado abajo). La ven solo la oficina de
+  Comercio y los administradores.
 
 La oficina de Comercio carga y modifica contribuyentes y comercios. Los inmuebles los ve sin cambiarlos, y la
 baja de un contribuyente la hace Rentas. No ve cuotas, planes, liquidaciones ni pagos. Un administrador puede
 cambiar qué carga y si ve la deuda en **Rentas → Configuración → Modificar configuración**. La oficina de
 Comercio es la que se elige en la configuración de Habilitaciones.
+
+### Declaraciones juradas (DDJJ)
+
+La presentan los comercios Responsables Inscriptos, una vez por año. Vence el 31 de enero.
+
+**El comercio**, en comercio.rivadavia.gob.ar/mi-cuenta:
+
+1. **Crear una cuenta** con su nombre y su correo. Le llega un enlace que dura 30 minutos: lo abre y elige su
+   contraseña. Si la olvida, la recupera desde el ingreso.
+2. En **Mi cuenta** hay tres pestañas: **Habilitación**, con las solicitudes hechas con ese correo, **Declaración**
+   y **Mis datos**, donde cambia la contraseña. Si tiene algo pendiente, aparece arriba en **Para hacer**.
+3. **Presentar la declaración** son seis pasos, uno por pantalla: el comercio, lo que declara, quién firma, la hoja
+   firmada, los papeles y la revisión. Cada paso queda guardado y puede seguir otro día. Al presentarla queda con
+   número, fecha y comprobante.
+4. **Corregir lo presentado** abre una nueva. La anterior vale hasta que presenta la otra, y no se borra.
+
+**La oficina**, en **Comercio → DDJJ**:
+
+1. En **Configuración**, marcá **Los comercios pueden presentarla por internet**. Viene cerrada. Ahí también se
+   cambian el vencimiento, si los importes van con IVA y si se pide la DDJJ de IVA de diciembre.
+2. La lista muestra ocho por página y se filtra por estado, año o búsqueda. Abrí una declaración: arriba queda lo
+   principal con los botones, y en las pestañas lo que declaró, los papeles, ARCA, la tasa y el historial.
+3. En la pestaña **ARCA**, **Anotar la comparación**: mirá la constancia de ARCA y anotá si coincide. El sistema no consulta ARCA.
+4. **Aceptar** (elegís la zona y, si está cargado, a qué comercio pasan los datos), **Pedir corrección** o
+   **Rechazar**, con el motivo. Al comercio le llega por correo.
+5. **Cargar una en papel**: para la que traen a la oficina. Se abre una ventana con cuatro pasos.
+
+Lo presentado después del vencimiento queda marcado **Fuera de término**. Aceptar no genera cuotas ni multas.
 
 ### Inspecciones
 

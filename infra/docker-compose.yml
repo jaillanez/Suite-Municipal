@@ -32,6 +32,7 @@ services:
     ports: ["8080:8080"]
     volumes:
       - ./keycloak:/opt/keycloak/data/import:ro
+      - ./keycloak/themes/comercio:/opt/keycloak/themes/comercio:ro
     depends_on: [mailpit]
 
   # Correo simulado: captura los correos de Keycloak (recuperación de contraseña) y de la API

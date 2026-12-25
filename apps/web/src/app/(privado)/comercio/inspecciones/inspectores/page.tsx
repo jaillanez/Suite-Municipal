@@ -10,7 +10,7 @@ import { CAJA, Vacio } from '../../../rentas/contribuyentes/Listas';
 import { Pestanas, elegida } from '../../../rentas/contribuyentes/Pestanas';
 import { Problema } from '../../../rentas/contribuyentes/Problema';
 import { anularCredencial, guardarControl, guardarDescargo, guardarInspector } from '../../acciones';
-import { PorPaginas } from '../../PorPaginas';
+import { PorPaginas } from '@/components/PorPaginas';
 
 export const metadata: Metadata = { title: 'Inspectores · Comercio' };
 

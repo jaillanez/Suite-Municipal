@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { fechaHora } from '@/lib/fechas';
 import { ETIQUETA_SOLICITUD, claseEstado, tamano, type SolicitudDetalleApi } from '@/lib/habilitaciones';
 
-import { PorPaginas } from '../../../comercio/PorPaginas';
+import { PorPaginas } from '@/components/PorPaginas';
 import { Accion } from '../../../presupuesto/Accion';
 import { Pestanas, elegida } from '../../../rentas/contribuyentes/Pestanas';
 import { cambiarEstadoSolicitud, emitirProvisoria, separarSolicitud, tomarSolicitud, unificarSolicitudes } from '../../acciones';
