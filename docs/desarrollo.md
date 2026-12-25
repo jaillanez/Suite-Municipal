@@ -436,6 +436,17 @@ provisoria, registra una inspección con observaciones y otra conforme con acta,
 registra un decreto con número 9xxxxx; se abre el certificado con QR y la verificación pública. La
 oficina de consulta mira sin botones. Al terminar borra todo y deja la configuración como estaba.
 
+Y las inspecciones, con el inspector sin señal:
+
+```bash
+node apps/web/e2e/inspecciones.cjs
+```
+
+Usa datos ficticios que borra al terminar. Comercio arma una ruta; el inspector baja los datos, se corta la
+conexión, hace la visita con foto y firma, vuelve la conexión y se comprueba que llegó una sola vez. También
+revisa la credencial y que otro usuario no pueda entrar. Los recorridos de Comercio, Habilitaciones e
+Inspecciones comparten la configuración: correrlos de a uno.
+
 `recorrido.cjs` recorre en un navegador real: página pública, protección del área privada, mostrar/ocultar
 contraseña, ingreso de cada usuario de prueba, edición de la configuración (administrador), modo
 lectura (usuario), pantalla "Sin acceso", salida, y la recuperación de contraseña completa leyendo
@@ -493,6 +504,7 @@ Todas llevan el prefijo `MUNICIPAL_`. Ver `apps/api/.env.example`.
 | `MUNICIPAL_FLOTA_QR_BASE_URL` | Dirección que llevan los QR del parabrisas. Vacía: `MUNICIPAL_WEB_URL` + `/f`. Una vez impresos, no cambiarla |
 | `MUNICIPAL_HABILITACIONES_ENLACE_DIAS` | Vigencia del enlace de seguimiento de la solicitud de habilitación (180) |
 | `MUNICIPAL_HABILITACIONES_ARCHIVO_MAX_MB` | Tamaño máximo de cada papel o acta de Habilitaciones (8) |
+| `MUNICIPAL_DERIVACIONES_CLAVE` | Clave con la que Riva+ manda reclamos a inspeccionar (secreta: solo en el `.env` del servidor). Vacía: el envío está apagado |
 | `MUNICIPAL_RENTAS_ARCHIVO_MAX_MB` | Tamaño máximo de cada documento de un contribuyente, un inmueble o un comercio (10) |
 | `MUNICIPAL_EXPEDIENTES_ARCHIVO_MAX_MB` | Tamaño máximo de cada archivo de una actuación (10). Hasta 10 archivos y 30 MB por actuación |
 | `MUNICIPAL_IA_API_KEY` | Clave del servicio de IA del asistente de expedientes (secreta: solo en el `.env` del servidor, nunca en el código). Vacía: el asistente no responde |

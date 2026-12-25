@@ -116,6 +116,8 @@ services:
       MUNICIPAL_IA_API_KEY: ${MUNICIPAL_IA_API_KEY:-}
       MUNICIPAL_IA_BASE_URL: ${MUNICIPAL_IA_BASE_URL:-https://api.deepseek.com}
       MUNICIPAL_IA_MODELO: ${MUNICIPAL_IA_MODELO:-deepseek-chat}
+      # Reclamos que Riva+ manda a inspeccionar. Sin clave, el envío está apagado.
+      MUNICIPAL_DERIVACIONES_CLAVE: ${MUNICIPAL_DERIVACIONES_CLAVE:-}
       # Correo de liquidaciones: clave para cifrar su contraseña (solo en el .env de este
       # servidor) y lectura diaria (apagada hasta que se pruebe con el correo real).
       MUNICIPAL_CIFRADO_CLAVE: ${MUNICIPAL_CIFRADO_CLAVE:-}

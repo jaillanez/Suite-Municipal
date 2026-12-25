@@ -1,16 +1,25 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 
 import { EncabezadoPublico } from '@/components/EncabezadoPublico';
 import { FormularioSolicitud } from '@/components/habilitaciones/FormularioSolicitud';
 import { ErrorApi, llamarApi } from '@/lib/api';
-import type { RequisitosHabilitacionApi } from '@/lib/habilitaciones';
+import { type RequisitosHabilitacionApi, codigoSolicitudAnterior } from '@/lib/habilitaciones';
 import { datosMunicipio } from '@/lib/municipio';
 
 export const metadata: Metadata = { title: 'Habilitación comercial' };
 export const dynamic = 'force-dynamic';
 
-export default async function SolicitudHabilitacion() {
+export default async function SolicitudHabilitacion({
+  searchParams,
+}: {
+  searchParams: Promise<{ codigo?: string | string[] }>;
+}) {
+  // En suite-tarjeta, «completar la documentación» era esta misma página con el código SOL-….
+  const { codigo } = await searchParams;
+  const anterior = typeof codigo === 'string' ? codigoSolicitudAnterior(codigo.slice(0, 30)) : null;
+  if (anterior) redirect(`/habilitacion/seguimiento/${encodeURIComponent(anterior)}`);
   const municipio = await datosMunicipio();
   let requisitos: RequisitosHabilitacionApi | null = null;
   let error: string | null = null;
