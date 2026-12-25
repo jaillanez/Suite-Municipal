@@ -427,33 +427,12 @@ class CalleOut(BaseModel):
     activa: bool
 
 
-class CalleIn(BaseModel):
-    nombre: str = Field(max_length=300)
-    activa: bool = True
-
-
 @router.get("/calles", response_model=list[CalleOut])
 async def lista_calles(alcance: AlcanceDep, session: SessionDep) -> list[CalleOut]:
     await _hacer(servicio.exigir_ve(session, alcance))
     return [
         CalleOut(id=c.id, nombre=c.nombre, activa=c.activa) for c in await servicio.calles(session)
     ]
-
-
-@router.post("/calles", response_model=CalleOut, status_code=201)
-async def crear_calle(cuerpo: CalleIn, alcance: AlcanceDep, session: SessionDep) -> CalleOut:
-    c = await _hacer(servicio.guardar_calle(session, alcance, None, cuerpo.nombre, cuerpo.activa))
-    return CalleOut(id=c.id, nombre=c.nombre, activa=c.activa)
-
-
-@router.put("/calles/{id_calle}", response_model=CalleOut)
-async def editar_calle(
-    id_calle: uuid.UUID, cuerpo: CalleIn, alcance: AlcanceDep, session: SessionDep
-) -> CalleOut:
-    c = await _hacer(
-        servicio.guardar_calle(session, alcance, id_calle, cuerpo.nombre, cuerpo.activa)
-    )
-    return CalleOut(id=c.id, nombre=c.nombre, activa=c.activa)
 
 
 class ImportarCallesIn(BaseModel):
@@ -664,19 +643,20 @@ def _fila(s: SolicitudModel) -> SolicitudFilaOut:
     )
 
 
-@router.get("/solicitudes", response_model=list[SolicitudFilaOut])
+class BuscarSolicitudesIn(BaseModel):
+    estado: EstadoSolicitud | None = None
+    q: str = Field(default="", max_length=100)
+    mias: bool = False
+
+
+@router.post("/solicitudes/buscar", response_model=list[SolicitudFilaOut])
 async def lista_solicitudes(
-    alcance: AlcanceDep,
-    session: SessionDep,
-    estado: Annotated[
-        str, Query(pattern="^(|RECIBIDA|EN_REVISION|FALTA_DOCUMENTACION|APROBADA|RECHAZADA)$")
-    ] = "",
-    q: Annotated[str, Query(max_length=100)] = "",
-    mias: bool = False,
+    cuerpo: BuscarSolicitudesIn, alcance: AlcanceDep, session: SessionDep
 ) -> list[SolicitudFilaOut]:
+    """Es un POST para que un nombre o un DNI no quede en la dirección ni en los registros."""
     filas = await _hacer(
         servicio.listar_solicitudes(
-            session, alcance, estado=EstadoSolicitud(estado) if estado else None, q=q, mias=mias
+            session, alcance, estado=cuerpo.estado, q=cuerpo.q, mias=cuerpo.mias
         )
     )
     return [_fila(s) for s in filas]

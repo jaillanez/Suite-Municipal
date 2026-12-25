@@ -405,11 +405,3 @@ async def comercio_vinculado(
     session: AsyncSession, id_padron: uuid.UUID | None
 ) -> PadronModel | None:
     return await session.get(PadronModel, id_padron) if id_padron else None
-
-
-async def buscar(
-    session: AsyncSession, alcance: Alcance, q: str, limite: int = 20
-) -> list[PadronModel]:
-    await exigir_ve(session, alcance)
-    consulta = await buscando(session, select(PadronModel), q)
-    return list(await session.scalars(consulta.limit(limite)))

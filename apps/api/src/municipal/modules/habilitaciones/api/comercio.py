@@ -142,19 +142,24 @@ class PaginaPadronOut(BaseModel):
     totales: TotalesOut
 
 
-@router.get("/padron", response_model=PaginaPadronOut)
+class BuscarPadronIn(BaseModel):
+    q: str = Field(default="", max_length=120)
+    rubro: str = Field(default="", max_length=120)
+    localidad: str = Field(default="", max_length=80)
+    revisar_domicilio: bool = False
+    investigado: bool | None = None
+    pagina: int = Field(default=1, ge=1, le=10_000)
+
+
+@router.post("/padron/buscar", response_model=PaginaPadronOut)
 async def lista_padron(
-    alcance: AlcanceDep,
-    session: SessionDep,
-    q: Annotated[str, Query(max_length=120)] = "",
-    rubro: Annotated[str, Query(max_length=120)] = "",
-    localidad: Annotated[str, Query(max_length=80)] = "",
-    revisar_domicilio: bool = False,
-    investigado: bool | None = None,
-    pagina: Pagina = 1,
+    cuerpo: BuscarPadronIn, alcance: AlcanceDep, session: SessionDep
 ) -> PaginaPadronOut:
-    filtros = padron.Filtros(q, rubro, localidad, revisar_domicilio, investigado)
-    r = await _hacer(padron.listar(session, alcance, filtros, pagina))
+    """Es un POST para que un nombre o un CUIT no quede en la dirección ni en los registros."""
+    filtros = padron.Filtros(
+        cuerpo.q, cuerpo.rubro, cuerpo.localidad, cuerpo.revisar_domicilio, cuerpo.investigado
+    )
+    r = await _hacer(padron.listar(session, alcance, filtros, cuerpo.pagina))
     t = r.totales
     return PaginaPadronOut(
         comercios=[_comercio(c) for c in r.comercios],
@@ -167,13 +172,6 @@ async def lista_padron(
             posibles=t.posibles,
         ),
     )
-
-
-@router.get("/padron/buscar", response_model=list[ComercioFilaOut])
-async def buscar_padron(
-    alcance: AlcanceDep, session: SessionDep, q: Annotated[str, Query(max_length=120)]
-) -> list[ComercioFilaOut]:
-    return [_comercio(c) for c in await _hacer(padron.buscar(session, alcance, q))]
 
 
 class OpcionesPadronOut(BaseModel):

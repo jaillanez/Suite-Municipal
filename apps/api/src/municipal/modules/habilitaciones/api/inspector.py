@@ -38,13 +38,14 @@ router_publico = APIRouter(prefix="/api/v1/publico/inspectores", tags=["inspecto
 
 class YoOut(BaseModel):
     es_inspector: bool
+    id: uuid.UUID | None
     nombre: str
 
 
 @router.get("/yo", response_model=YoOut)
 async def yo(actor: ActorDep, session: SessionDep) -> YoOut:
     i = await inspector.yo(session, actor)
-    return YoOut(es_inspector=i is not None, nombre=i.nombre if i else "")
+    return YoOut(es_inspector=i is not None, id=i.id if i else None, nombre=i.nombre if i else "")
 
 
 class VersionOut(BaseModel):

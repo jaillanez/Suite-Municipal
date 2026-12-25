@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 
 import { ErrorApi, llamarApi } from '@/lib/api';
+import type { SolicitudFilaApi } from '@/lib/habilitaciones';
 import type { EstadoAccion } from '@/lib/presupuesto';
 
 const API = '/api/v1/habilitaciones';
@@ -19,6 +20,7 @@ async function ejecutar(ruta: string, metodo: string, cuerpo: unknown, exito: st
   try {
     await llamarApi(ruta, { method: metodo, body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo) });
     revalidatePath('/habilitaciones', 'layout');
+    revalidatePath('/comercio', 'layout');
     return { ok: true, mensaje: exito };
   } catch (e) {
     return { ok: false, mensaje: e instanceof ErrorApi ? e.message : generico };
@@ -26,6 +28,27 @@ async function ejecutar(ruta: string, metodo: string, cuerpo: unknown, exito: st
 }
 
 // --- Solicitudes -------------------------------------------------------------------------------
+
+export interface FiltrosSolicitudes {
+  estado: string | null;
+  q: string;
+  mias: boolean;
+}
+
+/** El texto va en el cuerpo y no en la dirección: puede ser un nombre o un DNI. */
+export async function buscarSolicitudes(
+  filtros: FiltrosSolicitudes,
+): Promise<{ ok: true; datos: SolicitudFilaApi[] } | { ok: false; mensaje: string }> {
+  try {
+    const datos = await llamarApi<SolicitudFilaApi[]>(`${API}/solicitudes/buscar`, {
+      method: 'POST',
+      body: JSON.stringify(filtros),
+    });
+    return { ok: true, datos };
+  } catch (e) {
+    return { ok: false, mensaje: e instanceof ErrorApi ? e.message : 'No pudimos cargar las solicitudes.' };
+  }
+}
 
 export async function tomarSolicitud(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
   return ejecutar(
@@ -174,17 +197,6 @@ export async function guardarConfiguracion(_a: EstadoAccion | null, datos: FormD
     },
     'Configuración guardada.',
     'No pudimos guardar la configuración.',
-  );
-}
-
-export async function guardarCalle(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
-  const calle = texto(datos, 'calle');
-  return ejecutar(
-    calle ? `${API}/calles/${encodeURIComponent(calle)}` : `${API}/calles`,
-    calle ? 'PUT' : 'POST',
-    { nombre: texto(datos, 'nombre'), activa: calle ? marcado(datos, 'activa') : true },
-    calle ? 'Calle modificada.' : 'Calle agregada.',
-    'No pudimos guardar la calle.',
   );
 }
 

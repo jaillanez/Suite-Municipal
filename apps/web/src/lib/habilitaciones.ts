@@ -1,6 +1,6 @@
 /**
  * Habilitaciones comerciales: tipos de la API y funciones puras (se prueban sin servidor).
- * El circuito viene de suite-tarjeta; las rutas de inspección siguen allá.
+ * El circuito viene de suite-tarjeta. El padrón, el callejero y las rutas están en `comercio.ts`.
  */
 
 export interface DocumentoPedidoApi {
@@ -157,6 +157,27 @@ export interface SolicitudDetalleApi {
   historial: HistorialApi[];
   requisitos_rubro: string[];
   habilitacion_id: string | null;
+  comercio: ComercioVinculadoApi | null;
+}
+
+/** El comercio del padrón al que corresponde el trámite. */
+export interface ComercioVinculadoApi {
+  id: string;
+  nombre: string;
+  inscripcion: string;
+  domicilio: string;
+}
+
+/** Una parada de una ruta de inspección que fue por esta habilitación. */
+export interface VisitaDeRutaApi {
+  ruta_id: string;
+  fecha: string;
+  inspector: string;
+  resultado: string | null;
+  resultado_etiqueta: string;
+  conforme: boolean | null;
+  observaciones: string;
+  relevamiento_id: string | null;
 }
 
 export interface HabilitacionFilaApi {
@@ -233,6 +254,9 @@ export interface FichaHabilitacionApi {
   definitiva: string | null;
   parametros: ParametrosHabilitacionApi;
   firmante_sugerido: string;
+  comercio: ComercioVinculadoApi | null;
+  inspeccion_pedida_en: string | null;
+  visitas: VisitaDeRutaApi[];
 }
 
 export interface DecretoImprimibleApi {

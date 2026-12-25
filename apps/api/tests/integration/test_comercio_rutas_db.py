@@ -141,7 +141,7 @@ def _ruta(c: TestClient, inspector: str | None, dias: int = 0, **que: Any) -> di
 
 def _provisoria(c: TestClient) -> str:
     com = _de("comercio")
-    c.post(f"{API}/calles", json={"nombre": "PRUEBA-Calle Uno"}, headers=com)
+    c.post(f"{API}/callejero", json={"nombre": "PRUEBA-Calle Uno"}, headers=com)
     c.post(f"{API}/rubros", json={"nombre": "PRUEBA-Almacén"}, headers=com)
     docs = [d for d in c.get(f"{PUB}/requisitos").json()["documentos"] if d["obligatorio"]]
     r = c.post(f"{PUB}/solicitud", json=_formulario(docs))
@@ -176,15 +176,17 @@ def test_padron(c: TestClient) -> None:
     # Quien no es de Comercio ni consulta no ve nada; un inspector, tampoco el padrón completo.
     _inspector(c, "inspe")
     for ajeno in ("pide", "inspe"):
-        assert c.get(f"{API}/padron", headers=_de(ajeno)).status_code == 403
+        assert c.post(f"{API}/padron/buscar", json={}, headers=_de(ajeno)).status_code == 403
         assert c.get(f"{API}/padron/{uno}", headers=_de(ajeno)).status_code == 403
 
     # Tolera errores de tipeo; por CUIT con guiones o inscripción, exacto.
     for q in ("panaderia zansibar", "30-99999999-1", "PRUEBA-1"):
-        filas = c.get(f"{API}/padron", params={"q": q}, headers=com).json()["comercios"]
+        filas = c.post(f"{API}/padron/buscar", json={"q": q}, headers=com).json()["comercios"]
         assert filas[0]["id"] == uno, (q, filas)
-    assert c.get(f"{API}/padron", params={"q": "zz"}, headers=com).status_code == 422
-    r = c.get(f"{API}/padron", params={"rubro": "PRUEBA-Rubro"}, headers=_de("consultah")).json()
+    assert c.post(f"{API}/padron/buscar", json={"q": "zz"}, headers=com).status_code == 422
+    r = c.post(
+        f"{API}/padron/buscar", json={"rubro": "PRUEBA-Rubro"}, headers=_de("consultah")
+    ).json()
     assert r["total"] == 2
 
     ficha = c.get(f"{API}/padron/{uno}", headers=com).json()
@@ -432,7 +434,11 @@ def test_paquete_solo_lleva_comercios_y_calles(c: TestClient) -> None:
     insp = _de("inspe")
     _padron(20, "PRUEBA Paquete", "Mitre 1")
     assert c.get(f"{INS}/paquete", headers=insp).status_code == 403
-    assert c.get(f"{INS}/yo", headers=insp).json() == {"es_inspector": False, "nombre": ""}
+    assert c.get(f"{INS}/yo", headers=insp).json() == {
+        "es_inspector": False,
+        "id": None,
+        "nombre": "",
+    }
     yo = _inspector(c, "inspe")
     p = c.get(f"{INS}/paquete", headers=insp).json()
     assert set(p["datos"]) == {
@@ -564,5 +570,5 @@ def test_vincular_solicitud_con_el_padron(c: TestClient, correo: CorreoDePrueba)
     assert ficha["habilitaciones"][0]["id"] == hid and ficha["solicitudes"][0]["id"] == sid
 
     mias = {"mias": True, "q": "30.123.456"}
-    assert len(c.get(f"{API}/solicitudes", params=mias, headers=com).json()) == 1
-    assert c.get(f"{API}/solicitudes", params=mias, headers=_admin()).json() == []
+    assert len(c.post(f"{API}/solicitudes/buscar", json=mias, headers=com).json()) == 1
+    assert c.post(f"{API}/solicitudes/buscar", json=mias, headers=_admin()).json() == []
