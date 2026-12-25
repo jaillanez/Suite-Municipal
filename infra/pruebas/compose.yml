@@ -136,6 +136,8 @@ services:
       OIDC_CLIENT_ID: suite-municipal-web
       OIDC_CLIENT_SECRET: ${PRUEBAS_OIDC_CLIENT_SECRET}
       SESSION_SECRET: ${PRUEBAS_SESSION_SECRET:?Falta PRUEBAS_SESSION_SECRET}
+      # Mapa para marcar ubicaciones: apagado hasta cargar la dirección en el .env.
+      MAPA_IMAGENES_URL: ${MAPA_IMAGENES_URL:-}
     networks:
       interna: {}
       borde: {}

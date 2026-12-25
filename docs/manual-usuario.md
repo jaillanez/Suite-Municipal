@@ -1274,7 +1274,8 @@ deuda**.
   nombre, el rubro y el domicilio salen de ahí. Si no, se escriben. También van la condición ante ARCA y el
   inicio de actividades.
 - **Usar mi ubicación** guarda dónde está el celular o la computadora en ese momento: usalo parado en el
-  lugar. También se puede escribir la latitud y la longitud.
+  lugar. También se puede escribir la latitud y la longitud y, si el mapa está habilitado, **Marcar en el
+  mapa**.
 - **Documentación**: PDF, fotos, Excel y Word, de hasta 10 MB cada uno, o una foto sacada en el momento. Los PDF
   y las fotos se ven en la pantalla; Excel y Word se descargan.
 - **Dar de baja** pide la fecha y el motivo. No borra nada y se puede volver atrás. En **Cambios** queda quién

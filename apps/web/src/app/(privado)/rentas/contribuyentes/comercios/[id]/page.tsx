@@ -10,7 +10,8 @@ import { accesoRentas, leer } from '../../../datos';
 import { CamposComercio } from '../../FormComercio';
 import { CAJA, Parte } from '../../Listas';
 import { elegida, type Pestana, Pestanas } from '../../Pestanas';
-import { Baja, Cambios, DadoDeBaja, Datos, Documentacion, type Duenio, lugar } from '../../Registro';
+import { Baja, Cambios, DadoDeBaja, Datos, Documentacion, type Duenio } from '../../Registro';
+import { VerEnMapa } from '../../VerEnMapa';
 
 export const metadata: Metadata = { title: 'Comercio · Rentas' };
 
@@ -65,15 +66,12 @@ export default async function Comercio({
             ['Número de comercio', c.numero],
             ['Rubro', c.rubro],
             ['Domicilio', c.domicilio],
-            [
-              'Nomenclatura',
-              c.nomenclatura,
-            ],
+            ['Nomenclatura', c.nomenclatura],
             ['Condición ante ARCA', CONDICIONES[c.condicion]],
             ['Inicio de actividades', fechaCalendario(c.inicio_el)],
             ['Celular', c.celular],
             ['Correo', c.correo],
-            ['Ubicación', lugar(c)],
+            ['Ubicación', c.latitud && c.longitud && <VerEnMapa key="u" latitud={c.latitud} longitud={c.longitud} />],
             ['Observaciones', c.observaciones],
           ]}
         />

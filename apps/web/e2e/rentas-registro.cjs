@@ -126,6 +126,7 @@ async function main() {
   preparar();
   const navegador = await chromium.launch();
   const erroresConsola = [];
+  let imagenes = 0;
   const nueva = async (opciones = {}) => {
     const ctx = await navegador.newContext({
       locale: 'es-AR',
@@ -133,6 +134,11 @@ async function main() {
       geolocation: { latitude: -31.5375, longitude: -68.598, accuracy: 12 },
       permissions: ['geolocation'],
       ...opciones,
+    });
+    // Las imágenes del mapa se contestan acá: la prueba no sale a Internet.
+    await ctx.route(/\/\d+\/\d+\/\d+\.png$/, (r) => {
+      imagenes += 1;
+      return r.fulfill({ contentType: 'image/png', body: Buffer.from(PNG, 'base64') });
     });
     const p = await ctx.newPage();
     p.on('console', (m) => {
@@ -183,6 +189,24 @@ async function main() {
     await d.getByRole('button', { name: 'Usar mi ubicación' }).click();
     await d.getByText('con un margen de 12 metros').waitFor();
     assert.equal(await d.getByLabel('Latitud').inputValue(), '-31.537500');
+    // El mapa no pide nada afuera hasta que se abre. Sin MAPA_IMAGENES_URL no está el botón.
+    const abrirMapa = d.getByRole('button', { name: 'Marcar en el mapa' });
+    if (await abrirMapa.count()) {
+      assert.equal(imagenes, 0);
+      await abrirMapa.click();
+      const mapa = d.getByRole('region', { name: 'Mapa para marcar la ubicación' });
+      await mapa.getByTitle('Ubicación').waitFor();
+      const c = await mapa.boundingBox();
+      await mapa.click({ position: { x: c.width / 2 + 40, y: c.height / 2 + 20 } });
+      assert.notEqual(await d.getByLabel('Longitud').inputValue(), '-68.598000');
+      assert.ok(imagenes > 0);
+      await mapa.scrollIntoViewIfNeeded();
+      await foto(p, 'mapa');
+      await d.getByRole('button', { name: 'Usar mi ubicación' }).click();
+      await d.getByText('con un margen de 12 metros').waitFor();
+      assert.equal(await d.getByLabel('Longitud').inputValue(), '-68.598000');
+      await d.getByRole('button', { name: 'Cerrar el mapa' }).click();
+    }
     await foto(p, 'inmueble');
     await d.getByRole('button', { name: 'Guardar' }).click();
     await aviso(p, 'Se cargó el inmueble.');

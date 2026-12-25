@@ -1,8 +1,9 @@
 'use client';
 
-import { LocateFixed } from 'lucide-react';
+import { LocateFixed, MapPin } from 'lucide-react';
 import { useId, useState } from 'react';
 
+import { Mapa, type Punto, useHayMapa } from '@/components/Mapa';
 import { CLASE_BOTON_SECUNDARIO, CLASE_CAMPO } from '@/components/Modal';
 import type { UbicacionApi } from '@/lib/rentas';
 
@@ -14,12 +15,21 @@ const ERRORES: Record<number, string> = {
   3: 'La ubicación tardó demasiado. Probá de nuevo.',
 };
 
-/** Dónde queda: la del equipo que se está usando, o escrita a mano. */
+/** El punto escrito, si se entiende; con coma o con punto. */
+function leerPunto(p: { latitud: string; longitud: string }): Punto | null {
+  const numero = (t: string) => (t.trim() ? Number(t.trim().replace(',', '.')) : NaN);
+  const [lat, lng] = [numero(p.latitud), numero(p.longitud)];
+  return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
+}
+
+/** Dónde queda: la del equipo que se está usando, marcada en el mapa (si está configurado) o escrita. */
 export function Ubicacion({ valor }: { valor?: UbicacionApi }) {
   const id = useId();
   const [punto, setPunto] = useState({ latitud: valor?.latitud ?? '', longitud: valor?.longitud ?? '' });
   const [aviso, setAviso] = useState('');
   const [buscando, setBuscando] = useState(false);
+  const hayMapa = useHayMapa();
+  const [mapa, setMapa] = useState(false);
 
   function usarLaMia() {
     if (!('geolocation' in navigator)) {
@@ -57,6 +67,17 @@ export function Ubicacion({ valor }: { valor?: UbicacionApi }) {
           <LocateFixed aria-hidden className="size-4" />
           {buscando ? 'Buscando…' : 'Usar mi ubicación'}
         </button>
+        {hayMapa && (
+          <button
+            type="button"
+            aria-expanded={mapa}
+            onClick={() => setMapa(!mapa)}
+            className={`${CLASE_BOTON_SECUNDARIO} inline-flex items-center gap-2`}
+          >
+            <MapPin aria-hidden className="size-4" />
+            {mapa ? 'Cerrar el mapa' : 'Marcar en el mapa'}
+          </button>
+        )}
         {(punto.latitud || punto.longitud) && (
           <button
             type="button"
@@ -73,6 +94,18 @@ export function Ubicacion({ valor }: { valor?: UbicacionApi }) {
       <p aria-live="polite" className="mt-1 text-xs text-suave empty:hidden">
         {aviso}
       </p>
+      {mapa && (
+        <div className="mt-2">
+          <Mapa
+            punto={leerPunto(punto)}
+            alMarcar={(p) => {
+              setPunto({ latitud: p.lat.toFixed(6), longitud: p.lng.toFixed(6) });
+              setAviso('');
+            }}
+          />
+          <p className="mt-1 text-xs text-suave">Tocá el lugar. Después podés arrastrar la marca.</p>
+        </div>
+      )}
       <div className="mt-2 grid grid-cols-2 gap-4">
         {(['latitud', 'longitud'] as const).map((campo) => (
           <Campo key={campo} id={`${id}-${campo}`} etiqueta={campo === 'latitud' ? 'Latitud' : 'Longitud'}>

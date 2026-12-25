@@ -102,6 +102,7 @@ ellos. La API vuelve a validar cada token y aplica los permisos.
 | Variable (`apps/web/.env.local`) | Para qué |
 | --- | --- |
 | `APP_URL` | URL pública del frontend (arma la dirección de retorno del login) |
+| `MAPA_IMAGENES_URL` | Imágenes del mapa (`https://tile.openstreetmap.org/{z}/{x}/{y}.png`). Vacía, no hay mapa |
 | `API_URL` | URL de la API, vista desde el servidor de Next |
 | `OIDC_ISSUER` | Realm de Keycloak |
 | `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | Cliente `suite-municipal-web`. El secreto del realm de desarrollo no sirve en producción |

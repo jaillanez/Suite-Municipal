@@ -180,7 +180,3 @@ export function Datos({ datos }: { datos: [string, React.ReactNode][] }) {
     </dl>
   );
 }
-
-export function lugar(u: { latitud: string | null; longitud: string | null }): string {
-  return u.latitud && u.longitud ? `${u.latitud}, ${u.longitud}`.replace(/\./g, ',').replace(', ', ' · ') : '';
-}

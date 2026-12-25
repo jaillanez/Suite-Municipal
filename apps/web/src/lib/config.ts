@@ -32,6 +32,10 @@ export const config = {
     }
     return valor;
   },
+  /** Imágenes del mapa, por ejemplo https://…/{z}/{x}/{y}.png. Vacía, no hay mapa. */
+  get mapaImagenes() {
+    return process.env.MAPA_IMAGENES_URL ?? '';
+  },
   get cookieSegura() {
     return requerida('APP_URL').startsWith('https://');
   },

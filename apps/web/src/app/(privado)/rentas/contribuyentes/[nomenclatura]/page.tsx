@@ -18,7 +18,8 @@ import { cargarTitular, guardarInmueble } from '../../acciones';
 import { accesoRentas, leer } from '../../datos';
 import { CamposInmueble } from '../FormInmueble';
 import { elegida, type Pestana, Pestanas } from '../Pestanas';
-import { Baja, Cambios, DadoDeBaja, Datos, Documentacion, type Duenio, lugar } from '../Registro';
+import { Baja, Cambios, DadoDeBaja, Datos, Documentacion, type Duenio } from '../Registro';
+import { VerEnMapa } from '../VerEnMapa';
 import { CAJA, Comercios, Parte, Planes, Tramites, Vacio } from '../Listas';
 
 export const metadata: Metadata = { title: 'Inmueble · Rentas' };
@@ -61,7 +62,7 @@ export default async function Inmueble({
     ['Categoría', d?.categoria && `${d.categoria}${d.propiedad_horizontal ? ' PH' : ''}`],
     ['Propiedad horizontal', d?.propiedad_horizontal && !d.categoria && 'Sí'],
     ['Superficie', d?.superficie && `${Number(d.superficie).toLocaleString('es-AR')} m²`],
-    ['Ubicación', d && lugar(d)],
+    ['Ubicación', d?.latitud && d.longitud && <VerEnMapa key="u" latitud={d.latitud} longitud={d.longitud} />],
     ['Observaciones', d?.observaciones],
     ['Parcela', i?.parcela],
     ['Alta', i?.alta ? fechaCalendario(i.alta) : undefined],
