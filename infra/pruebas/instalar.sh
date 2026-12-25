@@ -86,4 +86,15 @@ python3 -c 'import json;print(json.dumps(json.load(open("keycloak/realm-pruebas.
         && kc create realms/rivadavia/localization/es -f -; r=$?; rm -f /tmp/kcadm.config; exit $r' \
   && echo "Textos del ingreso actualizados." \
   || echo "AVISO: no se pudieron actualizar los textos del ingreso (el sistema funciona igual)."
+
+# 7) Cuentas de los comercios: prendidas solo si el portal lo está. Apagadas, nadie puede registrarse.
+cuentas=false
+grep -q '^PORTAL_COMERCIO_ISSUER=.' .env && cuentas=true
+"${C[@]}" exec -T -e KC_OPTS=-Xmx96m -e CUENTAS="$cuentas" m1908-identidad bash -c '
+    export KC_CLI_PASSWORD="$KC_BOOTSTRAP_ADMIN_PASSWORD"
+    kc() { /opt/keycloak/bin/kcadm.sh "$@" --config /tmp/kcadm.config; }
+    kc config credentials --server http://localhost:8080/kc --realm master --user admin </dev/null \
+      && kc update realms/comercios -s enabled="$CUENTAS"; r=$?; rm -f /tmp/kcadm.config; exit $r' \
+  || { echo "No se pudo dejar el ingreso de los comercios en prendido=$cuentas: revisar Keycloak"; exit 1; }
+echo "Ingreso de los comercios: prendido=$cuentas."
 echo "Listo. Falta (una sola vez) agregar el sitio en Caddy: bash caddy-sitio.sh agregar"

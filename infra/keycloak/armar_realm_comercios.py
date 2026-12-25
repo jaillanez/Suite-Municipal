@@ -136,6 +136,8 @@ def main() -> None:
         # La bandeja simulada: no entrega afuera. Para abrirlo al público va el correo real.
         correo={**correo, "host": "m1908-correo", "port": "1025"},
     )
+    # Se importa apagado: instalar.sh lo prende solo si el .env tiene PORTAL_COMERCIO_ISSUER.
+    servidor["enabled"] = False
     # El ingreso también se ve bajo la dirección del portal, no la de gestión.
     servidor["attributes"] = {"frontendUrl": f"{sitio}/kc"}
     escribir(AQUI.parent / "pruebas" / "keycloak" / "realm-comercios.json", servidor)

@@ -46,6 +46,13 @@ codigo() { "${CURL[@]}" -o /dev/null -w '%{http_code}' "$1"; }
   || { echo "FALLA issuer"; exit 1; }
 [[ "$(codigo "$B/kc/admin/")" == 404 ]] || { echo "FALLA consola admin expuesta"; exit 1; }
 [[ "$(codigo "$B/kc/realms/master/")" == 404 ]] || { echo "FALLA realm master expuesto"; exit 1; }
+# El portal del comercio se instala apagado: ni páginas ni registro de cuentas.
+grep -q "Ingreso de los comercios: prendido=false" /tmp/instalar.log || { echo "FALLA cuentas de comercios"; exit 1; }
+[[ "$(codigo "$B/mi-cuenta")" == 404 ]] || { echo "FALLA portal del comercio expuesto"; exit 1; }
+# Con el realm prendido este pedido redirige (302); apagado, da error.
+alta="$B/kc/realms/comercios/protocol/openid-connect/registrations?client_id=portal-comercio&response_type=code&scope=openid&redirect_uri=https%3A%2F%2Fcomercio.rivadavia.gob.ar%2Fmi-cuenta%2Fvolver"
+cuentas="$(codigo "$alta")"
+[[ "$cuentas" == 400 ]] || { echo "FALLA registro de comercios expuesto: $cuentas"; exit 1; }
 [[ "$(codigo "$B/correo/")" == 401 ]] || { echo "FALLA bandeja sin clave"; exit 1; }
 grep -q "^PRUEBAS_CLAVE_USUARIOS=" .env
 CLAVE="$(grep '^PRUEBAS_CLAVE_USUARIOS=' .env | cut -d= -f2-)"

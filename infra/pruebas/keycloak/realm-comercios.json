@@ -1,7 +1,7 @@
 {
   "realm": "comercios",
   "displayName": "Rivadavia Conecta",
-  "enabled": true,
+  "enabled": false,
   "sslRequired": "external",
   "resetPasswordAllowed": true,
   "rememberMe": false,

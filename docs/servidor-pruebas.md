@@ -64,7 +64,8 @@ diaria, agregar `MUNICIPAL_CORREO_LECTURA_PROGRAMADA=true`. En los dos casos, re
 
 ## Portal del comercio
 
-Queda instalado pero apagado. El realm `comercios` se importa solo al recrear Keycloak. Para prenderlo:
+Queda instalado pero apagado: `/mi-cuenta` responde 404 y el realm `comercios` se importa desactivado, así nadie
+puede crear una cuenta. Para prenderlo:
 
 1. Copiar `compose.yml`, `instalar.sh`, `keycloak/` y `themes/` de `infra/pruebas` e instalar como siempre
    (`instalar.sh` genera `PORTAL_COMERCIO_CLIENT_SECRET` en el `.env`).
@@ -83,9 +84,11 @@ Queda instalado pero apagado. El realm `comercios` se importa solo al recrear Ke
    ```
 
 4. En el `.env`: `PORTAL_COMERCIO_ISSUER=https://comercio.rivadavia.gob.ar/kc/realms/comercios` y
-   `MUNICIPAL_SITIO_COMERCIO_URL=https://comercio.rivadavia.gob.ar`; recrear la API y el portal.
+   `MUNICIPAL_SITIO_COMERCIO_URL=https://comercio.rivadavia.gob.ar`; correr de nuevo `bash instalar.sh <commit>` con
+   el mismo commit, que activa el realm y recrea la API y el portal.
 
-Para apagarlo, vaciar `PORTAL_COMERCIO_ISSUER` y recrear los dos. Las cuentas y las declaraciones quedan guardadas.
+Para apagarlo, vaciar `PORTAL_COMERCIO_ISSUER` y correr otra vez `instalar.sh`. Las cuentas y las
+declaraciones quedan guardadas.
 
 ## Volver atrás
 
