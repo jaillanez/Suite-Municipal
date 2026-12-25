@@ -1,79 +1,70 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 
+import { Paginas } from '@/components/Paginas';
 import { CLASE_BOTON_PRINCIPAL, CLASE_CAMPO } from '@/lib/clases';
-import { claseEstadoDdjj, cuitConGuiones, ESTADOS_BANDEJA, type BandejaDdjjApi } from '@/lib/declaraciones';
+import {
+  claseEstadoDdjj,
+  cuitConGuiones,
+  ESTADOS_BANDEJA,
+  type BandejaDdjjApi,
+  type FiltrosDdjj,
+} from '@/lib/declaraciones';
 import { fechaCalendario } from '@/lib/fechas';
 
 import { buscarDeclaraciones } from './acciones';
 
 const ARCA: Record<string, string> = { COINCIDE: 'Coincide', NO_COINCIDE: 'No coincide' };
 
+/** El año, el estado y la página van en la dirección. Lo buscado no: puede ser un CUIT. */
 export function Bandeja({
   anios,
-  anio,
-  estado,
+  filtros: iniciales,
   inicial,
 }: {
   anios: number[];
-  anio: number;
-  estado: string;
+  filtros: FiltrosDdjj;
   inicial: BandejaDdjjApi;
 }) {
-  const [encontrado, setEncontrado] = useState<BandejaDdjjApi | null>(null);
+  const [filtros, setFiltros] = useState(iniciales);
+  const [b, setBandeja] = useState(inicial);
   const [error, setError] = useState('');
   const [buscando, iniciar] = useTransition();
-  const b = encontrado ?? inicial;
-  const total = Object.values(inicial.cantidades).reduce((a, n) => a + n, 0);
-  const enlace = (a: number, e: string) => `/comercio/ddjj?anio=${a}${e ? `&estado=${e}` : ''}`;
-  const filtros = [
-    { valor: '', etiqueta: 'Todas', cantidad: total },
-    ...ESTADOS_BANDEJA.map((e) => ({ ...e, cantidad: inicial.cantidades[e.valor] ?? 0 })),
-  ];
+  const router = useRouter();
+  const todas = Object.values(b.cantidades).reduce((a, n) => a + n, 0);
+
+  function pedir(cambios: Partial<FiltrosDdjj>) {
+    const nuevos = { ...filtros, pagina: 1, ...cambios };
+    const direccion = new URLSearchParams({ anio: String(nuevos.anio) });
+    if (nuevos.estado) direccion.set('estado', nuevos.estado);
+    if (nuevos.pagina > 1 && !nuevos.q) direccion.set('pagina', String(nuevos.pagina));
+    if (nuevos.anio !== filtros.anio) {
+      router.replace(`/comercio/ddjj?${direccion}`); // cambia también el encabezado
+      return;
+    }
+    window.history.replaceState(null, '', `/comercio/ddjj?${direccion}`);
+    setFiltros(nuevos);
+    iniciar(async () => {
+      const r = await buscarDeclaraciones(nuevos);
+      setError(r.ok ? '' : r.mensaje);
+      if (r.ok) setBandeja(r.datos);
+    });
+  }
 
   return (
     <>
-      <div className="flex flex-wrap gap-2">
-        {anios.length > 1 &&
-          anios.map((a) => (
-            <Link
-              key={a}
-              href={enlace(a, '')}
-              aria-current={a === anio ? 'page' : undefined}
-              className={`rounded-md border px-3 py-1 text-sm ${a === anio ? 'border-marca-600 font-medium' : 'border-borde bg-white'}`}
-            >
-              {a}
-            </Link>
-          ))}
-        {filtros.map((f) => (
-          <Link
-            key={f.valor}
-            href={enlace(anio, f.valor)}
-            aria-current={f.valor === estado ? 'page' : undefined}
-            className={`rounded-full border px-3 py-1 text-sm ${
-              f.valor === estado ? 'border-marca-600 bg-marca-50 font-medium text-marca-700' : 'border-borde bg-white'
-            }`}
-          >
-            {f.etiqueta} ({f.cantidad})
-          </Link>
-        ))}
-      </div>
       <form
         role="search"
-        className="flex flex-wrap items-end gap-3"
+        className="grid grid-cols-2 items-end gap-3 sm:flex"
         onSubmit={(e) => {
           e.preventDefault();
-          const q = String(new FormData(e.currentTarget).get('q') ?? '').trim();
-          iniciar(async () => {
-            const r = await buscarDeclaraciones(anio, estado, q);
-            setError(r.ok ? '' : r.mensaje);
-            if (r.ok) setEncontrado(r.datos);
-          });
+          pedir({ q: String(new FormData(e.currentTarget).get('q') ?? '').trim() });
         }}
       >
-        <div className="min-w-56 flex-1">
+        <div className="col-span-2 min-w-0 sm:flex-1">
           <label htmlFor="d-q" className="text-sm font-medium">
             Buscar
           </label>
@@ -86,7 +77,42 @@ export function Bandeja({
             className={CLASE_CAMPO}
           />
         </div>
-        <button type="submit" disabled={buscando} className={CLASE_BOTON_PRINCIPAL}>
+        <div>
+          <label htmlFor="d-estado" className="text-sm font-medium">
+            Estado
+          </label>
+          <select
+            id="d-estado"
+            value={filtros.estado}
+            onChange={(e) => pedir({ estado: e.target.value })}
+            className={CLASE_CAMPO}
+          >
+            <option value="">Todas ({todas})</option>
+            {ESTADOS_BANDEJA.map((e) => (
+              <option key={e.valor} value={e.valor}>
+                {e.etiqueta} ({b.cantidades[e.valor] ?? 0})
+              </option>
+            ))}
+          </select>
+        </div>
+        {anios.length > 1 && (
+          <div>
+            <label htmlFor="d-anio" className="text-sm font-medium">
+              Año
+            </label>
+            <select
+              id="d-anio"
+              value={filtros.anio}
+              onChange={(e) => pedir({ anio: Number(e.target.value) })}
+              className={CLASE_CAMPO}
+            >
+              {anios.map((a) => (
+                <option key={a}>{a}</option>
+              ))}
+            </select>
+          </div>
+        )}
+        <button type="submit" disabled={buscando} className={`${CLASE_BOTON_PRINCIPAL} py-2.5`}>
           {buscando ? 'Buscando…' : 'Buscar'}
         </button>
       </form>
@@ -97,7 +123,7 @@ export function Bandeja({
           </p>
         ) : b.filas.length === 0 ? (
           <p className="rounded-md border border-borde bg-white p-4 text-sm text-suave">
-            {encontrado || estado ? 'No hay declaraciones que coincidan.' : 'Todavía no se presentó ninguna.'}
+            {filtros.q || filtros.estado ? 'No hay declaraciones que coincidan.' : 'Todavía no se presentó ninguna.'}
           </p>
         ) : (
           <div className="overflow-x-auto rounded-md border border-borde bg-white">
@@ -106,9 +132,9 @@ export function Bandeja({
                 <tr>
                   <th className="px-3 py-2 font-medium">N.º</th>
                   <th className="px-3 py-2 font-medium">Comercio</th>
-                  <th className="px-3 py-2 font-medium">Presentada</th>
+                  <th className="px-3 py-2 font-medium max-sm:hidden">Presentada</th>
                   <th className="px-3 py-2 font-medium">Estado</th>
-                  <th className="px-3 py-2 font-medium">ARCA</th>
+                  <th className="px-3 py-2 font-medium max-sm:hidden">ARCA</th>
                 </tr>
               </thead>
               <tbody>
@@ -125,7 +151,7 @@ export function Bandeja({
                         {d.nombre} · {cuitConGuiones(d.cuit)}
                       </p>
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2">
+                    <td className="whitespace-nowrap px-3 py-2 max-sm:hidden">
                       {fechaCalendario(d.presentada_el)}
                       {d.fuera_de_termino && <p className="text-xs text-error">Fuera de término</p>}
                       {d.origen === 'PAPEL' && <p className="text-xs text-suave">En papel</p>}
@@ -137,7 +163,7 @@ export function Bandeja({
                         {d.estado_etiqueta}
                       </span>
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2">
+                    <td className="whitespace-nowrap px-3 py-2 max-sm:hidden">
                       {ARCA[d.arca_resultado] ?? <span className="text-suave">Sin verificar</span>}
                     </td>
                   </tr>
@@ -146,7 +172,13 @@ export function Bandeja({
             </table>
           </div>
         )}
-        {b.hay_mas && <p className="mt-2 text-sm text-suave">Hay más: buscá por nombre, CUIT o número.</p>}
+        <Paginas
+          pagina={filtros.pagina}
+          total={b.total}
+          porPagina={b.por_pagina}
+          alCambiar={(pagina) => pedir({ pagina })}
+          ocupado={buscando}
+        />
       </div>
     </>
   );

@@ -3,7 +3,13 @@
 import { revalidatePath } from 'next/cache';
 
 import { ErrorApi, llamarApi } from '@/lib/api';
-import { cuerpoDeclaracion, DatoInvalido, papelParaEnviar, type BandejaDdjjApi } from '@/lib/declaraciones';
+import {
+  cuerpoDeclaracion,
+  DatoInvalido,
+  papelParaEnviar,
+  type BandejaDdjjApi,
+  type FiltrosDdjj,
+} from '@/lib/declaraciones';
 import type { EstadoAccion } from '@/lib/presupuesto';
 
 import type { Lectura } from '../acciones';
@@ -16,11 +22,11 @@ const mensajeDe = (e: unknown) =>
     ? e.message
     : 'No pudimos completar la operación. Intentá de nuevo en unos minutos.';
 
-export async function buscarDeclaraciones(ejercicio: number, estado: string, q: string): Promise<Lectura<BandejaDdjjApi>> {
+export async function buscarDeclaraciones({ anio, estado, q, pagina }: FiltrosDdjj): Promise<Lectura<BandejaDdjjApi>> {
   try {
     const datos = await llamarApi<BandejaDdjjApi>(`${DDJJ}/buscar`, {
       method: 'POST',
-      body: JSON.stringify({ ejercicio, estado: estado || null, q }),
+      body: JSON.stringify({ ejercicio: anio, estado: estado || null, q, pagina }),
     });
     return { ok: true, datos };
   } catch (e) {

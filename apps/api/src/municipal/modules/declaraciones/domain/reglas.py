@@ -160,16 +160,67 @@ def _importe(valor: Decimal | None, que: str) -> Decimal:
     return importe(valor)
 
 
-def validar(d: Datos, *, exigir_correo: bool = True) -> Datos:
+class Parte(StrEnum):
+    """Los pasos en que el comercio carga los datos: cada uno se guarda por separado."""
+
+    COMERCIO = "comercio"
+    DECLARADO = "declarado"
+    FIRMANTE = "firmante"
+
+
+CAMPOS: dict[Parte, tuple[str, ...]] = {
+    Parte.COMERCIO: ("cuit", "nombre", "comercio", "numero_comercio", "domicilio"),
+    Parte.DECLARADO: (
+        "actividad",
+        "situacion",
+        "importe",
+        "ventas",
+        "compras",
+        "alumnos",
+        "aclaracion",
+    ),
+    Parte.FIRMANTE: ("firmante", "dni", "caracter", "correo", "telefono"),
+}
+SIN_DATOS = Datos(
+    cuit="",
+    nombre="",
+    comercio="",
+    domicilio="",
+    numero_comercio="",
+    actividad="",
+    situacion="",
+    importe=None,
+    ventas=None,
+    compras=None,
+    alumnos=None,
+    aclaracion="",
+    firmante="",
+    dni="",
+    caracter="",
+    correo="",
+    telefono="",
+)
+
+
+def _validar_comercio(d: Datos) -> Datos:
     cuit = solo_digitos(d.cuit)
     if len(cuit) != 11 or not cuit_valido(cuit):
         raise DeclaracionInvalida("El CUIT no es válido: revisá los 11 números.")
+    return replace(
+        d,
+        cuit=cuit,
+        nombre=_texto(d.nombre, 200, "Nombre o razón social"),
+        comercio=_texto(d.comercio, 200, "Nombre del comercio"),
+        domicilio=_texto(d.domicilio, 300, "Domicilio del local"),
+        numero_comercio=_texto(d.numero_comercio, 20, "Número de comercio", obligatorio=False),
+    )
+
+
+def _validar_declarado(d: Datos) -> Datos:
     if d.actividad not in {a.value for a in ACTIVIDADES}:
         raise DeclaracionInvalida("Elegí la actividad.")
     if d.situacion not in {s.value for s in Situacion}:
         raise DeclaracionInvalida("Elegí qué período declarás.")
-    if d.caracter not in {c.value for c in Caracter}:
-        raise DeclaracionInvalida("Elegí en qué carácter firma.")
     combustibles = d.actividad == Regimen.COMBUSTIBLES
     if d.situacion == Situacion.PRIMER_MES and not combustibles:
         raise DeclaracionInvalida("El primer mes de actividad es solo para combustibles.")
@@ -185,6 +236,24 @@ def validar(d: Datos, *, exigir_correo: bool = True) -> Datos:
     alumnos = d.alumnos if d.actividad == Regimen.EDUCATIVO else None
     if d.actividad == Regimen.EDUCATIVO and (alumnos is None or not 1 <= alumnos <= 100_000):
         raise DeclaracionInvalida("Escribí la cantidad de alumnos.")
+    return replace(
+        d,
+        importe=monto,
+        ventas=ventas,
+        compras=compras,
+        alumnos=alumnos,
+        aclaracion=_texto(
+            d.aclaracion,
+            1000,
+            "Explicación de tu situación",
+            obligatorio=d.situacion != Situacion.DICIEMBRE,
+        ),
+    )
+
+
+def _validar_firmante(d: Datos, *, exigir_correo: bool) -> Datos:
+    if d.caracter not in {c.value for c in Caracter}:
+        raise DeclaracionInvalida("Elegí en qué carácter firma.")
     dni = solo_digitos(d.dni)
     if not 7 <= len(dni) <= 8:
         raise DeclaracionInvalida("El DNI de quien firma tiene 7 u 8 números.")
@@ -200,26 +269,36 @@ def validar(d: Datos, *, exigir_correo: bool = True) -> Datos:
         )
     return replace(
         d,
-        cuit=cuit,
-        nombre=_texto(d.nombre, 200, "Nombre o razón social"),
-        comercio=_texto(d.comercio, 200, "Nombre del comercio"),
-        domicilio=_texto(d.domicilio, 300, "Domicilio del local"),
-        numero_comercio=_texto(d.numero_comercio, 20, "Número de comercio", obligatorio=False),
-        importe=monto,
-        ventas=ventas,
-        compras=compras,
-        alumnos=alumnos,
-        aclaracion=_texto(
-            d.aclaracion,
-            1000,
-            "Explicación de tu situación",
-            obligatorio=d.situacion != Situacion.DICIEMBRE,
-        ),
         firmante=_texto(d.firmante, 200, "Nombre de quien firma"),
         dni=dni,
         correo=correo,
         telefono=telefono,
     )
+
+
+def validar_parte(d: Datos, parte: Parte, *, exigir_correo: bool = True) -> Datos:
+    if parte is Parte.COMERCIO:
+        return _validar_comercio(d)
+    if parte is Parte.DECLARADO:
+        return _validar_declarado(d)
+    return _validar_firmante(d, exigir_correo=exigir_correo)
+
+
+def validar(d: Datos, *, exigir_correo: bool = True) -> Datos:
+    for parte in Parte:
+        d = validar_parte(d, parte, exigir_correo=exigir_correo)
+    return d
+
+
+def partes_que_faltan(d: Datos) -> list[Parte]:
+    """Los pasos que el comercio todavía no completó."""
+    faltan = []
+    for parte in Parte:
+        try:
+            validar_parte(d, parte)
+        except DeclaracionInvalida:
+            faltan.append(parte)
+    return faltan
 
 
 def codigo_control(d: Datos, ejercicio: int) -> str:
@@ -239,6 +318,8 @@ def periodo(d: Datos, ejercicio: int) -> str:
 
 def renglones_importe(d: Datos, ejercicio: int) -> list[tuple[str, str]]:
     """Lo que declaró, para la hoja, el comprobante y las pantallas."""
+    if not d.situacion:  # todavía no llegó a ese paso
+        return []
     p = periodo(d, ejercicio)
     monto = formatear_pesos(d.importe or Decimal(0))
     if d.ventas is not None and d.compras is not None:

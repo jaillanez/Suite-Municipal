@@ -1,15 +1,17 @@
 'use client';
 
-import { CheckCircle2, Upload } from 'lucide-react';
+import { CheckCircle2 } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useId, useState, useTransition, type FormEvent } from 'react';
+import { useState, useTransition } from 'react';
 
 import { CampoArchivo } from '@/components/CampoArchivo';
+import { Modal } from '@/components/Modal';
 
 import { presentarDeclaracion, rectificarDeclaracion, subirPapel } from '../../acciones';
 import { BOTON, BOTON_SECUNDARIO } from '../../Piezas';
 
-/** Un papel: se elige el archivo y se sube en el momento. */
+/** Un papel por renglón: se sube al elegirlo. */
 export function SubirPapel({
   id,
   papel,
@@ -26,133 +28,137 @@ export function SubirPapel({
   maxMb: number;
 }) {
   const [error, setError] = useState('');
-  const [vuelta, setVuelta] = useState(0);
   const [subiendo, iniciar] = useTransition();
-  const campo = useId();
+  const verbo = cargados.length > 0 && papel !== 'otro' ? 'Cambiar' : 'Subir';
 
-  function alEnviar(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const datos = new FormData(e.currentTarget);
-    const archivo = datos.get('archivo');
-    if (archivo instanceof File && archivo.size > maxMb * 1024 * 1024) {
+  function alElegir(entrada: HTMLInputElement) {
+    const archivo = entrada.files?.[0];
+    entrada.value = ''; // para poder elegir otra vez el mismo
+    if (!archivo) return;
+    if (archivo.size > maxMb * 1024 * 1024) {
       setError(`«${archivo.name}» supera ${maxMb} MB.`);
       return;
     }
+    const datos = new FormData();
+    datos.set('archivo', archivo);
     iniciar(async () => {
       const r = await subirPapel(id, papel, datos);
       setError(r.ok ? '' : r.mensaje);
-      if (r.ok) setVuelta((v) => v + 1);
     });
   }
 
   return (
-    <form onSubmit={alEnviar} className="py-4">
-      <label htmlFor={campo} className="flex flex-wrap items-center gap-x-2 text-sm font-medium">
-        {cargados.length > 0 && <CheckCircle2 aria-hidden className="size-4 text-exito" />}
-        {etiqueta}
-        {opcional && <span className="font-normal text-suave">(opcional)</span>}
-      </label>
-      {cargados.map((nombre) => (
-        <p key={nombre} className="mt-0.5 break-words text-sm text-exito">
-          {nombre}
+    <div className="flex items-center justify-between gap-3 py-3 text-sm">
+      <div className="min-w-0">
+        <p className="font-medium">
+          {etiqueta}
+          {opcional && <span className="font-normal text-suave"> (opcional)</span>}
         </p>
-      ))}
-      <div className="mt-1 flex flex-col gap-2 sm:flex-row sm:items-center">
-        <CampoArchivo
-          key={vuelta}
-          id={campo}
-          name="archivo"
-          required
-          accept="application/pdf,image/jpeg,image/png,image/webp"
-          boton={cargados.length > 0 && papel !== 'otro' ? 'Cambiar' : 'Elegir archivo o foto'}
-        />
-        <button
-          type="submit"
-          disabled={subiendo}
-          className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-marca-600 px-4 py-2 text-sm font-medium text-marca-700 hover:bg-marca-50 disabled:opacity-60"
-        >
-          <Upload aria-hidden className="size-4" />
-          {subiendo ? 'Subiendo…' : 'Subir'}
-        </button>
+        <div aria-live="polite">
+          {cargados.map((nombre, n) => (
+            <p key={n} className="flex items-center gap-1 text-exito">
+              <CheckCircle2 aria-hidden className="size-4 shrink-0" />
+              <span className="truncate">{nombre}</span>
+            </p>
+          ))}
+          {error && (
+            <p role="alert" className="text-error">
+              {error}
+            </p>
+          )}
+        </div>
       </div>
-      {error && (
-        <p role="alert" className="mt-1 text-sm text-error">
-          {error}
-        </p>
-      )}
-    </form>
+      <CampoArchivo
+        soloBoton
+        boton={subiendo ? 'Subiendo…' : verbo}
+        aria-label={`${verbo} ${etiqueta}`}
+        disabled={subiendo}
+        accept="application/pdf,image/jpeg,image/png,image/webp"
+        onChange={(e) => alElegir(e.currentTarget)}
+      />
+    </div>
   );
 }
 
-export function Presentar({ id, faltan }: { id: string; faltan: string[] }) {
+export function Presentar({ id, faltan, atras }: { id: string; faltan: string[]; atras: string }) {
   const [error, setError] = useState('');
   const [enviando, iniciar] = useTransition();
+  const router = useRouter();
   return (
     <>
-      {faltan.length > 0 && <p className="text-sm">Falta subir: {faltan.join(', ')}.</p>}
+      {faltan.length > 0 && <p className="mt-3 text-sm">Falta subir: {faltan.join(', ')}.</p>}
       {error && (
-        <p role="alert" className="mt-2 text-sm text-error">
+        <p role="alert" className="mt-3 text-sm text-error">
           {error}
         </p>
       )}
-      <button
-        type="button"
-        disabled={enviando || faltan.length > 0}
-        onClick={() =>
-          iniciar(async () => {
-            const r = await presentarDeclaracion(id);
-            setError(r.ok ? '' : r.mensaje);
-          })
-        }
-        className={`mt-3 ${BOTON} max-sm:w-full`}
-      >
-        {enviando ? 'Presentando…' : 'Presentar la declaración'}
-      </button>
+      <div className="mt-5 flex justify-between gap-3">
+        <Link href={atras} className={BOTON_SECUNDARIO}>
+          Atrás
+        </Link>
+        <button
+          type="button"
+          disabled={enviando || faltan.length > 0}
+          onClick={() =>
+            iniciar(async () => {
+              const r = await presentarDeclaracion(id);
+              setError(r.ok ? '' : r.mensaje);
+              if (r.ok) router.replace(`/mi-cuenta/declaraciones/${id}`);
+            })
+          }
+          className={BOTON}
+        >
+          {enviando ? 'Presentando…' : 'Presentar'}
+        </button>
+      </div>
     </>
   );
 }
 
 export function Rectificar({ id }: { id: string }) {
-  const [confirma, setConfirma] = useState(false);
+  const [abierto, setAbierto] = useState(false);
   const [error, setError] = useState('');
   const [enviando, iniciar] = useTransition();
   const router = useRouter();
-  if (!confirma) {
-    return (
-      <button type="button" onClick={() => setConfirma(true)} className={BOTON_SECUNDARIO}>
+  return (
+    <>
+      <button type="button" onClick={() => setAbierto(true)} className={BOTON_SECUNDARIO}>
         Corregir lo presentado
       </button>
-    );
-  }
-  return (
-    <div className="w-full rounded-lg border border-borde p-4">
-      <p className="text-sm">
-        Se abre una declaración nueva con los mismos datos. La que ya presentaste vale hasta que presentes la nueva.
-      </p>
-      {error && (
-        <p role="alert" className="mt-2 text-sm text-error">
-          {error}
+      <Modal
+        abierto={abierto}
+        alCerrar={() => setAbierto(false)}
+        titulo="Corregir lo presentado"
+        idTitulo="t-rectificar"
+      >
+        <p className="mt-2 text-sm">
+          Se abre una declaración nueva con los mismos datos. La que ya presentaste vale hasta que presentes la nueva.
         </p>
-      )}
-      <div className="mt-3 flex flex-wrap gap-2">
-        <button
-          type="button"
-          disabled={enviando}
-          onClick={() =>
-            iniciar(async () => {
-              const r = await rectificarDeclaracion(id);
-              setError(r.ok ? '' : r.mensaje);
-              if (r.ok && r.ir) router.push(r.ir);
-            })
-          }
-          className={BOTON}
-        >
-          {enviando ? 'Abriendo…' : 'Corregir'}
-        </button>
-        <button type="button" onClick={() => setConfirma(false)} className={BOTON_SECUNDARIO}>
-          Cancelar
-        </button>
-      </div>
-    </div>
+        {error && (
+          <p role="alert" className="mt-2 text-sm text-error">
+            {error}
+          </p>
+        )}
+        <div className="mt-5 flex justify-end gap-3">
+          <button type="button" onClick={() => setAbierto(false)} className={BOTON_SECUNDARIO}>
+            Cancelar
+          </button>
+          <button
+            type="button"
+            disabled={enviando}
+            onClick={() =>
+              iniciar(async () => {
+                const r = await rectificarDeclaracion(id);
+                setError(r.ok ? '' : r.mensaje);
+                if (r.ok && r.ir) router.push(r.ir);
+              })
+            }
+            className={BOTON}
+          >
+            {enviando ? 'Abriendo…' : 'Corregir'}
+          </button>
+        </div>
+      </Modal>
+    </>
   );
 }

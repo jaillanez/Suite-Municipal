@@ -3,12 +3,12 @@
 import Link from 'next/link';
 import { useRef, useState, useTransition } from 'react';
 
+import { Paginas } from '@/components/Paginas';
 import { CLASE_BOTON_PRINCIPAL, CLASE_CAMPO } from '@/lib/clases';
 import type { ComercioFilaApi, OpcionesPadronApi, PadronApi } from '@/lib/comercio';
 
 import { CAJA, Vacio } from '../../rentas/contribuyentes/Listas';
 import { type FiltrosPadron, buscarPadron } from '../acciones';
-import { Paginas } from '../Paginas';
 
 const SIN_FILTROS: FiltrosPadron = {
   q: '',

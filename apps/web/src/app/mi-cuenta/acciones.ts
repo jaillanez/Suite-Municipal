@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 
 import { ErrorApi } from '@/lib/api';
-import { cuerpoDeclaracion, DatoInvalido, papelParaEnviar } from '@/lib/declaraciones';
+import { cuerpoDeclaracion, DatoInvalido, papelParaEnviar, PASOS_DDJJ, type ParteDdjj } from '@/lib/declaraciones';
 import { archivosDesdeFormulario } from '@/lib/habilitaciones';
 import type { EstadoEnvio } from '@/lib/habilitaciones-acciones';
 import { llamarPortal } from '@/lib/portal/api';
@@ -40,14 +40,17 @@ export async function empezarDeclaracion(ejercicio: number, datos: FormData): Pr
       method: 'POST',
       body: JSON.stringify({ ...cuerpoDeclaracion(datos), ejercicio }),
     });
-    return { mensaje: '', ir: `/mi-cuenta/declaraciones/${id}` };
+    return { mensaje: '', ir: `/mi-cuenta/declaraciones/${id}?paso=declarado` };
   });
 }
 
-export async function corregirDeclaracion(id: string, datos: FormData): Promise<Envio> {
+/** Guarda un paso y manda al siguiente. */
+export async function guardarPaso(id: string, parte: ParteDdjj, datos: FormData): Promise<Envio> {
   return intentar(async () => {
-    await llamarPortal(ruta(id), { method: 'PUT', body: JSON.stringify(cuerpoDeclaracion(datos)) });
-    return { mensaje: '', ir: `/mi-cuenta/declaraciones/${encodeURIComponent(id)}` };
+    const cuerpo = JSON.stringify({ ...cuerpoDeclaracion(datos), parte });
+    await llamarPortal(ruta(id), { method: 'PUT', body: cuerpo });
+    const siguiente = PASOS_DDJJ[PASOS_DDJJ.findIndex((p) => p.clave === parte) + 1]!;
+    return { mensaje: '', ir: `/mi-cuenta/declaraciones/${encodeURIComponent(id)}?paso=${siguiente.clave}` };
   });
 }
 
@@ -73,6 +76,6 @@ export async function presentarDeclaracion(id: string): Promise<Envio> {
 export async function rectificarDeclaracion(id: string): Promise<Envio> {
   return intentar(async () => {
     const r = await llamarPortal<{ id: string }>(`${ruta(id)}/rectificar`, { method: 'POST' });
-    return { mensaje: '', ir: `/mi-cuenta/declaraciones/${r.id}/datos` };
+    return { mensaje: '', ir: `/mi-cuenta/declaraciones/${r.id}?paso=declarado` };
   });
 }

@@ -70,21 +70,23 @@ class ArchivoIn(BaseModel):
 
 
 class DatosIn(BaseModel):
-    cuit: str = Field(max_length=20)
-    nombre: str = Field(max_length=400)
-    comercio: str = Field(max_length=400)
-    domicilio: str = Field(max_length=600)
+    """Con lo que no se manda vacío: qué hace falta lo dicen las reglas, con palabras claras."""
+
+    cuit: str = Field(default="", max_length=20)
+    nombre: str = Field(default="", max_length=400)
+    comercio: str = Field(default="", max_length=400)
+    domicilio: str = Field(default="", max_length=600)
     numero_comercio: str = Field(default="", max_length=40)
-    actividad: str = Field(max_length=20)
-    situacion: str = Field(max_length=12)
+    actividad: str = Field(default="", max_length=20)
+    situacion: str = Field(default="", max_length=12)
     importe: Decimal | None = None
     ventas: Decimal | None = None
     compras: Decimal | None = None
     alumnos: int | None = None
     aclaracion: str = Field(default="", max_length=2000)
-    firmante: str = Field(max_length=400)
-    dni: str = Field(max_length=20)
-    caracter: str = Field(max_length=15)
+    firmante: str = Field(default="", max_length=400)
+    dni: str = Field(default="", max_length=20)
+    caracter: str = Field(default="", max_length=15)
     correo: str = Field(default="", max_length=300)
     telefono: str = Field(default="", max_length=60)
 
@@ -179,7 +181,7 @@ class DatosOut(BaseModel):
     numero_comercio: str
     actividad: str
     situacion: str
-    importe: Decimal
+    importe: Decimal | None
     ventas: Decimal | None
     compras: Decimal | None
     alumnos: int | None
@@ -214,8 +216,8 @@ def declaracion_out(
     return DeclaracionOut(
         resumen=resumen(d),
         datos=DatosOut.model_validate(d),
-        actividad=ACTIVIDADES[Regimen(d.actividad)],
-        caracter=ETIQUETA_CARACTER[Caracter(d.caracter)],
+        actividad=ACTIVIDADES[Regimen(d.actividad)] if d.actividad else "",
+        caracter=ETIQUETA_CARACTER[Caracter(d.caracter)] if d.caracter else "",
         declarado=[
             Renglon(etiqueta=e, valor=v)
             for e, v in renglones_importe(servicio.datos_de(d), d.ejercicio)

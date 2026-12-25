@@ -65,7 +65,12 @@ function limpiar() {
   sql(`DELETE FROM rentas.cambio WHERE comercio_id = '${FICHA}' OR contribuyente_id = '${FICHA}'`);
   sql(`DELETE FROM rentas.comercio WHERE id = '${FICHA}'`);
   sql(`DELETE FROM rentas.contribuyente WHERE id = '${FICHA}'`);
-  sql(`DELETE FROM habilitaciones.solicitud WHERE id = '${SOLICITUD}'`);
+  sql(
+    'BEGIN; SET LOCAL session_replication_role = replica; ' +
+      `DELETE FROM habilitaciones.solicitud_historial WHERE solicitud_id = '${SOLICITUD}'; ` +
+      `DELETE FROM habilitaciones.solicitud_archivo WHERE solicitud_id = '${SOLICITUD}'; ` +
+      `DELETE FROM habilitaciones.solicitud WHERE id = '${SOLICITUD}'; COMMIT`,
+  );
   sql(`UPDATE habilitaciones.configuracion SET oficina_comercio = '${previa.oficina}'`);
   sql("DELETE FROM expedientes.integrante WHERE oficina_codigo = 'PRPC'");
   sql("DELETE FROM expedientes.oficina WHERE codigo = 'PRPC'");
@@ -114,9 +119,15 @@ async function correo(para, asunto) {
 }
 const enlace = (texto) => texto.match(/https?:\/\/\S+/)[0];
 
+/** Captura lo que entra en la pantalla. Las páginas tienen que ser cortas: nada de desplazarse sin fin. */
+const largas = [];
 async function foto(p, nombre) {
   await p.waitForLoadState('networkidle');
-  await p.screenshot({ path: path.join(CAPTURAS, `portal-${nombre}.png`), fullPage: true });
+  await p.screenshot({ path: path.join(CAPTURAS, `portal-${nombre}.png`) });
+  if (p.url().startsWith(KEYCLOAK)) return;
+  const pantallas = await p.evaluate(() => document.documentElement.scrollHeight / window.innerHeight);
+  console.log(`    ${nombre}: ${pantallas.toFixed(2)} pantallas`);
+  if (pantallas > 1.35) largas.push(`${nombre}: ${pantallas.toFixed(2)}`);
 }
 
 async function crearCuenta(p, mail) {
@@ -148,11 +159,12 @@ async function ingresar(p, usuario, clave) {
 }
 
 async function subir(p, etiqueta) {
-  const f = p.locator('form').filter({ hasText: etiqueta });
-  await f.locator('input[type=file]').setInputFiles(PAPEL);
-  await f.getByRole('button', { name: 'Subir' }).click();
-  await f.locator('p', { hasText: PAPEL.name }).waitFor();
+  await p.getByLabel(new RegExp(`^(Subir|Cambiar) ${etiqueta}`)).setInputFiles(PAPEL);
+  await p.locator('div', { hasText: etiqueta }).locator('p', { hasText: PAPEL.name }).first().waitFor();
 }
+const seguir = (p) => p.getByRole('link', { name: 'Seguir', exact: true }).click();
+const guardar = (p) => p.getByRole('button', { name: 'Guardar y seguir' }).click();
+const enPaso = (p, titulo) => p.getByRole('heading', { name: titulo, exact: true }).waitFor();
 
 async function main() {
   preparar();
@@ -191,17 +203,34 @@ async function main() {
     await p.fill('#password', CLAVE);
     await p.click('#kc-login');
     await p.waitForURL(`${WEB}/mi-cuenta`);
-    await p.getByRole('heading', { name: 'Mis trámites' }).waitFor();
+    await p.getByRole('heading', { name: 'Mi cuenta' }).waitFor();
     ok('confirmado el correo, entra a su cuenta');
 
     // --- Habilitación ---
-    await p.getByRole('link', { name: /PRUEBA-E2E Panadería/ }).click();
+    await foto(p, '2c-mi-cuenta');
+    await p.getByRole('link', { name: /PRUEBA-E2E Panadería 71/ }).click();
     await p.getByText('Falta el plano del local.').waitFor();
     await foto(p, '3-habilitacion');
-    ok('ve la solicitud de habilitación hecha con ese correo');
+    await p.getByRole('link', { name: /Papeles presentados/ }).click();
+    await p.getByText('Todavía no hay papeles presentados.').waitFor();
+    await p.getByRole('button', { name: 'Adjuntar los papeles' }).click();
+    const papeles = p.getByRole('dialog');
+    const enviarPapeles = papeles.getByRole('button', { name: 'Enviar' });
+    assert.ok(await enviarPapeles.isDisabled());
+    const cuantos = (await papeles.locator('option').count()) - 1;
+    for (let i = 1; i <= cuantos; i += 1) {
+      await papeles.getByLabel('Qué papel es').selectOption({ index: i });
+      await papeles.getByLabel(/Archivo o foto/).setInputFiles(PAPEL);
+      await papeles.getByRole('list', { name: 'Para enviar' }).getByText(PAPEL.name).nth(i - 1).waitFor();
+    }
+    await foto(p, '3b-adjuntar');
+    await enviarPapeles.click();
+    await p.getByText('Recibimos los papeles.').waitFor();
+    await p.getByRole('link', { name: `Papeles presentados ${cuantos}` }).waitFor();
+    ok('ve su solicitud de habilitación y adjunta los papeles que le pidieron');
 
     // --- Declaración: cerrada, después abierta por la oficina ---
-    await p.goto(`${WEB}/mi-cuenta`);
+    await p.goto(`${WEB}/mi-cuenta?ver=declaracion`);
     await p.getByText('todavía no está abierta').waitFor();
     const o = await nueva();
     await ingresar(o, 'usuario.prueba', 'Prueba-Usuario-2026');
@@ -221,35 +250,60 @@ async function main() {
     await p.getByLabel(/Nombre o razón social/).fill('PRUEBA-E2E Panadería SRL');
     await p.getByLabel('Nombre del comercio').fill('PRUEBA-E2E Panadería');
     await p.getByLabel('Domicilio del local').fill('Calle PRUEBA 71');
+    await guardar(p);
+    await p.getByText('El CUIT no es válido').waitFor();
+    assert.equal(await p.getByLabel('Domicilio del local').inputValue(), 'Calle PRUEBA 71');
+    ok('un CUIT mal escrito se avisa en su paso, sin borrar lo cargado');
+    await p.getByLabel('CUIT').fill('30-50000000-3');
+    await foto(p, '5a-comercio');
+    await guardar(p);
+    await p.waitForURL(/declaraciones\/[0-9a-f-]{36}\?paso=declarado$/);
+    const mia = p.url().split('?')[0];
+    const id = mia.split('/').pop();
+    // Deja para otro día y vuelve: sigue donde estaba. No puede saltear pasos.
+    await p.goto(`${WEB}/mi-cuenta`);
+    await p.getByRole('link', { name: 'Terminar la declaración 2027' }).click();
+    await enPaso(p, 'Lo que declarás');
+    await p.goto(`${mia}?paso=presentar`);
+    await enPaso(p, 'Lo que declarás');
+    assert.equal((await p.request.get(`${mia}/hoja`)).status(), 422);
+    await p.waitForLoadState('networkidle');
     await p.getByLabel('Facturación del período').fill('30.000.000,01');
+    await foto(p, '5b-declarado');
+    await guardar(p);
+    await enPaso(p, 'Quién firma');
+    ok('cada paso queda guardado: se va, vuelve y sigue donde estaba');
     await p.getByLabel('Nombre y apellido').fill('Marta PRUEBA-E2E');
     await p.getByLabel('DNI').fill('20000071');
     await p.getByLabel('Teléfono').fill('2640000000');
-    await p.getByRole('button', { name: 'Guardar y seguir' }).click();
-    await p.getByText('El CUIT no es válido').waitFor();
-    assert.equal(await p.getByLabel('Facturación del período').inputValue(), '30.000.000,01');
-    ok('un CUIT mal escrito se avisa sin borrar lo cargado');
-    await p.getByLabel('CUIT').fill('30-50000000-3');
-    await foto(p, '5-datos');
-    await p.getByRole('button', { name: 'Guardar y seguir' }).click();
-    await p.waitForURL(/declaraciones\/[0-9a-f-]{36}$/);
-    const mia = p.url();
-    const id = mia.split('/').pop();
-    assert.ok(await p.getByRole('button', { name: 'Presentar la declaración' }).isDisabled());
+    await foto(p, '5c-firmante');
+    await guardar(p);
+    await enPaso(p, 'Firmala');
     const hoja = await p.request.get(`${mia}/hoja`);
     assert.equal(hoja.headers()['content-type'], 'application/pdf');
     fs.writeFileSync(path.join(CAPTURAS, 'portal-hoja.pdf'), await hoja.body());
+    await p.goto(`${mia}?paso=presentar`);
+    await p.getByText(/Falta subir: Constancia/).waitFor();
+    assert.ok(await p.getByRole('button', { name: 'Presentar', exact: true }).isDisabled());
     ok('sin la firma y la constancia no se puede presentar; la hoja para firmar se descarga');
 
     // La oficina no ve lo que todavía no se presentó.
     await o.goto(`${WEB}/comercio/ddjj`);
     await o.getByText('Todavía no se presentó ninguna.').waitFor();
 
+    await p.goto(mia);
+    await enPaso(p, 'Firmala');
     await p.waitForLoadState('networkidle');
     await subir(p, 'Declaración jurada firmada');
+    await foto(p, '6a-firmar');
+    await seguir(p);
+    await enPaso(p, 'Papeles');
     await subir(p, 'Constancia de inscripción en ARCA');
-    await foto(p, '6-pasos');
-    await p.getByRole('button', { name: 'Presentar la declaración' }).click();
+    await foto(p, '6b-papeles');
+    await seguir(p);
+    await enPaso(p, 'Revisá y presentala');
+    await foto(p, '6c-presentar');
+    await p.getByRole('button', { name: 'Presentar', exact: true }).click();
     await p.getByRole('link', { name: 'Descargar comprobante' }).waitFor();
     await foto(p, '7-presentada');
     const comprobante = await p.request.get(`${mia}/comprobante`);
@@ -286,9 +340,12 @@ async function main() {
     await o.getByRole('searchbox').or(o.getByLabel('Buscar')).first().fill('30-50000000-3');
     await o.getByRole('button', { name: 'Buscar' }).click();
     await o.getByRole('link', { name: /\/2027$/ }).click();
-    await o.getByText('Sin verificar en ARCA.').waitFor();
-    await o.getByRole('heading', { name: 'Categoría II', exact: true }).waitFor();
+    await o.getByText('Sin verificar', { exact: true }).waitFor();
+    await o.getByText('Categoría II', { exact: true }).waitFor();
     await foto(o, '10-ficha');
+    await o.getByRole('link', { name: 'Tasa' }).click();
+    await o.getByText(/Zona A: \$/).waitFor();
+    await foto(o, '10b-tasa');
     ok('la oficina la ve con su categoría: un centavo por encima de $ 30.000.000 es la II');
     await o.getByRole('button', { name: 'Pedir corrección' }).click();
     await o.getByLabel(/Qué tiene que corregir/).fill('PRUEBA-E2E: la foto no se lee.');
@@ -297,15 +354,19 @@ async function main() {
     await correo(MAIL, /corregir/);
     await p.reload();
     await p.getByText('PRUEBA-E2E: la foto no se lee.').waitFor();
-    await p.waitForLoadState('networkidle');
+    await foto(p, '7b-para-corregir');
+    await p.getByRole('link', { name: 'Cambiar hoja firmada' }).click();
+    await enPaso(p, 'Firmala');
     await subir(p, 'Declaración jurada firmada');
-    await p.getByRole('button', { name: 'Presentar la declaración' }).click();
+    await p.getByRole('link', { name: /Revisá y presentala/ }).click();
+    await p.getByRole('button', { name: 'Presentar', exact: true }).click();
     await p.getByRole('link', { name: 'Descargar comprobante' }).waitFor();
     ok('el comercio corrige y la vuelve a presentar');
 
     // --- La oficina compara con ARCA y acepta ---
     await o.reload();
     await o.waitForLoadState('networkidle');
+    await o.getByRole('link', { name: 'ARCA', exact: true }).click();
     await o.getByRole('button', { name: 'Anotar la comparación' }).click();
     await o.getByLabel('Coinciden', { exact: true }).check();
     await o.getByRole('dialog').getByRole('button', { name: 'Guardar' }).click();
@@ -322,37 +383,89 @@ async function main() {
     await p.reload();
     await p.waitForLoadState('networkidle');
     await p.getByRole('button', { name: 'Corregir lo presentado' }).click();
-    await p.getByRole('button', { name: 'Corregir', exact: true }).click();
-    await p.waitForURL(/\/datos$/);
-    await p.getByLabel('Facturación del período').fill('30.000.000');
-    await p.getByRole('button', { name: 'Guardar y seguir' }).click();
-    await p.waitForURL(/declaraciones\/[0-9a-f-]{36}$/);
+    await foto(p, '7c-corregir');
+    await p.getByRole('dialog').getByRole('button', { name: 'Corregir', exact: true }).click();
+    await p.waitForURL(/paso=declarado$/);
     await p.waitForLoadState('networkidle');
+    await p.getByLabel('Facturación del período').fill('30.000.000');
+    await guardar(p);
+    await enPaso(p, 'Quién firma');
+    await guardar(p);
+    await enPaso(p, 'Firmala');
     await subir(p, 'Declaración jurada firmada');
-    if (await p.getByText('Falta subir: Constancia').count()) await subir(p, 'Constancia de inscripción en ARCA');
-    await p.getByRole('button', { name: 'Presentar la declaración' }).click();
+    await seguir(p);
+    await enPaso(p, 'Papeles');
+    await subir(p, 'Constancia de inscripción en ARCA');
+    await seguir(p);
+    await p.getByRole('button', { name: 'Presentar', exact: true }).click();
+    await p.getByText('Descargar comprobante').waitFor();
     await p.getByText(/Corrige la n\.º/).waitFor();
     await o.reload();
     await o.getByText('Reemplazada', { exact: true }).first().waitFor();
     ok('la rectificativa conserva la anterior como reemplazada');
 
     // --- Carga en papel ---
-    await o.goto(`${WEB}/comercio/ddjj/nueva?anio=2027`);
-    await o.getByLabel('CUIT').fill('30-50000000-3');
-    await o.getByLabel(/Nombre o razón social/).fill('PRUEBA-E2E Panadería SRL');
-    await o.getByLabel('Nombre del comercio').fill('PRUEBA-E2E Sucursal');
-    await o.getByLabel('Domicilio del local').fill('Calle PRUEBA 72');
-    await o.getByLabel('Facturación del período').fill('1.000.000');
-    await o.getByLabel('Nombre y apellido').fill('Marta PRUEBA-E2E');
-    await o.getByLabel('DNI').fill('20000071');
-    await o.getByLabel('Constancia de inscripción en ARCA').setInputFiles(PAPEL);
-    await o.getByLabel('Declaración jurada firmada').setInputFiles(PAPEL);
-    await foto(o, '12-papel');
-    await o.getByRole('button', { name: 'Cargar la declaración' }).click();
+    await o.goto(`${WEB}/comercio/ddjj`);
+    await o.waitForLoadState('networkidle');
+    await o.getByRole('button', { name: 'Cargar una en papel' }).click();
+    const v = o.getByRole('dialog');
+    const sigue = v.getByRole('button', { name: 'Seguir' });
+    await sigue.click();
+    await v.getByText('Paso 1 de 4').waitFor(); // con datos sin completar no avanza
+    await v.getByLabel('CUIT').fill('30-50000000-3');
+    await v.getByLabel(/Nombre o razón social/).fill('PRUEBA-E2E Panadería SRL');
+    await v.getByLabel('Nombre del comercio').fill('PRUEBA-E2E Sucursal');
+    await v.getByLabel('Domicilio del local').fill('Calle PRUEBA 72');
+    await foto(o, '12a-papel');
+    await sigue.click();
+    await v.getByLabel('Facturación del período').fill('1.000.000');
+    await sigue.click();
+    await v.getByLabel('Nombre y apellido').fill('Marta PRUEBA-E2E');
+    await v.getByLabel('DNI').fill('20000071');
+    await sigue.click();
+    await v.getByLabel('Constancia de inscripción en ARCA').setInputFiles(PAPEL);
+    await v.getByLabel('Declaración jurada firmada').setInputFiles(PAPEL);
+    await foto(o, '12b-papel');
+    await v.getByRole('button', { name: 'Cargar la declaración' }).click();
     await o.getByText(', en papel').waitFor();
+    await o.getByRole('link', { name: 'Papeles 2' }).click();
     const archivo = await o.getByRole('link', { name: 'Constancia de inscripción en ARCA' }).getAttribute('href');
     assert.equal((await o.request.get(`${WEB}${archivo}`)).headers()['content-type'], 'image/png');
-    ok('la oficina carga una que llegó en papel y abre sus archivos');
+    ok('la oficina carga una que llegó en papel, por pasos, y abre sus archivos');
+
+    // --- Bandeja con muchas: filtros y páginas ---
+    sql(
+      'INSERT INTO declaraciones.declaracion (id, ejercicio, numero, estado, origen, cuit, nombre, comercio, domicilio, ' +
+        'actividad, situacion, importe, firmante, dni, caracter, presentada_el, creada_en, actualizada_en) ' +
+        `SELECT gen_random_uuid(), 2027, 90000 + n, 'PRESENTADA', 'PAPEL', '${CUIT}', 'PRUEBA-E2E Panadería SRL', ` +
+        "'PRUEBA-E2E Local ' || n, 'Calle PRUEBA', 'general', 'diciembre', 1, 'PRUEBA', '20000071', 'titular', " +
+        "current_date, now(), now() FROM generate_series(1, 25) n",
+    );
+    await o.goto(`${WEB}/comercio/ddjj`);
+    await o.waitForLoadState('networkidle');
+    assert.equal(await o.locator('tbody tr').count(), 8);
+    await foto(o, '9b-bandeja-llena');
+    await o.getByRole('button', { name: 'Siguiente' }).click();
+    await o.locator('tbody tr', { hasText: 'Local 15' }).waitFor();
+    assert.ok(o.url().includes('pagina=2'));
+    await o.reload();
+    await o.getByText('Página 2 de').waitFor();
+    await o.waitForLoadState('networkidle');
+    await o.getByLabel('Estado').selectOption('REEMPLAZADA');
+    await o.locator('tbody tr', { hasText: 'Local 15' }).waitFor({ state: 'detached' });
+    assert.equal(await o.locator('tbody tr').count(), 1);
+    ok('la bandeja muestra ocho por página y filtra por estado');
+
+    // --- Mis datos: cambiar la contraseña con la sesión abierta ---
+    await p.goto(`${WEB}/mi-cuenta?ver=datos`);
+    await foto(p, '14b-datos');
+    await p.getByRole('link', { name: 'Cambiar la contraseña' }).click();
+    await p.waitForURL(`${KEYCLOAK}/**`);
+    await p.fill('#password-new', `${CLAVE}-otra`);
+    await p.fill('#password-confirm', `${CLAVE}-otra`);
+    await enviar(p);
+    await p.waitForURL(/ver=datos/);
+    ok('cambia la contraseña desde su cuenta y vuelve a sus datos');
 
     // --- Contraseña olvidada ---
     await p.goto(`${WEB}/mi-cuenta`);
@@ -394,6 +507,8 @@ async function main() {
     }
     assert.deepEqual(errores.filter((e) => !e.startsWith(KEYCLOAK) && !e.includes('404')), []);
     ok('sin errores en la consola del navegador');
+    assert.deepEqual(largas, [], 'páginas demasiado largas');
+    ok('ninguna pantalla pasa de una y un tercio');
     console.log(`\n${pasos} pasos OK`);
   } catch (e) {
     // Para ver en qué pantalla quedó cada uno.

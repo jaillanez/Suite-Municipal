@@ -153,15 +153,24 @@ def _abrir(c: TestClient, **cambios: Any) -> None:
     assert r.status_code == 200, r.text
 
 
-def _presentar(c: TestClient, quien: dict[str, str], **cambios: Any) -> str:
+def _empezar(c: TestClient, quien: dict[str, str], **cambios: Any) -> str:
+    """Los tres pasos de datos, como los guarda el portal."""
     r = c.post(f"{PORTAL}/declaraciones", json=_datos(**cambios), headers=quien)
     assert r.status_code == 201, r.text
     una = f"{PORTAL}/declaraciones/{r.json()['id']}"
+    for parte in ("declarado", "firmante"):
+        r = c.put(una, json=_datos(parte=parte, **cambios), headers=quien)
+        assert r.status_code == 200, r.text
+    return una
+
+
+def _presentar(c: TestClient, quien: dict[str, str], **cambios: Any) -> str:
+    una = _empezar(c, quien, **cambios)
     for papel in ("constancia", "firmada"):
         assert c.post(f"{una}/archivos", json=_archivo(papel), headers=quien).status_code == 204
     r2 = c.post(f"{una}/presentar", headers=quien)
     assert r2.status_code == 200, r2.text
-    return str(r.json()["id"])
+    return una.rsplit("/", 1)[1]
 
 
 def _estado(c: TestClient, id_: str) -> str:
@@ -210,6 +219,22 @@ def test_de_la_presentacion_a_la_ficha(con_oficina: TestClient, correo: CorreoDe
     id_ = r.json()["id"]
     una = f"{PORTAL}/declaraciones/{id_}"
 
+    # Quedó guardado el primer paso. Sin los otros no hay hoja ni se presenta.
+    mia = c.get(una, headers=ana).json()
+    assert mia["completar"] == ["declarado", "firmante"]
+    assert (mia["declaracion"]["datos"]["cuit"], mia["declaracion"]["declarado"]) == (CUIT, [])
+    assert mia["declaracion"]["datos"]["importe"] is None
+    assert c.get(f"{una}/hoja", headers=ana).status_code == 422
+    assert c.post(f"{una}/presentar", headers=ana).status_code == 422
+    # Un paso con un error no se guarda, y no toca los otros.
+    r = c.put(una, json=_datos(parte="declarado", importe=None, cuit="1"), headers=ana)
+    assert "facturación" in r.json()["mensaje"]
+    for parte in ("declarado", "firmante"):
+        r = c.put(una, json=_datos(parte=parte, cuit="1"), headers=ana)
+        assert r.json() == {"volver_a_firmar": False}, r.text
+    mia = c.get(una, headers=ana).json()
+    assert (mia["completar"], mia["declaracion"]["datos"]["cuit"]) == ([], CUIT)
+
     # Es de Ana: a Beto le contestan como si no existiera, y la oficina todavía no la ve.
     for metodo, ruta in (("GET", una), ("GET", f"{una}/hoja"), ("POST", f"{una}/presentar")):
         assert c.request(metodo, ruta, headers=beto).status_code == 404
@@ -232,9 +257,9 @@ def test_de_la_presentacion_a_la_ficha(con_oficina: TestClient, correo: CorreoDe
             assert "firmada" in c.post(f"{una}/presentar", headers=ana).json()["mensaje"]
 
     # Cambiar lo declarado invalida la firma; cambiar el teléfono, no.
-    r = c.put(una, json=_datos(telefono="264 4111111"), headers=ana)
+    r = c.put(una, json=_datos(parte="firmante", telefono="264 4111111"), headers=ana)
     assert r.json() == {"volver_a_firmar": False}, r.text
-    r = c.put(una, json=_datos(importe="30000001"), headers=ana)
+    r = c.put(una, json=_datos(parte="declarado", importe="30000001"), headers=ana)
     assert r.json() == {"volver_a_firmar": True}, r.text
     assert c.post(f"{una}/presentar", headers=ana).status_code == 422
     c.post(f"{una}/archivos", json=_archivo("firmada"), headers=ana)
@@ -245,7 +270,7 @@ def test_de_la_presentacion_a_la_ficha(con_oficina: TestClient, correo: CorreoDe
     assert f"{SITIO}/mi-cuenta/declaraciones/{id_}" in correo.para("ana@prueba.test")[-1].texto
     assert c.get(f"{una}/comprobante", headers=ana).content.startswith(b"%PDF-")
     # Ya presentada no se toca.
-    assert c.put(una, json=_datos(), headers=ana).status_code == 422
+    assert c.put(una, json=_datos(parte="comercio"), headers=ana).status_code == 422
     assert c.post(f"{una}/archivos", json=_archivo("otro"), headers=ana).status_code == 422
     assert c.post(f"{una}/presentar", headers=ana).status_code == 422
 
@@ -263,6 +288,9 @@ def test_de_la_presentacion_a_la_ficha(con_oficina: TestClient, correo: CorreoDe
     for buscado in (CUIT, "30-50000000-3", numero.split("/")[0], "don pepe"):
         r = c.post(f"{API}/buscar", json={"ejercicio": 2027, "q": buscado}, headers=com)
         assert id_ in [x["id"] for x in r.json()["filas"]], buscado
+
+    r = c.post(f"{API}/buscar", json={"ejercicio": 2027, "q": CUIT, "pagina": 2}, headers=com)
+    assert (r.json()["filas"], r.json()["total"], r.json()["por_pagina"]) == ([], 1, 8)
 
     # Observada: Ana corrige y vuelve con el mismo número y la misma fecha.
     r = c.post(f"{API}/{id_}/arca", json={"resultado": "NO_COINCIDE"}, headers=com)
@@ -307,9 +335,9 @@ def test_de_la_presentacion_a_la_ficha(con_oficina: TestClient, correo: CorreoDe
     assert c.post(f"{una}/rectificar", headers=ana).json()["id"] == nueva
     assert _estado(c, id_) == "ACEPTADA"
     otra = f"{PORTAL}/declaraciones/{nueva}"
-    r = c.put(otra, json=_datos(cuit="30600000000"), headers=ana)
+    r = c.put(otra, json=_datos(parte="comercio", cuit="30600000000"), headers=ana)
     assert r.status_code == 422
-    c.put(otra, json=_datos(importe="100000001"), headers=ana)
+    c.put(otra, json=_datos(parte="declarado", importe="100000001"), headers=ana)
     for papel in ("constancia", "firmada"):
         c.post(f"{otra}/archivos", json=_archivo(papel), headers=ana)
     assert c.post(f"{otra}/presentar", headers=ana).json()["numero"] != numero
@@ -411,8 +439,7 @@ def test_termino_papel_e_iva(con_oficina: TestClient, correo: CorreoDePrueba) ->
 
     # La DDJJ de IVA, si Comercio la hace obligatoria.
     _abrir(c, iva_obligatoria=True)
-    r = c.post(f"{PORTAL}/declaraciones", json=_datos(), headers=ana)
-    una = f"{PORTAL}/declaraciones/{r.json()['id']}"
+    una = _empezar(c, ana)
     for papel in ("constancia", "firmada"):
         c.post(f"{una}/archivos", json=_archivo(papel), headers=ana)
     assert "IVA" in c.post(f"{una}/presentar", headers=ana).json()["mensaje"]

@@ -41,7 +41,8 @@ export interface DatosDdjjApi {
   numero_comercio: string;
   actividad: string;
   situacion: string;
-  importe: string;
+  /** Vacío hasta que el comercio llega a ese paso. */
+  importe: string | null;
   ventas: string | null;
   compras: string | null;
   alumnos: number | null;
@@ -74,11 +75,17 @@ export interface DeclaracionApi {
   papeles: PapelDdjjApi[];
 }
 
+/** Los datos se cargan en tres pasos, y cada uno se guarda por separado. */
+export type ParteDdjj = 'comercio' | 'declarado' | 'firmante';
+
 export interface MiDeclaracionApi {
   declaracion: DeclaracionApi;
   ejercicio: EjercicioDdjjApi;
   se_corrige: boolean;
   se_rectifica: boolean;
+  /** Los pasos de datos sin completar. */
+  completar: ParteDdjj[];
+  /** Los papeles que faltan. */
   faltan: string[];
   pide_poder: boolean;
 }
@@ -107,7 +114,15 @@ export interface InicioDdjjApi {
 export interface BandejaDdjjApi {
   filas: (ResumenDdjjApi & { origen: string; arca_resultado: string })[];
   cantidades: Record<string, number>;
-  hay_mas: boolean;
+  total: number;
+  por_pagina: number;
+}
+
+export interface FiltrosDdjj {
+  anio: number;
+  estado: string;
+  q: string;
+  pagina: number;
 }
 
 export interface FichaDdjjApi {
@@ -142,6 +157,32 @@ export function claseEstadoDdjj(estado: string): string {
   if (estado === 'OBSERVADA' || estado === 'BORRADOR') return 'bg-amber-50 text-amber-900 border-amber-300';
   if (estado === 'REEMPLAZADA') return 'bg-fondo text-suave border-borde';
   return 'bg-marca-50 text-marca-700 border-marca-100';
+}
+
+export const PASOS_DDJJ = [
+  { clave: 'comercio', titulo: 'El comercio' },
+  { clave: 'declarado', titulo: 'Lo que declarás' },
+  { clave: 'firmante', titulo: 'Quién firma' },
+  { clave: 'firmar', titulo: 'Firmala' },
+  { clave: 'papeles', titulo: 'Papeles' },
+  { clave: 'presentar', titulo: 'Revisá y presentala' },
+] as const;
+export type PasoDdjj = (typeof PASOS_DDJJ)[number]['clave'];
+
+/** Hasta qué paso se puede ir (sin los datos completos no hay hoja para firmar) y en cuál seguir. */
+export function pasoDdjj(
+  d: Pick<MiDeclaracionApi, 'completar'> & { firmada: boolean; faltaPapel: boolean; observada: boolean },
+  pedido?: string,
+): { paso: PasoDdjj; hasta: number } {
+  const clave = (n: number) => PASOS_DDJJ[n]!.clave;
+  const [primera] = d.completar;
+  const hasta = primera ? PASOS_DDJJ.findIndex((p) => p.clave === primera) : PASOS_DDJJ.length - 1;
+  const n = PASOS_DDJJ.findIndex((p) => p.clave === pedido);
+  if (n >= 0) return { paso: clave(Math.min(n, hasta)), hasta };
+  if (primera) return { paso: primera, hasta };
+  // Si el municipio pidió una corrección, se ve todo junto para elegir qué cambiar.
+  if (d.observada) return { paso: 'presentar', hasta };
+  return { paso: !d.firmada ? 'firmar' : d.faltaPapel ? 'papeles' : 'presentar', hasta };
 }
 
 /** 30500000003 → 30-50000000-3 */

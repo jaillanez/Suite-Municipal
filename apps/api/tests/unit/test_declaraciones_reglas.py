@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import fields, replace
 from datetime import date
 from decimal import Decimal
 
@@ -10,16 +10,21 @@ import pytest
 
 from municipal.modules.declaraciones.domain import pdf
 from municipal.modules.declaraciones.domain.reglas import (
+    CAMPOS,
+    SIN_DATOS,
     Datos,
     DeclaracionInvalida,
     Estado,
     Papel,
+    Parte,
     categoria,
     codigo_control,
     exigir_paso,
     fuera_de_termino,
     papeles_que_faltan,
+    partes_que_faltan,
     validar,
+    validar_parte,
 )
 from municipal.modules.rentas.domain.calculo import Regimen, Tarifa
 from tests.unit.test_rentas_reglas import _ota
@@ -121,6 +126,22 @@ def test_combustibles_declara_el_margen() -> None:
         )
     )
     assert d.importe == Decimal("30000000.25")
+
+
+def test_se_carga_por_pasos() -> None:
+    assert partes_que_faltan(SIN_DATOS) == list(Parte)
+    d = SIN_DATOS
+    for n, parte in enumerate(Parte, start=1):
+        d = validar_parte(
+            replace(d, **{c: getattr(BASE, c) for c in CAMPOS[parte]}),
+            parte,
+        )
+        assert partes_que_faltan(d) == list(Parte)[n:]
+    assert d == validar(BASE)
+    # Entre todos los pasos están todos los datos, una vez cada uno.
+    assert sorted(c for campos in CAMPOS.values() for c in campos) == sorted(
+        f.name for f in fields(Datos)
+    )
 
 
 def test_en_papel_no_pide_contacto() -> None:

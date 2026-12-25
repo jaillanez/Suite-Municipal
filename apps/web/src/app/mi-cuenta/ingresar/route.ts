@@ -6,7 +6,7 @@ import { proveedorPortal, urlVolver } from '@/lib/portal/oidc';
 import { COOKIE_LOGIN_PORTAL, opcionesLoginPortal, rutaPortalSegura } from '@/lib/portal/sesion';
 import { sellarLogin } from '@/lib/sesion';
 
-/** Manda al ingreso del comercio. Con `?crear`, abre directo el registro. */
+/** Manda al ingreso del comercio. Con `?crear`, abre directo el registro; con `?clave`, el cambio de contraseña. */
 export async function GET(request: NextRequest) {
   try {
     const cfg = await proveedorPortal();
@@ -22,6 +22,7 @@ export async function GET(request: NextRequest) {
       nonce,
       ui_locales: 'es',
       ...(request.nextUrl.searchParams.has('crear') ? { prompt: 'create' } : {}),
+      ...(request.nextUrl.searchParams.has('clave') ? { kc_action: 'UPDATE_PASSWORD' } : {}),
     });
     const respuesta = NextResponse.redirect(url);
     const volverA = rutaPortalSegura(request.nextUrl.searchParams.get('volver'));

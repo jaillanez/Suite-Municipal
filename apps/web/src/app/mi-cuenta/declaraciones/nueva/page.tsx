@@ -5,7 +5,8 @@ import { fechaCalendario } from '@/lib/fechas';
 import { leerPortal, miCuenta } from '@/lib/portal/api';
 
 import { NoSePudo, Volver } from '../../Piezas';
-import { FormularioDatos } from '../FormularioDatos';
+import { PasoDatos } from '../PasoDatos';
+import { Recorrido } from '../Recorrido';
 
 export const metadata: Metadata = { title: 'Declaración jurada' };
 
@@ -21,10 +22,22 @@ export default async function NuevaDeclaracion({ searchParams }: { searchParams:
   if (!ejercicio) return <NoSePudo mensaje="La presentación por internet de ese año no está abierta." />;
   return (
     <div className="mx-auto max-w-3xl">
-      <Volver />
-      <h1 className="mt-3 text-2xl font-bold tracking-tight text-marca-900">Declaración jurada {ejercicio.anio}</h1>
-      <p className="mt-1 text-sm text-suave">Vence el {fechaCalendario(ejercicio.vence_el)}.</p>
-      <FormularioDatos ejercicio={ejercicio} listas={formulario.datos.listas} />
+      <div className="max-sm:hidden">
+        <Volver href="/mi-cuenta?ver=declaracion" />
+      </div>
+      <h1 className="text-xl font-bold sm:mt-2 sm:text-2xl tracking-tight text-marca-900">
+        Declaración jurada {ejercicio.anio}
+      </h1>
+      <p className="mt-1 text-sm text-suave">
+        Vence el {fechaCalendario(ejercicio.vence_el)}. Cada paso queda guardado.
+      </p>
+      <Recorrido paso="comercio" />
+      <PasoDatos
+        parte="comercio"
+        ejercicio={ejercicio}
+        listas={formulario.datos.listas}
+        atras="/mi-cuenta?ver=declaracion"
+      />
     </div>
   );
 }

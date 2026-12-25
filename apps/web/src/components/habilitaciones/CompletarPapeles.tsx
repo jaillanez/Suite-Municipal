@@ -6,19 +6,19 @@ import { useState, useTransition, type FormEvent } from 'react';
 
 import { CampoArchivo } from '@/components/CampoArchivo';
 import type { DocumentoPedidoApi } from '@/lib/habilitaciones';
-import type { EstadoEnvio } from '@/lib/habilitaciones-acciones';
+import { completarSolicitud, type EstadoEnvio } from '@/lib/habilitaciones-acciones';
 
 /**
- * El titular adjunta los papeles que le pidieron (desde el enlace del correo o desde su cuenta). Está siempre en la
+ * El titular adjunta los papeles que le pidieron (desde el enlace del correo). Está siempre en la
  * página: al mandarlos ya no hay nada para completar, y el aviso de que llegaron tiene que quedar.
  */
 export function CompletarPapeles({
-  enviar,
+  token,
   documentos,
   maxMb,
   puedeCompletar,
 }: {
-  enviar: (datos: FormData) => Promise<EstadoEnvio>;
+  token: string;
   documentos: DocumentoPedidoApi[];
   maxMb: number;
   puedeCompletar: boolean;
@@ -37,7 +37,7 @@ export function CompletarPapeles({
       }
     }
     iniciar(async () => {
-      const r = await enviar(datos);
+      const r = await completarSolicitud(token, datos);
       setEstado(r);
       if (r.ok) router.refresh();
     });

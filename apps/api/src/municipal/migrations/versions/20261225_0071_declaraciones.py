@@ -66,14 +66,14 @@ def upgrade() -> None:
         sa.Column("estado", sa.String(12), nullable=False),
         sa.Column("origen", sa.String(6), nullable=False),
         _nulo("rectifica_id", UUID),
-        sa.Column("cuit", sa.String(11), nullable=False),
+        _texto("cuit", 11),
         _texto("nombre", 200),
         _texto("comercio", 200),
         _texto("domicilio", 300),
         _texto("numero_comercio", 20),
-        sa.Column("actividad", sa.String(20), nullable=False),
-        sa.Column("situacion", sa.String(12), nullable=False),
-        sa.Column("importe", PESOS, nullable=False),
+        _texto("actividad", 20),
+        _texto("situacion", 12),
+        _nulo("importe", PESOS),
         _nulo("ventas", PESOS),
         _nulo("compras", PESOS),
         _nulo("alumnos", sa.Integer()),
@@ -119,7 +119,8 @@ def upgrade() -> None:
         ),
         # Lo que la oficina ve tiene siempre número y fecha.
         sa.CheckConstraint(
-            "estado = 'BORRADOR' OR (numero IS NOT NULL AND presentada_el IS NOT NULL)",
+            "estado = 'BORRADOR' OR (numero IS NOT NULL AND presentada_el IS NOT NULL "
+            "AND importe IS NOT NULL)",
             name=op.f("ck_declaracion_presentada"),
         ),
         sa.CheckConstraint("importe >= 0", name=op.f("ck_declaracion_importe")),

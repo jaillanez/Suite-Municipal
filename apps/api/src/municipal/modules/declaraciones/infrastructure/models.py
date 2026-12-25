@@ -53,7 +53,8 @@ class DeclaracionModel(Base):
     numero_comercio: Mapped[str] = mapped_column(String(20))
     actividad: Mapped[str] = mapped_column(String(20))
     situacion: Mapped[str] = mapped_column(String(12))
-    importe: Mapped[Decimal] = mapped_column(Importe)
+    # Vacío mientras el comercio no llegó a ese paso.
+    importe: Mapped[Decimal | None] = mapped_column(Importe, nullable=True)
     ventas: Mapped[Decimal | None] = mapped_column(Importe, nullable=True)
     compras: Mapped[Decimal | None] = mapped_column(Importe, nullable=True)
     alumnos: Mapped[int | None] = mapped_column(Integer, nullable=True)

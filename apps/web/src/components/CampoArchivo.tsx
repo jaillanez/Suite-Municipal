@@ -6,6 +6,8 @@ import { useEffect, useRef, useState } from 'react';
 type Props = Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type' | 'value' | 'defaultValue' | 'title'> & {
   /** Texto del botón, si no es «Elegir archivo» (por ejemplo, «Sacar foto»). */
   boton?: string;
+  /** Solo el botón, cuando el archivo se sube al elegirlo y su nombre se ve en otro lado. */
+  soloBoton?: boolean;
 };
 
 /**
@@ -13,7 +15,7 @@ type Props = Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type' | 'value' 
  * File»); acá el botón es nuestro y el campo real queda encima, transparente: se puede hacer clic,
  * arrastrar un archivo o usar el teclado como siempre.
  */
-export function CampoArchivo({ className = '', onChange, multiple, boton, ...resto }: Props) {
+export function CampoArchivo({ className = '', onChange, multiple, boton, soloBoton = false, ...resto }: Props) {
   const campo = useRef<HTMLInputElement>(null);
   const [nombres, setNombres] = useState<string[]>([]);
 
@@ -29,7 +31,7 @@ export function CampoArchivo({ className = '', onChange, multiple, boton, ...res
   const texto = nombres.length ? nombres.join(', ') : 'Ningún archivo elegido';
   return (
     <span
-      className={`relative mt-1 flex w-full items-center gap-2 rounded-md border border-borde bg-white p-1.5 text-sm font-normal focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-marca-600 hover:bg-fondo ${className}`}
+      className={`relative flex items-center gap-2 rounded-md border border-borde bg-white p-1.5 text-sm font-normal focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-marca-600 hover:bg-fondo ${soloBoton ? 'shrink-0' : 'mt-1 w-full'} ${className}`}
     >
       <span
         aria-hidden
@@ -38,9 +40,11 @@ export function CampoArchivo({ className = '', onChange, multiple, boton, ...res
         <Paperclip className="size-4" />
         {elegir}
       </span>
-      <span aria-live="polite" className={`min-w-0 break-words ${nombres.length ? '' : 'text-suave'}`}>
-        {texto}
-      </span>
+      {!soloBoton && (
+        <span aria-live="polite" className={`min-w-0 break-words ${nombres.length ? '' : 'text-suave'}`}>
+          {texto}
+        </span>
+      )}
       <input
         {...resto}
         ref={campo}

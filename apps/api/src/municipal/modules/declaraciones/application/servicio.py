@@ -27,21 +27,26 @@ from municipal.modules.auditoria.domain.evento import EventoAuditoria
 from municipal.modules.configuracion.application import servicio as parametros
 from municipal.modules.declaraciones.domain import pdf
 from municipal.modules.declaraciones.domain.reglas import (
+    CAMPOS,
     CORRIGE_EL_COMERCIO,
     ETIQUETA_ESTADO,
     ETIQUETA_PAPEL,
     SE_RECTIFICA,
+    SIN_DATOS,
     Datos,
     DeclaracionInvalida,
     Estado,
     Papel,
+    Parte,
     Situacion,
     categoria,
     codigo_control,
     exigir_paso,
     fuera_de_termino,
     papeles_que_faltan,
+    partes_que_faltan,
     validar,
+    validar_parte,
 )
 from municipal.modules.declaraciones.infrastructure.models import (
     ArchivoModel,
@@ -76,6 +81,7 @@ MAX_ARCHIVOS = 10
 MAX_SIN_PRESENTAR = 20
 NO_ABIERTA = "La presentación por internet no está abierta."
 RENGLONES = 200
+POR_PAGINA = 8
 
 
 class NoExiste(LookupError):
@@ -263,18 +269,18 @@ def _crear(datos: Datos, ejercicio: int, origen: str) -> DeclaracionModel:
     )
 
 
-def _con_su_correo(datos: Datos, cuenta: Cuenta) -> Datos:
-    """Los avisos van al correo de la cuenta, que está confirmado."""
-    return validar(replace(datos, correo=cuenta.correo))
-
-
 async def empezar(
     session: AsyncSession, cuenta: Cuenta, anio: int, datos: Datos
 ) -> DeclaracionModel:
+    """Guarda el primer paso, los datos del comercio. Los avisos van al correo de la cuenta, que
+    está confirmado."""
     e = await session.get(EjercicioModel, anio)
     if e is None or not e.abierta:
         raise DeclaracionInvalida(NO_ABIERTA)
-    limpio = _con_su_correo(datos, cuenta)
+    inicial = replace(
+        SIN_DATOS, correo=cuenta.correo, **{c: getattr(datos, c) for c in CAMPOS[Parte.COMERCIO]}
+    )
+    limpio = validar_parte(inicial, Parte.COMERCIO)
     sin_presentar = await session.scalar(
         select(func.count())
         .select_from(DeclaracionModel)
@@ -289,7 +295,7 @@ async def empezar(
     d.cuenta_id = cuenta.id
     session.add(d)
     await session.flush()
-    _anotar(session, d, POR_COMERCIO, "Cargó los datos", "")
+    _anotar(session, d, POR_COMERCIO, "Empezó la declaración", "")
     _auditar_portal(session, d, "empezada")
     await session.commit()
     return d
@@ -331,12 +337,15 @@ async def _para_corregir(session: AsyncSession, cuenta: Cuenta, id_: uuid.UUID) 
     return d
 
 
-async def corregir_datos(
-    session: AsyncSession, cuenta: Cuenta, id_: uuid.UUID, datos: Datos
+async def guardar_parte(
+    session: AsyncSession, cuenta: Cuenta, id_: uuid.UUID, parte: Parte, datos: Datos
 ) -> bool:
-    """Devuelve si hay que volver a firmar: la hoja firmada decía otra cosa."""
+    """Guarda un paso. Devuelve si hay que volver a firmar: la hoja firmada decía otra cosa."""
     d = await _para_corregir(session, cuenta, id_)
-    limpio = _con_su_correo(datos, cuenta)
+    anteriores = datos_de(d)
+    completa = not partes_que_faltan(anteriores)
+    cambios = {c: getattr(datos, c) for c in CAMPOS[parte] if c != "correo"}
+    limpio = validar_parte(replace(anteriores, correo=cuenta.correo, **cambios), parte)
     if d.rectifica_id and limpio.cuit != d.cuit:
         raise DeclaracionInvalida("Una rectificativa es siempre del mismo CUIT.")
     antes = control_de(d)
@@ -347,8 +356,11 @@ async def corregir_datos(
     if control_de(d) != antes:
         refirmar = Papel.FIRMADA.value in {a.papel for a in await archivos(session, d.id)}
         await _dar_de_baja(session, d.id, Papel.FIRMADA)
-        _anotar(session, d, POR_COMERCIO, "Cambió los datos", "")
-        _auditar_portal(session, d, "corregida")
+        if completa:
+            _anotar(session, d, POR_COMERCIO, "Cambió los datos", "")
+            _auditar_portal(session, d, "corregida")
+        elif not partes_que_faltan(limpio):
+            _anotar(session, d, POR_COMERCIO, "Completó los datos", "")
     await session.commit()
     return refirmar
 
@@ -479,6 +491,7 @@ async def presentar(
     d = await _para_corregir(session, cuenta, id_)
     if d.numero is None and not (await _ejercicio(session, d.ejercicio)).abierta:
         raise DeclaracionInvalida(NO_ABIERTA)
+    validar(datos_de(d))
     await _asentar_presentacion(session, d, _hoy(), POR_COMERCIO)
     _auditar_portal(session, d, "presentada")
     await session.commit()
@@ -527,6 +540,8 @@ async def anterior_de(session: AsyncSession, d: DeclaracionModel) -> Declaracion
 
 
 async def hoja(session: AsyncSession, d: DeclaracionModel) -> bytes:
+    if partes_que_faltan(datos_de(d)):
+        raise DeclaracionInvalida("Primero completá los datos de la declaración.")
     e = await _ejercicio(session, d.ejercicio)
     return pdf.hoja_para_firmar(
         datos_de(d),
@@ -578,13 +593,19 @@ async def _de_la_oficina(
 
 @dataclass(frozen=True, slots=True)
 class Bandeja:
-    filas: list[DeclaracionModel]
+    filas: list[DeclaracionModel]  # de la página pedida
     cantidades: dict[str, int]
-    hay_mas: bool
+    total: int
 
 
 async def bandeja(
-    session: AsyncSession, alcance: Alcance, *, ejercicio: int, estado: str, buscado: str
+    session: AsyncSession,
+    alcance: Alcance,
+    *,
+    ejercicio: int,
+    estado: str,
+    buscado: str,
+    pagina: int,
 ) -> Bandeja:
     await habilitaciones.exigir_opera(session, alcance)
     D = DeclaracionModel
@@ -610,8 +631,11 @@ async def bandeja(
             if len(numeros) < 7:
                 condiciones.append(D.numero == int(numeros))
         consulta = consulta.where(or_(*condiciones))
-    filas = list(await session.scalars(consulta.order_by(D.numero.desc()).limit(RENGLONES + 1)))
-    return Bandeja(filas[:RENGLONES], cantidades, len(filas) > RENGLONES)
+    total = await session.scalar(select(func.count()).select_from(consulta.subquery()))
+    filas = await session.scalars(
+        consulta.order_by(D.numero.desc()).limit(POR_PAGINA).offset((pagina - 1) * POR_PAGINA)
+    )
+    return Bandeja(list(filas), cantidades, total or 0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -638,21 +662,22 @@ class Ficha:
 async def _tasa(session: AsyncSession, d: DeclaracionModel, zona: str) -> Tasa:
     """Con los valores que rigen el 1 de enero de ese ejercicio."""
     regimen = Regimen(d.actividad)
+    declarado = d.importe or Decimal(0)
     cfg = await session.get(ConfiguracionRentasModel, 1)
     if cfg is None:  # la migración siembra la fila
         raise NoExiste("Falta la configuración de Rentas.")
     try:
         t, criterios, _, sin_confirmar = await rentas._tarifa(session, cfg, date(d.ejercicio, 1, 1))
-        cat = categoria(t, regimen, d.importe)
+        cat = categoria(t, regimen, declarado)
     except RentasInvalida as exc:
         return Tasa(zona, "", None, [], [str(exc)])
     avisos = [f"«{n}» todavía no está confirmada en Rentas." for n in sin_confirmar]
-    if not d.importe and regimen not in (Regimen.SEGUROS, Regimen.BANCOS, Regimen.EDUCATIVO):
+    if not declarado and regimen not in (Regimen.SEGUROS, Regimen.BANCOS, Regimen.EDUCATIVO):
         aviso = "Declaró $ 0: la escala de la ordenanza empieza en $ 1."
         return Tasa(zona, cat, None, [], [aviso, *avisos])
     try:
         r = calculo.comercio(
-            t, criterios, regimen=regimen, zona=zona, facturacion=d.importe, alumnos=d.alumnos
+            t, criterios, regimen=regimen, zona=zona, facturacion=declarado, alumnos=d.alumnos
         )
     except RentasInvalida as exc:
         return Tasa(zona, cat, None, [], [str(exc), *avisos])

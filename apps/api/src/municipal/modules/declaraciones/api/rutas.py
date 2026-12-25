@@ -89,7 +89,8 @@ class FilaOut(ResumenOut):
 class BandejaOut(BaseModel):
     filas: list[FilaOut]
     cantidades: dict[str, int]
-    hay_mas: bool
+    total: int
+    por_pagina: int
 
 
 class BuscarIn(BaseModel):
@@ -97,6 +98,7 @@ class BuscarIn(BaseModel):
     ejercicio: int
     estado: Estado | None = None
     q: str = Field(default="", max_length=200)
+    pagina: int = Field(default=1, ge=1, le=100_000)
 
 
 @router.post("/buscar", response_model=BandejaOut)
@@ -108,6 +110,7 @@ async def buscar(cuerpo: BuscarIn, alcance: AlcanceDep, session: SessionDep) -> 
             ejercicio=cuerpo.ejercicio,
             estado=cuerpo.estado.value if cuerpo.estado else "",
             buscado=cuerpo.q,
+            pagina=cuerpo.pagina,
         )
     )
     return BandejaOut(
@@ -116,7 +119,8 @@ async def buscar(cuerpo: BuscarIn, alcance: AlcanceDep, session: SessionDep) -> 
             for d in b.filas
         ],
         cantidades=b.cantidades,
-        hay_mas=b.hay_mas,
+        total=b.total,
+        por_pagina=servicio.POR_PAGINA,
     )
 
 

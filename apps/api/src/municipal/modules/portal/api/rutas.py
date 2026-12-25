@@ -36,7 +36,9 @@ from municipal.modules.declaraciones.domain.reglas import (
     ETIQUETA_PAPEL,
     SE_RECTIFICA,
     Estado,
+    Parte,
     papeles_que_faltan,
+    partes_que_faltan,
 )
 from municipal.modules.habilitaciones.api import rutas as habilitaciones_api
 from municipal.modules.habilitaciones.application import servicio as habilitaciones
@@ -154,7 +156,8 @@ class MiDeclaracionOut(BaseModel):
     ejercicio: EjercicioOut
     se_corrige: bool
     se_rectifica: bool
-    faltan: list[str]
+    completar: list[Parte]  # los pasos de datos que faltan
+    faltan: list[str]  # los papeles
     pide_poder: bool
 
 
@@ -171,9 +174,14 @@ async def ver(id_: uuid.UUID, cuenta: CuentaDep, session: SessionDep) -> MiDecla
         ejercicio=ejercicio_out(e),
         se_corrige=Estado(d.estado) in CORRIGE_EL_COMERCIO,
         se_rectifica=Estado(d.estado) in SE_RECTIFICA,
+        completar=partes_que_faltan(declaraciones.datos_de(d)),
         faltan=[ETIQUETA_PAPEL[p] for p in faltan],
         pide_poder=d.caracter == "apoderado",
     )
+
+
+class ParteIn(DatosIn):
+    parte: Parte
 
 
 class CorregidaOut(BaseModel):
@@ -181,10 +189,12 @@ class CorregidaOut(BaseModel):
 
 
 @router.put("/declaraciones/{id_}", response_model=CorregidaOut)
-async def corregir(
-    id_: uuid.UUID, cuerpo: DatosIn, cuenta: CuentaDep, session: SessionDep
+async def guardar_parte(
+    id_: uuid.UUID, cuerpo: ParteIn, cuenta: CuentaDep, session: SessionDep
 ) -> CorregidaOut:
-    refirmar = await hacer(declaraciones.corregir_datos(session, cuenta, id_, cuerpo.datos()))
+    refirmar = await hacer(
+        declaraciones.guardar_parte(session, cuenta, id_, cuerpo.parte, cuerpo.datos())
+    )
     return CorregidaOut(volver_a_firmar=refirmar)
 
 
@@ -215,7 +225,7 @@ async def rectificar(id_: uuid.UUID, cuenta: CuentaDep, session: SessionDep) -> 
 @router.get("/declaraciones/{id_}/hoja")
 async def hoja(id_: uuid.UUID, cuenta: CuentaDep, session: SessionDep) -> Response:
     d = await hacer(declaraciones.la_de(session, cuenta, id_))
-    return pdf(await declaraciones.hoja(session, d), f"declaracion-jurada-{d.ejercicio}.pdf")
+    return pdf(await hacer(declaraciones.hoja(session, d)), f"declaracion-jurada-{d.ejercicio}.pdf")
 
 
 @router.get("/declaraciones/{id_}/comprobante")
