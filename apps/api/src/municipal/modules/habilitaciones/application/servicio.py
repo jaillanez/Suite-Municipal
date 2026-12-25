@@ -607,13 +607,13 @@ async def archivos_vigentes(
 # --- Enlace de seguimiento y correos -----------------------------------------------------------
 
 
-def _hash(token: str) -> str:
+def huella(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
 def _nuevo_enlace(fila: SolicitudModel, cfg: Settings, momento: datetime) -> str:
     token = secrets.token_urlsafe(32)
-    fila.enlace_hash = _hash(token)
+    fila.enlace_hash = huella(token)
     fila.enlace_vence_en = momento + timedelta(days=cfg.habilitaciones_enlace_dias)
     return f"{cfg.web_url.rstrip('/')}/habilitacion/seguimiento/{token}"
 
@@ -680,7 +680,7 @@ def _auditables(d: DatosSolicitud) -> dict[str, str]:
     }
 
 
-async def _crear_solicitud(
+async def crear_solicitud(
     session: AsyncSession,
     cfg: Settings,
     datos: DatosSolicitud,
@@ -689,9 +689,11 @@ async def _crear_solicitud(
     origen: str,
     por: str,
     exigir_obligatorios: bool,
+    exigir_listas: bool = True,
 ) -> tuple[SolicitudModel, str]:
     d = validar_solicitud(datos)
-    await _validar_listas(session, d)
+    if exigir_listas:
+        await _validar_listas(session, d)
     adjuntos = await _validar_archivos(session, cfg, recibidos, set(), exigir_obligatorios)
     momento = ahora_utc()
     anio = _hoy().year
@@ -739,7 +741,7 @@ async def presentar(
     recibidos: Sequence[ArchivoRecibido],
 ) -> Resultado[SolicitudModel]:
     """Formulario público: la solicitud entra «recibida» y el titular recibe el enlace."""
-    s, enlace = await _crear_solicitud(
+    s, enlace = await crear_solicitud(
         session, cfg, datos, recibidos, origen="WEB", por=POR_TITULAR, exigir_obligatorios=True
     )
     registrar_evento(
@@ -771,7 +773,7 @@ async def cargar_manual(
     """Una solicitud que entró por otra vía (en papel, por correo) la carga Comercio. Los papeles
     obligatorios no se exigen: se pueden pedir después con «Falta documentación»."""
     await exigir_opera(session, alcance)
-    s, enlace = await _crear_solicitud(
+    s, enlace = await crear_solicitud(
         session,
         cfg,
         datos,
@@ -800,11 +802,11 @@ async def por_enlace(
     session: AsyncSession, token: str, para_modificar: bool = False
 ) -> SolicitudModel:
     """Por el enlace del correo o por el código SOL-… que anotó la persona."""
-    huella, momento = _hash(token), ahora_utc()
+    buscada, momento = huella(token), ahora_utc()
     consulta = select(SolicitudModel).where(
         or_(
-            and_(SolicitudModel.enlace_hash == huella, SolicitudModel.enlace_vence_en > momento),
-            and_(SolicitudModel.codigo_hash == huella, SolicitudModel.codigo_vence_en > momento),
+            and_(SolicitudModel.enlace_hash == buscada, SolicitudModel.enlace_vence_en > momento),
+            and_(SolicitudModel.codigo_hash == buscada, SolicitudModel.codigo_vence_en > momento),
         )
     )
     if para_modificar:
@@ -851,6 +853,28 @@ async def completar(
     )
     await session.commit()
     return s
+
+
+async def agregar_papel(
+    session: AsyncSession, cfg: Settings, s: SolicitudModel, recibido: ArchivoRecibido
+) -> str:
+    """Un papel suelto, en cualquier momento del trámite. Si faltaba documentación y ya están todos
+    los obligatorios, la solicitud vuelve a revisión. Devuelve el nombre con que quedó."""
+    momento = ahora_utc()
+    adjuntos = await _validar_archivos(session, cfg, [recibido], set(), exigir_obligatorios=False)
+    await _guardar_archivos(session, s.id, adjuntos, momento, POR_TITULAR)
+    await session.flush()
+    anterior = s.estado
+    s.actualizado_en = momento
+    if s.estado == EstadoSolicitud.FALTA_DOCUMENTACION.value:
+        tiene = {a.documento_id for a in await archivos_vigentes(session, s.id)}
+        pedidos = await documentos(session, solo_activos=True)
+        if all(d.id in tiene for d in pedidos if d.obligatorio):
+            s.estado = EstadoSolicitud.EN_REVISION.value
+    _historial_solicitud(
+        session, s, anterior, f"El titular adjuntó: {adjuntos[0].documento.nombre}.", POR_TITULAR
+    )
+    return adjuntos[0].nombre_archivo
 
 
 # --- Solicitud: bandeja y revisión -------------------------------------------------------------

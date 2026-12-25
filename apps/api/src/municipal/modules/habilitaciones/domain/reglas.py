@@ -359,12 +359,14 @@ def alerta(
 
 # --- Códigos -----------------------------------------------------------------------------------
 
-_ALFABETO = "ABCDEFGHJKLMNPQRSTVWXYZ23456789"  # sin I, O, U, 0 ni 1 (los mismos que suite-tarjeta)
+ALFABETO_CODIGO = (
+    "ABCDEFGHJKLMNPQRSTVWXYZ23456789"  # sin I, O, U, 0 ni 1 (los mismos que suite-tarjeta)
+)
 
 
 def generar_codigo() -> str:
     """Código de verificación del certificado (va en el QR): HAB-XXXX-XXXX."""
-    cuerpo = "".join(secrets.choice(_ALFABETO) for _ in range(8))
+    cuerpo = "".join(secrets.choice(ALFABETO_CODIGO) for _ in range(8))
     return f"HAB-{cuerpo[:4]}-{cuerpo[4:]}"
 
 

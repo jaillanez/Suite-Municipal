@@ -63,6 +63,8 @@ class Settings(BaseSettings):
 
     # Frontend: base de los enlaces que se mandan por correo (seguimiento de proveedores).
     web_url: str = "http://localhost:3000"
+    # Sitio público de Comercio, cuando sus pedidos entran acá (va en el correo con el código).
+    sitio_comercio_url: str = ""
 
     # Correo saliente. "desactivado" no manda nada (solo deja constancia en el log, sin el
     # destinatario). En desarrollo se usa "smtp" contra Mailpit, que no entrega nada afuera.
