@@ -2,7 +2,7 @@
 
 import { CheckCircle2, FileUp, Send } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useState, useTransition, type FormEvent } from 'react';
+import { useRef, useState, useTransition, type FormEvent } from 'react';
 
 import { CampoArchivo } from '@/components/CampoArchivo';
 import type { RequisitosHabilitacionApi } from '@/lib/habilitaciones';
@@ -44,14 +44,17 @@ function Campo({
   );
 }
 
-function Grupo({ titulo, children }: { titulo: string; children: React.ReactNode }) {
+function Grupo({ titulo, oculto, children }: { titulo: string; oculto: boolean; children: React.ReactNode }) {
   return (
-    <fieldset className="rounded-lg border border-borde bg-white p-4 sm:p-5">
+    <fieldset hidden={oculto} className="rounded-lg border border-borde bg-white p-4 sm:p-5">
       <legend className="px-1 font-semibold">{titulo}</legend>
       <div className="mt-2 grid gap-4 sm:grid-cols-2">{children}</div>
     </fieldset>
   );
 }
+
+/** Pasos de la carga desde el área; el formulario público va completo. */
+const PASOS = ['Titular y comercio', 'Domicilio y contacto', 'Papeles'];
 
 /** Lista elegible o, si el municipio todavía no cargó la lista, texto libre. */
 function Eleccion({
@@ -94,12 +97,32 @@ export function FormularioSolicitud({ requisitos, manual = false }: { requisitos
   const [estado, setEstado] = useState<EstadoEnvio | null>(null);
   const [rubro, setRubro] = useState('');
   const [enviando, iniciar] = useTransition();
+  const [paso, setPaso] = useState(0);
+  const formulario = useRef<HTMLFormElement>(null);
   const router = useRouter();
   const maxBytes = requisitos.archivo_max_mb * 1024 * 1024;
   const requisitosRubro = requisitos.rubros.find((r) => r.nombre === rubro)?.requisitos ?? [];
 
+  const oculto = (n: number) => manual && paso !== n;
+
+  function irA(n: number) {
+    setPaso(n);
+    requestAnimationFrame(() => formulario.current?.scrollIntoView({ block: 'start' }));
+  }
+
   function alEnviar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
+    if (manual) {
+      // Lo que falta en este paso se marca acá: en un paso escondido el navegador no puede mostrarlo.
+      const visibles = [...evento.currentTarget.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select')].filter(
+        (c) => !c.closest('fieldset')?.hidden,
+      );
+      if (!visibles.every((c) => c.reportValidity())) return;
+      if (paso < PASOS.length - 1) {
+        irA(paso + 1);
+        return;
+      }
+    }
     const datos = new FormData(evento.currentTarget);
     for (const [clave, valor] of datos.entries()) {
       if (clave.startsWith('archivo:') && valor instanceof File && valor.size > maxBytes) {
@@ -135,14 +158,29 @@ export function FormularioSolicitud({ requisitos, manual = false }: { requisitos
   }
 
   return (
-    <form onSubmit={alEnviar} className="space-y-5">
+    <form ref={formulario} onSubmit={alEnviar} noValidate={manual} className="scroll-mt-4 space-y-5">
+      {manual && (
+        <ol aria-label="Pasos" className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+          {PASOS.map((nombre, n) => (
+            <li key={nombre} aria-current={n === paso ? 'step' : undefined} className={n === paso ? 'font-medium text-marca-700' : 'text-suave'}>
+              {n < paso ? (
+                <button type="button" onClick={() => irA(n)} className="underline">
+                  {n + 1}. {nombre}
+                </button>
+              ) : (
+                `${n + 1}. ${nombre}`
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
       {estado && !estado.ok && (
         <p role="alert" className="rounded-md border border-error/30 bg-white px-4 py-3 text-sm text-error">
           {estado.mensaje}
         </p>
       )}
 
-      <Grupo titulo="Titular">
+      <Grupo titulo="Titular" oculto={oculto(0)}>
         <Campo nombre="titular_nombre" etiqueta="Nombre" maxLength={120} autoComplete="given-name" />
         <Campo nombre="titular_apellido" etiqueta="Apellido" maxLength={120} autoComplete="family-name" />
         <Campo
@@ -155,7 +193,7 @@ export function FormularioSolicitud({ requisitos, manual = false }: { requisitos
         />
       </Grupo>
 
-      <Grupo titulo="Comercio">
+      <Grupo titulo="Comercio" oculto={oculto(0)}>
         <Campo nombre="razon_social" etiqueta="Razón social o nombre del titular" maxLength={200} />
         <Campo nombre="nombre_fantasia" etiqueta="Nombre de fantasía" opcional maxLength={200} />
         <div>
@@ -198,7 +236,7 @@ export function FormularioSolicitud({ requisitos, manual = false }: { requisitos
         </div>
       </Grupo>
 
-      <Grupo titulo="Domicilio del local">
+      <Grupo titulo="Domicilio del local" oculto={oculto(1)}>
         <Eleccion nombre="calle" etiqueta="Calle" opciones={requisitos.calles} />
         <Campo nombre="numero" etiqueta="Número" maxLength={20} placeholder="123 o S/N" />
         <Campo
@@ -211,7 +249,7 @@ export function FormularioSolicitud({ requisitos, manual = false }: { requisitos
         />
       </Grupo>
 
-      <Grupo titulo="Contacto">
+      <Grupo titulo="Contacto" oculto={oculto(1)}>
         <Campo nombre="telefono" etiqueta="Teléfono" type="tel" maxLength={40} autoComplete="tel" placeholder="264 4123456" />
         <Campo
           nombre="email"
@@ -228,7 +266,7 @@ export function FormularioSolicitud({ requisitos, manual = false }: { requisitos
       </Grupo>
 
       {requisitos.documentos.length > 0 && (
-        <fieldset className="rounded-lg border border-borde bg-white p-4 sm:p-5">
+        <fieldset hidden={oculto(2)} className="rounded-lg border border-borde bg-white p-4 sm:p-5">
           <legend className="px-1 font-semibold">Papeles</legend>
           <p className="text-sm text-suave">
             PDF o foto (JPG, PNG, WebP) de hasta {requisitos.archivo_max_mb} MB cada uno.
@@ -261,14 +299,30 @@ export function FormularioSolicitud({ requisitos, manual = false }: { requisitos
         <input id="f-apodo" name="apodo" tabIndex={-1} autoComplete="off" />
       </div>
 
-      <div className="flex justify-end">
+      <div className="flex justify-end gap-3">
+        {manual && paso > 0 && (
+          <button
+            type="button"
+            disabled={enviando}
+            onClick={() => irA(paso - 1)}
+            className="rounded-md border border-borde bg-white px-5 py-3 hover:bg-fondo disabled:opacity-60"
+          >
+            Anterior
+          </button>
+        )}
         <button
           type="submit"
           disabled={enviando}
           className="inline-flex items-center gap-2 rounded-md bg-marca-600 px-5 py-3 font-medium text-white hover:bg-marca-700 disabled:opacity-60"
         >
-          <Send aria-hidden className="size-4" />
-          {enviando ? 'Enviando…' : manual ? 'Cargar solicitud' : 'Enviar solicitud'}
+          {manual && paso < PASOS.length - 1 ? (
+            'Siguiente'
+          ) : (
+            <>
+              <Send aria-hidden className="size-4" />
+              {enviando ? 'Enviando…' : manual ? 'Cargar solicitud' : 'Enviar solicitud'}
+            </>
+          )}
         </button>
       </div>
     </form>

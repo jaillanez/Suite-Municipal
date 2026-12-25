@@ -5,6 +5,7 @@ import { CLASE_CAMPO } from '@/components/Modal';
 import { fechaCalendario } from '@/lib/fechas';
 import { ETIQUETA_HABILITACION, claseAlerta, claseEstado, type HabilitacionFilaApi } from '@/lib/habilitaciones';
 
+import { PorPaginas } from '../comercio/PorPaginas';
 import { accesoHabilitaciones, leer } from './datos';
 
 export const metadata: Metadata = { title: 'Habilitaciones' };
@@ -84,18 +85,21 @@ export default async function Bandeja({
             : 'No hay nada pendiente. Las habilitaciones nuevas salen de una solicitud aprobada (pestaña «Solicitudes»).'}
         </p>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-borde bg-white">
-          <table className="w-full text-sm">
-            <thead className="bg-fondo text-left text-suave">
-              <tr>
-                <th className="px-3 py-2 font-medium">Comercio</th>
-                <th className="px-3 py-2 font-medium">Estado</th>
-                <th className="px-3 py-2 font-medium">Vence</th>
-                <th className="px-3 py-2 font-medium">Qué hacer</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filas.datos.map((h) => (
+        <div className="overflow-x-auto rounded-lg border border-borde bg-white pb-3 [&_nav]:px-3">
+          <PorPaginas
+            key={parametros.toString()}
+            className="w-full text-sm"
+            encabezado={
+              <thead className="bg-fondo text-left text-suave">
+                <tr>
+                  <th className="px-3 py-2 font-medium">Comercio</th>
+                  <th className="px-3 py-2 font-medium">Estado</th>
+                  <th className="hidden px-3 py-2 font-medium sm:table-cell">Vence</th>
+                  <th className="hidden px-3 py-2 font-medium sm:table-cell">Qué hacer</th>
+                </tr>
+              </thead>
+            }
+            renglones={filas.datos.map((h) => (
                 <tr key={h.id} className="border-t border-borde align-top">
                   <td className="px-3 py-2">
                     <Link href={`/habilitaciones/${h.id}`} className="font-medium text-marca-700 underline">
@@ -104,18 +108,21 @@ export default async function Bandeja({
                     <p className="text-xs text-suave">
                       {h.domicilio} · {h.rubro} · <span className="font-mono">{h.codigo}</span>
                     </p>
+                    <span className="block text-xs sm:hidden">
+                      {h.vence_el ? `Vence ${fechaCalendario(h.vence_el)}` : 'No vence'}
+                      {h.alerta_etiqueta && <span className={claseAlerta(h.alerta)}> · {h.alerta_etiqueta}</span>}
+                    </span>
                   </td>
                   <td className="px-3 py-2">
                     <span className={`inline-block rounded-full border px-2 py-0.5 text-xs ${claseEstado(h.estado)}`}>
                       {h.estado_etiqueta}
                     </span>
                   </td>
-                  <td className="px-3 py-2">{h.vence_el ? fechaCalendario(h.vence_el) : 'No vence'}</td>
-                  <td className={`px-3 py-2 ${claseAlerta(h.alerta)}`}>{h.alerta_etiqueta ?? '—'}</td>
+                  <td className="hidden px-3 py-2 sm:table-cell">{h.vence_el ? fechaCalendario(h.vence_el) : 'No vence'}</td>
+                  <td className={`hidden px-3 py-2 sm:table-cell ${claseAlerta(h.alerta)}`}>{h.alerta_etiqueta ?? '—'}</td>
                 </tr>
               ))}
-            </tbody>
-          </table>
+          />
         </div>
       )}
     </div>

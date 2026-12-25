@@ -787,6 +787,7 @@ async def _por_unir(session: AsyncSession, titular: ContribuyenteModel) -> list[
         select(SolicitudModel)
         .where(
             _de_la_persona(SolicitudModel.dni, titular.documento),
+            SolicitudModel.unificada_en_id.is_(None),
             SolicitudModel.id.not_in(unidos),
         )
         .order_by(SolicitudModel.presentada_en.desc())

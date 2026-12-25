@@ -193,6 +193,7 @@ async function main() {
     await d.getByLabel('Correo con el que ingresa a 1908').fill('compras.prueba@rivadavia.test');
     await d.getByRole('button', { name: 'Agregar', exact: true }).click();
     await p.getByText('compras.prueba@rivadavia.test').waitFor();
+    await p.getByRole('link', { name: /^Qué se controla/ }).click();
     d = await abrir(p, 'Agregar a la lista de control', 'Agregar a la lista de control');
     await d.getByLabel('Qué se controla').fill('PRUEBA-E2E Matafuegos al día');
     await d.getByRole('button', { name: 'Agregar', exact: true }).click();

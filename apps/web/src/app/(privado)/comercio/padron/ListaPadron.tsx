@@ -84,8 +84,8 @@ export function ListaPadron({
   const t = datos.totales;
   return (
     <div className="space-y-5">
-      <form onSubmit={enviar} role="search" className={`${CAJA} grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-5`}>
-        <div className="sm:col-span-2">
+      <form onSubmit={enviar} role="search" className={`${CAJA} grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr_1fr_auto]`}>
+        <div className="sm:col-span-2 lg:col-span-1">
           <label htmlFor="p-q" className="text-sm font-medium">
             Buscar
           </label>
@@ -162,14 +162,20 @@ export function ListaPadron({
             </p>
             <ul className="divide-y divide-borde">
               {datos.comercios.map((c) => (
-                <li key={c.id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 py-3 first:pt-0 last:pb-0">
+                <li key={c.id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 py-2 first:pt-0 last:pb-0">
                   <div className="min-w-0">
                     <Link href={`/comercio/padron/${c.id}`} prefetch={false} className="font-medium text-marca-700 underline">
                       {c.nombre}
                     </Link>
-                    <p className="text-suave">{[c.domicilio, c.localidad].filter(Boolean).join(', ') || 'Sin domicilio'}</p>
                     <p className="text-suave">
-                      {[c.titular, c.rubro, c.inscripcion && `Inscripción ${c.inscripcion}`].filter(Boolean).join(' · ')}
+                      {[
+                        [c.domicilio, c.localidad].filter(Boolean).join(', ') || 'Sin domicilio',
+                        c.titular,
+                        c.rubro,
+                        c.inscripcion && `Inscripción ${c.inscripcion}`,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
                     </p>
                   </div>
                   <Etiquetas c={c} />

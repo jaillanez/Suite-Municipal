@@ -103,9 +103,9 @@ export default async function Callejero({ searchParams }: { searchParams: Promis
         {c.calles.length === 0 ? (
           <Vacio>{q ? 'No hay ninguna que coincida.' : 'Todavía no hay calles cargadas.'}</Vacio>
         ) : (
-          <ul className="divide-y divide-borde">
+          <ul className="grid gap-x-8 sm:grid-cols-2">
             {c.calles.map((x) => (
-              <li key={x.id} className="flex flex-wrap justify-between gap-3 py-2">
+              <li key={x.id} className="flex flex-wrap justify-between gap-x-3 border-b border-borde py-2">
                 <Link href={`/comercio/callejero/${x.id}`} prefetch={false} className="font-medium text-marca-700 underline">
                   {x.etiqueta}
                 </Link>

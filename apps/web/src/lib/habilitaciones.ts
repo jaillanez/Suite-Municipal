@@ -118,6 +118,9 @@ export interface SolicitudFilaApi {
   rubro: string;
   tomada_por: string;
   presentada_en: string;
+  /** Repetida que ya se unió a otra. */
+  unificada: boolean;
+  posible_repetida: boolean;
 }
 
 export interface HistorialApi {
@@ -136,6 +139,8 @@ export interface ArchivoSolicitudApi {
   tamano: number;
   subido_en: string;
   subido_por: string;
+  /** Si viene de una repetida unificada, su número. */
+  solicitud: string;
 }
 
 export interface SolicitudDetalleApi {
@@ -154,10 +159,14 @@ export interface SolicitudDetalleApi {
   pasos: { valor: string; etiqueta: string }[];
   requieren_motivo: string[];
   archivos: ArchivoSolicitudApi[];
-  historial: HistorialApi[];
+  historial: (HistorialApi & { solicitud: string })[];
   requisitos_rubro: string[];
   habilitacion_id: string | null;
   comercio: ComercioVinculadoApi | null;
+  unificada_en: SolicitudFilaApi | null;
+  unificadas: SolicitudFilaApi[];
+  /** Otras abiertas de la misma persona, que se le pueden unificar. */
+  repetidas: SolicitudFilaApi[];
 }
 
 /** El comercio del padrón al que corresponde el trámite. */

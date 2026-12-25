@@ -347,7 +347,12 @@ async def propietarios(
         unidos = select(X.solicitud_id).where(X.solicitud_id.is_not(None))
         for nombre, dni, n in await session.execute(
             select(func.max(titular), S.dni, func.count())
-            .where(S.dni != "", S.estado != EstadoSolicitud.RECHAZADA.value, S.id.not_in(unidos))
+            .where(
+                S.dni != "",
+                S.estado != EstadoSolicitud.RECHAZADA.value,
+                S.unificada_en_id.is_(None),
+                S.id.not_in(unidos),
+            )
             .group_by(S.dni)
         ):
             documento = clave(dni)
@@ -686,7 +691,12 @@ async def _comercios(
     filas = await session.execute(
         select(SolicitudModel, HabilitacionModel)
         .outerjoin(HabilitacionModel, HabilitacionModel.solicitud_id == SolicitudModel.id)
-        .where(or_(en_habilitaciones, SolicitudModel.id.in_(unidos)))
+        .where(
+            or_(
+                and_(en_habilitaciones, SolicitudModel.unificada_en_id.is_(None)),
+                SolicitudModel.id.in_(unidos),
+            )
+        )
         .order_by(SolicitudModel.presentada_en.desc())
         .limit(limite)
     )
@@ -881,7 +891,10 @@ async def ficha(session: AsyncSession, alcance: Alcance, id_: uuid.UUID) -> Fich
         (
             await session.scalars(
                 select(SolicitudModel)
-                .where(_de_la_persona(SolicitudModel.dni, doc))
+                .where(
+                    _de_la_persona(SolicitudModel.dni, doc),
+                    SolicitudModel.unificada_en_id.is_(None),
+                )
                 .order_by(SolicitudModel.presentada_en.desc())
             )
         ).all()

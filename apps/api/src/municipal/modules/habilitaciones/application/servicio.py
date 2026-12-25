@@ -20,11 +20,11 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import ColumnElement, and_, func, or_, select, update
+from sqlalchemy import ColumnElement, Select, and_, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import undefer
+from sqlalchemy.orm import aliased, undefer
 
 from municipal.config import Settings
 from municipal.modules.auditoria.application.registrar import registrar_evento
@@ -35,6 +35,7 @@ from municipal.modules.gasto.application.servicio import _evento, _firma, _hoy
 from municipal.modules.gasto.infrastructure.models import DecretoModel as DecretoGastoModel
 from municipal.modules.habilitaciones.domain import callejero as dominio_calles
 from municipal.modules.habilitaciones.domain.reglas import (
+    ESTADOS_ABIERTOS,
     ETIQUETA_HABILITACION,
     ETIQUETA_SOLICITUD,
     REQUIEREN_MOTIVO,
@@ -587,15 +588,23 @@ async def _guardar_archivos(
         )
 
 
+def _con_unificadas(solicitud_id: uuid.UUID) -> Select[tuple[uuid.UUID]]:
+    """La solicitud y las repetidas que se le unificaron."""
+    return select(SolicitudModel.id).where(
+        or_(SolicitudModel.id == solicitud_id, SolicitudModel.unificada_en_id == solicitud_id)
+    )
+
+
 async def archivos_vigentes(
     session: AsyncSession, solicitud_id: uuid.UUID
 ) -> list[ArchivoSolicitudModel]:
+    """Los de la solicitud y los de sus repetidas unificadas."""
     return list(
         (
             await session.execute(
                 select(ArchivoSolicitudModel)
                 .where(
-                    ArchivoSolicitudModel.solicitud_id == solicitud_id,
+                    ArchivoSolicitudModel.solicitud_id.in_(_con_unificadas(solicitud_id)),
                     ArchivoSolicitudModel.vigente.is_(True),
                 )
                 .order_by(ArchivoSolicitudModel.subido_en, ArchivoSolicitudModel.nombre_documento)
@@ -801,7 +810,8 @@ async def cargar_manual(
 async def por_enlace(
     session: AsyncSession, token: str, para_modificar: bool = False
 ) -> SolicitudModel:
-    """Por el enlace del correo o por el código SOL-… que anotó la persona."""
+    """Por el enlace del correo o por el código SOL-… que anotó la persona. El de una repetida
+    abre la solicitud en la que se unificó."""
     buscada, momento = huella(token), ahora_utc()
     consulta = select(SolicitudModel).where(
         or_(
@@ -814,6 +824,15 @@ async def por_enlace(
     fila = (await session.execute(consulta)).scalar_one_or_none()
     if fila is None:
         raise EnlaceInvalido()
+    if fila.unificada_en_id is not None:
+        queda = await session.get(
+            SolicitudModel,
+            fila.unificada_en_id,
+            with_for_update=para_modificar,
+            populate_existing=True,
+        )
+        assert queda is not None  # lo asegura la clave foránea
+        return queda
     return fila
 
 
@@ -933,6 +952,9 @@ async def listar_solicitudes(
 ) -> list[SolicitudModel]:
     await exigir_ve(session, alcance)
     consulta = select(SolicitudModel).order_by(SolicitudModel.presentada_en.desc()).limit(500)
+    if estado is not None or not q.strip():
+        # Las repetidas ya unificadas solo salen si se las busca.
+        consulta = consulta.where(SolicitudModel.unificada_en_id.is_(None))
     if estado is not None:
         consulta = consulta.where(SolicitudModel.estado == estado.value)
     if mias:
@@ -954,6 +976,37 @@ async def listar_solicitudes(
             condiciones.append(SolicitudModel.dni == documento)
         consulta = consulta.where(or_(*condiciones))
     return list((await session.execute(consulta)).scalars())
+
+
+async def posibles_repetidas(
+    session: AsyncSession, filas: Sequence[SolicitudModel]
+) -> set[uuid.UUID]:
+    """De ``filas``, las abiertas que comparten DNI y domicilio con otra abierta."""
+    otra = aliased(SolicitudModel)
+    abiertos = [e.value for e in ESTADOS_ABIERTOS]
+    return set(
+        await session.scalars(
+            select(SolicitudModel.id)
+            .join(
+                otra,
+                and_(
+                    otra.id != SolicitudModel.id,
+                    otra.dni == SolicitudModel.dni,
+                    func.lower(otra.calle) == func.lower(SolicitudModel.calle),
+                    otra.numero_puerta == SolicitudModel.numero_puerta,
+                ),
+            )
+            .where(
+                SolicitudModel.id.in_([s.id for s in filas]),
+                SolicitudModel.dni != "",
+                *(
+                    x
+                    for t in (SolicitudModel, otra)
+                    for x in (t.estado.in_(abiertos), t.unificada_en_id.is_(None))
+                ),
+            )
+        )
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -982,6 +1035,13 @@ async def _solicitud(session: AsyncSession, id_solicitud: uuid.UUID) -> Solicitu
     return s
 
 
+def _exigir_no_unificada(s: SolicitudModel) -> None:
+    if s.unificada_en_id is not None:
+        raise HabilitacionInvalida(
+            "Esta solicitud está unificada en otra: el trámite sigue en esa."
+        )
+
+
 async def ficha_solicitud(
     session: AsyncSession, alcance: Alcance, id_solicitud: uuid.UUID
 ) -> FichaSolicitud:
@@ -990,7 +1050,7 @@ async def ficha_solicitud(
     historial = (
         await session.execute(
             select(HistorialSolicitudModel)
-            .where(HistorialSolicitudModel.solicitud_id == s.id)
+            .where(HistorialSolicitudModel.solicitud_id.in_(_con_unificadas(s.id)))
             .order_by(HistorialSolicitudModel.fecha)
         )
     ).scalars()
@@ -1024,6 +1084,7 @@ async def tomar(session: AsyncSession, alcance: Alcance, id_solicitud: uuid.UUID
     """Una persona la toma y queda a la vista (evita que dos revisen lo mismo)."""
     await exigir_opera(session, alcance)
     s = await _solicitud(session, id_solicitud)
+    _exigir_no_unificada(s)
     s.tomada_por = _firma(alcance.actor)
     s.tomada_en = ahora_utc()
     _evento(session, alcance.actor, "habilitaciones.solicitud_tomada", "solicitud", str(s.id), {})
@@ -1041,6 +1102,7 @@ async def cambiar_estado_solicitud(
 ) -> Resultado[SolicitudModel]:
     await exigir_opera(session, alcance)
     s = await _solicitud(session, id_solicitud)
+    _exigir_no_unificada(s)
     anterior = EstadoSolicitud(s.estado)
     exigir_paso_solicitud(anterior, nuevo)
     texto = (motivo or "").strip()[:4000]

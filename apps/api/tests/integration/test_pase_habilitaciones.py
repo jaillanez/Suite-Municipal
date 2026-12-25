@@ -274,9 +274,33 @@ def test_segunda_corrida_trae_solo_lo_que_entro_despues(origen: Path) -> None:
         assert _uno(estado, huella) == "EN_REVISION"
         nombre = f"SELECT nombre_fantasia FROM {H}.padron WHERE id = %s"
         assert _uno(nombre, copia_ficticia.PADRON) == "Editado PRUEBA"
+        # Unificada en 1908, otra corrida no la vuelve a traer ni la separa.
+        with psycopg.connect(_url()) as con:
+            con.execute(
+                f"UPDATE {H}.solicitud SET unificada_en_id = (SELECT id FROM {H}.solicitud "
+                "WHERE codigo_hash = %s) WHERE codigo_hash = %s",
+                (huella, nueva),
+            )
+        total = _conteos()
+        assert _pase(origen, "--aplicar") == 0
+        assert _conteos() == total
+        assert _uno(
+            f"SELECT unificada_en_id IS NOT NULL FROM {H}.solicitud WHERE codigo_hash = %s", nueva
+        )
     finally:
-        lote = _uno("SELECT id FROM pase.lote WHERE estado = 'COPIADO' ORDER BY id DESC LIMIT 1")
-        main(["deshacer", "--lote", str(lote), "--destino", _url(), "--aplicar"])
+        with psycopg.connect(_url()) as con:
+            con.execute(
+                f"UPDATE {H}.solicitud SET unificada_en_id = NULL WHERE codigo_hash = %s",
+                (hashlib.sha256(b"SOL-TARD-9999").hexdigest(),),
+            )
+        # Los de esta prueba (copian 8 solicitudes de origen); el primero lo deshace el fixture.
+        with psycopg.connect(_url()) as con:
+            lotes = con.execute(
+                "SELECT id FROM pase.lote WHERE estado = 'COPIADO' "
+                "AND resumen->'origen'->>'solicitud' = '8' ORDER BY id DESC"
+            ).fetchall()
+        for (lote,) in lotes:
+            main(["deshacer", "--lote", str(lote), "--destino", _url(), "--aplicar"])
 
 
 def test_se_pueden_dejar_afuera_las_que_tienen_decreto(origen: Path) -> None:

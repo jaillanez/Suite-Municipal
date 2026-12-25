@@ -7,7 +7,9 @@ import { CLASE_CAMPO } from '@/components/Modal';
 import { fechaCalendario, fechaHora } from '@/lib/fechas';
 import { ETIQUETA_HABILITACION, claseAlerta, claseEstado, type FichaHabilitacionApi } from '@/lib/habilitaciones';
 
+import { PorPaginas } from '../../comercio/PorPaginas';
 import { Accion } from '../../presupuesto/Accion';
+import { Pestanas, elegida } from '../../rentas/contribuyentes/Pestanas';
 import { pedirInspeccion } from '../../comercio/acciones';
 import { darDeBaja, otorgarDefinitiva, prorrogar, registrarDecreto, registrarInspeccion } from '../acciones';
 import { accesoHabilitaciones, leer } from '../datos';
@@ -59,7 +61,13 @@ function CamposDecreto({ prefijo, hoy, firmante }: { prefijo: string; hoy: strin
   );
 }
 
-export default async function FichaHabilitacion({ params }: { params: Promise<{ id: string }> }) {
+export default async function FichaHabilitacion({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ ver?: string | string[] }>;
+}) {
   const acceso = await accesoHabilitaciones();
   if (!acceso.ok || !acceso.datos.ve) return null;
   const { id } = await params;
@@ -80,6 +88,13 @@ export default async function FichaHabilitacion({ params }: { params: Promise<{ 
   const enCurso = !f.definitiva_en && !dadaDeBaja;
   const otorgaVigente = f.decretos.find((d) => d.tipo === 'OTORGA' && !d.sin_efecto);
   const p = f.parametros;
+  const pestanas = [
+    { clave: 'datos', titulo: 'Datos' },
+    { clave: 'inspecciones', titulo: 'Inspecciones', cantidad: f.inspecciones.length },
+    { clave: 'decretos', titulo: 'Decretos', cantidad: f.decretos.length },
+    { clave: 'historial', titulo: 'Historial', cantidad: f.historial.length },
+  ];
+  const ver = elegida(pestanas, (await searchParams).ver);
 
   return (
     <div className="space-y-5">
@@ -250,169 +265,179 @@ export default async function FichaHabilitacion({ params }: { params: Promise<{ 
         )}
       </section>
 
-      <div className="grid gap-5 lg:grid-cols-2">
-        <section className="rounded-lg border border-borde bg-white p-4 sm:p-5" aria-labelledby="t-datos">
-          <h3 id="t-datos" className="font-semibold">
-            Datos
-          </h3>
-          <dl className="mt-3 grid grid-cols-[9rem_1fr] gap-x-3 gap-y-1.5 text-sm">
-            <dt className="text-suave">Provisoria desde</dt>
-            <dd>{fechaCalendario(f.provisoria_en)}</dd>
-            <dt className="text-suave">Definitiva desde</dt>
-            <dd>{f.definitiva_en ? fechaCalendario(f.definitiva_en) : '—'}</dd>
-            <dt className="text-suave">Vence</dt>
-            <dd>{h.vence_el ? fechaCalendario(h.vence_el) : 'No vence'}</dd>
-            <dt className="text-suave">Prórrogas usadas</dt>
-            <dd>{f.prorrogas_usadas}</dd>
-            <dt className="text-suave">Vigente</dt>
-            <dd>{f.vigente ? 'Sí' : 'No'}</dd>
-            <dt className="text-suave">Titular</dt>
-            <dd>{f.titular}</dd>
-            <dt className="text-suave">Contacto</dt>
-            <dd>
-              {f.telefono} · {f.email}
-            </dd>
-            <dt className="text-suave">Comercio</dt>
-            <dd>
-              {f.comercio ? (
-                <Link href={`/comercio/padron/${f.comercio.id}`} prefetch={false} className="text-marca-700 underline">
-                  {f.comercio.nombre}
+      <Pestanas base={`/habilitaciones/${h.id}`} pestanas={pestanas} actual={ver} />
+
+        {ver === 'datos' && (
+          <section className="rounded-lg border border-borde bg-white p-4 sm:p-5" aria-labelledby="t-datos">
+            <h3 id="t-datos" className="font-semibold">
+              Datos
+            </h3>
+            <dl className="mt-3 grid grid-cols-[9rem_1fr] gap-x-3 gap-y-1.5 text-sm">
+              <dt className="text-suave">Provisoria desde</dt>
+              <dd>{fechaCalendario(f.provisoria_en)}</dd>
+              <dt className="text-suave">Definitiva desde</dt>
+              <dd>{f.definitiva_en ? fechaCalendario(f.definitiva_en) : '—'}</dd>
+              <dt className="text-suave">Vence</dt>
+              <dd>{h.vence_el ? fechaCalendario(h.vence_el) : 'No vence'}</dd>
+              <dt className="text-suave">Prórrogas usadas</dt>
+              <dd>{f.prorrogas_usadas}</dd>
+              <dt className="text-suave">Vigente</dt>
+              <dd>{f.vigente ? 'Sí' : 'No'}</dd>
+              <dt className="text-suave">Titular</dt>
+              <dd>{f.titular}</dd>
+              <dt className="text-suave">Contacto</dt>
+              <dd>
+                {f.telefono} · {f.email}
+              </dd>
+              <dt className="text-suave">Comercio</dt>
+              <dd>
+                {f.comercio ? (
+                  <Link href={`/comercio/padron/${f.comercio.id}`} prefetch={false} className="text-marca-700 underline">
+                    {f.comercio.nombre}
+                  </Link>
+                ) : (
+                  'Sin unir al padrón (se une en la solicitud)'
+                )}
+              </dd>
+              <dt className="text-suave">Solicitud</dt>
+              <dd>
+                <Link href={`/habilitaciones/solicitudes/${f.solicitud_id}`} className="text-marca-700 underline">
+                  {f.solicitud_numero}
                 </Link>
-              ) : (
-                'Sin unir al padrón (se une en la solicitud)'
-              )}
-            </dd>
-            <dt className="text-suave">Solicitud</dt>
-            <dd>
-              <Link href={`/habilitaciones/solicitudes/${f.solicitud_id}`} className="text-marca-700 underline">
-                {f.solicitud_numero}
-              </Link>
-            </dd>
-          </dl>
-          {f.requisitos_rubro.length > 0 && (
-            <div className="mt-4 rounded-md bg-fondo p-3 text-sm">
-              <p className="font-medium">Requisitos del rubro</p>
-              <ul className="mt-1 list-disc pl-5">
-                {f.requisitos_rubro.map((q) => (
-                  <li key={q}>{q}</li>
+              </dd>
+            </dl>
+            {f.requisitos_rubro.length > 0 && (
+              <div className="mt-4 rounded-md bg-fondo p-3 text-sm">
+                <p className="font-medium">Requisitos del rubro</p>
+                <ul className="mt-1 list-disc pl-5">
+                  {f.requisitos_rubro.map((q) => (
+                    <li key={q}>{q}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </section>
+        )}
+
+        {ver === 'inspecciones' && (
+          <section className="rounded-lg border border-borde bg-white p-4 sm:p-5" aria-labelledby="t-insp">
+            <h3 id="t-insp" className="font-semibold">
+              Inspecciones
+            </h3>
+            {f.inspecciones.length === 0 ? (
+              <p className="mt-2 text-sm text-suave">
+                {p.inspeccion_obligatoria
+                  ? 'Todavía no hay inspecciones. Hace falta una conforme para la definitiva.'
+                  : 'Todavía no hay inspecciones.'}
+              </p>
+            ) : (
+              <ul className="mt-2 divide-y divide-borde text-sm">
+                {f.inspecciones.map((i) => (
+                  <li key={i.id} className="py-2">
+                    <p>
+                      <span className={i.conforme ? 'font-medium text-exito' : 'font-medium text-amber-900'}>
+                        {i.conforme ? 'Conforme' : 'Con observaciones'}
+                      </span>{' '}
+                      · {fechaCalendario(i.fecha)} · {i.inspector}
+                    </p>
+                    {i.observaciones && <p className="whitespace-pre-line text-suave">{i.observaciones}</p>}
+                    {i.acta_nombre && (
+                      <a href={`/habilitaciones/actas/${i.id}`} target="_blank" rel="noreferrer" className="text-marca-700 underline">
+                        Acta: {i.acta_nombre}
+                      </a>
+                    )}
+                    <p className="text-xs text-suave">
+                      Cargó {i.registrada_por} el {fechaHora(i.registrada_en)}
+                    </p>
+                  </li>
                 ))}
               </ul>
-            </div>
-          )}
-        </section>
+            )}
+            {f.visitas.length > 0 && (
+              <>
+                <h4 className="mt-4 text-sm font-medium">En rutas</h4>
+                <ul className="divide-y divide-borde text-sm">
+                  {f.visitas.map((v) => (
+                    <li key={`${v.ruta_id}-${v.fecha}`} className="py-2">
+                      <Link href={`/comercio/inspecciones/rutas/${v.ruta_id}`} prefetch={false} className="text-marca-700 underline">
+                        Ruta del {fechaCalendario(v.fecha)}
+                      </Link>{' '}
+                      · {v.inspector || 'Sin inspector'} · {v.resultado_etiqueta}
+                      {v.relevamiento_id && (
+                        <>
+                          {' · '}
+                          <Link
+                            href={`/comercio/inspecciones/visitas/${v.relevamiento_id}`}
+                            prefetch={false}
+                            className="text-marca-700 underline"
+                          >
+                            Ver la visita
+                          </Link>
+                        </>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </section>
+        )}
 
-        <section className="rounded-lg border border-borde bg-white p-4 sm:p-5" aria-labelledby="t-insp">
-          <h3 id="t-insp" className="font-semibold">
-            Inspecciones
+        {ver === 'decretos' && (
+          <section className="rounded-lg border border-borde bg-white p-4 sm:p-5" aria-labelledby="t-dec">
+          <h3 id="t-dec" className="font-semibold">
+            Decretos
           </h3>
-          {f.inspecciones.length === 0 ? (
+          {f.decretos.length === 0 ? (
             <p className="mt-2 text-sm text-suave">
-              {p.inspeccion_obligatoria
-                ? 'Todavía no hay inspecciones. Hace falta una conforme para la definitiva.'
-                : 'Todavía no hay inspecciones.'}
+              {f.definitiva_en ? 'Falta registrar el decreto.' : 'El decreto se registra después de otorgar la definitiva.'}
             </p>
           ) : (
             <ul className="mt-2 divide-y divide-borde text-sm">
-              {f.inspecciones.map((i) => (
-                <li key={i.id} className="py-2">
-                  <p>
-                    <span className={i.conforme ? 'font-medium text-exito' : 'font-medium text-amber-900'}>
-                      {i.conforme ? 'Conforme' : 'Con observaciones'}
-                    </span>{' '}
-                    · {fechaCalendario(i.fecha)} · {i.inspector}
-                  </p>
-                  {i.observaciones && <p className="whitespace-pre-line text-suave">{i.observaciones}</p>}
-                  {i.acta_nombre && (
-                    <a href={`/habilitaciones/actas/${i.id}`} target="_blank" rel="noreferrer" className="text-marca-700 underline">
-                      Acta: {i.acta_nombre}
-                    </a>
-                  )}
-                  <p className="text-xs text-suave">
-                    Cargó {i.registrada_por} el {fechaHora(i.registrada_en)}
-                  </p>
+              {f.decretos.map((d) => (
+                <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <div>
+                    <p className={d.sin_efecto ? 'text-suave line-through' : 'font-medium'}>
+                      Decreto {d.numero} · {d.tipo === 'BAJA' ? 'Baja' : 'Otorga la habilitación'} · {fechaCalendario(d.fecha)}
+                    </p>
+                    <p className="text-xs text-suave">
+                      Firma: {d.firmante}
+                      {d.deja_sin_efecto && ` · Deja sin efecto el ${d.deja_sin_efecto}`}
+                      {d.sin_efecto && ' · Sin efecto'} · Cargó {d.registrado_por}
+                    </p>
+                  </div>
+                  <Link href={`/habilitaciones/decretos/${d.id}`} className="text-marca-700 underline">
+                    Ver para imprimir
+                  </Link>
                 </li>
               ))}
             </ul>
           )}
-          {f.visitas.length > 0 && (
-            <>
-              <h4 className="mt-4 text-sm font-medium">En rutas</h4>
-              <ul className="divide-y divide-borde text-sm">
-                {f.visitas.map((v) => (
-                  <li key={`${v.ruta_id}-${v.fecha}`} className="py-2">
-                    <Link href={`/comercio/inspecciones/rutas/${v.ruta_id}`} prefetch={false} className="text-marca-700 underline">
-                      Ruta del {fechaCalendario(v.fecha)}
-                    </Link>{' '}
-                    · {v.inspector || 'Sin inspector'} · {v.resultado_etiqueta}
-                    {v.relevamiento_id && (
-                      <>
-                        {' · '}
-                        <Link
-                          href={`/comercio/inspecciones/visitas/${v.relevamiento_id}`}
-                          prefetch={false}
-                          className="text-marca-700 underline"
-                        >
-                          Ver la visita
-                        </Link>
-                      </>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
         </section>
-      </div>
+        )}
 
-      <section className="rounded-lg border border-borde bg-white p-4 sm:p-5" aria-labelledby="t-dec">
-        <h3 id="t-dec" className="font-semibold">
-          Decretos
-        </h3>
-        {f.decretos.length === 0 ? (
-          <p className="mt-2 text-sm text-suave">
-            {f.definitiva_en ? 'Falta registrar el decreto.' : 'El decreto se registra después de otorgar la definitiva.'}
-          </p>
-        ) : (
-          <ul className="mt-2 divide-y divide-borde text-sm">
-            {f.decretos.map((d) => (
-              <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                <div>
-                  <p className={d.sin_efecto ? 'text-suave line-through' : 'font-medium'}>
-                    Decreto {d.numero} · {d.tipo === 'BAJA' ? 'Baja' : 'Otorga la habilitación'} · {fechaCalendario(d.fecha)}
-                  </p>
-                  <p className="text-xs text-suave">
-                    Firma: {d.firmante}
-                    {d.deja_sin_efecto && ` · Deja sin efecto el ${d.deja_sin_efecto}`}
-                    {d.sin_efecto && ' · Sin efecto'} · Cargó {d.registrado_por}
-                  </p>
-                </div>
-                <Link href={`/habilitaciones/decretos/${d.id}`} className="text-marca-700 underline">
-                  Ver para imprimir
-                </Link>
+        {ver === 'historial' && (
+          <section className="rounded-lg border border-borde bg-white p-4 sm:p-5" aria-labelledby="t-hist">
+          <h3 id="t-hist" className="font-semibold">
+            Historial
+          </h3>
+          <PorPaginas
+            className="mt-2 space-y-2 text-sm"
+            renglones={f.historial.map((x, i) => (
+              <li key={i} className="border-l-2 border-borde pl-3">
+                <p>
+                  <span className="font-medium">{ETIQUETA_HABILITACION[x.estado_nuevo] ?? x.estado_nuevo}</span>{' '}
+                  <span className="text-suave">
+                    · {fechaHora(x.fecha)} · {x.por}
+                  </span>
+                </p>
+                {x.detalle && <p className="whitespace-pre-line text-suave">{x.detalle}</p>}
               </li>
             ))}
-          </ul>
+          />
+        </section>
         )}
-      </section>
 
-      <section className="rounded-lg border border-borde bg-white p-4 sm:p-5" aria-labelledby="t-hist">
-        <h3 id="t-hist" className="font-semibold">
-          Historial
-        </h3>
-        <ol className="mt-2 space-y-2 text-sm">
-          {f.historial.map((x, i) => (
-            <li key={i} className="border-l-2 border-borde pl-3">
-              <p>
-                <span className="font-medium">{ETIQUETA_HABILITACION[x.estado_nuevo] ?? x.estado_nuevo}</span>{' '}
-                <span className="text-suave">
-                  · {fechaHora(x.fecha)} · {x.por}
-                </span>
-              </p>
-              {x.detalle && <p className="whitespace-pre-line text-suave">{x.detalle}</p>}
-            </li>
-          ))}
-        </ol>
-      </section>
-    </div>
+        </div>
   );
 }
