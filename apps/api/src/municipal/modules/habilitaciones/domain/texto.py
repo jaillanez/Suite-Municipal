@@ -9,7 +9,8 @@ from __future__ import annotations
 import math
 import re
 
-_TILDES = str.maketrans("áéíóúü", "aeiouu")
+# La ñ cuenta como n: si se la saca, «Muñoz» queda en dos pedazos y no se encuentra.
+_TILDES = str.maketrans("áéíóúüñ", "aeiouun")
 _NO_ALNUM = re.compile(r"[^a-z0-9 ]+")
 _ESPACIOS = re.compile(r"\s+")
 

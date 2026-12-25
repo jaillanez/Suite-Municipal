@@ -71,16 +71,20 @@ def id_de_inscripcion(inscripcion: str) -> uuid.UUID:
 
 
 def limpiar_campos(datos: dict[str, str]) -> dict[str, str]:
+    """Solo lo que vino: un campo que falta no se toca."""
     salida: dict[str, str] = {}
-    for campo, (etiqueta, maximo) in CAMPOS.items():
-        texto = " ".join((datos.get(campo) or "").split())
+    for campo, valor in datos.items():
+        if campo not in CAMPOS:
+            raise HabilitacionInvalida("Ese dato no se puede cambiar.")
+        etiqueta, maximo = CAMPOS[campo]
+        texto = " ".join((valor or "").split())
         if len(texto) > maximo:
             raise HabilitacionInvalida(f"{etiqueta}: máximo {maximo} caracteres.")
+        if campo == "cuit" and texto:
+            texto = re.sub(r"\D", "", texto)
+            if not _CUIT.match(texto):
+                raise HabilitacionInvalida("El CUIT tiene 11 números.")
         salida[campo] = texto
-    cuit = re.sub(r"\D", "", salida["cuit"])
-    if salida["cuit"] and not _CUIT.match(cuit):
-        raise HabilitacionInvalida("El CUIT tiene 11 números.")
-    salida["cuit"] = cuit
     return salida
 
 
