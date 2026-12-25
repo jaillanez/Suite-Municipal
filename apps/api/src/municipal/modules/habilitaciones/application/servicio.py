@@ -1490,6 +1490,36 @@ async def listar(
     return salida[:500]
 
 
+MAXIMO_INSPECCIONES = 200
+
+
+async def inspecciones(
+    session: AsyncSession, alcance: Alcance
+) -> tuple[list[FilaHabilitacion], list[tuple[InspeccionModel, HabilitacionModel]]]:
+    """Las habilitaciones que esperan una inspección conforme y las últimas inspecciones hechas."""
+    a = await exigir_ve(session, alcance)
+    p = parametros(a.config)
+    dia = _hoy()
+    esperan = await session.scalars(
+        select(HabilitacionModel)
+        .where(
+            HabilitacionModel.estado.in_(
+                (EstadoHabilitacion.PROVISORIA.value, EstadoHabilitacion.CON_OBSERVACIONES.value)
+            ),
+            ~HabilitacionModel.inspeccion_conforme,
+        )
+        .order_by(HabilitacionModel.vence_el.asc().nulls_last())
+        .limit(500)
+    )
+    hechas = await session.execute(
+        select(InspeccionModel, HabilitacionModel)
+        .join(HabilitacionModel, HabilitacionModel.id == InspeccionModel.habilitacion_id)
+        .order_by(InspeccionModel.fecha.desc(), InspeccionModel.registrada_en.desc())
+        .limit(MAXIMO_INSPECCIONES)
+    )
+    return [fila(h, p, dia) for h in esperan], [(i, h) for i, h in hechas]
+
+
 async def decretos_de(session: AsyncSession, id_habilitacion: uuid.UUID) -> list[DecretoModel]:
     return list(
         (

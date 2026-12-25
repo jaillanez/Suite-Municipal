@@ -878,6 +878,45 @@ async def lista(
     return [_hab_fila(f.habilitacion, f.estado, f.alerta) for f in filas]
 
 
+class InspeccionHechaOut(BaseModel):
+    id: uuid.UUID
+    habilitacion_id: uuid.UUID
+    nombre: str
+    domicilio: str
+    fecha: date
+    inspector: str
+    conforme: bool
+    observaciones: str
+    tiene_acta: bool
+
+
+class InspeccionesOut(BaseModel):
+    esperan: list[HabilitacionFilaOut]
+    hechas: list[InspeccionHechaOut]
+
+
+@router.get("/inspecciones", response_model=InspeccionesOut)
+async def listar_inspecciones(alcance: AlcanceDep, session: SessionDep) -> InspeccionesOut:
+    esperan, hechas = await _hacer(servicio.inspecciones(session, alcance))
+    return InspeccionesOut(
+        esperan=[_hab_fila(f.habilitacion, f.estado, f.alerta) for f in esperan],
+        hechas=[
+            InspeccionHechaOut(
+                id=i.id,
+                habilitacion_id=h.id,
+                nombre=h.nombre,
+                domicilio=h.domicilio,
+                fecha=i.fecha,
+                inspector=i.inspector,
+                conforme=i.conforme,
+                observaciones=i.observaciones,
+                tiene_acta=bool(i.acta_nombre),
+            )
+            for i, h in hechas
+        ],
+    )
+
+
 @router.post("/solicitudes/{id_solicitud}/provisoria", response_model=HabilitacionFilaOut)
 async def emitir_provisoria(
     id_solicitud: uuid.UUID,

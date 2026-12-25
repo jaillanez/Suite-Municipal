@@ -4,10 +4,12 @@ import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 
 import { abrirFicha } from '../acciones';
+import { useBase } from './EnlaceRegistro';
 
-/** El nombre de una persona o empresa, que abre su ficha. */
-export function AbrirFicha({ documento, nombre }: { documento: string; nombre: string }) {
+/** El nombre de una persona o empresa, que abre su ficha en la pestaña `ver`. */
+export function AbrirFicha({ documento, nombre, ver }: { documento: string; nombre: string; ver?: string }) {
   const router = useRouter();
+  const base = useBase();
   const [error, setError] = useState('');
   const [abriendo, abrir] = useTransition();
   return (
@@ -18,7 +20,7 @@ export function AbrirFicha({ documento, nombre }: { documento: string; nombre: s
         onClick={() =>
           abrir(async () => {
             const r = await abrirFicha(documento);
-            if (r.ok) router.push(`/rentas/contribuyentes/personas/${r.id}`);
+            if (r.ok) router.push(`${base}/personas/${r.id}${ver ? `?ver=${ver}` : ''}`);
             else setError(r.mensaje);
           })
         }

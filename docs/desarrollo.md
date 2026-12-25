@@ -368,10 +368,12 @@ Contribuyentes de Rentas (necesita `E2E_DB_URL` y `uv`; sin informes subidos):
 ```bash
 E2E_DB_URL=postgresql://postgres@localhost:5433/municipal node apps/web/e2e/rentas-contribuyentes.cjs
 E2E_DB_URL=postgresql://postgres@localhost:5433/municipal node apps/web/e2e/rentas-registro.cjs
+E2E_DB_URL=postgresql://postgres@localhost:5433/municipal node apps/web/e2e/comercio.cjs
 ```
 
 Arma tres Excel ficticios con la forma de los reales, los sube, busca, abre un inmueble, revisa los
-planes, comprueba quién entra y los borra.
+planes, comprueba quién entra y los borra. La de Comercio usa las oficinas `PRBR` y `PRBC`: comprueba que
+comparten la ficha y qué ve y carga cada una.
 
 Colectores (necesita `E2E_DB_URL` o la base en Docker, sin vínculos de `colector:efectivo` ni de los
 ramos):

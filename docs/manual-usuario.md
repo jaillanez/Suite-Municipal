@@ -1158,11 +1158,32 @@ Días de aviso antes de cada vencimiento, qué documentos son críticos, si la p
 el teléfono de contacto; listas de **sedes** (con sigla de 3 letras), **tipos** (sigla de 2) y
 **áreas**. Algo que ya usan unidades no se puede borrar (se puede desactivar).
 
+## Comercio
+
+Menú **Comercio**, al lado de Rentas. Es otra oficina, pero **comparte con Rentas un solo registro de
+contribuyentes**: la misma persona o empresa puede tener varios inmuebles y varios comercios, y lo que carga
+una oficina lo ve la otra. Tiene cinco secciones:
+
+- **Propietarios**: quienes tienen un comercio, con cuántos comercios e inmuebles tiene cada uno. Al buscar
+  por nombre, DNI o CUIT aparece cualquiera del registro, aunque todavía no tenga comercios. Tocando el nombre
+  se abre su ficha, la misma que ve Rentas. **Nuevo propietario** carga a quien no está.
+- **Comercios**: todos, con su dueño. Se busca por nombre, número, rubro, domicilio o propietario. Uno nuevo se
+  carga desde la ficha de su dueño, en la pestaña Comercios.
+- **Habilitaciones**: el trámite completo, explicado abajo.
+- **Inspecciones**: las habilitaciones que esperan una inspección y las inspecciones hechas, con su acta. El
+  resultado se registra en la habilitación. Las rutas de inspección siguen en suite-tarjeta.
+- **DDJJ**: todavía no está disponible.
+
+La oficina de Comercio carga y modifica contribuyentes y comercios. Los inmuebles los ve sin cambiarlos, y la
+baja de un contribuyente la hace Rentas. No ve cuotas, planes, liquidaciones ni pagos. Un administrador puede
+cambiar qué carga y si ve la deuda en **Rentas → Configuración → Modificar configuración**. La oficina de
+Comercio es la que se elige en la configuración de Habilitaciones.
+
 ## Habilitaciones comerciales
 
-Menú **Habilitaciones**. Entra la oficina de Comercio (opera), las oficinas de consulta (solo miran)
-y los administradores. Las oficinas las elige un administrador en **Habilitaciones → Configuración →
-Modificar configuración**.
+Menú **Comercio → Habilitaciones**. Entra la oficina de Comercio (opera), las oficinas de consulta (solo miran)
+y los administradores. Las oficinas las elige un administrador en **Comercio → Habilitaciones →
+Configuración → Modificar configuración**.
 
 ### Cómo llega una solicitud
 
@@ -1191,7 +1212,7 @@ cierran la revisión.
 6. **Certificado con QR** para imprimir y exhibir en el local. Quien escanea el QR ve si está vigente.
 7. **Dar de baja** registra el decreto de baja. No se puede deshacer.
 
-La pestaña **Habilitaciones** abre con lo que hay que atender: vencidas, por vencer, sin inspección o
+La pestaña **Emitidas** abre con lo que hay que atender: vencidas, por vencer, sin inspección o
 listas para la definitiva. **Ver todas** muestra el resto.
 
 ### Configuración

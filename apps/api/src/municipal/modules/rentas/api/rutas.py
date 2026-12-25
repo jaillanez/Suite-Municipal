@@ -88,6 +88,11 @@ class AccesoOut(BaseModel):
     opera: bool
     configura: bool
     ve_contribuyentes: bool
+    ve_registro: bool  # el que comparten Rentas y Comercio
+    edita_contribuyentes: bool
+    edita_inmuebles: bool
+    edita_comercios: bool
+    ve_deuda: bool
     rubros: list[str]  # los que puede liquidar
     hoy: date
 
@@ -100,6 +105,11 @@ async def acceso(alcance: AlcanceDep, session: SessionDep) -> AccesoOut:
         opera=a.opera,
         configura=a.configura,
         ve_contribuyentes=a.ve_todas,
+        ve_registro=a.ve_registro,
+        edita_contribuyentes=a.edita_contribuyentes,
+        edita_inmuebles=a.edita_inmuebles,
+        edita_comercios=a.edita_comercios,
+        ve_deuda=a.ve_deuda,
         rubros=sorted(a.rubros),
         hoy=servicio.hoy(),
     )
@@ -112,6 +122,8 @@ class ConfigIn(BaseModel):
     orden_baldio: OrdenBaldio
     dias_vencimiento: int
     rubros: dict[str, list[str]] = Field(default_factory=dict)  # rubro → oficinas que lo liquidan
+    comercio_carga: bool
+    comercio_ve_deuda: bool
 
 
 class ConfigOut(ConfigIn):
@@ -130,6 +142,8 @@ async def _config_out(session: AsyncSession, alcance: Alcance) -> ConfigOut:
         orden_baldio=OrdenBaldio(cfg.orden_baldio),
         dias_vencimiento=cfg.dias_vencimiento,
         rubros=rubros,
+        comercio_carga=cfg.comercio_carga,
+        comercio_ve_deuda=cfg.comercio_ve_deuda,
         nombres_rubros={g: n for g, n in GRUPOS.items() if g in GRUPOS_ARANCEL},
         oficinas=oficinas,
         actualizado_en=cfg.actualizado_en,
@@ -969,6 +983,23 @@ class ComercioOut(BaseModel):
     desde: date | None
     vence_el: date | None
     baja_el: date | None
+    titular: str
+    titular_documento: str
+
+
+class ComerciosOut(BaseModel):
+    filas: list[ComercioOut]
+    hay_mas: bool
+
+
+class PropietarioOut(PersonaOut):
+    comercios: int
+    inmuebles: int
+
+
+class PropietariosOut(BaseModel):
+    filas: list[PropietarioOut]
+    hay_mas: bool
 
 
 class ProveedorOut(BaseModel):
@@ -1000,6 +1031,7 @@ class FichaPersonaOut(BaseModel):
     proveedor: ProveedorOut | None
     movimientos: list[MovimientoOut]
     puede_confirmar: bool
+    ve_deuda: bool
 
 
 class TitularOut(BaseModel):
@@ -1013,6 +1045,7 @@ class DelInmuebleOut(BaseModel):
     tramites: list[TramiteOut]
     comercios: list[ComercioOut]
     puede_confirmar: bool
+    ve_deuda: bool
 
 
 def _documento(clave: str) -> str:
@@ -1024,7 +1057,10 @@ def _tramite_out(t: fichas.Tramite) -> TramiteOut:
 
 
 def _comercios_out(filas: list[fichas.Comercio]) -> list[ComercioOut]:
-    return [ComercioOut.model_validate(x, from_attributes=True) for x in filas]
+    salida = [ComercioOut.model_validate(x, from_attributes=True) for x in filas]
+    for x in salida:
+        x.titular_documento = _documento(x.titular_documento)
+    return salida
 
 
 @router.post("/contribuyentes/personas/buscar", response_model=PersonasOut)
@@ -1034,6 +1070,34 @@ async def buscar_personas(datos: TextoIn, alcance: AlcanceDep, session: SessionD
         filas=[PersonaOut(nombre=p.nombre, documento=_documento(p.documento)) for p in filas],
         hay_mas=hay_mas,
     )
+
+
+@router.post("/contribuyentes/propietarios", response_model=PropietariosOut)
+async def buscar_propietarios(
+    datos: TextoIn, alcance: AlcanceDep, session: SessionDep
+) -> PropietariosOut:
+    """Quienes tienen un comercio; con texto, cualquiera del registro."""
+    filas, hay_mas = await _hacer(fichas.propietarios(session, alcance, datos.texto))
+    return PropietariosOut(
+        filas=[
+            PropietarioOut(
+                nombre=p.nombre,
+                documento=_documento(p.documento),
+                comercios=p.comercios,
+                inmuebles=p.inmuebles,
+            )
+            for p in filas
+        ],
+        hay_mas=hay_mas,
+    )
+
+
+@router.post("/contribuyentes/comercios/buscar", response_model=ComerciosOut)
+async def buscar_comercios(
+    datos: TextoIn, alcance: AlcanceDep, session: SessionDep
+) -> ComerciosOut:
+    filas, hay_mas = await _hacer(fichas.buscar_comercios(session, alcance, datos.texto))
+    return ComerciosOut(filas=_comercios_out(filas), hay_mas=hay_mas)
 
 
 @router.post("/contribuyentes/personas/abrir", response_model=IdOut)
@@ -1073,6 +1137,7 @@ async def ficha_de_persona(
         else ProveedorOut.model_validate(f.proveedor, from_attributes=True),
         movimientos=[MovimientoOut.model_validate(x, from_attributes=True) for x in f.movimientos],
         puede_confirmar=f.puede_confirmar,
+        ve_deuda=f.ve_deuda,
     )
 
 
@@ -1105,6 +1170,7 @@ async def movimientos_de_inmueble(
         tramites=[_tramite_out(x) for x in d.tramites],
         comercios=_comercios_out(d.comercios),
         puede_confirmar=d.puede_confirmar,
+        ve_deuda=d.ve_deuda,
     )
 
 

@@ -22,6 +22,11 @@ const BALDIO: Record<ConfigRentasApi['orden_baldio'], string> = {
   mitad_primero: 'Primero la mitad y después el tope. Ej.: suman 50 %, queda 25 %',
 };
 
+const DE_COMERCIO: ['comercio_carga' | 'comercio_ve_deuda', string][] = [
+  ['comercio_carga', 'Carga y modifica contribuyentes y comercios'],
+  ['comercio_ve_deuda', 'Ve cuotas, planes, liquidaciones y pagos'],
+];
+
 export default async function ConfiguracionRentas() {
   const acceso = await accesoRentas();
   if (!acceso.ok || !acceso.datos.ve) return null;
@@ -118,6 +123,17 @@ export default async function ConfiguracionRentas() {
                     </details>
                   ))}
                 </fieldset>
+                <fieldset className="mt-4 text-sm">
+                  <legend className="font-medium">
+                    La oficina de Comercio <span className="font-normal text-suave">(comparte los contribuyentes con Rentas)</span>
+                  </legend>
+                  {DE_COMERCIO.map(([campo, etiqueta]) => (
+                    <label key={campo} className="mt-1 flex items-center gap-2">
+                      <input type="checkbox" name={campo} defaultChecked={c[campo]} />
+                      {etiqueta}
+                    </label>
+                  ))}
+                </fieldset>
               </>
             ) : (
               <>
@@ -125,6 +141,7 @@ export default async function ConfiguracionRentas() {
                 {c.oficinas_consulta.map((o) => (
                   <input key={o} type="hidden" name="oficinas_consulta" value={o} />
                 ))}
+                {DE_COMERCIO.map(([campo]) => c[campo] && <input key={campo} type="hidden" name={campo} value="on" />)}
                 {Object.entries(c.rubros).map(([g, lista]) => (
                   <Fragment key={g}>
                     <input type="hidden" name="rubro" value={g} />
@@ -133,7 +150,7 @@ export default async function ConfiguracionRentas() {
                     ))}
                   </Fragment>
                 ))}
-                <p className="mt-3 text-sm text-suave">Las oficinas las elige un administrador.</p>
+                <p className="mt-3 text-sm text-suave">Las oficinas y lo que puede Comercio los elige un administrador.</p>
               </>
             )}
             <label htmlFor="c-dias" className={ETIQUETA}>
@@ -177,6 +194,10 @@ export default async function ConfiguracionRentas() {
               .map(([g, n]) => `${n}: ${oficinasDe(g)}`)
               .join('; ') || 'Solo Rentas'
           }
+        />
+        <Dato
+          titulo="La oficina de Comercio"
+          valor={DE_COMERCIO.map(([campo, etiqueta]) => `${etiqueta}: ${c[campo] ? 'sí' : 'no'}`).join('. ')}
         />
         <Dato titulo="Días para pagar una liquidación" valor={String(c.dias_vencimiento)} />
         <Dato titulo="Cuándo se redondea a los $ 100 (artículo 3)" valor={REDONDEO[c.redondeo]} />

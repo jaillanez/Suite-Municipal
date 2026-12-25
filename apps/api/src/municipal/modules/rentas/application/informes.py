@@ -100,6 +100,15 @@ async def _exigir_ve_todas(session: AsyncSession, alcance: Alcance) -> Acceso:
     return a
 
 
+async def _exigir_ve_registro(session: AsyncSession, alcance: Alcance) -> Acceso:
+    a = await acceso(session, alcance)
+    if not a.ve_registro:
+        raise SinPermisoRentas(
+            "Los contribuyentes los consultan Rentas, sus oficinas de consulta y Comercio."
+        )
+    return a
+
+
 # --- Subir y borrar ----------------------------------------------------------------------------
 
 
@@ -260,9 +269,12 @@ async def buscar(
 ) -> tuple[list[Encontrado], bool]:
     """Por nomenclatura, nombre, domicilio o DNI; vacío, los primeros por nombre.
 
-    ``solo_con_cuenta``: solo los que tienen subida su cuenta corriente.
+    ``solo_con_cuenta``: solo los que tienen subida su cuenta corriente. Quien no ve la deuda
+    encuentra los inmuebles, sin sus planes ni si tienen cuenta.
     """
-    await _exigir_ve_todas(session, alcance)
+    a = await _exigir_ve_registro(session, alcance)
+    if solo_con_cuenta and not a.ve_deuda:
+        raise SinPermisoRentas("Tu oficina no ve la deuda de los contribuyentes.")
     palabras = texto.split()
     digitos = "".join(ch for ch in texto if ch not in " .-/")
     es_numero = digitos.isascii() and digitos.isdigit()
@@ -301,6 +313,9 @@ async def buscar(
             hallados[nom] = (hallados.get(nom, ("", ""))[0] or titular, domicilio)
     ordenados = sorted(hallados.items(), key=lambda x: (x[1][0], x[0]))
     mostrados = ordenados[:MAXIMO_RESULTADOS]
+    hay_mas = len(ordenados) > MAXIMO_RESULTADOS
+    if not a.ve_deuda:
+        return [Encontrado(n, t, d, 0, 0, False) for n, (t, d) in mostrados], hay_mas
     con_cuenta = set(
         await session.scalars(
             _con_cuenta().where(InformeInmuebleModel.nomenclatura.in_([n for n, _ in mostrados]))
@@ -317,7 +332,7 @@ async def buscar(
     return [
         Encontrado(nom, titular, domicilio, *de_planes.get(nom, (0, 0)), nom in con_cuenta)
         for nom, (titular, domicilio) in mostrados
-    ], len(ordenados) > MAXIMO_RESULTADOS
+    ], hay_mas
 
 
 async def _cargados(
@@ -346,7 +361,7 @@ async def _cargados(
 
 
 async def ficha(session: AsyncSession, alcance: Alcance, nomenclatura: str) -> Ficha:
-    await _exigir_ve_todas(session, alcance)
+    a = await _exigir_ve_registro(session, alcance)
     inmueble = (
         await session.execute(
             _inmuebles_al_dia().where(InformeInmuebleModel.nomenclatura == nomenclatura)
@@ -370,6 +385,8 @@ async def ficha(session: AsyncSession, alcance: Alcance, nomenclatura: str) -> F
     ).first()
     if inmueble is None and not lista and await session.get(InmuebleModel, nomenclatura) is None:
         raise NoExiste("Esa nomenclatura no está cargada ni en los informes subidos.")
+    if not a.ve_deuda:
+        lista, cuenta = [], None
     cuotas: list[InformeCuotaModel] = []
     if cuenta is not None:
         filas = await session.scalars(

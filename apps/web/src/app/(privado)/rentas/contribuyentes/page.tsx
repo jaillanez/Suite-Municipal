@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
-import { CLASE_BOTON_PRINCIPAL } from '@/components/Modal';
+import { CLASE_BOTON_PRINCIPAL } from '@/lib/clases';
 import type { ResumenContribuyentesApi } from '@/lib/rentas';
 
 import { accesoRentas, leer } from '../datos';

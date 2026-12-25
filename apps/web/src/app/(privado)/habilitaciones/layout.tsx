@@ -1,3 +1,4 @@
+import { Encabezado } from '../comercio/Encabezado';
 import { Avisos } from '../presupuesto/Avisos';
 import { accesoHabilitaciones } from './datos';
 import { Pestanas } from './Pestanas';
@@ -6,13 +7,7 @@ export default async function LayoutHabilitaciones({ children }: { children: Rea
   const acceso = await accesoHabilitaciones();
   return (
     <div className="mx-auto max-w-6xl">
-      <div className="print:hidden">
-        <h1 className="text-2xl font-semibold">Habilitaciones comerciales</h1>
-        <p className="mt-1 text-suave">
-          Solicitudes de habilitación, provisoria, inspección, definitiva y decreto. Las rutas de inspección siguen en
-          suite-tarjeta: acá se carga el resultado.
-        </p>
-      </div>
+      <Encabezado />
       {!acceso.ok ? (
         <p role="alert" className="mt-5 rounded-md border border-borde bg-white p-4 text-error">
           {acceso.mensaje}

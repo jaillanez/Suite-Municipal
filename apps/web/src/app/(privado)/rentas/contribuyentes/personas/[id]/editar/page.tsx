@@ -7,7 +7,7 @@ import { FormContribuyente } from '../../../FormContribuyente';
 import { NO_EDITA, Problema } from '../../../Problema';
 import { leerPersona, nombreConocido } from '../datos';
 
-export const metadata: Metadata = { title: 'Datos del contribuyente · Rentas' };
+export const metadata: Metadata = { title: 'Datos del contribuyente' };
 
 export default async function EditarContribuyente({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

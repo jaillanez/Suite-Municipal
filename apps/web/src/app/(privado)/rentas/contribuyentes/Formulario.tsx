@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 
@@ -8,6 +7,7 @@ import { CLASE_BOTON_PRINCIPAL, CLASE_BOTON_SECUNDARIO } from '@/components/Moda
 
 import { useAviso } from '../../presupuesto/Avisos';
 import { abrirFicha, type Guardado } from '../acciones';
+import { EnlaceRegistro, useBase } from './EnlaceRegistro';
 
 /** Página de carga: los grupos de campos y, siempre a la vista, Guardar y lo que haya que corregir. */
 export function Formulario({
@@ -20,10 +20,12 @@ export function Formulario({
   titulo: string;
   accion: (datos: FormData) => Promise<Guardado>;
   ocultos: Record<string, string>;
+  /** La ficha a la que se vuelve, sin la sección; vacío, la búsqueda. */
   volver: string;
   children: React.ReactNode;
 }) {
   const router = useRouter();
+  const base = useBase();
   const avisar = useAviso();
   const [error, setError] = useState<{ mensaje: string; repetido?: string } | null>(null);
   const [guardando, guardar] = useTransition();
@@ -38,14 +40,14 @@ export function Formulario({
         return;
       }
       avisar(r.mensaje);
-      router.push(r.ir);
+      router.push(`${base}/${r.ir}`);
     });
   }
 
   function abrirLaQueEsta(documento: string) {
     guardar(async () => {
       const r = await abrirFicha(documento);
-      if (r.ok) router.push(`/rentas/contribuyentes/personas/${r.id}`);
+      if (r.ok) router.push(`${base}/personas/${r.id}`);
       else setError({ mensaje: r.mensaje });
     });
   }
@@ -74,9 +76,9 @@ export function Formulario({
             )}
           </p>
         )}
-        <Link href={volver} className={`${CLASE_BOTON_SECUNDARIO} text-center max-sm:flex-1 max-sm:py-3`}>
+        <EnlaceRegistro a={volver} className={`${CLASE_BOTON_SECUNDARIO} text-center max-sm:flex-1 max-sm:py-3`}>
           Cancelar
-        </Link>
+        </EnlaceRegistro>
         <button type="submit" disabled={guardando} className={`${CLASE_BOTON_PRINCIPAL} max-sm:flex-1 max-sm:py-3`}>
           {guardando ? 'Guardando…' : 'Guardar'}
         </button>

@@ -31,7 +31,7 @@ export function FormContribuyente({
 }) {
   const [empresa, setEmpresa] = useState(valor?.empresa ?? false);
   const [condicion, setCondicion] = useState(valor?.condicion_iva ?? '');
-  const ficha = `/rentas/contribuyentes${id && `/personas/${id}`}`;
+  const ficha = id && `personas/${id}`;
   return (
     <Formulario
       titulo={id ? 'Datos del contribuyente' : 'Nuevo contribuyente'}

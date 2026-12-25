@@ -27,6 +27,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from municipal.modules.expedientes.application.servicio import Alcance
 from municipal.modules.expedientes.infrastructure.models import OficinaModel
 from municipal.modules.gasto.application.servicio import _evento, _firma, _hoy
+from municipal.modules.habilitaciones.infrastructure.models import (
+    ConfiguracionModel as ConfiguracionHabilitacionesModel,
+)
 from municipal.modules.identidad.domain.actor import Permiso
 from municipal.modules.rentas.domain import calculo
 from municipal.modules.rentas.domain.calculo import (
@@ -91,6 +94,12 @@ class Acceso:
     configura: bool  # administrador: elige las oficinas
     rubros: frozenset[str]  # los que puede liquidar
     ve_todas: bool  # ve las liquidaciones de todos los rubros
+    # El registro de contribuyentes, inmuebles y comercios es uno solo para Rentas y Comercio.
+    ve_registro: bool
+    edita_contribuyentes: bool
+    edita_inmuebles: bool
+    edita_comercios: bool
+    ve_deuda: bool  # cuotas, planes, liquidaciones y pagos
 
 
 async def acceso(session: AsyncSession, alcance: Alcance) -> Acceso:
@@ -109,6 +118,8 @@ async def acceso(session: AsyncSession, alcance: Alcance) -> Acceso:
             )
         )
         rubros = frozenset(propios.all())
+    comercio = await _es_de_comercio(session, alcance)
+    carga_comercio = comercio and cfg.comercio_carga
     return Acceso(
         config=cfg,
         ve=opera or consulta or bool(rubros),
@@ -116,7 +127,18 @@ async def acceso(session: AsyncSession, alcance: Alcance) -> Acceso:
         configura=admin,
         rubros=rubros,
         ve_todas=opera or consulta,
+        ve_registro=opera or consulta or comercio,
+        edita_contribuyentes=opera or carga_comercio,
+        edita_inmuebles=opera,
+        edita_comercios=opera or carga_comercio,
+        ve_deuda=opera or consulta or (comercio and cfg.comercio_ve_deuda),
     )
+
+
+async def _es_de_comercio(session: AsyncSession, alcance: Alcance) -> bool:
+    """La oficina de Comercio es la que se elige en Habilitaciones."""
+    oficina = await session.scalar(select(ConfiguracionHabilitacionesModel.oficina_comercio))
+    return bool(oficina and oficina in alcance.oficinas)
 
 
 async def _exigir_ve(session: AsyncSession, alcance: Alcance) -> Acceso:
@@ -165,6 +187,8 @@ def _config_dict(cfg: ConfiguracionModel) -> dict[str, Any]:
         "redondeo": cfg.redondeo,
         "orden_baldio": cfg.orden_baldio,
         "dias_vencimiento": cfg.dias_vencimiento,
+        "comercio_carga": cfg.comercio_carga,
+        "comercio_ve_deuda": cfg.comercio_ve_deuda,
     }
 
 
@@ -178,6 +202,8 @@ async def actualizar_configuracion(
     orden_baldio: OrdenBaldio,
     dias_vencimiento: int,
     rubros: Mapping[str, Sequence[str]],
+    comercio_carga: bool,
+    comercio_ve_deuda: bool,
 ) -> None:
     a = await _exigir_opera(session, alcance)
     cfg = a.config
@@ -190,6 +216,11 @@ async def actualizar_configuracion(
         raise RentasInvalida("Uno de los rubros no existe.")
     if not 0 <= dias_vencimiento <= 365:
         raise RentasInvalida("Los días para pagar van de 0 a 365.")
+    de_comercio = (comercio_carga, comercio_ve_deuda)
+    if de_comercio != (cfg.comercio_carga, cfg.comercio_ve_deuda):
+        if not a.configura:
+            raise SinPermisoRentas("Lo que puede hacer Comercio lo elige un administrador.")
+        cfg.comercio_carga, cfg.comercio_ve_deuda = de_comercio
     if (
         oficina != cfg.oficina_rentas
         or consulta != sorted(cfg.oficinas_consulta)

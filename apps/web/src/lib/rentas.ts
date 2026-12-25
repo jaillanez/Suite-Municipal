@@ -9,6 +9,13 @@ export interface AccesoRentasApi {
   configura: boolean;
   /** Consulta los informes del sistema actual (padrón, cuentas y planes). */
   ve_contribuyentes: boolean;
+  /** El registro de contribuyentes, inmuebles y comercios, que comparten Rentas y Comercio. */
+  ve_registro: boolean;
+  edita_contribuyentes: boolean;
+  edita_inmuebles: boolean;
+  edita_comercios: boolean;
+  /** Cuotas, planes, liquidaciones y pagos. */
+  ve_deuda: boolean;
   /** Rubros de aranceles que puede liquidar. */
   rubros: string[];
   hoy: string;
@@ -23,6 +30,9 @@ export interface ConfigRentasApi {
   dias_vencimiento: number;
   /** Rubro → oficinas que lo liquidan, además de Rentas. */
   rubros: Record<string, string[]>;
+  /** Si la oficina de Comercio carga y modifica contribuyentes y comercios, y si ve su deuda. */
+  comercio_carga: boolean;
+  comercio_ve_deuda: boolean;
   nombres_rubros: Record<string, string>;
   oficinas: Record<string, string>;
   actualizado_en: string;
@@ -367,6 +377,18 @@ export interface ComercioApi {
   desde: string | null;
   vence_el: string | null;
   baja_el: string | null;
+  titular: string;
+  titular_documento: string;
+}
+
+export interface ComerciosApi {
+  filas: ComercioApi[];
+  hay_mas: boolean;
+}
+
+export interface PropietariosApi {
+  filas: { nombre: string; documento: string; comercios: number; inmuebles: number }[];
+  hay_mas: boolean;
 }
 
 export interface FichaPersonaApi {
@@ -391,6 +413,7 @@ export interface FichaPersonaApi {
   proveedor: { id: string; razon_social: string; estado: string; desde: string } | null;
   movimientos: { fecha: string; que: string; detalle: string; importe: string | null }[];
   puede_confirmar: boolean;
+  ve_deuda: boolean;
 }
 
 /** Lo que 1908 sabe de un inmueble, además de los informes. */
@@ -399,6 +422,7 @@ export interface DelInmuebleApi {
   tramites: TramiteApi[];
   comercios: ComercioApi[];
   puede_confirmar: boolean;
+  ve_deuda: boolean;
 }
 
 // --- Lo que carga Rentas: contribuyentes, inmuebles, comercios y su documentación ----------------

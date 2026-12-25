@@ -89,7 +89,6 @@ export function FormComercio({
   const [regimen, setRegimen] = useState(valor?.regimen ?? '');
   const propio = valor?.solicitud_id ? undefined : valor;
   const ambulante = modalidad.startsWith('ambulante');
-  const base = '/rentas/contribuyentes';
   return (
     <Formulario
       titulo={persona ? `Nuevo comercio de ${persona.nombre}` : `Comercio ${valor?.nombre}`}
@@ -97,7 +96,7 @@ export function FormComercio({
       ocultos={
         persona ? { persona: persona.id } : { comercio: valor?.id ?? '', version: String(valor?.version ?? 0) }
       }
-      volver={persona ? `${base}/personas/${persona.id}?ver=comercios` : `${base}/comercios/${valor?.id}`}
+      volver={persona ? `personas/${persona.id}?ver=comercios` : `comercios/${valor?.id}`}
     >
       <Grupo titulo="Qué comercio es">
         {opciones.length > 0 && (

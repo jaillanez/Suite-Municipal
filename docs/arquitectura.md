@@ -647,6 +647,10 @@ siembra la OTA 2027 desde `migrations/data/rentas_ota_2027.csv`.
   `cambio` guarda lo anterior y lo nuevo; `auditoria.evento`, solo qué campos. `version` evita pisar lo que
   cambió otro (409). Los archivos van en la base, como en Expedientes: entran en su copia de seguridad. El
   tipo se reconoce por el contenido y no se aceptan macros.
+- Comercio (`app/(privado)/comercio`, migración `0068_rentas_comercio`): otra oficina sobre el mismo registro. Es la
+  `oficina_comercio` de Habilitaciones, así no se elige dos veces. `Acceso` separa ver el registro, editar cada
+  cosa y ver la deuda; `comercio_carga` y `comercio_ve_deuda` los cambia un administrador. Las fichas son las mismas
+  páginas de Rentas, y `EnlaceRegistro` mantiene a cada oficina en su sección.
 - Mapa (`components/Mapa.tsx`): Leaflet 1.9.4, el mismo de suite-tarjeta, y apagado sin `MAPA_IMAGENES_URL`. El
   servicio de imágenes ve la dirección de internet de quien abre el mapa, el sitio y la zona; no recibe
   nombres, documentos ni nomenclaturas. Por eso se pide recién al tocar «Marcar en el mapa».

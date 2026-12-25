@@ -173,6 +173,22 @@ export interface HabilitacionFilaApi {
   alerta_etiqueta: string | null;
 }
 
+export interface InspeccionesApi {
+  /** Provisorias sin una inspección conforme. */
+  esperan: HabilitacionFilaApi[];
+  hechas: {
+    id: string;
+    habilitacion_id: string;
+    nombre: string;
+    domicilio: string;
+    fecha: string;
+    inspector: string;
+    conforme: boolean;
+    observaciones: string;
+    tiene_acta: boolean;
+  }[];
+}
+
 export interface InspeccionApi {
   id: string;
   fecha: string;

@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import { EnlaceRegistro } from './EnlaceRegistro';
 
 export interface Pestana {
   clave: string;
@@ -12,17 +12,16 @@ export function elegida(pestanas: Pestana[], ver: string | string[] | undefined,
   return pestanas.some((p) => p.clave === ver) ? String(ver) : inicial;
 }
 
-/** Va en la dirección, así al volver atrás queda la misma pestaña. */
+/** `base`: la ficha, sin la sección. Va en la dirección, así al volver atrás queda la misma pestaña. */
 export function Pestanas({ base, pestanas, actual }: { base: string; pestanas: Pestana[]; actual: string }) {
   return (
     <nav aria-label="Secciones de la ficha" className="grid grid-cols-2 gap-x-2 border-b border-borde text-sm sm:flex sm:flex-wrap">
       {pestanas.map((p) => (
-        <Link
+        <EnlaceRegistro
           key={p.clave}
-          href={`${base}?ver=${p.clave}`}
+          a={`${base}?ver=${p.clave}`}
           replace
           scroll={false}
-          prefetch={false}
           aria-current={p.clave === actual ? 'page' : undefined}
           className={`-mb-px flex items-center justify-between gap-2 border-b-2 px-2 py-2.5 sm:px-3 ${
             p.clave === actual
@@ -34,7 +33,7 @@ export function Pestanas({ base, pestanas, actual }: { base: string; pestanas: P
           {p.cantidad !== undefined && (
             <span className="rounded-full border border-borde bg-white px-2 text-xs tabular-nums">{p.cantidad}</span>
           )}
-        </Link>
+        </EnlaceRegistro>
       ))}
     </nav>
   );

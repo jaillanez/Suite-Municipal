@@ -6,4 +6,4 @@ export function Problema({ mensaje }: { mensaje: string }) {
   );
 }
 
-export const NO_EDITA = 'Los datos los carga la oficina de Rentas.';
+export const NO_EDITA = 'Tu oficina no puede cambiar estos datos.';
