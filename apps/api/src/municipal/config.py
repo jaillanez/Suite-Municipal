@@ -85,6 +85,8 @@ class Settings(BaseSettings):
     # Flota.
     habilitaciones_enlace_dias: int = 180  # vigencia del enlace de seguimiento del titular
     habilitaciones_archivo_max_mb: int = 8  # tamaño máximo de cada papel (el de suite-tarjeta)
+    # Clave con la que Riva+ manda pedidos de inspección (reclamos). Vacía: nadie puede mandarlos.
+    derivaciones_clave: SecretStr = SecretStr("")
     rentas_archivo_max_mb: int = 10  # tamaño máximo de cada documento de un contribuyente
     flota_foto_max_mb: int = 10  # tamaño máximo de cada foto o documento de una unidad
     # Base de la dirección que lleva el QR pegado en cada unidad: <base>/<código>. Si queda vacía
