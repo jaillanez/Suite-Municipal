@@ -60,6 +60,26 @@ export async function tomarSolicitud(_a: EstadoAccion | null, datos: FormData): 
   );
 }
 
+export async function unificarSolicitudes(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${API}/solicitudes/${id(datos, 'solicitud')}/unificar`,
+    'POST',
+    { repetidas: datos.getAll('repetida').map(String) },
+    'Las solicitudes quedaron unificadas.',
+    'No pudimos unificar las solicitudes.',
+  );
+}
+
+export async function separarSolicitud(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  return ejecutar(
+    `${API}/solicitudes/${id(datos, 'solicitud')}/separar`,
+    'POST',
+    undefined,
+    'La solicitud volvió a la bandeja.',
+    'No pudimos separar la solicitud.',
+  );
+}
+
 const MENSAJE_ESTADO: Record<string, string> = {
   EN_REVISION: 'La solicitud pasó a revisión.',
   FALTA_DOCUMENTACION: 'Se le pidió la documentación al titular por correo.',

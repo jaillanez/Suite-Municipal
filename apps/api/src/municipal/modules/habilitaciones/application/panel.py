@@ -12,6 +12,7 @@ from municipal.modules.gasto.application.servicio import _hoy
 from municipal.modules.habilitaciones.application import padron, rutas
 from municipal.modules.habilitaciones.application.servicio import exigir_ve, fila, parametros
 from municipal.modules.habilitaciones.domain.reglas import (
+    ESTADOS_ABIERTOS,
     ETIQUETA_SOLICITUD,
     Alerta,
     EstadoHabilitacion,
@@ -38,20 +39,15 @@ class Panel:
     a_investigar: int
 
 
-ABIERTAS = (
-    EstadoSolicitud.RECIBIDA,
-    EstadoSolicitud.EN_REVISION,
-    EstadoSolicitud.FALTA_DOCUMENTACION,
-)
-
-
 async def panel(session: AsyncSession, alcance: Alcance) -> Panel:
     p = parametros((await exigir_ve(session, alcance)).config)
     dia = _hoy()
     cantidades = {
         estado: cantidad
         for estado, cantidad in await session.execute(
-            select(SolicitudModel.estado, func.count()).group_by(SolicitudModel.estado)
+            select(SolicitudModel.estado, func.count())
+            .where(SolicitudModel.unificada_en_id.is_(None))
+            .group_by(SolicitudModel.estado)
         )
     }
     # Vencida y caducada se calculan por fecha: se usa la misma regla que en la bandeja.
@@ -62,7 +58,7 @@ async def panel(session: AsyncSession, alcance: Alcance) -> Panel:
         solicitudes=[
             (e.value, ETIQUETA_SOLICITUD[e], cantidades.get(e.value, 0)) for e in EstadoSolicitud
         ],
-        solicitudes_abiertas=sum(cantidades.get(e.value, 0) for e in ABIERTAS),
+        solicitudes_abiertas=sum(cantidades.get(e.value, 0) for e in ESTADOS_ABIERTOS),
         inspecciones_pendientes=sum(
             f.habilitacion.estado in abiertas and not f.habilitacion.inspeccion_conforme
             for f in filas

@@ -20,6 +20,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from municipal.main import crear_app
+from municipal.modules.habilitaciones import unificar_codigos
 from municipal.modules.identidad.api.deps import get_verificador
 from municipal.shared.infrastructure.correo import Mensaje, get_correo
 from tests.integration.test_gasto_db import CFG, HOY, _admin, _de, _mesa, _sql
@@ -67,6 +68,8 @@ def _limpiar() -> None:
                 "DELETE FROM habilitaciones.habilitacion_historial "
                 f"WHERE habilitacion_id IN ({_HAB})",
                 f"DELETE FROM habilitaciones.habilitacion WHERE solicitud_id IN ({_SOL})",
+                "UPDATE habilitaciones.solicitud SET unificada_en_id = NULL "
+                "WHERE razon_social LIKE 'PRUEBA-%'",
                 f"DELETE FROM habilitaciones.solicitud_archivo WHERE solicitud_id IN ({_SOL})",
                 f"DELETE FROM habilitaciones.solicitud_historial WHERE solicitud_id IN ({_SOL})",
                 "DELETE FROM habilitaciones.solicitud WHERE razon_social LIKE 'PRUEBA-%'",
@@ -512,3 +515,139 @@ def test_carga_manual_sin_papeles(cliente: TestClient, correo: CorreoDePrueba) -
     assert correo.ultimo_enlace("manual@prueba.test")
     # El público, en cambio, sí debe adjuntar los obligatorios.
     assert c.post(f"{PUB}/solicitud", json=cuerpo).status_code == 422
+
+
+def _unificar(c: TestClient, queda: str, *otras: str, quien: str = "comercio") -> Any:
+    return c.post(
+        f"{API}/solicitudes/{queda}/unificar",
+        json={"repetidas": list(otras)},
+        headers=_de(quien),
+    )
+
+
+def test_unificar_repetidas_y_separar(
+    cliente: TestClient, correo: CorreoDePrueba, capsys: pytest.CaptureFixture[str]
+) -> None:
+    c = cliente
+    _oficinas(c)
+    assert _config(c, _admin(), oficina_comercio="PRBHC", oficinas_consulta=["PRBHQ"]) == 200
+    com = _de("comercio")
+    c.post(f"{API}/callejero", json={"nombre": "PRUEBA-Calle Repetida"}, headers=com)
+    c.post(f"{API}/rubros", json={"nombre": "PRUEBA-Peluquería"}, headers=com)
+    papeles = c.get(f"{API}/documentos", headers=com).json()[:2]
+
+    def cargar(razon: str, documentos: list[dict[str, Any]], dni: str = "30999111") -> str:
+        r = c.post(
+            f"{API}/solicitudes",
+            json=_formulario(
+                documentos,
+                razon_social=razon,
+                nombre_fantasia="",
+                calle="PRUEBA-Calle Repetida",
+                rubro="PRUEBA-Peluquería",
+                dni=dni,
+                email=f"{razon.lower()}@prueba.test",
+            ),
+            headers=com,
+        )
+        assert r.status_code == 201, r.text
+        return str(r.json()["id"])
+
+    def ficha(id_: str) -> dict[str, Any]:
+        r = c.get(f"{API}/solicitudes/{id_}", headers=com)
+        assert r.status_code == 200, r.text
+        return dict(r.json())
+
+    def bandeja() -> dict[str, dict[str, Any]]:
+        filas = c.post(f"{API}/solicitudes/buscar", json={}, headers=com).json()
+        return {f["id"]: f for f in filas}
+
+    def abiertas() -> int:
+        return int(c.get(f"{API}/panel", headers=com).json()["solicitudes_abiertas"])
+
+    uno, dos = cargar("PRUEBA-Rep1", papeles[:1]), cargar("PRUEBA-Rep2", papeles)
+    tres, ajena = cargar("PRUEBA-Rep3", []), cargar("PRUEBA-Ajena", [], dni="30999222")
+    codigos = {uno: "SOL-PRBA-2222", dos: "SOL-PRBA-3333", tres: "SOL-PRBA-4444"}
+    for id_, codigo in codigos.items():
+        _sql(
+            [
+                (
+                    "UPDATE habilitaciones.solicitud SET codigo_hash = "
+                    "encode(sha256(convert_to(:c, 'UTF8')), 'hex'), "
+                    "codigo_vence_en = now() + interval '1 day' WHERE id = :i",
+                    {"c": codigo, "i": id_},
+                )
+            ]
+        )
+    enlace = correo.ultimo_enlace("prueba-rep1@prueba.test")
+    enviados, antes = len(correo.enviados), abiertas()
+    assert {i for i, f in bandeja().items() if f["posible_repetida"]} >= {uno, dos, tres}
+    assert not bandeja()[ajena]["posible_repetida"]
+    assert {r["id"] for r in ficha(dos)["repetidas"]} == {uno, tres}
+
+    # --- Lo que no se puede ---
+    assert _unificar(c, dos, uno, quien="consultah").status_code == 403
+    r = _unificar(c, dos, uno, ajena)
+    assert r.status_code == 422 and "mismo titular" in r.text
+    assert _unificar(c, dos, dos).status_code == 422
+    assert _unificar(c, dos, "00000000-0000-4000-8000-000000000000").status_code == 404
+    assert ficha(uno)["unificada_en"] is None, "un rechazo no deja nada a medias"
+
+    # --- Desde el servidor: probar no guarda; con otro titular, corta ---
+    assert unificar_codigos.main(["--por", "PRUEBA", *codigos.values()]) == 0
+    salida = capsys.readouterr().out
+    assert "Queda SOL-PRBA-3333 con 3 papeles" in salida and "no se guardó" in salida
+    assert ficha(uno)["unificada_en"] is None
+    _sql([("UPDATE habilitaciones.solicitud SET dni = '1' WHERE id = :i", {"i": tres})])
+    assert unificar_codigos.main(["--por", "PRUEBA", "--aplicar", *codigos.values()]) == 1
+    assert "mismo titular" in capsys.readouterr().err
+    assert ficha(uno)["unificada_en"] is None
+    _sql([("UPDATE habilitaciones.solicitud SET dni = '30999111' WHERE id = :i", {"i": tres})])
+    assert unificar_codigos.main(["--por", "PRUEBA", "--aplicar", *codigos.values()]) == 0
+    assert unificar_codigos.main(["--por", "PRUEBA", "--aplicar", *codigos.values()]) == 1
+
+    # --- Queda una, con todo ---
+    f = ficha(dos)
+    assert [u["id"] for u in f["unificadas"]] == [uno, tres]
+    assert len(f["archivos"]) == 3 and sum(bool(a["solicitud"]) for a in f["archivos"]) == 1
+    assert sum("La cargó el municipio" in h["detalle"] for h in f["historial"]) == 3
+    assert f["repetidas"] == []
+    vistas = bandeja()
+    assert dos in vistas and uno not in vistas and tres not in vistas
+    assert abiertas() == antes - 2
+    assert len(correo.enviados) == enviados, "no se avisa por correo"
+    r = c.post(f"{API}/solicitudes/buscar", json={"q": "PRUEBA-Rep1"}, headers=com).json()
+    assert [x["unificada"] for x in r] == [True], "buscándola, aparece"
+    numero = f["fila"]["numero"]
+    assert c.get(f"{PUB}/seguimiento/{enlace}").json()["numero"] == numero
+    for codigo in codigos.values():
+        s = c.get(f"/api/v1/sitio-comercio/solicitudes/seguimiento/{codigo}")
+        assert s.status_code == 200 and s.json()["codigo"] == codigo
+        assert len(s.json()["documentos"]) == 3
+
+    # --- El trámite sigue solo en la que queda ---
+    assert ficha(uno)["pasos"] == [] and ficha(uno)["unificada_en"]["id"] == dos
+    for ruta, cuerpo in (("tomar", None), ("estado", {"estado": "EN_REVISION"})):
+        r = c.post(f"{API}/solicitudes/{uno}/{ruta}", json=cuerpo, headers=com)
+        assert r.status_code == 422, r.text
+    assert _unificar(c, uno, tres).status_code == 422
+
+    # --- Volver atrás ---
+    assert c.post(f"{API}/solicitudes/{uno}/separar", headers=_de("consultah")).status_code == 403
+    assert c.post(f"{API}/solicitudes/{uno}/separar", headers=com).status_code == 200
+    assert c.post(f"{API}/solicitudes/{uno}/separar", headers=com).status_code == 422
+    assert uno in bandeja() and len(ficha(uno)["archivos"]) == 1
+    assert len(ficha(dos)["archivos"]) == 2 and abiertas() == antes - 1
+
+    # --- Aprobada con los papeles de la otra: ya no se separa ---
+    for estado in ("EN_REVISION", "APROBADA"):
+        r = c.post(f"{API}/solicitudes/{dos}/estado", json={"estado": estado}, headers=com)
+        assert r.status_code == 200, r.text
+    assert c.post(f"{API}/solicitudes/{tres}/separar", headers=com).status_code == 422
+    acciones = {
+        f[0]
+        for f in _sql([("SELECT accion FROM auditoria.evento WHERE entidad_id = :i", {"i": uno})])[
+            0
+        ]
+    }
+    assert {"habilitaciones.solicitud_unificada", "habilitaciones.solicitud_separada"} <= acciones

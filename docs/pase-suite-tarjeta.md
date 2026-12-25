@@ -126,3 +126,15 @@ marcadas `demo-pantallas` y su ruta). El del 25/12/2026 los trajo antes de conoc
 `pase-comercio.sh quitar-ejemplos` hace una copia de 1908, los saca sobre esa copia y cuenta sobre
 1908 sin guardar. Con `--autorizado`, si dio lo mismo, los borra de 1908. No toca nada más y, si
 alguien ya trabajó sobre ellos, no borra nada.
+
+## Solicitudes repetidas
+
+Si una persona cargó el mismo trámite varias veces, Comercio abre la que tiene que quedar y usa
+«Unificar repetidas». Solo ofrece las abiertas con el mismo DNI. Las otras no se borran: apuntan a la
+que queda (`solicitud.unificada_en_id`), que muestra los papeles y el historial de todas, y sus códigos
+y enlaces abren esa. «Separar», en la ficha de la repetida, lo deshace mientras la que quedó no esté
+aprobada. No se manda correo. Otra corrida del pase no las vuelve a traer.
+
+Desde el servidor, por código: `bash pase-comercio.sh unificar SOL-… SOL-…` hace una copia de la base,
+prueba sobre esa copia y después sobre 1908 sin guardar; con `--autorizado` lo guarda. Si no son del
+mismo titular, corta sin guardar. Solo muestra códigos, números y cantidades.

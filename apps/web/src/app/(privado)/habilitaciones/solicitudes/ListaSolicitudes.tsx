@@ -128,8 +128,9 @@ export function ListaSolicitudes({
                   <td className="hidden px-3 py-2 sm:table-cell">{s.titular}</td>
                   <td className="px-3 py-2">
                     <span className={`inline-block rounded-full border px-2 py-0.5 text-xs ${claseEstado(s.estado)}`}>
-                      {s.estado_etiqueta}
+                      {s.unificada ? 'Unificada' : s.estado_etiqueta}
                     </span>
+                    {s.posible_repetida && <span className="mt-1 block text-xs text-amber-900">Posible repetida</span>}
                   </td>
                   <td className="hidden px-3 py-2 sm:table-cell">{fechaHora(s.presentada_en)}</td>
                   <td className="hidden px-3 py-2 sm:table-cell">{s.tomada_por || <span className="text-suave">Nadie</span>}</td>

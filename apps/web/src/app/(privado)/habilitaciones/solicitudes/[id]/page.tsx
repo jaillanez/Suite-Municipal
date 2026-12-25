@@ -7,7 +7,7 @@ import { ETIQUETA_SOLICITUD, claseEstado, tamano, type SolicitudDetalleApi } fro
 import { PorPaginas } from '../../../comercio/PorPaginas';
 import { Accion } from '../../../presupuesto/Accion';
 import { Pestanas, elegida } from '../../../rentas/contribuyentes/Pestanas';
-import { cambiarEstadoSolicitud, emitirProvisoria, tomarSolicitud } from '../../acciones';
+import { cambiarEstadoSolicitud, emitirProvisoria, separarSolicitud, tomarSolicitud, unificarSolicitudes } from '../../acciones';
 import { accesoHabilitaciones, leer } from '../../datos';
 import { UnirComercio } from './UnirComercio';
 
@@ -95,6 +95,45 @@ export default async function FichaSolicitud({
                   descripcion="Queda a tu nombre para que el resto del área sepa quién la atiende."
                 />
               )}
+              {s.repetidas.length > 0 && (
+                <Accion
+                  accion={unificarSolicitudes}
+                  ocultos={{ solicitud: s.fila.id }}
+                  texto="Unificar repetidas"
+                  titulo="Unificar solicitudes repetidas"
+                  descripcion={`Queda esta, la ${s.fila.numero}, con los papeles y el historial de las que marques. Se pueden volver a separar.`}
+                  textoConfirmar="Unificar"
+                  ancho="40rem"
+                >
+                  <fieldset className="mt-4 text-sm">
+                    <legend className="font-medium">Otras solicitudes del mismo titular</legend>
+                    <div className="mt-2 max-h-72 divide-y divide-borde overflow-y-auto">
+                      {s.repetidas.map((r) => (
+                        <label key={r.id} className="flex items-start gap-3 py-2">
+                          <input type="checkbox" name="repetida" value={r.id} className="mt-1" />
+                          <span>
+                            <span className="block font-medium">
+                              {r.numero} · {r.nombre}
+                            </span>
+                            <span className="block text-suave">
+                              {r.domicilio} · {r.rubro} · {fechaHora(r.presentada_en)}
+                            </span>
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                </Accion>
+              )}
+              {s.unificada_en && (
+                <Accion
+                  accion={separarSolicitud}
+                  ocultos={{ solicitud: s.fila.id }}
+                  texto="Separar"
+                  titulo="Separar la solicitud"
+                  descripcion={`Deja de estar unificada en la ${s.unificada_en.numero} y vuelve a la bandeja con sus papeles.`}
+                />
+              )}
               {s.pasos.map((p) => (
                 <Accion
                   key={p.valor}
@@ -122,6 +161,28 @@ export default async function FichaSolicitud({
             </div>
           )}
         </div>
+        {s.unificada_en && (
+          <p className="mt-3 text-sm">
+            Unificada en la{' '}
+            <Link href={`/habilitaciones/solicitudes/${s.unificada_en.id}`} className="font-medium text-marca-700 underline">
+              solicitud {s.unificada_en.numero}
+            </Link>
+            : el trámite sigue en esa.
+          </p>
+        )}
+        {s.unificadas.length > 0 && (
+          <p className="mt-3 text-sm">
+            Incluye las repetidas{' '}
+            {s.unificadas.map((u, i) => (
+              <span key={u.id}>
+                {i > 0 && ', '}
+                <Link href={`/habilitaciones/solicitudes/${u.id}`} prefetch={false} className="text-marca-700 underline">
+                  {u.numero}
+                </Link>
+              </span>
+            ))}
+          </p>
+        )}
         {s.habilitacion_id && (
           <p className="mt-3 text-sm">
             <Link href={`/habilitaciones/${s.habilitacion_id}`} className="font-medium text-marca-700 underline">
@@ -202,7 +263,8 @@ export default async function FichaSolicitud({
                       {a.nombre_archivo}
                     </a>{' '}
                     <span className="text-xs text-suave">
-                      ({tamano(a.tamano)} · {fechaHora(a.subido_en)} · {a.subido_por})
+                      ({tamano(a.tamano)} · {fechaHora(a.subido_en)} · {a.subido_por}
+                      {a.solicitud && ` · de la solicitud ${a.solicitud}`})
                     </span>
                   </li>
                 ))}
@@ -224,6 +286,7 @@ export default async function FichaSolicitud({
                   <span className="font-medium">{ETIQUETA_SOLICITUD[h.estado_nuevo] ?? h.estado_nuevo}</span>{' '}
                   <span className="text-suave">
                     · {fechaHora(h.fecha)} · {h.por}
+                    {h.solicitud && ` · solicitud ${h.solicitud}`}
                   </span>
                 </p>
                 {h.detalle && <p className="whitespace-pre-line text-suave">{h.detalle}</p>}

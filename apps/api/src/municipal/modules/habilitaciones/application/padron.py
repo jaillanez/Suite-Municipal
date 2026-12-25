@@ -217,7 +217,7 @@ async def ficha(session: AsyncSession, alcance: Alcance, id_padron: uuid.UUID) -
     )
     solicitudes = await session.scalars(
         select(SolicitudModel)
-        .where(SolicitudModel.padron_id == c.id)
+        .where(SolicitudModel.padron_id == c.id, SolicitudModel.unificada_en_id.is_(None))
         .order_by(SolicitudModel.presentada_en.desc())
     )
     visitas = await session.execute(
