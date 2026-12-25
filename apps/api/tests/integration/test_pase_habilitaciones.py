@@ -29,7 +29,7 @@ H = "habilitaciones"
 COMERCIO = {
     "calle_variante": 2,
     "padron": 4,  # 2 del padrón y 2 a investigar
-    "padron_nota": 3,  # una de su ficha, una por dudoso y una de horarios
+    "padron_nota": 4,  # su ficha, un dudoso, unos horarios y otro relevado del mismo comercio
     "padron_cambio": 1,
     "padron_foto": 1,  # la otra no tiene archivo
     "item_control": 1,
@@ -196,6 +196,53 @@ def test_pase_completo_y_deshacer(origen: Path) -> None:
     assert _uno("SELECT estado FROM pase.lote WHERE id = %s", lote) == "DESHECHO"
 
 
+def test_segunda_corrida_trae_solo_lo_que_entro_despues(origen: Path) -> None:
+    """Lo que un vecino presenta entre el pase y el cambio del sitio público entra con otra corrida,
+    sin pisar lo que Comercio ya cambió en 1908."""
+    u = copia_ficticia.U
+    assert _pase(origen, "--aplicar") == 0
+    antes = _conteos()
+    huella = hashlib.sha256(b"SOL-AAAA-2222").hexdigest()
+    with psycopg.connect(_url()) as con:
+        con.execute(
+            f"UPDATE {H}.solicitud SET estado = 'EN_REVISION', enlace_hash = %s "
+            "WHERE enlace_hash = %s",
+            ("f" * 64, huella),
+        )
+        con.execute(
+            f"UPDATE {H}.padron SET nombre_fantasia = 'Editado PRUEBA', version = version + 1 "
+            "WHERE id = %s",
+            (copia_ficticia.PADRON,),
+        )
+    with psycopg.connect(_origen_url()) as con:
+        columnas = [
+            f[0]
+            for f in con.execute(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = %s "
+                "AND table_name = 'solicitud' AND column_name NOT IN ('id', 'codigo')",
+                (ESQUEMA,),
+            ).fetchall()
+        ]
+        resto = ", ".join(columnas)
+        con.execute(
+            f"INSERT INTO solicitud (id, codigo, {resto}) SELECT %s, 'SOL-TARD-9999', {resto} "
+            "FROM solicitud WHERE codigo = 'SOL-AAAA-2222'",
+            (u(990),),
+        )
+    try:
+        assert _pase(origen, "--aplicar") == 0
+        assert _conteos() == antes | {"solicitud": antes["solicitud"] + 1}
+        nueva = hashlib.sha256(b"SOL-TARD-9999").hexdigest()
+        estado = f"SELECT estado FROM {H}.solicitud WHERE enlace_hash = %s"
+        assert _uno(estado, nueva) == "RECIBIDA"
+        assert _uno(estado, "f" * 64) == "EN_REVISION"
+        nombre = f"SELECT nombre_fantasia FROM {H}.padron WHERE id = %s"
+        assert _uno(nombre, copia_ficticia.PADRON) == "Editado PRUEBA"
+    finally:
+        lote = _uno("SELECT id FROM pase.lote WHERE estado = 'COPIADO' ORDER BY id DESC LIMIT 1")
+        main(["deshacer", "--lote", str(lote), "--destino", _url(), "--aplicar"])
+
+
 def _fila(sql: str, *valores: object) -> tuple[object, ...]:
     with psycopg.connect(_url()) as con:
         fila = con.execute(sql, valores).fetchone()
@@ -213,7 +260,7 @@ def test_padron_rutas_y_visitas(origen: Path, capsys: pytest.CaptureFixture[str]
     for privado in ("Vecina Reservada", "2641111111", "prueba.invalid", "30-99999999", "90000000"):
         assert privado not in salida
 
-    assert "De 3 relevado(s), 1 ya están unidos" in salida
+    assert "De 4 relevado(s), 1 ya están unidos a un comercio del padrón y 1 coinciden" in salida
     assert "padrón con datos de investigación | 1 | 1 | 0" in salida
 
     # Los relevados sin inscripción entran aparte, sin el CUIT provisorio ni lo de la tarjeta.
@@ -223,6 +270,9 @@ def test_padron_rutas_y_visitas(origen: Path, capsys: pytest.CaptureFixture[str]
     )
     assert posible == (True, "", "Calle Muñoz Prueba 401", "CAPTACION")
     assert _uno(f"SELECT count(*) FROM {H}.padron WHERE id = %s", u(403)) == 0
+    assert _uno(f"SELECT count(*) FROM {H}.padron WHERE id = %s", u(404)) == 0
+    repetido = f"SELECT padron_id::text FROM {H}.padron_nota WHERE texto LIKE 'También relevado%%'"
+    assert _uno(repetido) == str(copia_ficticia.PADRON)
     dudoso = _uno(f"SELECT texto FROM {H}.padron_nota WHERE padron_id = %s", u(402))
     horario = _uno(f"SELECT texto FROM {H}.padron_nota WHERE padron_id = %s", u(401))
     assert horario == "Horarios relevados: lunes 09:00 a 13:00."

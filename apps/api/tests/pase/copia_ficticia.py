@@ -283,6 +283,7 @@ def _comercio(con: psycopg.Connection[object], archivos: Path) -> None:
         (401, "Posible PRUEBA", "NO_INSCRIPTO", []),
         (402, "Dudoso PRUEBA", "AMBIGUO", ["PRUEBA-0001", "PRUEBA-0002"]),
         (403, "Ya inscripto PRUEBA", "INSCRIPTO", ["PRUEBA-0001"]),
+        (404, "Otro cartel PRUEBA", "INSCRIPTO", ["PRUEBA-0001"]),  # misma inscripción que el 403
     ):
         columnas = {
             "id": U(n),

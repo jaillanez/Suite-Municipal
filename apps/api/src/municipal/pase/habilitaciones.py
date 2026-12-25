@@ -107,6 +107,7 @@ class PaseHabilitaciones:
         )
         self.docs: dict[str, uuid.UUID] = {}
         self.sol: dict[str, uuid.UUID] = {}
+        self.ya_estaban: set[str] = set()  # solicitudes copiadas en una corrida anterior
         self.hab: dict[str, uuid.UUID] = {}
         self.sol_con_habilitacion: set[uuid.UUID] = set()
 
@@ -353,6 +354,7 @@ class PaseHabilitaciones:
             if ya:
                 self.sol[str(s.id)] = uuid.UUID(ya)
                 self.inf.reutilizado["solicitud"] += 1
+                self.ya_estaban.add(str(s.id))
                 continue
             dni = re.sub(r"\D", "", s.dni or "")
             nomenclatura = re.sub(r"\D", "", s.nomenclatura_catastral or "")
@@ -706,7 +708,9 @@ class PaseHabilitaciones:
             ).fetchone()
             if not ok:
                 self.inf.error("Un código de verificación de suite-tarjeta no está en 1908.")
-        for s in self.o.execute("SELECT codigo FROM solicitud").fetchall():
+        for s in self.o.execute("SELECT id, codigo FROM solicitud").fetchall():
+            if str(s.id) in self.ya_estaban:
+                continue  # copiada en una corrida anterior: 1908 ya puede haber renovado el enlace
             ok = self.d.execute(
                 f"SELECT 1 FROM {H}.solicitud WHERE enlace_hash = %s",
                 (sha256(s.codigo.strip().upper()),),

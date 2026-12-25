@@ -24,8 +24,9 @@ a 1908». Esta página es la guía técnica para correrlo.
   correlativos que había antes.
 - **Sin datos personales en el informe ni en el log:** solo cantidades y avisos con ids.
 - No se copia dos veces lo mismo: si se corre de nuevo, lo ya copiado se saltea. **No es un pase por
-  diferencias:** si una fila ya copiada cambió después en suite-tarjeta, el cambio no pasa. Por eso el
-  pase real se corre una sola vez, con la escritura de Comercio bloqueada en el origen.
+  diferencias:** si una fila ya copiada cambió después en suite-tarjeta, el cambio no pasa. Volver a
+  correrlo sirve solo para traer solicitudes nuevas, mientras en el origen nadie atienda las que ya
+  pasaron. No pisa lo que Comercio ya cambió en 1908.
 - `deshacer` se niega a borrar si en 1908 ya se trabajó sobre lo copiado.
 
 ## Qué se copia de Habilitaciones
@@ -47,7 +48,7 @@ a 1908». Esta página es la guía técnica para correrlo.
 | eventos «Inspección conforme / no conforme» + `parada_ruta`/`relevamiento` | `inspeccion` | Inspector = quien hizo el relevamiento. Sin acta (en suite-tarjeta no había archivo) |
 | `decreto` | `decreto` | Según Comercio no hay; si aparece alguno, se copia y avisa |
 | `padron_comercio` (con sus notas, fotos y cambios) | `padron`, `padron_nota`, `padron_foto`, `padron_cambio` | Todo el padrón comercial. La marca de adhesión a la tarjeta no se copia |
-| `prospecto` (comercios relevados) | `padron` con `posible_nuevo`, más `padron_nota` | Grupo «A investigar»: solo los que no están unidos a un comercio del padrón. Pasan nombre, rubro, domicilio, ubicación, contacto, redes, procedencia y horarios (como nota). No pasan el CUIT (era provisorio), las promociones ni el seguimiento de captación |
+| `prospecto` (comercios relevados) | `padron` con `posible_nuevo`, más `padron_nota` | Grupo «A investigar»: solo los que no son un comercio del padrón. Si dos relevados son la misma inscripción, el segundo queda como nota en esa ficha. Pasan nombre, rubro, domicilio, ubicación, contacto, redes, procedencia y horarios (como nota). No pasan el CUIT (era provisorio), las promociones ni el seguimiento de captación |
 | Usuarios con visitas, rutas o credencial de inspector | `inspector` | Por correo verificado. Sin correo pasa sin usuario y avisa: hay que cargárselo en Comercio → Inspecciones → Inspectores |
 | `relevamiento` y `relevamiento_foto` | `relevamiento` y `relevamiento_foto` | Solo visitas municipales, con sus fotos y firma. Las de adhesión quedan en Riva+ y se cuentan en los avisos |
 | `ruta` y `parada_ruta` | `ruta` y `parada` | Solo `TipoRuta.HABILITACION`. Dos rutas abiertas del mismo inspector y día: si es futura, error; si ya pasó, se cierra y avisa |
@@ -103,3 +104,11 @@ antes del día del pase. Ahí se van a ver las cantidades reales y cuánto tarda
 
 La matriz de funciones, las reglas distintas, los enlaces y el plan de corte están en
 [mudanza-comercio.md](mudanza-comercio.md).
+
+## En el servidor
+
+`infra/pruebas/pase-comercio.sh` hace todos los pasos: `preparar` (copias de seguridad y una copia
+aislada de Riva+), `prueba` (pase completo dos veces sobre una copia de 1908), `ensayo` (sobre 1908,
+sin guardar), `aplicar --autorizado` y `limpiar`. No se conecta a la base de Riva+ más que para
+sacar la copia. No deja aplicar si la prueba o el ensayo no dieron bien. Los enlaces de seguimiento
+viejos duran 365 días (`ENLACE_DIAS`). Las copias de seguridad tienen datos personales.

@@ -339,15 +339,32 @@ class PaseComercio:
         """Los relevados que no están unidos a un comercio del padrón. De captación no viene más:
         ni el embudo, ni las promociones, ni el CUIT (en suite-tarjeta era provisorio)."""
         relevados = self._total("SELECT 1 FROM prospecto")
-        filas = self.o.execute(
+        sueltos = self.o.execute(
             "SELECT p.* FROM prospecto p WHERE NOT EXISTS (SELECT 1 FROM padron_comercio c "
             "WHERE c.id_prospecto = p.id::text) ORDER BY p.id"
         ).fetchall()
+        inscriptos = {
+            str(c.inscripcion): c.id
+            for c in self.o.execute("SELECT id, inscripcion FROM padron_comercio").fetchall()
+        }
+        filas = []
+        repetidos = 0
+        for p in sueltos:
+            # suite-tarjeta guarda un solo relevado por inscripción. Si dos dieron con la misma, el
+            # otro también es un comercio inscripto: queda anotado en esa ficha, no «a investigar».
+            candidatos = p.candidatos_padron or [""]
+            inscripto = inscriptos.get(str(candidatos[0]))
+            if p.estado_padron == "INSCRIPTO" and inscripto is not None:
+                repetidos += 1
+                self._relevado_repetido(p, self.padron[str(inscripto)])
+            else:
+                filas.append(p)
         self.inf.origen[POSIBLE] = len(filas)
         if relevados > len(filas):
             self.inf.aviso(
-                f"De {relevados} relevado(s), {relevados - len(filas)} ya están unidos a un "
-                "comercio del padrón y no se repiten."
+                f"De {relevados} relevado(s), {relevados - len(sueltos)} ya están unidos a un "
+                f"comercio del padrón y {repetidos} coinciden con uno que ya tenía otro relevado "
+                "(quedan como nota en su ficha). No se repiten."
             )
         dudosos = 0
         for p in filas:
@@ -364,6 +381,27 @@ class PaseComercio:
                 f"{dudosos} comercio(s) a investigar podrían ser uno ya inscripto: quedan marcados "
                 "con una nota en su ficha."
             )
+
+    def _relevado_repetido(self, p: Any, padron: uuid.UUID) -> None:
+        marca = f"prospecto:{p.id}"
+        self.padron[str(uuid.uuid5(NS_BUSCADOR, marca))] = padron
+        if self.lote.ya_copiado(T_NOTA, marca):
+            return
+        datos = [p.nombre, p.rubro, p.direccion, p.telefono, p.web, p.instagram, p.facebook]
+        texto = "También relevado en esta inscripción: " + ", ".join(d for d in datos if d) + "."
+        self._insertar(
+            "padron_nota",
+            T_NOTA,
+            marca,
+            {
+                "id": uuid.uuid4(),
+                "padron_id": padron,
+                "texto": texto,
+                "por": "suite-tarjeta",
+                "fecha": p.fecha_relevamiento,
+            },
+            contar_como="nota de otro relevado del mismo comercio",
+        )
 
     def _posible(self, p: Any) -> None:
         campos = {"nombre": "nombre_fantasia", "direccion": "domicilio_encontrado"}
