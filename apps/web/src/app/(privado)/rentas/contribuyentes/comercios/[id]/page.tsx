@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
-import { CLASE_BOTON_SECUNDARIO } from '@/components/Modal';
+import { CLASE_BOTON_SECUNDARIO } from '@/lib/clases';
 import { pesos } from '@/lib/presupuesto';
 import {
   CONDICIONES_IVA,
@@ -12,6 +12,7 @@ import {
 } from '@/lib/rentas';
 
 import { accesoRentas, leer } from '../../../datos';
+import { EnlaceRegistro } from '../../EnlaceRegistro';
 import { CAJA, Parte, Vacio } from '../../Listas';
 import { elegida, type Pestana, Pestanas } from '../../Pestanas';
 import {
@@ -28,7 +29,7 @@ import {
 } from '../../Registro';
 import { VerEnMapa } from '../../VerEnMapa';
 
-export const metadata: Metadata = { title: 'Comercio · Rentas' };
+export const metadata: Metadata = { title: 'Comercio' };
 
 export default async function Comercio({
   params,
@@ -38,7 +39,7 @@ export default async function Comercio({
   searchParams: Promise<{ ver?: string | string[] }>;
 }) {
   const acceso = await accesoRentas();
-  if (!acceso.ok || !acceso.datos.ve_contribuyentes) return null;
+  if (!acceso.ok || !acceso.datos.ve_registro) return null;
   const { id } = await params;
   const r = await leer<RegistroComercioApi>(
     `/api/v1/rentas/contribuyentes/comercios/${encodeURIComponent(id)}/registro`,
@@ -71,14 +72,9 @@ export default async function Comercio({
           datos={[
             [
               'Contribuyente',
-              <Link
-                key="t"
-                href={`/rentas/contribuyentes/personas/${c.titular_id}?ver=comercios`}
-                prefetch={false}
-                className="text-marca-700 underline"
-              >
+              <EnlaceRegistro key="t" a={`personas/${c.titular_id}?ver=comercios`} className="text-marca-700 underline">
                 {c.titular || 'Sin nombre cargado'}, {c.titular_documento}
-              </Link>,
+              </EnlaceRegistro>,
             ],
             ['Número de comercio', c.numero],
             ['Rubro', c.rubro],
@@ -93,14 +89,14 @@ export default async function Comercio({
         <Falta falta={falta} />
         {puede_editar && (
           <div className="mt-4 flex flex-wrap gap-2">
-            <Link href={`/rentas/contribuyentes/comercios/${c.id}/editar`} className={CLASE_BOTON_SECUNDARIO}>
+            <EnlaceRegistro a={`comercios/${c.id}/editar`} className={CLASE_BOTON_SECUNDARIO}>
               Modificar
-            </Link>
+            </EnlaceRegistro>
             <Baja duenio={duenio} nombre={c.nombre} bajaEl={c.baja_el} />
           </div>
         )}
       </section>
-      <Pestanas base={`/rentas/contribuyentes/comercios/${c.id}`} pestanas={pestanas} actual={ver} />
+      <Pestanas base={`comercios/${c.id}`} pestanas={pestanas} actual={ver} />
       {ver === 'datos' && (
         <Parte id="t-datos" titulo="Datos">
           <DatosPorGrupo
@@ -123,14 +119,9 @@ export default async function Comercio({
                   [
                     'Inmueble',
                     c.nomenclatura && (
-                      <Link
-                        key="n"
-                        href={`/rentas/contribuyentes/${c.nomenclatura}`}
-                        prefetch={false}
-                        className="text-marca-700 underline"
-                      >
+                      <EnlaceRegistro key="n" a={c.nomenclatura} className="text-marca-700 underline">
                         {c.nomenclatura}
-                      </Link>
+                      </EnlaceRegistro>
                     ),
                   ],
                   ['Superficie', metros(c.superficie)],

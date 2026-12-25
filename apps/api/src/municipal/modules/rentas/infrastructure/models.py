@@ -37,6 +37,9 @@ class ConfiguracionModel(Base):
     redondeo: Mapped[str] = mapped_column(String(10))
     orden_baldio: Mapped[str] = mapped_column(String(15))
     dias_vencimiento: Mapped[int] = mapped_column(Integer)  # días para pagar una liquidación
+    # Qué puede hacer la oficina de Comercio con el registro que comparte con Rentas.
+    comercio_carga: Mapped[bool] = mapped_column(Boolean)
+    comercio_ve_deuda: Mapped[bool] = mapped_column(Boolean)
     actualizado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     actualizado_por: Mapped[str] = mapped_column(String(120))
 

@@ -4,9 +4,24 @@ import { revalidatePath } from 'next/cache';
 
 import { ErrorApi, llamarApi } from '@/lib/api';
 import type { EstadoAccion } from '@/lib/presupuesto';
-import type { BusquedaApi, CalculoApi, EstadoCalculo, HistorialApi, PersonasApi, RevisionInformeApi } from '@/lib/rentas';
+import type {
+  BusquedaApi,
+  CalculoApi,
+  ComerciosApi,
+  EstadoCalculo,
+  HistorialApi,
+  PersonasApi,
+  PropietariosApi,
+  RevisionInformeApi,
+} from '@/lib/rentas';
 
 const API = '/api/v1/rentas';
+
+/** Lo cargado se ve también en Comercio, que comparte el registro. */
+function refrescar() {
+  revalidatePath('/rentas', 'layout');
+  revalidatePath('/comercio', 'layout');
+}
 
 function texto(datos: FormData, campo: string): string {
   return String(datos.get(campo) ?? '').trim();
@@ -32,7 +47,7 @@ async function ejecutar(
 ): Promise<EstadoAccion> {
   try {
     await llamarApi(url, { method: metodo, body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo) });
-    revalidatePath('/rentas', 'layout');
+    refrescar();
     return { ok: true, mensaje: exito };
   } catch (e) {
     return { ok: false, mensaje: e instanceof ErrorApi ? e.message : generico };
@@ -172,6 +187,8 @@ export async function guardarConfiguracion(_a: EstadoAccion | null, datos: FormD
       rubros: Object.fromEntries(
         datos.getAll('rubro').map((r) => [String(r), datos.getAll(`oficinas:${String(r)}`).map(String)]),
       ),
+      comercio_carga: marcado(datos, 'comercio_carga'),
+      comercio_ve_deuda: marcado(datos, 'comercio_ve_deuda'),
     },
     'Se guardó la configuración.',
     'No pudimos guardar la configuración.',
@@ -204,7 +221,7 @@ export async function emitirLiquidacion(datos: {
 }): Promise<{ ok: true; id: string } | { ok: false; mensaje: string }> {
   try {
     const r = await llamarApi<{ id: string }>(`${API}/liquidaciones`, { method: 'POST', body: JSON.stringify(datos) });
-    revalidatePath('/rentas', 'layout');
+    refrescar();
     return { ok: true, id: r.id };
   } catch (e) {
     return { ok: false, mensaje: e instanceof ErrorApi ? e.message : 'No pudimos emitir la liquidación.' };
@@ -245,6 +262,27 @@ export async function buscarContribuyentes(
   } catch (e) {
     return { ok: false, mensaje: e instanceof ErrorApi ? e.message : 'No pudimos buscar.' };
   }
+}
+
+async function buscar<T>(que: string, texto: string): Promise<{ ok: true; datos: T } | { ok: false; mensaje: string }> {
+  try {
+    const datos = await llamarApi<T>(`${API}/contribuyentes/${que}`, {
+      method: 'POST',
+      body: JSON.stringify({ texto: texto.slice(0, 100) }),
+    });
+    return { ok: true, datos };
+  } catch (e) {
+    return { ok: false, mensaje: e instanceof ErrorApi ? e.message : 'No pudimos buscar.' };
+  }
+}
+
+/** Quienes tienen un comercio; con texto, cualquiera del registro. */
+export async function buscarPropietarios(texto: string) {
+  return buscar<PropietariosApi>('propietarios', texto);
+}
+
+export async function buscarComercios(texto: string) {
+  return buscar<ComerciosApi>('comercios/buscar', texto);
 }
 
 /** El Excel en base64, o el mensaje de por qué no sirve. */
@@ -336,13 +374,11 @@ function duenio(datos: FormData): string {
   return `${API}/contribuyentes/${base}/${ruta(datos, 'cual')}`;
 }
 
-/** Lo que devuelve un formulario de alta o edición: a dónde ir, o qué corregir. */
+/** Lo que devuelve un formulario de alta o edición: a qué ficha ir (sin la sección), o qué corregir. */
 export type Guardado =
   | { ok: true; mensaje: string; ir: string }
   /** `repetido`: el DNI o CUIT que ya tenía ficha. */
   | { ok: false; mensaje: string; repetido?: string };
-
-const FICHAS = '/rentas/contribuyentes';
 
 async function guardar(
   url: string,
@@ -353,7 +389,7 @@ async function guardar(
 ): Promise<Guardado> {
   try {
     const r = await llamarApi<{ id: string } | undefined>(url, { method: metodo, body: JSON.stringify(cuerpo) });
-    revalidatePath('/rentas', 'layout');
+    refrescar();
     return { ok: true, mensaje, ir: ir(r?.id ?? '') };
   } catch (e) {
     return { ok: false, mensaje: e instanceof ErrorApi ? e.message : 'No pudimos guardar los datos.' };
@@ -426,13 +462,13 @@ export async function guardarContribuyente(datos: FormData): Promise<Guardado> {
       'PUT',
       { ...cuerpo, version: Number(texto(datos, 'version')) },
       'Se guardaron los datos.',
-      () => `${FICHAS}/personas/${id}?ver=datos`,
+      () => `personas/${id}?ver=datos`,
     );
   }
   try {
     const nuevo = await llamarApi<{ id: string }>(PERSONAS, { method: 'POST', body: JSON.stringify(cuerpo) });
-    revalidatePath('/rentas', 'layout');
-    return { ok: true, mensaje: 'Se cargó el contribuyente.', ir: `${FICHAS}/personas/${nuevo.id}` };
+    refrescar();
+    return { ok: true, mensaje: 'Se cargó el contribuyente.', ir: `personas/${nuevo.id}` };
   } catch (e) {
     if (!(e instanceof ErrorApi)) return { ok: false, mensaje: 'No pudimos guardar el contribuyente.' };
     return { ok: false, mensaje: e.message, repetido: e.estado === 409 ? cuerpo.documento : undefined };
@@ -467,7 +503,7 @@ export async function guardarInmueble(datos: FormData): Promise<Guardado> {
       'POST',
       { nomenclatura, ...datosInmueble(datos) },
       'Se cargó el inmueble.',
-      () => `${FICHAS}/personas/${persona}?ver=inmuebles`,
+      () => `personas/${persona}?ver=inmuebles`,
     );
   }
   return guardar(
@@ -475,7 +511,7 @@ export async function guardarInmueble(datos: FormData): Promise<Guardado> {
     'PUT',
     { ...datosInmueble(datos), version: Number(texto(datos, 'version')) },
     'Se guardaron los datos.',
-    () => `${FICHAS}/${nomenclatura}?ver=datos`,
+    () => `${nomenclatura}?ver=datos`,
   );
 }
 
@@ -546,7 +582,7 @@ export async function guardarComercio(datos: FormData): Promise<Guardado> {
       'POST',
       datosComercio(datos),
       'Se cargó el comercio.',
-      (id) => `${FICHAS}/comercios/${id}`,
+      (id) => `comercios/${id}`,
     );
   }
   const id = texto(datos, 'comercio');
@@ -555,7 +591,7 @@ export async function guardarComercio(datos: FormData): Promise<Guardado> {
     'PUT',
     { ...datosComercio(datos), version: Number(texto(datos, 'version')) },
     'Se guardaron los datos.',
-    () => `${FICHAS}/comercios/${id}`,
+    () => `comercios/${id}`,
   );
 }
 

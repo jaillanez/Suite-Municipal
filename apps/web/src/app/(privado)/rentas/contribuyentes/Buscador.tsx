@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useState, useTransition } from 'react';
 
 import { CLASE_BOTON_PRINCIPAL, CLASE_BOTON_SECUNDARIO, CLASE_CAMPO } from '@/components/Modal';
@@ -8,6 +7,7 @@ import type { BusquedaApi, PersonasApi } from '@/lib/rentas';
 
 import { buscarContribuyentes } from '../acciones';
 import { AbrirFicha } from './AbrirFicha';
+import { EnlaceRegistro } from './EnlaceRegistro';
 import { Impagas } from './Impagas';
 
 /** El texto no va en la dirección de la página: puede ser un nombre o un DNI. */
@@ -91,13 +91,9 @@ export function Buscador({ cuentas }: { cuentas: number }) {
               {resultado.filas.map((f) => (
                 <li key={f.nomenclatura} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 px-4 py-3">
                   <div className="min-w-0">
-                    <Link
-                      href={`/rentas/contribuyentes/${f.nomenclatura}`}
-                      prefetch={false}
-                      className="font-medium text-marca-700 underline"
-                    >
+                    <EnlaceRegistro a={f.nomenclatura} className="font-medium text-marca-700 underline">
                       {f.titular || 'Sin titular'}
-                    </Link>
+                    </EnlaceRegistro>
                     <p className="text-suave">{f.domicilio}</p>
                     <p className="text-xs text-suave">Nomenclatura {f.nomenclatura}</p>
                   </div>

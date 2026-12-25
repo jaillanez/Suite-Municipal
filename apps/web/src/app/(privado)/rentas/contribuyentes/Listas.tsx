@@ -5,6 +5,7 @@ import { pesos } from '@/lib/presupuesto';
 import { CLASE_ESTADO, type ComercioApi, ETIQUETA_ESTADO, type PlanApi, type TramiteApi } from '@/lib/rentas';
 
 import { AbrirFicha } from './AbrirFicha';
+import { EnlaceRegistro } from './EnlaceRegistro';
 import { Impagas } from './Impagas';
 
 export const CAJA = 'rounded-lg border border-borde bg-white p-4';
@@ -28,7 +29,16 @@ export function Vacio({ children }: { children: React.ReactNode }) {
 }
 
 /** Certificados, sellados y demás aranceles, y cómo se pagó cada uno. */
-export function Tramites({ tramites, conNombre = false }: { tramites: TramiteApi[]; conNombre?: boolean }) {
+export function Tramites({
+  tramites,
+  conNombre = false,
+  enlaza,
+}: {
+  tramites: TramiteApi[];
+  conNombre?: boolean;
+  /** Si quien mira puede abrir la liquidación, que está en Rentas. */
+  enlaza: boolean;
+}) {
   if (tramites.length === 0) return <Vacio>No hay ninguno liquidado en 1908.</Vacio>;
   return (
     <ul className={LISTA}>
@@ -37,9 +47,13 @@ export function Tramites({ tramites, conNombre = false }: { tramites: TramiteApi
           <div className="min-w-0">
             <p className="font-medium">{t.aranceles.join(', ')}</p>
             <p className="text-suave">
-              <Link href={`/rentas/liquidaciones/${t.id}`} prefetch={false} className="text-marca-700 underline">
-                Liquidación {t.numero}
-              </Link>{' '}
+              {enlaza ? (
+                <Link href={`/rentas/liquidaciones/${t.id}`} prefetch={false} className="text-marca-700 underline">
+                  Liquidación {t.numero}
+                </Link>
+              ) : (
+                `Liquidación ${t.numero}`
+              )}{' '}
               del {fechaCalendario(t.fecha)}
               {conNombre && `, a nombre de ${t.contribuyente}`}
             </p>
@@ -71,19 +85,19 @@ export function Tramites({ tramites, conNombre = false }: { tramites: TramiteApi
 const enHabilitaciones = (c: ComercioApi) =>
   c.habilitacion_id ? `/habilitaciones/${c.habilitacion_id}` : `/habilitaciones/solicitudes/${c.solicitud_id}`;
 
-export function Comercios({ comercios }: { comercios: ComercioApi[] }) {
+export function Comercios({ comercios, conTitular = false }: { comercios: ComercioApi[]; conTitular?: boolean }) {
   if (comercios.length === 0) return <Vacio>No hay ninguno cargado.</Vacio>;
   return (
     <ul className={LISTA}>
       {comercios.map((c) => (
         <li key={c.id ?? c.solicitud_id} className={RENGLON}>
           <div className="min-w-0">
-            {c.id || c.solicitud_id ? (
-              <Link
-                href={c.id ? `/rentas/contribuyentes/comercios/${c.id}` : enHabilitaciones(c)}
-                prefetch={false}
-                className="font-medium text-marca-700 underline"
-              >
+            {c.id ? (
+              <EnlaceRegistro a={`comercios/${c.id}`} className="font-medium text-marca-700 underline">
+                {c.nombre}
+              </EnlaceRegistro>
+            ) : c.solicitud_id ? (
+              <Link href={enHabilitaciones(c)} prefetch={false} className="font-medium text-marca-700 underline">
                 {c.nombre}
               </Link>
             ) : (
@@ -92,6 +106,11 @@ export function Comercios({ comercios }: { comercios: ComercioApi[] }) {
             <p className="text-suave">
               {[c.numero && `N.º ${c.numero}`, c.rubro, c.domicilio].filter(Boolean).join(' · ')}
             </p>
+            {conTitular && c.titular_documento && (
+              <div className="text-suave">
+                De <AbrirFicha documento={c.titular_documento} nombre={c.titular} ver="comercios" />
+              </div>
+            )}
             {c.encuadre && <p className="text-xs text-suave">{c.encuadre}</p>}
           </div>
           <div className="sm:text-right">

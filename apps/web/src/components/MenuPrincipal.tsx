@@ -32,8 +32,8 @@ const ICONOS = {
   contabilidad: BookOpen,
   presupuesto: Calculator,
   flota: Truck,
-  habilitaciones: BadgeCheck,
   rentas: ReceiptText,
+  comercio: BadgeCheck,
   configuracion: Settings,
 } as const;
 
@@ -43,7 +43,7 @@ function Enlaces({ items, alElegir }: { items: ItemMenu[]; alElegir?: () => void
     <ul className="flex flex-col gap-1">
       {items.map((item) => {
         const Icono = ICONOS[item.icono];
-        const activo = ruta === item.ruta || ruta.startsWith(`${item.ruta}/`);
+        const activo = [item.ruta, ...(item.tambien ?? [])].some((r) => ruta === r || ruta.startsWith(`${r}/`));
         return (
           <li key={item.ruta}>
             <Link

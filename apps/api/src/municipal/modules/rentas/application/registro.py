@@ -38,9 +38,15 @@ from municipal.modules.rentas.application.fichas import (
     _que_exista,
     _ve_comercios,
 )
-from municipal.modules.rentas.application.informes import _exigir_ve_todas
+from municipal.modules.rentas.application.informes import _exigir_ve_registro
 from municipal.modules.rentas.application.liquidaciones import _de_la_persona
-from municipal.modules.rentas.application.servicio import NoExiste, Repetido, _exigir_opera
+from municipal.modules.rentas.application.servicio import (
+    Acceso,
+    NoExiste,
+    Repetido,
+    SinPermisoRentas,
+    acceso,
+)
 from municipal.modules.rentas.domain.catalogo import RentasInvalida
 from municipal.modules.rentas.domain.contribuyente import clave
 from municipal.modules.rentas.domain.registro import (
@@ -222,6 +228,34 @@ class Listas:
     papeles: list[str]
 
 
+# --- Quién puede -------------------------------------------------------------------------------
+
+SIN_EDITAR = {
+    "contribuyente": "Los contribuyentes los cargan Rentas y, si está habilitada, Comercio.",
+    "comercio": "Los comercios los cargan Rentas y, si está habilitada, Comercio.",
+    "inmueble": "Los inmuebles los carga la oficina de Rentas.",
+}
+
+
+async def _exigir_edita(session: AsyncSession, alcance: Alcance, que: str) -> Acceso:
+    a = await acceso(session, alcance)
+    puede = {
+        "contribuyente": a.edita_contribuyentes,
+        "comercio": a.edita_comercios,
+        "inmueble": a.edita_inmuebles,
+    }
+    if not puede[que]:
+        raise SinPermisoRentas(SIN_EDITAR[que])
+    return a
+
+
+async def _exigir_da_de_baja(session: AsyncSession, alcance: Alcance, de: De) -> None:
+    """Un contribuyente es de las dos oficinas y puede tener inmuebles: su baja la hace Rentas."""
+    a = await _exigir_edita(session, alcance, de.entidad[0])
+    if de.contribuyente_id is not None and not a.opera:
+        raise SinPermisoRentas("La baja de un contribuyente la hace la oficina de Rentas.")
+
+
 # --- Cambios -----------------------------------------------------------------------------------
 
 
@@ -359,7 +393,7 @@ def _de_contribuyente(d: DatosContribuyente, cuit_anterior: str) -> dict[str, ob
 async def crear_contribuyente(
     session: AsyncSession, alcance: Alcance, datos: DatosContribuyente
 ) -> uuid.UUID:
-    await _exigir_opera(session, alcance)
+    await _exigir_edita(session, alcance, "contribuyente")
     d = validar_contribuyente(datos)
     id_ = await _id_de(session, d.documento)
     c = await _para_editar(session, id_)
@@ -385,7 +419,7 @@ async def modificar_contribuyente(
     datos: DatosContribuyente,
     version: int,
 ) -> None:
-    await _exigir_opera(session, alcance)
+    await _exigir_edita(session, alcance, "contribuyente")
     d = validar_contribuyente(datos)
     c = await _para_editar(session, id_)
     _misma_version(c, version)
@@ -401,7 +435,7 @@ async def modificar_contribuyente(
 async def crear_inmueble(
     session: AsyncSession, alcance: Alcance, titular: uuid.UUID, datos: DatosInmueble
 ) -> str:
-    await _exigir_opera(session, alcance)
+    await _exigir_edita(session, alcance, "inmueble")
     d = validar_inmueble(datos)
     await _contribuyente(session, titular)
     ya_esta = (
@@ -424,7 +458,7 @@ async def modificar_inmueble(
     session: AsyncSession, alcance: Alcance, datos: DatosInmueble, version: int
 ) -> None:
     """Corrige o completa. De un inmueble que solo estaba en un informe guarda lo cargado aparte."""
-    await _exigir_opera(session, alcance)
+    await _exigir_edita(session, alcance, "inmueble")
     d = validar_inmueble(datos)
     await _que_exista(session, d.nomenclatura)
     i = await session.get(
@@ -507,7 +541,7 @@ async def crear_comercio(
     datos: DatosComercio,
     solicitud_id: uuid.UUID | None,
 ) -> uuid.UUID:
-    await _exigir_opera(session, alcance)
+    await _exigir_edita(session, alcance, "comercio")
     c = await _contribuyente(session, titular)
     campos = await _comercio(session, c, datos, solicitud_id)
     nuevo = ComercioModel(
@@ -538,7 +572,7 @@ async def modificar_comercio(
     solicitud_id: uuid.UUID | None,
     version: int,
 ) -> None:
-    await _exigir_opera(session, alcance)
+    await _exigir_edita(session, alcance, "comercio")
     x = await _comercio_para_editar(session, id_)
     _misma_version(x, version)
     titular = await _contribuyente(session, x.contribuyente_id)
@@ -582,7 +616,7 @@ async def _editable(session: AsyncSession, de: De) -> Editable:
 async def dar_de_baja(
     session: AsyncSession, alcance: Alcance, de: De, desde: date, motivo: str
 ) -> None:
-    await _exigir_opera(session, alcance)
+    await _exigir_da_de_baja(session, alcance, de)
     limpio = " ".join(motivo.split())
     if not 3 <= len(limpio) <= 300:
         raise RentasInvalida("Escribí el motivo de la baja, con hasta 300 letras.")
@@ -608,7 +642,7 @@ async def dar_de_baja(
 
 
 async def reactivar(session: AsyncSession, alcance: Alcance, de: De) -> None:
-    await _exigir_opera(session, alcance)
+    await _exigir_da_de_baja(session, alcance, de)
     m = await _editable(session, de)
     if m.baja_el is None:
         raise RentasInvalida("No está dado de baja.")
@@ -639,7 +673,7 @@ async def subir_documento(
     nombre: str,
     contenido: bytes,
 ) -> uuid.UUID:
-    await _exigir_opera(session, alcance)
+    await _exigir_edita(session, alcance, de.entidad[0])
     que_es = " ".join(descripcion.split())
     if not 2 <= len(que_es) <= 120:
         raise RentasInvalida("Escribí qué es el documento, por ejemplo «Escritura».")
@@ -670,7 +704,7 @@ async def documento(
     session: AsyncSession, alcance: Alcance, id_: uuid.UUID
 ) -> tuple[DocumentoModel, bytes, bool]:
     """El archivo, su contenido y si el navegador lo puede mostrar."""
-    await _exigir_ve_todas(session, alcance)
+    await _exigir_ve_registro(session, alcance)
     d = await session.get(DocumentoModel, id_)
     if d is None or d.quitado_en is not None:
         raise NoExiste("Ese documento no existe.")
@@ -681,12 +715,13 @@ async def documento(
 
 
 async def quitar_documento(session: AsyncSession, alcance: Alcance, id_: uuid.UUID) -> None:
-    await _exigir_opera(session, alcance)
+    await _exigir_ve_registro(session, alcance)
     d = await session.get(DocumentoModel, id_, with_for_update=True)
     if d is None or d.quitado_en is not None:
         raise NoExiste("Ese documento no existe.")
-    d.quitado_en, d.quitado_por = ahora_utc(), _firma(alcance.actor)
     de = De(d.contribuyente_id, d.nomenclatura, d.comercio_id)
+    await _exigir_edita(session, alcance, de.entidad[0])
+    d.quitado_en, d.quitado_por = ahora_utc(), _firma(alcance.actor)
     _anotar(session, alcance, de, f"Quitó el documento «{d.descripcion}»", {})
     await session.commit()
 
@@ -737,34 +772,34 @@ async def _por_unir(session: AsyncSession, titular: ContribuyenteModel) -> list[
 async def registro_de_contribuyente(
     session: AsyncSession, alcance: Alcance, id_: uuid.UUID
 ) -> Registro[ContribuyenteVisto]:
-    a = await _exigir_ve_todas(session, alcance)
+    a = await _exigir_ve_registro(session, alcance)
     c = await _contribuyente(session, id_)
     datos = replace(_datos(c, DatosContribuyente), documento=c.cuit or c.documento)
     visto = ContribuyenteVisto(
         c,
         datos,
-        await _por_unir(session, c) if a.opera else [],
+        await _por_unir(session, c) if a.edita_comercios else [],
         falta_contribuyente(datos) if c.version else [],
     )
-    return await _registro(session, visto, De(contribuyente_id=id_), a.opera)
+    return await _registro(session, visto, De(contribuyente_id=id_), a.edita_contribuyentes)
 
 
 async def registro_de_inmueble(
     session: AsyncSession, alcance: Alcance, nomenclatura: str
 ) -> Registro[InmuebleVisto]:
-    a = await _exigir_ve_todas(session, alcance)
+    a = await _exigir_ve_registro(session, alcance)
     i = await session.get(InmuebleModel, nomenclatura)
     visto = None
     if i is not None:
         datos = _datos(i, DatosInmueble)
         visto = InmuebleVisto(i, datos, falta_inmueble(datos))
-    return await _registro(session, visto, De(nomenclatura=nomenclatura), a.opera)
+    return await _registro(session, visto, De(nomenclatura=nomenclatura), a.edita_inmuebles)
 
 
 async def registro_de_comercio(
     session: AsyncSession, alcance: Alcance, id_: uuid.UUID
 ) -> Registro[ComercioVisto]:
-    a = await _exigir_ve_todas(session, alcance)
+    a = await _exigir_ve_registro(session, alcance)
     x = await session.get(ComercioModel, id_)
     if x is None:
         raise NoExiste("Ese comercio no existe.")
@@ -778,7 +813,7 @@ async def registro_de_comercio(
         datos=datos,
         solicitud=s,
         titular=titular,
-        por_unir=await _por_unir(session, titular) if a.opera else [],
+        por_unir=await _por_unir(session, titular) if a.edita_comercios else [],
         falta=falta_comercio(datos, titular.condicion_iva),
         encuadre=encuadre(
             x.modalidad,
@@ -789,7 +824,7 @@ async def registro_de_comercio(
         ),
         **await _de_su_habilitacion(session, alcance, x, s, datos.rubro),
     )
-    return await _registro(session, visto, De(comercio_id=id_), a.opera)
+    return await _registro(session, visto, De(comercio_id=id_), a.edita_comercios)
 
 
 class _Habilitacion(TypedDict):
@@ -835,7 +870,9 @@ async def _de_su_habilitacion(
 
 
 async def listas(session: AsyncSession, alcance: Alcance) -> Listas:
-    await _exigir_opera(session, alcance)
+    a = await acceso(session, alcance)
+    if not (a.edita_contribuyentes or a.edita_inmuebles or a.edita_comercios):
+        raise SinPermisoRentas(SIN_EDITAR["contribuyente"])
     barrio = InmuebleModel.partes["barrio"].astext
     barrios = await session.scalars(
         select(InformeInmuebleModel.barrio)

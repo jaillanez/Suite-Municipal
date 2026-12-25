@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
-import { CLASE_BOTON_SECUNDARIO, CLASE_CAMPO } from '@/components/Modal';
+import { CLASE_BOTON_SECUNDARIO, CLASE_CAMPO } from '@/lib/clases';
 import { fechaCalendario } from '@/lib/fechas';
 import { pesos } from '@/lib/presupuesto';
 import {
@@ -20,6 +20,7 @@ import {
 import { Accion } from '../../../presupuesto/Accion';
 import { cargarTitular } from '../../acciones';
 import { accesoRentas, leer } from '../../datos';
+import { EnlaceRegistro } from '../EnlaceRegistro';
 import { elegida, type Pestana, Pestanas } from '../Pestanas';
 import {
   Baja,
@@ -36,7 +37,7 @@ import {
 import { VerEnMapa } from '../VerEnMapa';
 import { CAJA, Comercios, Parte, Planes, Tramites, Vacio } from '../Listas';
 
-export const metadata: Metadata = { title: 'Inmueble · Rentas' };
+export const metadata: Metadata = { title: 'Inmueble' };
 
 export default async function Inmueble({
   params,
@@ -46,7 +47,7 @@ export default async function Inmueble({
   searchParams: Promise<{ ver?: string | string[] }>;
 }) {
   const acceso = await accesoRentas();
-  if (!acceso.ok || !acceso.datos.ve_contribuyentes) return null;
+  if (!acceso.ok || !acceso.datos.ve_registro) return null;
   const { nomenclatura } = await params;
   const url = `/api/v1/rentas/contribuyentes/inmuebles/${encodeURIComponent(nomenclatura)}`;
   const [r, m, g] = await Promise.all([
@@ -62,6 +63,7 @@ export default async function Inmueble({
     );
   }
   const { inmueble: i, planes, cuotas, cuenta_al } = r.datos;
+  const { ve_deuda } = acceso.datos;
   const plan = planes[0];
   const { datos: d, falta, documentos, cambios, puede_editar } = g.datos;
   const duenio: Duenio = { que: 'inmueble', cual: r.datos.nomenclatura };
@@ -81,16 +83,20 @@ export default async function Inmueble({
   ];
   const al = i?.al ?? plan?.al;
   const pestanas: Pestana[] = [
-    { clave: 'cuotas', titulo: 'Cuotas', cantidad: cuotas.length },
-    { clave: 'planes', titulo: 'Planes', cantidad: planes.length },
-    ...(m.ok ? [{ clave: 'tramites', titulo: 'Trámites y certificados', cantidad: m.datos.tramites.length }] : []),
+    ...(ve_deuda
+      ? [
+          { clave: 'cuotas', titulo: 'Cuotas', cantidad: cuotas.length },
+          { clave: 'planes', titulo: 'Planes', cantidad: planes.length },
+        ]
+      : []),
+    ...(ve_deuda && m.ok ? [{ clave: 'tramites', titulo: 'Trámites y certificados', cantidad: m.datos.tramites.length }] : []),
     ...(m.ok ? [{ clave: 'comercios', titulo: 'Comercios', cantidad: m.datos.comercios.length }] : []),
     { clave: 'datos', titulo: 'Datos' },
     { clave: 'documentos', titulo: 'Documentación', cantidad: documentos.length },
     { clave: 'cambios', titulo: 'Cambios', cantidad: cambios.length },
   ];
   // Sin su cuenta corriente, abre en los planes si tiene.
-  const ver = elegida(pestanas, (await searchParams).ver, cuenta_al === null && planes.length > 0 ? 'planes' : 'cuotas');
+  const ver = elegida(pestanas, (await searchParams).ver, !ve_deuda ? 'datos' : cuenta_al === null && planes.length > 0 ? 'planes' : 'cuotas');
   return (
     <div className="space-y-5">
       <section aria-labelledby="t-titular" className={CAJA}>
@@ -108,15 +114,15 @@ export default async function Inmueble({
         <Falta falta={falta} />
         {puede_editar && (
           <div className="mt-4 flex flex-wrap gap-2">
-            <Link href={`/rentas/contribuyentes/${r.datos.nomenclatura}/editar`} className={CLASE_BOTON_SECUNDARIO}>
+            <EnlaceRegistro a={`${r.datos.nomenclatura}/editar`} className={CLASE_BOTON_SECUNDARIO}>
               {d ? 'Modificar' : 'Completar sus datos'}
-            </Link>
+            </EnlaceRegistro>
             {d && <Baja duenio={duenio} nombre={`Inmueble ${r.datos.nomenclatura}`} bajaEl={d.baja_el} />}
           </div>
         )}
         {m.ok && <Titulares nomenclatura={r.datos.nomenclatura} datos={m.datos} />}
       </section>
-      <Pestanas base={`/rentas/contribuyentes/${r.datos.nomenclatura}`} pestanas={pestanas} actual={ver} />
+      <Pestanas base={r.datos.nomenclatura} pestanas={pestanas} actual={ver} />
       {ver === 'cuotas' && (
         <Parte id="t-cuotas" titulo="Cuotas">
           {cuenta_al === null ? (
@@ -150,7 +156,7 @@ export default async function Inmueble({
       )}
       {ver === 'tramites' && m.ok && (
         <Parte id="t-tramites" titulo="Trámites y certificados">
-          <Tramites tramites={m.datos.tramites} conNombre />
+          <Tramites tramites={m.datos.tramites} conNombre enlaza={acceso.datos.ve} />
         </Parte>
       )}
       {ver === 'datos' && (
@@ -222,14 +228,9 @@ function Titulares({ nomenclatura, datos }: { nomenclatura: string; datos: DelIn
   return (
     <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
       {datos.titulares.map((t) => (
-        <Link
-          key={t.id}
-          href={`/rentas/contribuyentes/personas/${t.id}`}
-          prefetch={false}
-          className="text-marca-700 underline"
-        >
+        <EnlaceRegistro key={t.id} a={`personas/${t.id}`} className="text-marca-700 underline">
           Ver la ficha de {t.nombre}, {t.documento}
-        </Link>
+        </EnlaceRegistro>
       ))}
       {datos.puede_confirmar && (
         <Accion

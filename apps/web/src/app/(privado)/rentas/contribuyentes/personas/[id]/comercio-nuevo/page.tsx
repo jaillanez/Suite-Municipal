@@ -2,15 +2,18 @@ import type { Metadata } from 'next';
 
 import type { ListasApi } from '@/lib/rentas';
 
-import { leer } from '../../../../datos';
+import { accesoRentas, leer } from '../../../../datos';
 import { FormComercio } from '../../../FormComercio';
-import { Problema } from '../../../Problema';
+import { NO_EDITA, Problema } from '../../../Problema';
 import { leerPersona } from '../datos';
 
-export const metadata: Metadata = { title: 'Nuevo comercio · Rentas' };
+export const metadata: Metadata = { title: 'Nuevo comercio' };
 
 export default async function NuevoComercio({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  const acceso = await accesoRentas();
+  if (!acceso.ok) return <Problema mensaje={acceso.mensaje} />;
+  if (!acceso.datos.edita_comercios) return <Problema mensaje={NO_EDITA} />;
   const [[ficha, registro], listas] = await Promise.all([
     leerPersona(id),
     leer<ListasApi>('/api/v1/rentas/contribuyentes/listas', 'No pudimos abrir la carga.'),

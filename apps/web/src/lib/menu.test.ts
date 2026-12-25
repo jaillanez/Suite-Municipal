@@ -14,8 +14,8 @@ describe('menuPara', () => {
       '/contabilidad',
       '/presupuesto',
       '/flota',
-      '/habilitaciones',
       '/rentas',
+      '/comercio',
       '/configuracion',
     ]);
   });
@@ -31,8 +31,8 @@ describe('menuPara', () => {
       '/contabilidad',
       '/presupuesto',
       '/flota',
-      '/habilitaciones',
       '/rentas',
+      '/comercio',
       '/configuracion',
     ]);
   });

@@ -6,7 +6,7 @@ import { leer } from '../../../datos';
 import { FormInmueble } from '../../FormInmueble';
 import { NO_EDITA, Problema } from '../../Problema';
 
-export const metadata: Metadata = { title: 'Datos del inmueble · Rentas' };
+export const metadata: Metadata = { title: 'Datos del inmueble' };
 
 export default async function EditarInmueble({ params }: { params: Promise<{ nomenclatura: string }> }) {
   const { nomenclatura } = await params;

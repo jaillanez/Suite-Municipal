@@ -1,7 +1,9 @@
 export interface ItemMenu {
   ruta: string;
   etiqueta: string;
-  icono: 'inicio' | 'expedientes' | 'compras' | 'gasto' | 'tesoreria' | 'proveedores' | 'contabilidad' | 'presupuesto' | 'flota' | 'habilitaciones' | 'rentas' | 'configuracion';
+  /** Otras rutas que son parte de la misma sección. */
+  tambien?: string[];
+  icono: 'inicio' | 'expedientes' | 'compras' | 'gasto' | 'tesoreria' | 'proveedores' | 'contabilidad' | 'presupuesto' | 'flota' | 'comercio' | 'rentas' | 'configuracion';
   permiso: string;
 }
 
@@ -22,10 +24,10 @@ export const MENU: ItemMenu[] = [
   { ruta: '/presupuesto', etiqueta: 'Presupuesto', icono: 'presupuesto', permiso: 'ingresar' },
   // Lo ven todos: adentro se explica si la persona no integra la oficina de Flota (o una de consulta).
   { ruta: '/flota', etiqueta: 'Flota', icono: 'flota', permiso: 'ingresar' },
-  // Lo ven todos: adentro se explica si la persona no integra la oficina de Comercio (o una de consulta).
-  { ruta: '/habilitaciones', etiqueta: 'Habilitaciones', icono: 'habilitaciones', permiso: 'ingresar' },
   // Lo ven todos: adentro se explica si la persona no integra la oficina de Rentas (o una de consulta).
   { ruta: '/rentas', etiqueta: 'Rentas', icono: 'rentas', permiso: 'ingresar' },
+  // Otra oficina, con el mismo registro de contribuyentes que Rentas. Habilitaciones es una de sus secciones.
+  { ruta: '/comercio', tambien: ['/habilitaciones'], etiqueta: 'Comercio', icono: 'comercio', permiso: 'ingresar' },
   { ruta: '/configuracion', etiqueta: 'Configuración', icono: 'configuracion', permiso: 'ingresar' },
 ];
 

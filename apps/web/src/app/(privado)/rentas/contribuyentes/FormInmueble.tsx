@@ -37,13 +37,12 @@ export function FormInmueble({
   const [tipo, setTipo] = useState(valor?.tipo ?? '');
   const [ph, setPh] = useState(valor?.propiedad_horizontal ?? false);
   const [subdivision, setSubdivision] = useState(valor?.subdivision ?? '');
-  const base = '/rentas/contribuyentes';
   return (
     <Formulario
       titulo={persona ? `Nuevo inmueble de ${persona.nombre}` : `Inmueble ${nomenclatura}`}
       accion={guardarInmueble}
       ocultos={persona ? { persona: persona.id } : { nomenclatura, version: String(valor?.version ?? 0) }}
-      volver={persona ? `${base}/personas/${persona.id}?ver=inmuebles` : `${base}/${nomenclatura}`}
+      volver={persona ? `personas/${persona.id}?ver=inmuebles` : nomenclatura}
     >
       {persona && (
         <Grupo titulo="Qué inmueble es">

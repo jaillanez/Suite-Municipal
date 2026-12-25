@@ -6,7 +6,7 @@ import { leer } from '../../../../datos';
 import { FormComercio } from '../../../FormComercio';
 import { NO_EDITA, Problema } from '../../../Problema';
 
-export const metadata: Metadata = { title: 'Datos del comercio · Rentas' };
+export const metadata: Metadata = { title: 'Datos del comercio' };
 
 export default async function EditarComercio({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

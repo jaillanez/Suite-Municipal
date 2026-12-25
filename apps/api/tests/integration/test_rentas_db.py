@@ -53,13 +53,16 @@ def cliente(_cliente_base: TestClient) -> Iterator[TestClient]:  # noqa: F811
         [
             (
                 "UPDATE rentas.configuracion SET oficina_rentas = :of, oficinas_consulta = :oc, "
-                "redondeo = :r, orden_baldio = :b, dias_vencimiento = :d",
+                "redondeo = :r, orden_baldio = :b, dias_vencimiento = :d, "
+                "comercio_carga = :cc, comercio_ve_deuda = :cd",
                 {
                     "of": cfg["oficina_rentas"],
                     "oc": cfg["oficinas_consulta"],
                     "r": cfg["redondeo"],
                     "b": cfg["orden_baldio"],
                     "d": cfg["dias_vencimiento"],
+                    "cc": cfg["comercio_carga"],
+                    "cd": cfg["comercio_ve_deuda"],
                 },
             )
         ]
@@ -94,6 +97,8 @@ def _config(c: TestClient, quien: dict[str, str], **cambios: object) -> int:
         "redondeo": "al_final",
         "orden_baldio": "tope_primero",
         "dias_vencimiento": 30,
+        "comercio_carga": True,
+        "comercio_ve_deuda": False,
     }
     return c.put(f"{API}/configuracion", json=cuerpo | cambios, headers=quien).status_code
 

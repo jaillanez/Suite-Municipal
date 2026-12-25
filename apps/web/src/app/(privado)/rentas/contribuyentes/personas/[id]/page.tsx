@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
-import { CLASE_BOTON_PRINCIPAL, CLASE_BOTON_SECUNDARIO } from '@/components/Modal';
+import { CLASE_BOTON_PRINCIPAL, CLASE_BOTON_SECUNDARIO } from '@/lib/clases';
 import { fechaCalendario } from '@/lib/fechas';
 import { pesos } from '@/lib/presupuesto';
 import { CONDICIONES_IVA, type InmuebleSuyoApi, NATURALEZAS } from '@/lib/rentas';
@@ -10,6 +10,7 @@ import { Accion } from '../../../../presupuesto/Accion';
 import { confirmarInmueble, quitarInmueble, vincularInmueble } from '../../../acciones';
 import { accesoRentas } from '../../../datos';
 import { Texto } from '../../Campos';
+import { EnlaceRegistro } from '../../EnlaceRegistro';
 import { Impagas } from '../../Impagas';
 import { CAJA, Comercios, Parte, Planes, Tramites, Vacio } from '../../Listas';
 import { elegida, type Pestana, Pestanas } from '../../Pestanas';
@@ -25,7 +26,7 @@ import {
 } from '../../Registro';
 import { leerPersona } from './datos';
 
-export const metadata: Metadata = { title: 'Contribuyente · Rentas' };
+export const metadata: Metadata = { title: 'Contribuyente' };
 
 const LISTA = 'divide-y divide-borde text-sm';
 
@@ -37,7 +38,7 @@ export default async function Persona({
   searchParams: Promise<{ ver?: string | string[] }>;
 }) {
   const acceso = await accesoRentas();
-  if (!acceso.ok || !acceso.datos.ve_contribuyentes) return null;
+  if (!acceso.ok || !acceso.datos.ve_registro) return null;
   const { id } = await params;
   const [r, g] = await leerPersona(id);
   if (!r.ok || !g.ok) {
@@ -49,16 +50,23 @@ export default async function Persona({
   }
   const f = r.datos;
   const { datos: d, falta, documentos, cambios, puede_editar } = g.datos;
-  const base = `/rentas/contribuyentes/personas/${f.id}`;
+  const { opera, edita_inmuebles, edita_comercios } = acceso.datos;
+  const base = `personas/${f.id}`;
+  // Puede venir de un plan o un trámite, y se muestra arriba.
+  const conContacto = f.telefonos.length + f.correos.length > 0;
   const duenio: Duenio = { que: 'persona', cual: f.id };
   const impagas = f.planes.reduce((n, p) => n + p.impagas, 0);
   const pendientes = f.tramites.filter((t) => t.estado === 'pendiente').length;
   const pestanas: Pestana[] = [
     { clave: 'inmuebles', titulo: 'Inmuebles', cantidad: f.inmuebles.length },
     { clave: 'comercios', titulo: 'Comercios', cantidad: f.comercios.length },
-    { clave: 'tramites', titulo: 'Trámites y certificados', cantidad: f.tramites.length },
-    { clave: 'planes', titulo: 'Planes', cantidad: f.planes.length },
-    { clave: 'pagos', titulo: 'Pagos', cantidad: f.pagos.length },
+    ...(f.ve_deuda
+      ? [
+          { clave: 'tramites', titulo: 'Trámites y certificados', cantidad: f.tramites.length },
+          { clave: 'planes', titulo: 'Planes', cantidad: f.planes.length },
+          { clave: 'pagos', titulo: 'Pagos', cantidad: f.pagos.length },
+        ]
+      : []),
     { clave: 'movimientos', titulo: 'Movimientos', cantidad: f.movimientos.length },
     { clave: 'datos', titulo: 'Datos' },
     { clave: 'documentos', titulo: 'Documentación', cantidad: documentos.length },
@@ -103,13 +111,13 @@ export default async function Persona({
             )}
           </p>
         )}
-        <Falta falta={falta} />
+        <Falta falta={falta.filter((x) => x !== 'Celular o correo' || !conContacto)} />
         {puede_editar && (
           <div className="mt-4 flex flex-wrap gap-2">
-            <Link href={`${base}/editar`} className={CLASE_BOTON_SECUNDARIO}>
+            <EnlaceRegistro a={`${base}/editar`} className={CLASE_BOTON_SECUNDARIO}>
               {d.version ? 'Modificar' : 'Completar sus datos'}
-            </Link>
-            {d.version > 0 && <Baja duenio={duenio} nombre={f.nombre} bajaEl={d.baja_el} />}
+            </EnlaceRegistro>
+            {opera && d.version > 0 && <Baja duenio={duenio} nombre={f.nombre} bajaEl={d.baja_el} />}
           </div>
         )}
       </section>
@@ -118,11 +126,11 @@ export default async function Persona({
 
       {ver === 'inmuebles' && (
         <Parte id="t-inmuebles" titulo="Inmuebles">
-          {puede_editar && (
+          {edita_inmuebles && (
             <div className="mb-4 flex flex-wrap gap-2">
-              <Link href={`${base}/inmueble-nuevo`} className={CLASE_BOTON_PRINCIPAL}>
+              <EnlaceRegistro a={`${base}/inmueble-nuevo`} className={CLASE_BOTON_PRINCIPAL}>
                 Nuevo inmueble
-              </Link>
+              </EnlaceRegistro>
               <Accion
                 accion={vincularInmueble}
                 ocultos={{ persona: f.id }}
@@ -141,7 +149,7 @@ export default async function Persona({
           ) : (
             <ul className={LISTA}>
               {f.inmuebles.map((i) => (
-                <Inmueble key={i.nomenclatura} inmueble={i}>
+                <Inmueble key={i.nomenclatura} inmueble={i} conCuotas={f.ve_deuda}>
                   {i.confirmado && f.puede_confirmar && (
                     <Accion
                       accion={quitarInmueble}
@@ -162,7 +170,7 @@ export default async function Persona({
               <h3 className="text-sm font-medium">Con un nombre parecido: ¿son suyos?</h3>
               <ul className={`mt-2 ${LISTA}`}>
                 {f.posibles.map((i) => (
-                  <Inmueble key={i.nomenclatura} inmueble={i}>
+                  <Inmueble key={i.nomenclatura} inmueble={i} conCuotas={f.ve_deuda}>
                     {f.puede_confirmar && (
                       <Accion
                         accion={confirmarInmueble}
@@ -184,11 +192,11 @@ export default async function Persona({
 
       {ver === 'comercios' && (
         <Parte id="t-comercios" titulo="Comercios">
-          {puede_editar && (
+          {edita_comercios && (
             <div className="mb-4">
-              <Link href={`${base}/comercio-nuevo`} className={`${CLASE_BOTON_PRINCIPAL} inline-block`}>
+              <EnlaceRegistro a={`${base}/comercio-nuevo`} className={`${CLASE_BOTON_PRINCIPAL} inline-block`}>
                 Nuevo comercio
-              </Link>
+              </EnlaceRegistro>
             </div>
           )}
           <Comercios comercios={f.comercios} />
@@ -197,7 +205,7 @@ export default async function Persona({
 
       {ver === 'tramites' && (
         <Parte id="t-tramites" titulo="Trámites y certificados">
-          <Tramites tramites={f.tramites} />
+          <Tramites tramites={f.tramites} enlaza={acceso.datos.ve} />
         </Parte>
       )}
 
@@ -325,17 +333,21 @@ export default async function Persona({
   );
 }
 
-function Inmueble({ inmueble: i, children }: { inmueble: InmuebleSuyoApi; children: React.ReactNode }) {
+function Inmueble({
+  inmueble: i,
+  conCuotas,
+  children,
+}: {
+  inmueble: InmuebleSuyoApi;
+  conCuotas: boolean;
+  children: React.ReactNode;
+}) {
   return (
     <li className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0">
       <div className="min-w-0">
-        <Link
-          href={`/rentas/contribuyentes/${i.nomenclatura}`}
-          prefetch={false}
-          className="font-medium text-marca-700 underline"
-        >
+        <EnlaceRegistro a={i.nomenclatura} className="font-medium text-marca-700 underline">
           {i.domicilio || i.nomenclatura}
-        </Link>
+        </EnlaceRegistro>
         <p className="text-suave">
           {i.categoria && `Categoría ${i.categoria} · `}Nomenclatura {i.nomenclatura}
           {i.titular && ` · a nombre de ${i.titular}`}
@@ -349,7 +361,7 @@ function Inmueble({ inmueble: i, children }: { inmueble: InmuebleSuyoApi; childr
           </p>
         )}
         {i.cuotas === null ? (
-          <p className="text-suave">Sin el detalle de cuotas</p>
+          conCuotas && <p className="text-suave">Sin el detalle de cuotas</p>
         ) : (
           <p>
             {i.cuotas} cuotas{i.sin_pago > 0 && `, ${i.sin_pago} sin fecha de pago`}

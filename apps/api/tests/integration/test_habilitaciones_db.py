@@ -361,6 +361,8 @@ def test_habilitacion_completa(cliente: TestClient, correo: CorreoDePrueba) -> N
     )
     assert r.status_code == 200, r.text
     assert r.json()["estado"] == "CON_OBSERVACIONES" and r.json()["subsanar_hasta"]
+    esperan = c.get(f"{API}/inspecciones", headers=com).json()["esperan"]
+    assert hid in {h["id"] for h in esperan}
     assert c.post(insp, json={**base, "conforme": False}, headers=com).status_code == 422
     r = c.post(
         insp,
@@ -378,6 +380,13 @@ def test_habilitacion_completa(cliente: TestClient, correo: CorreoDePrueba) -> N
     assert len(f["inspecciones"]) == 2 and f["definitiva"] is None
     acta = next(i for i in f["inspecciones"] if i["conforme"])
     assert c.get(f"{API}/inspecciones/{acta['id']}/acta", headers=com).content == PDF
+
+    # En la lista de inspecciones están las dos y ya no espera otra.
+    todas = c.get(f"{API}/inspecciones", headers=_de("consultah")).json()
+    hechas = [i for i in todas["hechas"] if i["habilitacion_id"] == hid]
+    assert [(i["conforme"], i["tiene_acta"]) for i in hechas] == [(True, True), (False, False)]
+    assert hid not in {h["id"] for h in todas["esperan"]}
+    assert c.get(f"{API}/inspecciones", headers=_de("ajeno")).status_code == 403
 
     # --- Definitiva y decreto -------------------------------------------------------------------
     r = c.post(f"{API}/{hid}/definitiva", headers=com)
