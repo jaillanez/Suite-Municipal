@@ -113,3 +113,10 @@ aislada de Riva+), `prueba` (pase completo dos veces sobre una copia de 1908), `
 sin guardar), `aplicar --autorizado` y `limpiar`. No se conecta a la base de Riva+ más que para
 sacar la copia. No deja aplicar si la prueba o el ensayo no dieron bien. Los enlaces de seguimiento
 viejos duran 365 días (`ENLACE_DIAS`). Las copias de seguridad tienen datos personales.
+
+`prueba --sin-decretos` deja en Riva+ las habilitaciones que tienen decreto de allá, junto con su
+solicitud, papeles, historial, inspección y decreto. El informe las cuenta en la columna
+«Excluidas» y el control da: copiadas + ya existían + excluidas = en suite-tarjeta. `ensayo` y
+`aplicar` usan la misma opción que la última `prueba`. Las visitas y paradas se copian igual, sin el
+vínculo. Para traerlas después, se repite todo desde `preparar` sin la opción: entran esos trámites
+y sus paradas se vuelven a unir.

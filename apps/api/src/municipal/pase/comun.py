@@ -77,6 +77,7 @@ class Informe:
     origen: dict[str, int] = field(default_factory=dict)
     copiado: Counter[str] = field(default_factory=Counter)
     reutilizado: Counter[str] = field(default_factory=Counter)
+    excluido: Counter[str] = field(default_factory=Counter)  # dejado en Riva+ a pedido
     avisos: list[str] = field(default_factory=list)
     errores: list[str] = field(default_factory=list)
     archivos_bytes: int = 0
@@ -95,6 +96,7 @@ class Informe:
             "origen": self.origen,
             "copiado": dict(self.copiado),
             "reutilizado": dict(self.reutilizado),
+            "excluido": dict(self.excluido),
             "archivos_bytes": self.archivos_bytes,
             "avisos": self.avisos,
             "errores": self.errores,
@@ -102,12 +104,14 @@ class Informe:
 
     def como_texto(self) -> str:
         filas = [f"Pase de {self.modulo}", ""]
-        filas.append("Tabla de 1908 | En suite-tarjeta | Copiadas | Ya existían en 1908")
+        filas.append(
+            "Tabla de 1908 | En suite-tarjeta | Copiadas | Ya existían en 1908 | Excluidas"
+        )
         tablas = sorted(set(self.origen) | set(self.copiado) | set(self.reutilizado))
         for t in tablas:
             filas.append(
                 f"{t} | {self.origen.get(t, '-')} | {self.copiado.get(t, 0)} | "
-                f"{self.reutilizado.get(t, 0)}"
+                f"{self.reutilizado.get(t, 0)} | {self.excluido.get(t, 0)}"
             )
         filas.append("")
         filas.append(f"Archivos copiados: {self.archivos_bytes:,} bytes".replace(",", "."))
@@ -210,6 +214,9 @@ def deshacer(destino: Any, id_lote: uuid.UUID) -> dict[str, int]:
         raise SystemExit("No existe ese lote.")
     if lote.estado == "DESHECHO":
         raise SystemExit("Ese lote ya se deshizo.")
+    resumen = lote.resumen or {}
+    for soltar in resumen.get("soltar_al_deshacer", []):
+        destino.execute(soltar["sql"], soltar["valores"])
     borradas: Counter[str] = Counter()
     filas = destino.execute(
         "SELECT tabla, id_destino FROM pase.registro WHERE lote_id = %s ORDER BY orden DESC",
@@ -222,7 +229,6 @@ def deshacer(destino: Any, id_lote: uuid.UUID) -> dict[str, int]:
             (f.id_destino,),
         )
         borradas[f.tabla] += 1
-    resumen = lote.resumen or {}
     for restaurar in resumen.get("restaurar_al_deshacer", []):
         destino.execute(restaurar["sql"], restaurar["valores"])
     destino.execute("DELETE FROM pase.registro WHERE lote_id = %s", (id_lote,))

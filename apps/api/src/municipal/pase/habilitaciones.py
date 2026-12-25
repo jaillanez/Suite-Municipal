@@ -91,6 +91,8 @@ class PaseHabilitaciones:
         lote: Lote,
         archivos: Path,
         enlace_dias: int,
+        *,
+        sin_decretos: bool = False,
     ) -> None:
         # Filas con nombre (namedtuple_row): se tratan como Any para leer columnas sin ceremonia.
         self.o: Any = origen
@@ -109,6 +111,9 @@ class PaseHabilitaciones:
         self.sol: dict[str, uuid.UUID] = {}
         self.hab: dict[str, uuid.UUID] = {}
         self.sol_con_habilitacion: set[uuid.UUID] = set()
+        self.sin_decretos = sin_decretos
+        self.hab_excluidas: set[str] = set()
+        self.sol_excluidas: set[str] = set()
 
     # --- orquestación ---------------------------------------------------------------------------
 
@@ -133,6 +138,8 @@ class PaseHabilitaciones:
             .fetchone()
             .n
         )
+        if self.sin_decretos:
+            self._excluir_con_decreto()
         self._configuracion()
         self._documentos()
         self._rubros_y_requisitos()
@@ -357,6 +364,8 @@ class PaseHabilitaciones:
     def _solicitudes(self) -> None:
         vence = ahora() + timedelta(days=self.enlace_dias)
         for s in self.o.execute("SELECT * FROM solicitud ORDER BY creado_en, id").fetchall():
+            if str(s.id) in self.sol_excluidas:
+                continue
             ya = self.lote.ya_copiado(T_SOL, s.id)
             if ya:
                 self.sol[str(s.id)] = uuid.UUID(ya)
@@ -419,6 +428,50 @@ class PaseHabilitaciones:
                 "solicitud_historial", "solicitud_id", nuevo, s.estado.upper(), nota, T_HSOL
             )
             self._archivos(s.id, nuevo)
+
+    def _excluir_con_decreto(self) -> None:
+        """Deja en suite-tarjeta el trámite entero (solicitud, papeles, habilitación y decreto) de
+        las habilitaciones con decreto. No queda una solicitud aprobada sin habilitación, y otra
+        corrida sin esta opción los trae. Lo que ya se copió no se toca."""
+        filas = self.o.execute(
+            "SELECT id, id_solicitud FROM habilitacion h "
+            "WHERE EXISTS (SELECT 1 FROM decreto d WHERE d.id_habilitacion = h.id)"
+        ).fetchall()
+        filas = [f for f in filas if self.lote.ya_copiado(T_HAB, f.id) is None]
+        self.hab_excluidas = {str(f.id) for f in filas}
+        self.comercio.hab_excluidas = self.hab_excluidas
+        habs = [f.id for f in filas]
+        for sol in {f.id_solicitud for f in filas if f.id_solicitud}:
+            otra = self.o.execute(
+                "SELECT 1 FROM habilitacion WHERE id_solicitud = %s AND NOT id = ANY(%s)",
+                (sol, habs),
+            ).fetchone()
+            if otra is None and self.lote.ya_copiado(T_SOL, sol) is None:
+                self.sol_excluidas.add(str(sol))
+        sols = [uuid.UUID(s) for s in self.sol_excluidas]
+        for tabla, sql, ids in (
+            ("habilitacion", "habilitacion WHERE id = ANY(%s)", habs),
+            ("habilitacion_historial", "habilitacion_evento WHERE id_habilitacion = ANY(%s)", habs),
+            ("decreto", "decreto WHERE id_habilitacion = ANY(%s)", habs),
+            (
+                "inspeccion",
+                "habilitacion_evento WHERE id_habilitacion = ANY(%s) AND "
+                "(motivo LIKE 'Inspección conforme%%' OR motivo LIKE 'Inspección no conforme%%')",
+                habs,
+            ),
+            ("solicitud", "solicitud WHERE id = ANY(%s)", sols),
+            ("solicitud_archivo", "solicitud_documento WHERE id_solicitud = ANY(%s)", sols),
+            ("solicitud_historial", "solicitud_evento WHERE id_solicitud = ANY(%s)", sols),
+        ):
+            cuantas = self.o.execute(f"SELECT count(*) AS n FROM {sql}", (ids,)).fetchone().n  # noqa: S608
+            if cuantas:
+                self.inf.excluido[tabla] = cuantas
+        if habs:
+            self.inf.aviso(
+                f"{len(habs)} habilitación(es) con decreto de suite-tarjeta y {len(sols)} "
+                "solicitud(es) suyas quedaron afuera a pedido. Siguen en Riva+: se traen "
+                "repitiendo el pase sin --sin-decretos."
+            )
 
     def _ya_estaban(self, tabla: str, marca: str, ids: list[str]) -> list[str]:
         """Cuenta lo que ya trajo un pase anterior y devuelve lo que no está en 1908."""
@@ -529,6 +582,8 @@ class PaseHabilitaciones:
     def _habilitaciones(self) -> None:
         cambiadas = 0
         for h in self.o.execute("SELECT * FROM habilitacion ORDER BY creado_en, id").fetchall():
+            if str(h.id) in self.hab_excluidas:
+                continue
             ya = self.lote.ya_copiado(T_HAB, h.id)
             if ya:
                 self.hab[str(h.id)] = uuid.UUID(ya)
@@ -750,17 +805,22 @@ class PaseHabilitaciones:
                     .fetchone()
                     .n
                 )
+            tiene += self.inf.excluido.get(tabla, 0)
             if tiene != cantidad:
                 self.inf.error(f"{tabla}: en suite-tarjeta hay {cantidad} y en 1908 {tiene}.")
         # Cada código HAB y SOL de suite-tarjeta abre lo mismo en 1908.
-        for h in self.o.execute("SELECT codigo_verificacion FROM habilitacion").fetchall():
+        for h in self.o.execute("SELECT id, codigo_verificacion FROM habilitacion").fetchall():
+            if str(h.id) in self.hab_excluidas:
+                continue
             ok = self.d.execute(
                 f"SELECT 1 FROM {H}.habilitacion WHERE codigo = %s",
                 (h.codigo_verificacion.strip().upper(),),
             ).fetchone()
             if not ok:
                 self.inf.error("Un código de verificación de suite-tarjeta no está en 1908.")
-        for s in self.o.execute("SELECT codigo FROM solicitud").fetchall():
+        for s in self.o.execute("SELECT id, codigo FROM solicitud").fetchall():
+            if str(s.id) in self.sol_excluidas:
+                continue
             ok = self.d.execute(
                 f"SELECT 1 FROM {H}.solicitud WHERE codigo_hash = %s",
                 (sha256(s.codigo.strip().upper()),),
