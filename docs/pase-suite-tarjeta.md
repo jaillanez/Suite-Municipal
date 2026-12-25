@@ -138,3 +138,10 @@ aprobada. No se manda correo. Otra corrida del pase no las vuelve a traer.
 Desde el servidor, por código: `bash pase-comercio.sh unificar SOL-… SOL-…` hace una copia de la base,
 prueba sobre esa copia y después sobre 1908 sin guardar; con `--autorizado` lo guarda. Si no son del
 mismo titular, corta sin guardar. Solo muestra códigos, números y cantidades.
+
+## Papeles sumados después del pase
+
+Si el titular suma un papel en suite-tarjeta a una solicitud que ya pasó, otra corrida lo agrega a esa
+misma solicitud, aunque esté unificada en otra. Reemplaza al anterior del mismo papel, que queda como
+historial, salvo que en 1908 haya uno más nuevo. No cambia el estado que puso Comercio: lo anota en el
+historial y el informe avisa para que se revise. Deshacer ese lote deja los papeles como estaban.

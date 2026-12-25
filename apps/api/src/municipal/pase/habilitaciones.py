@@ -351,7 +351,14 @@ class PaseHabilitaciones:
             self.inf.copiado[tabla] += 1
 
     def _nota_de_pase(
-        self, tabla: str, columna: str, id_padre: uuid.UUID, estado: str, detalle: str, id_t: str
+        self,
+        tabla: str,
+        columna: str,
+        id_padre: uuid.UUID,
+        estado: str,
+        detalle: str,
+        id_t: str,
+        de: str = "",
     ) -> None:
         nuevo = uuid.uuid4()
         self.d.execute(
@@ -359,7 +366,7 @@ class PaseHabilitaciones:
             "por, fecha) VALUES (%s, %s, %s, %s, %s, 'pase suite-tarjeta', %s)",
             (nuevo, id_padre, estado, estado, detalle, ahora()),
         )
-        self.lote.anotar(id_t, nuevo, f"nota-pase:{id_padre}")
+        self.lote.anotar(id_t, nuevo, f"nota-pase:{de or id_padre}")
 
     def _solicitudes(self) -> None:
         vence = ahora() + timedelta(days=self.enlace_dias)
@@ -370,7 +377,7 @@ class PaseHabilitaciones:
             if ya:
                 self.sol[str(s.id)] = uuid.UUID(ya)
                 self.inf.reutilizado["solicitud"] += 1
-                self._archivos_ya_copiados(s.id)
+                self._archivos(s.id, self.sol[str(s.id)], ya_estaba=True)
                 continue
             dni = re.sub(r"\D", "", s.dni or "")
             nomenclatura = re.sub(r"\D", "", s.nomenclatura_catastral or "")
@@ -486,15 +493,6 @@ class PaseHabilitaciones:
         self.inf.reutilizado[tabla] += len(ids) - len(faltan)
         return faltan
 
-    def _archivos_ya_copiados(self, id_origen: uuid.UUID) -> None:
-        docs = self.o.execute(
-            "SELECT id FROM solicitud_documento WHERE id_solicitud = %s", (id_origen,)
-        ).fetchall()
-        for falta in self._ya_estaban("solicitud_archivo", T_ARCH, [str(d.id) for d in docs]):
-            # El que no se pudo copiar la primera vez vuelve a avisarse. Uno sano que no está es
-            # posterior al pase: queda sin contar y verificar() lo da como error.
-            self._leer_papel(id_origen, falta)
-
     def _leer_papel(self, id_solicitud: uuid.UUID, id_doc: object) -> tuple[bytes, str] | None:
         """El contenido y el tipo de un papel, o None (con su aviso) si no se puede copiar."""
         ruta = self.archivos / "solicitud" / str(id_solicitud) / str(id_doc)
@@ -510,19 +508,36 @@ class PaseHabilitaciones:
             return None
         return datos, tipo
 
-    def _archivos(self, id_origen: uuid.UUID, id_destino: uuid.UUID) -> None:
+    def _archivos(
+        self, id_origen: uuid.UUID, id_destino: uuid.UUID, ya_estaba: bool = False
+    ) -> None:
+        """Los papeles de una solicitud. Si la solicitud ``ya_estaba`` en 1908, solo los que el
+        titular sumó después: el estado que le puso Comercio no cambia."""
         docs = self.o.execute(
             "SELECT id, tipo, nombre_archivo, subido_en FROM solicitud_documento "
             "WHERE id_solicitud = %s ORDER BY subido_en, id",
             (id_origen,),
         ).fetchall()
         ultimo_por_tipo = {d.tipo.strip().lower(): d.id for d in docs}
+        faltan = {str(d.id) for d in docs}
+        if ya_estaba:
+            faltan = set(self._ya_estaban("solicitud_archivo", T_ARCH, sorted(faltan)))
+        sumados: list[str] = []
+        primero = ""
         for d in docs:
+            if str(d.id) not in faltan:
+                continue
+            # El que no se pudo copiar la primera vez vuelve a avisarse.
             leido = self._leer_papel(id_origen, d.id)
             if leido is None:
                 continue
             datos, tipo = leido
             nuevo = uuid.uuid4()
+            vigente = ultimo_por_tipo[d.tipo.strip().lower()] == d.id
+            if ya_estaba:
+                vigente = vigente and self._reemplaza(id_destino, d.tipo, d.subido_en)
+                sumados.append(d.tipo.strip()[:200])
+                primero = primero or str(d.id)
             self.d.execute(
                 f"INSERT INTO {H}.solicitud_archivo (id, solicitud_id, documento_id, "
                 "nombre_documento, nombre_archivo, tipo, tamano, contenido, vigente, subido_en, "
@@ -536,13 +551,45 @@ class PaseHabilitaciones:
                     tipo,
                     len(datos),
                     datos,
-                    ultimo_por_tipo[d.tipo.strip().lower()] == d.id,
+                    vigente,
                     d.subido_en,
                 ),
             )
             self.lote.anotar(T_ARCH, nuevo, d.id)
             self.inf.copiado["solicitud_archivo"] += 1
             self.inf.archivos_bytes += len(datos)
+        if sumados:
+            estado = self.d.execute(
+                f"SELECT estado FROM {H}.solicitud WHERE id = %s", (id_destino,)
+            ).fetchone()
+            self._nota_de_pase(
+                "solicitud_historial",
+                "solicitud_id",
+                id_destino,
+                estado.estado,
+                f"El titular sumó papeles en suite-tarjeta: {', '.join(sumados)}.",
+                T_HSOL,
+                de=primero,  # un papel se copia una sola vez: no se repite
+            )
+            self.inf.aviso(
+                f"Una solicitud que ya estaba en 1908 sumó {len(sumados)} papel(es): revisarla."
+            )
+
+    def _reemplaza(self, id_solicitud: uuid.UUID, papel: str, subido_en: datetime) -> bool:
+        """Si el papel que llega pasa a ser el que vale. No, cuando en 1908 ya hay uno posterior;
+        si lo es, el anterior queda como historial, igual que al subirlo en 1908."""
+        filas = self.d.execute(
+            f"SELECT id, subido_en FROM {H}.solicitud_archivo WHERE solicitud_id = %s AND vigente "
+            "AND (documento_id = %s OR lower(trim(nombre_documento)) = %s)",
+            (id_solicitud, self.docs.get(papel.strip().lower()), papel.strip()[:200].lower()),
+        ).fetchall()
+        if any(f.subido_en > subido_en for f in filas):
+            return False
+        for f in filas:
+            sql = f"UPDATE {H}.solicitud_archivo SET vigente = %s WHERE id = %s"  # noqa: S608
+            self.d.execute(sql, (False, f.id))
+            self.restaurar.append({"sql": sql, "valores": [True, str(f.id)]})
+        return True
 
     # --- habilitaciones -------------------------------------------------------------------------
 
