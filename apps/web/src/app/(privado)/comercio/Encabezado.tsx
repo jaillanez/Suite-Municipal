@@ -14,6 +14,7 @@ export async function Encabezado() {
   const ve = {
     registro: registro.ok && registro.datos.ve_registro,
     habilitaciones: habilitaciones.ok && habilitaciones.datos.ve,
+    declaraciones: habilitaciones.ok && habilitaciones.datos.opera,
     inspector,
   };
   return (

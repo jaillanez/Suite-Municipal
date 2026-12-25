@@ -1175,12 +1175,38 @@ una oficina lo ve la otra. Tiene estas secciones:
 - **Padrón**: los comercios relevados por el municipio, con su ficha, notas y fotos. Es otra lista que
   **Comercios**, que son los inscriptos en el registro que se comparte con Rentas.
 - **Callejero**: las calles y las distintas formas en que se escriben. **Por confirmar** muestra las dudosas.
-- **DDJJ**: todavía no está disponible.
+- **DDJJ**: las declaraciones juradas anuales de los comercios (explicado abajo). La ven solo la oficina de
+  Comercio y los administradores.
 
 La oficina de Comercio carga y modifica contribuyentes y comercios. Los inmuebles los ve sin cambiarlos, y la
 baja de un contribuyente la hace Rentas. No ve cuotas, planes, liquidaciones ni pagos. Un administrador puede
 cambiar qué carga y si ve la deuda en **Rentas → Configuración → Modificar configuración**. La oficina de
 Comercio es la que se elige en la configuración de Habilitaciones.
+
+### Declaraciones juradas (DDJJ)
+
+La presentan los comercios Responsables Inscriptos, una vez por año. Vence el 31 de enero.
+
+**El comercio**, en comercio.rivadavia.gob.ar/mi-cuenta:
+
+1. **Crear una cuenta** con su nombre y su correo. Le llega un enlace que dura 30 minutos: lo abre y elige su
+   contraseña. Si la olvida, la recupera desde el ingreso.
+2. En **Mis trámites** ve las solicitudes de habilitación hechas con ese correo y sus declaraciones.
+3. **Presentar la declaración**: carga los datos, descarga la hoja, la firma, sube la hoja firmada y la constancia
+   de ARCA, y la presenta. Queda con número, fecha y comprobante.
+4. **Corregir lo presentado** abre una nueva. La anterior vale hasta que presenta la otra, y no se borra.
+
+**La oficina**, en **Comercio → DDJJ**:
+
+1. En **Configuración**, marcá **Los comercios pueden presentarla por internet**. Viene cerrada. Ahí también se
+   cambian el vencimiento, si los importes van con IVA y si se pide la DDJJ de IVA de diciembre.
+2. Abrí una declaración: están los papeles, la categoría y la tasa según la zona.
+3. **Anotar la comparación**: mirá la constancia de ARCA y anotá si coincide. El sistema no consulta ARCA.
+4. **Aceptar** (elegís la zona y, si está cargado, a qué comercio pasan los datos), **Pedir corrección** o
+   **Rechazar**, con el motivo. Al comercio le llega por correo.
+5. **Cargar una en papel**: para la que traen a la oficina, con los mismos papeles.
+
+Lo presentado después del vencimiento queda marcado **Fuera de término**. Aceptar no genera cuotas ni multas.
 
 ### Inspecciones
 

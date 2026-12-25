@@ -74,8 +74,12 @@ services:
       PRUEBAS_HOST: ${PRUEBAS_HOST}
       PRUEBAS_OIDC_CLIENT_SECRET: ${PRUEBAS_OIDC_CLIENT_SECRET:?Falta PRUEBAS_OIDC_CLIENT_SECRET}
       PRUEBAS_CLAVE_USUARIOS: ${PRUEBAS_CLAVE_USUARIOS:?Falta PRUEBAS_CLAVE_USUARIOS}
+      # Cuentas de los comercios (realm-comercios.json). La dirección es la del sitio de Comercio.
+      PORTAL_COMERCIO_URL: ${PORTAL_COMERCIO_URL:-https://comercio.rivadavia.gob.ar}
+      PORTAL_COMERCIO_CLIENT_SECRET: ${PORTAL_COMERCIO_CLIENT_SECRET:?Falta PORTAL_COMERCIO_CLIENT_SECRET}
     volumes:
       - ./keycloak:/opt/keycloak/data/import:ro
+      - ./themes/comercio:/opt/keycloak/themes/comercio:ro
     networks:
       interna: {}
       borde: {}
@@ -120,6 +124,10 @@ services:
       MUNICIPAL_DERIVACIONES_CLAVE: ${MUNICIPAL_DERIVACIONES_CLAVE:-}
       # Sitio público de Comercio, cuando sus pedidos entran en 1908 (va en el correo con el código).
       MUNICIPAL_SITIO_COMERCIO_URL: ${MUNICIPAL_SITIO_COMERCIO_URL:-}
+      # Portal del comercio (/mi-cuenta). Vacío: apagado. Al prenderlo va
+      # https://comercio.rivadavia.gob.ar/kc/realms/comercios, el mismo valor para la API y el portal.
+      MUNICIPAL_COMERCIO_OIDC_ISSUER: ${PORTAL_COMERCIO_ISSUER:-}
+      MUNICIPAL_COMERCIO_OIDC_JWKS_URL: http://m1908-identidad:8080/kc/realms/comercios/protocol/openid-connect/certs
       # Correo de liquidaciones: clave para cifrar su contraseña (solo en el .env de este
       # servidor) y lectura diaria (apagada hasta que se pruebe con el correo real).
       MUNICIPAL_CIFRADO_CLAVE: ${MUNICIPAL_CIFRADO_CLAVE:-}
@@ -140,6 +148,11 @@ services:
       OIDC_CLIENT_ID: suite-municipal-web
       OIDC_CLIENT_SECRET: ${PRUEBAS_OIDC_CLIENT_SECRET}
       SESSION_SECRET: ${PRUEBAS_SESSION_SECRET:?Falta PRUEBAS_SESSION_SECRET}
+      # Portal del comercio: sin emisor, está apagado.
+      PORTAL_URL: ${PORTAL_COMERCIO_URL:-https://comercio.rivadavia.gob.ar}
+      PORTAL_OIDC_ISSUER: ${PORTAL_COMERCIO_ISSUER:-}
+      PORTAL_OIDC_CLIENT_ID: portal-comercio
+      PORTAL_OIDC_CLIENT_SECRET: ${PORTAL_COMERCIO_CLIENT_SECRET}
       # Mapa para marcar ubicaciones: apagado hasta cargar la dirección en el .env.
       MAPA_IMAGENES_URL: ${MAPA_IMAGENES_URL:-}
     networks:

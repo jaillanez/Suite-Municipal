@@ -62,6 +62,31 @@ diaria, agregar `MUNICIPAL_CORREO_LECTURA_PROGRAMADA=true`. En los dos casos, re
 `docker compose --env-file .env -f compose.yml up -d m1908-api`. La API sale a Internet por la red
 `salida` (puerto 993 del servidor de correo).
 
+## Portal del comercio
+
+Queda instalado pero apagado. El realm `comercios` se importa solo al recrear Keycloak. Para prenderlo:
+
+1. Copiar `compose.yml`, `instalar.sh`, `keycloak/` y `themes/` de `infra/pruebas` e instalar como siempre
+   (`instalar.sh` genera `PORTAL_COMERCIO_CLIENT_SECRET` en el `.env`).
+2. Correo real en Keycloak (realm `comercios`) y en la API: con la bandeja simulada, nadie puede confirmar su cuenta.
+3. En el Caddy del sitio comercio.rivadavia.gob.ar (suite-tarjeta), antes del `handle` final:
+
+   ```
+   @mi_cuenta path /mi-cuenta /mi-cuenta/* /m1908/*
+   handle @mi_cuenta {
+       reverse_proxy m1908-portal:3000
+   }
+   @cuentas path /kc/realms/comercios/* /kc/resources/*
+   handle @cuentas {
+       reverse_proxy m1908-identidad:8080
+   }
+   ```
+
+4. En el `.env`: `PORTAL_COMERCIO_ISSUER=https://comercio.rivadavia.gob.ar/kc/realms/comercios` y
+   `MUNICIPAL_SITIO_COMERCIO_URL=https://comercio.rivadavia.gob.ar`; recrear la API y el portal.
+
+Para apagarlo, vaciar `PORTAL_COMERCIO_ISSUER` y recrear los dos. Las cuentas y las declaraciones quedan guardadas.
+
 ## Volver atrás
 
 - Sacar el link: `bash caddy-sitio.sh quitar` (deja el Caddyfile como antes; hay copias en `respaldos/`).

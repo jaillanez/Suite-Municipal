@@ -4,7 +4,7 @@ Toma del realm municipal las reglas de seguridad y los textos en castellano, y c
 comercio se registra solo, con su correo, y tiene que confirmarlo.
 
 - realm-comercios.json: desarrollo.
-- ../pruebas/keycloak/realm-comercios.json: servidor. La dirección, el secreto y el correo salen de
+- ../pruebas/keycloak/realm-comercios.json y ../pruebas/themes: servidor. La dirección, el secreto y el correo salen de
   variables de entorno al importar; acá no hay ninguna clave.
 
 Uso (desde la raíz del repo):  python3 infra/keycloak/armar_realm_comercios.py
@@ -13,6 +13,7 @@ Uso (desde la raíz del repo):  python3 infra/keycloak/armar_realm_comercios.py
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
@@ -138,6 +139,8 @@ def main() -> None:
     # El ingreso también se ve bajo la dirección del portal, no la de gestión.
     servidor["attributes"] = {"frontendUrl": f"{sitio}/kc"}
     escribir(AQUI.parent / "pruebas" / "keycloak" / "realm-comercios.json", servidor)
+    tema = Path("themes") / "comercio"
+    shutil.copytree(AQUI / tema, AQUI.parent / "pruebas" / tema, dirs_exist_ok=True)
 
 
 if __name__ == "__main__":

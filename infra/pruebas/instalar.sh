@@ -38,6 +38,9 @@ else
   sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$ETIQUETA/" .env
 fi
 
+# Secreto del portal del comercio: se agrega una vez a los .env que ya existían.
+grep -q '^PORTAL_COMERCIO_CLIENT_SECRET=' .env || echo "PORTAL_COMERCIO_CLIENT_SECRET=$(azar 32)" >> .env
+
 C=(docker compose --env-file .env -f compose.yml)
 # Solo para el ensayo automático (GitHub Actions): agrega un archivo y usa imágenes locales.
 [[ -n "${COMPOSE_EXTRA:-}" ]] && C+=(-f "$COMPOSE_EXTRA")

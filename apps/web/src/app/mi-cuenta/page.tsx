@@ -115,9 +115,15 @@ function Tramites({ cuenta }: { cuenta: CuentaApi }) {
                   La presentan los Responsables Inscriptos. Los monotributistas, no. Vence el{' '}
                   <strong>{fechaCalendario(e.vence_el)}</strong>.
                 </p>
-                <Link href={`/mi-cuenta/declaraciones/nueva?anio=${e.anio}`} className={`mt-3 ${BOTON}`}>
-                  Presentar la declaración {e.anio}
-                </Link>
+                {cuenta.declaraciones.some((d) => d.ejercicio === e.anio) ? (
+                  <Link href={`/mi-cuenta/declaraciones/nueva?anio=${e.anio}`} className={`mt-3 ${BOTON_SECUNDARIO}`}>
+                    Presentar otra {e.anio}
+                  </Link>
+                ) : (
+                  <Link href={`/mi-cuenta/declaraciones/nueva?anio=${e.anio}`} className={`mt-3 ${BOTON}`}>
+                    Presentar la declaración {e.anio}
+                  </Link>
+                )}
               </div>
             ))
           )}

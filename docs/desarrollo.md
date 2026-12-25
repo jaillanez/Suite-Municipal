@@ -369,11 +369,14 @@ Contribuyentes de Rentas (necesita `E2E_DB_URL` y `uv`; sin informes subidos):
 E2E_DB_URL=postgresql://postgres@localhost:5433/municipal node apps/web/e2e/rentas-contribuyentes.cjs
 E2E_DB_URL=postgresql://postgres@localhost:5433/municipal node apps/web/e2e/rentas-registro.cjs
 E2E_DB_URL=postgresql://postgres@localhost:5433/municipal node apps/web/e2e/comercio.cjs
+E2E_DB_URL=postgresql://postgres@localhost:5433/municipal node apps/web/e2e/portal-comercio.cjs
 ```
 
 Arma tres Excel ficticios con la forma de los reales, los sube, busca, abre un inmueble, revisa los
 planes, comprueba quién entra y los borra. La de Comercio usa las oficinas `PRBR` y `PRBC`: comprueba que
-comparten la ficha y qué ve y carga cada una.
+comparten la ficha y qué ve y carga cada una. La del portal crea dos cuentas de comercio en el realm
+`comercios`, lee sus correos en Mailpit (`E2E_CORREO_URL`, por defecto `http://localhost:8025`) y las cuentas
+quedan en el Keycloak de desarrollo.
 
 Colectores (necesita `E2E_DB_URL` o la base en Docker, sin vínculos de `colector:efectivo` ni de los
 ramos):
@@ -504,6 +507,8 @@ Todas llevan el prefijo `MUNICIPAL_`. Ver `apps/api/.env.example`.
 | `MUNICIPAL_FLOTA_QR_BASE_URL` | Dirección que llevan los QR del parabrisas. Vacía: `MUNICIPAL_WEB_URL` + `/f`. Una vez impresos, no cambiarla |
 | `MUNICIPAL_HABILITACIONES_ENLACE_DIAS` | Vigencia del enlace de seguimiento de la solicitud de habilitación (180) |
 | `MUNICIPAL_HABILITACIONES_ARCHIVO_MAX_MB` | Tamaño máximo de cada papel o acta de Habilitaciones (8) |
+| `MUNICIPAL_COMERCIO_OIDC_ISSUER` / `_JWKS_URL` / `_AUDIENCE` | Cuentas del portal del comercio (realm `comercios`). Sin emisor, el portal está apagado |
+| `PORTAL_URL` / `PORTAL_OIDC_ISSUER` / `PORTAL_OIDC_CLIENT_ID` / `PORTAL_OIDC_CLIENT_SECRET` (web) | Dirección pública del portal y su cliente en Keycloak. Sin emisor, `/mi-cuenta` no existe |
 | `MUNICIPAL_DERIVACIONES_CLAVE` | Clave con la que Riva+ manda reclamos a inspeccionar (secreta: solo en el `.env` del servidor). Vacía: el envío está apagado |
 | `MUNICIPAL_RENTAS_ARCHIVO_MAX_MB` | Tamaño máximo de cada documento de un contribuyente, un inmueble o un comercio (10) |
 | `MUNICIPAL_EXPEDIENTES_ARCHIVO_MAX_MB` | Tamaño máximo de cada archivo de una actuación (10). Hasta 10 archivos y 30 MB por actuación |

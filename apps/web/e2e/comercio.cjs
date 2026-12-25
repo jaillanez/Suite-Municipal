@@ -289,9 +289,9 @@ async function main() {
     await esperan.getByRole('link', { name: 'PRUEBA-E2E Panadería' }).click();
     await p.getByRole('button', { name: 'Registrar inspección' }).waitFor();
     await secciones(p).getByRole('link', { name: 'DDJJ' }).click();
-    await p.getByText('Todavía no está disponible.').waitFor();
+    await p.getByRole('heading', { name: /^Declaraciones juradas/ }).waitFor();
     await foto(p, 'ddjj');
-    ok('muestra las inspecciones que faltan y las hechas; DDJJ avisa que todavía no está');
+    ok('muestra las inspecciones que faltan y las hechas; abre las DDJJ');
 
     // --- Un administrador cambia lo que puede Comercio ---
     const admin = await nueva();

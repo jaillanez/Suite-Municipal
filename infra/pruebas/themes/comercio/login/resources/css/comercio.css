@@ -1,0 +1,18 @@
+:root {
+  --pf-v5-global--primary-color--100: #4a863c;
+  --pf-v5-global--primary-color--200: #3d6f31;
+  --pf-v5-global--link--Color: #3d6f31;
+  --pf-v5-global--link--Color--hover: #304830;
+  --pf-v5-global--active-color--100: #4a863c;
+  --keycloak-bg-logo-url: none;
+  --keycloak-card-top-color: #4a863c;
+}
+.login-pf body {
+  background: #eef4ea;
+}
+#kc-header-wrapper {
+  color: #304830 !important;
+  font-weight: 800;
+  letter-spacing: normal;
+  text-transform: none;
+}
