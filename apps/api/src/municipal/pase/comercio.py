@@ -24,6 +24,7 @@ import psycopg
 
 from municipal.modules.habilitaciones.domain import padron as reglas
 from municipal.modules.habilitaciones.domain.callejero import nombre_normalizado
+from municipal.pase import ejemplos
 from municipal.pase.comun import (
     Informe,
     Lote,
@@ -58,7 +59,10 @@ T_RUTA = borrable("habilitaciones.ruta", H, "ruta")
 T_PARADA = borrable("habilitaciones.parada", H, "parada")
 
 RESULTADOS = {"visitada", "no_estaba", "cerrado", "no_corresponde", "no_ubicada"}
-DE_INSPECCION = "SELECT id FROM ruta WHERE tipo = 'habilitacion'"
+DE_INSPECCION = (
+    "SELECT id FROM ruta WHERE tipo = 'habilitacion' "
+    f"AND creado_por IS DISTINCT FROM '{ejemplos.ACTOR}'"
+)
 # Visitas de inspección: todas, menos las que solo figuran en una ruta de adhesión a la tarjeta.
 VISITAS = (
     "SELECT * FROM relevamiento v WHERE NOT EXISTS (SELECT 1 FROM parada_ruta p JOIN ruta r "
@@ -723,10 +727,14 @@ class PaseComercio:
         otras = self._total("SELECT 1 FROM ruta WHERE tipo <> 'habilitacion'")
         if otras:
             self.inf.aviso(f"{otras} ruta(s) de adhesión a la tarjeta quedan en Riva+.")
+        de_ejemplo = self._total(f"SELECT 1 FROM ruta WHERE creado_por = '{ejemplos.ACTOR}'")
+        if de_ejemplo:
+            self.inf.aviso(f"{de_ejemplo} ruta(s) de ejemplo de suite-tarjeta no se copian.")
         abiertas: set[tuple[uuid.UUID, date]] = set()
         cerradas: set[str] = set()
         for r in self.o.execute(
-            "SELECT * FROM ruta WHERE tipo = 'habilitacion' ORDER BY fecha DESC, creado_en DESC, id"
+            f"SELECT * FROM ruta WHERE id IN ({DE_INSPECCION}) "
+            "ORDER BY fecha DESC, creado_en DESC, id"
         ).fetchall():
             inspector = self.inspector[str(r.id_inspector)] if r.id_inspector else None
             estado = "planificada" if r.estado == "entregada" else r.estado

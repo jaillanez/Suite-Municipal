@@ -223,7 +223,7 @@ def deshacer(destino: Any, id_lote: uuid.UUID) -> dict[str, int]:
         (id_lote,),
     ).fetchall()
     for f in filas:
-        esquema, tabla, columna = _tabla_y_clave(f.tabla)
+        esquema, tabla, columna = tabla_y_clave(f.tabla)
         destino.execute(
             f"DELETE FROM {esquema}.{tabla} WHERE {columna}::text = %s",  # noqa: S608
             (f.id_destino,),
@@ -261,7 +261,7 @@ def borrable(nombre: str, esquema: str, tabla: str, columna: str = "id") -> str:
     return nombre
 
 
-def _tabla_y_clave(nombre: str) -> tuple[str, str, str]:
+def tabla_y_clave(nombre: str) -> tuple[str, str, str]:
     if nombre not in TABLAS_BORRABLES:
         raise SystemExit(f"Tabla no prevista en el registro del pase: {nombre}")
     return TABLAS_BORRABLES[nombre]

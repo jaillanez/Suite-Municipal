@@ -120,3 +120,9 @@ solicitud, papeles, historial, inspección y decreto. El informe las cuenta en l
 `aplicar` usan la misma opción que la última `prueba`. Las visitas y paradas se copian igual, sin el
 vínculo. Para traerlas después, se repite todo desde `preparar` sin la opción: entran esos trámites
 y sus paradas se vuelven a unir.
+
+El pase no copia los datos que carga `sembrar_demo_pantallas.py` de suite-tarjeta (habilitaciones
+marcadas `demo-pantallas` y su ruta). El del 25/12/2026 los trajo antes de conocerse la marca:
+`pase-comercio.sh quitar-ejemplos` hace una copia de 1908, los saca sobre esa copia y cuenta sobre
+1908 sin guardar. Con `--autorizado`, si dio lo mismo, los borra de 1908. No toca nada más y, si
+alguien ya trabajó sobre ellos, no borra nada.

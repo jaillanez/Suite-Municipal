@@ -17,7 +17,7 @@ import psycopg
 import pytest
 
 from municipal.config import get_settings
-from municipal.pase import comun
+from municipal.pase import comun, ejemplos
 from municipal.pase.__main__ import main
 from tests.pase import copia_ficticia
 
@@ -334,6 +334,93 @@ def test_se_pueden_dejar_afuera_las_que_tienen_decreto(origen: Path) -> None:
     assert main(["deshacer", "--lote", str(lote), "--destino", _url(), "--aplicar"]) == 0
     assert _conteos() == sin
     assert _uno(parada, unida) is None
+
+
+def test_quitar_los_datos_de_ejemplo(origen: Path) -> None:
+    """Saca solo lo que cargó el programa de ejemplos de suite-tarjeta, y no vuelve a entrar."""
+    u = copia_ficticia.U
+    base = _conteos()
+    # Una habilitación sin solicitud ni historial y una ruta, como las deja ese programa. El primer
+    # pase no las reconoce (todavía sin la marca): entran, como pasó el 25/12/2026.
+    with psycopg.connect(_origen_url()) as con:
+        con.execute(
+            "INSERT INTO habilitacion (id, codigo_verificacion, estado, nombre, rubro, domicilio, "
+            "emitida_en, vence_el, prorrogas_usadas, observaciones, inspeccion_conforme, "
+            "creado_en, actualizado_en) VALUES (%s, 'HAB-NNNN-7777', 'provisoria', "
+            "'Muestra PRUEBA', '', 'Calle Prueba Uno 1', '2026-11-01', '2026-12-28', 0, '', "
+            "false, now(), now())",
+            (u(971),),
+        )
+        con.execute(
+            "INSERT INTO ruta (id, nombre, fecha, estado, creado_por, tipo) VALUES "
+            "(%s, 'Muestra PRUEBA', current_date, 'planificada', %s, 'habilitacion')",
+            (ejemplos.RUTA, copia_ficticia.AGENTE),
+        )
+        con.execute(
+            "INSERT INTO parada_ruta (id, id_ruta, orden, nombre) VALUES (%s, %s, 0, 'PRUEBA')",
+            (u(972), ejemplos.RUTA),
+        )
+        con.execute(
+            "INSERT INTO reclamo SELECT (jsonb_populate_record(r, jsonb_build_object("
+            "'id', %s::text, 'codigo', 'REC-PRUE-0973', 'numero_seguimiento', 99973))).* "
+            "FROM reclamo r LIMIT 1",
+            (str(u(973)),),
+        )
+        con.execute("UPDATE parada_ruta SET id_reclamo = %s WHERE id = %s", (u(973), u(972)))
+    assert _pase(origen, "--aplicar") == 0
+    con_ejemplos = _conteos()
+    with psycopg.connect(_origen_url()) as con:
+        con.execute(
+            "UPDATE habilitacion SET observaciones = %s WHERE id = %s", (ejemplos.MARCA, u(971))
+        )
+        con.execute(
+            "UPDATE ruta SET creado_por = %s WHERE id = %s", (ejemplos.ACTOR, ejemplos.RUTA)
+        )
+    with psycopg.connect(_url()) as con:
+        con.execute(
+            f"UPDATE {H}.habilitacion SET observaciones = %s WHERE codigo = 'HAB-NNNN-7777'",
+            (ejemplos.MARCA,),
+        )
+    quitar = ["quitar-ejemplos", "--destino", _url()]
+    limpio = con_ejemplos | {
+        t: con_ejemplos[t] - 1 for t in ("solicitud", "habilitacion", "ruta", "parada")
+    }
+    limpio["derivacion"] = con_ejemplos["derivacion"] - 1
+
+    assert main(quitar) == 0  # sin --aplicar no borra
+    assert _conteos() == con_ejemplos
+
+    # Si alguien ya trabajó encima, no se borra nada.
+    hab = _uno(f"SELECT id FROM {H}.habilitacion WHERE codigo = 'HAB-NNNN-7777'")
+    with psycopg.connect(_url()) as con:
+        con.execute(
+            f"INSERT INTO {H}.habilitacion_historial (id, habilitacion_id, estado_anterior, "
+            "estado_nuevo, detalle, por, fecha) VALUES (%s, %s, 'PROVISORIA', 'PROVISORIA', "
+            "'Posterior PRUEBA', 'PRUEBA', now())",
+            (u(974), hab),
+        )
+    with pytest.raises(psycopg.errors.ForeignKeyViolation):
+        main([*quitar, "--aplicar"])
+    assert _conteos() == con_ejemplos
+    with psycopg.connect(_url()) as con:
+        con.execute(f"DELETE FROM {H}.habilitacion_historial WHERE id = %s", (u(974),))
+
+    assert main([*quitar, "--aplicar"]) == 0
+    assert _conteos() == limpio
+    assert main([*quitar, "--aplicar"]) == 0  # repetirlo no saca nada más
+    assert _conteos() == limpio
+
+    # Un pase posterior no los vuelve a traer.
+    assert _pase(origen, "--aplicar") == 0
+    assert _conteos() == limpio
+
+    # Y deshacer el pase sigue dejando todo como estaba.
+    lote = _uno(
+        "SELECT id FROM pase.lote WHERE estado = 'COPIADO' AND "
+        "(resumen->'copiado'->>'solicitud')::int = 7 ORDER BY iniciado_en DESC LIMIT 1"
+    )
+    assert main(["deshacer", "--lote", str(lote), "--destino", _url(), "--aplicar"]) == 0
+    assert _conteos() == base
 
 
 def _fila(sql: str, *valores: object) -> tuple[object, ...]:
