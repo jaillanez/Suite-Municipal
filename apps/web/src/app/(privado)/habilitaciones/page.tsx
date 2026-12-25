@@ -5,7 +5,7 @@ import { CLASE_CAMPO } from '@/components/Modal';
 import { fechaCalendario } from '@/lib/fechas';
 import { ETIQUETA_HABILITACION, claseAlerta, claseEstado, type HabilitacionFilaApi } from '@/lib/habilitaciones';
 
-import { PorPaginas } from '../comercio/PorPaginas';
+import { PorPaginas } from '@/components/PorPaginas';
 import { accesoHabilitaciones, leer } from './datos';
 
 export const metadata: Metadata = { title: 'Habilitaciones' };

@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 
-import { EnPaginas } from '@/components/EnPaginas';
+import { PorPaginas } from '@/components/PorPaginas';
 import { elegida, Pestanas } from '@/components/Pestanas';
 import { fechaCalendario, fechaHora } from '@/lib/fechas';
 import { claseEstado, type SeguimientoHabilitacionApi } from '@/lib/habilitaciones';
@@ -78,13 +78,11 @@ export default async function MiHabilitacion({
           (s.archivos.length === 0 ? (
             <p className="text-suave">Todavía no hay papeles presentados.</p>
           ) : (
-            <EnPaginas porPagina={6} className="-my-2 divide-y divide-borde">
-              {s.archivos.map((a, n) => (
+            <PorPaginas porPagina={6} className="-my-2 divide-y divide-borde" renglones={s.archivos.map((a, n) => (
                 <li key={n} className="py-2">
                   {a}
                 </li>
-              ))}
-            </EnPaginas>
+              ))} />
           ))}
       </section>
     </div>

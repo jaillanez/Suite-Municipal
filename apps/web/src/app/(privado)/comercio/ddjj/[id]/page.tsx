@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
-import { EnPaginas } from '@/components/EnPaginas';
-import { elegida, Pestanas } from '@/components/Pestanas';
+import { PorPaginas } from '@/components/PorPaginas';
+import { elegida, Pestanas } from '../../../rentas/contribuyentes/Pestanas';
 import { CLASE_CAMPO } from '@/lib/clases';
 import { claseEstadoDdjj, cuitConGuiones, type FichaDdjjApi } from '@/lib/declaraciones';
 import { fechaCalendario, fechaHora } from '@/lib/fechas';
@@ -210,8 +210,7 @@ export default async function FichaDdjj({
           </dl>
         )}
         {ver === 'papeles' && (
-          <EnPaginas porPagina={8} className="-my-1.5 divide-y divide-borde text-sm">
-            {papeles.map((p) => (
+          <PorPaginas porPagina={8} className="-my-1.5 divide-y divide-borde text-sm" renglones={papeles.map((p) => (
               <li key={p.id} className="py-1.5">
                 <a
                   href={`/comercio/ddjj/archivos/${p.id}`}
@@ -225,8 +224,7 @@ export default async function FichaDdjj({
                   {p.nombre} · {tamano(p.tamano)}
                 </p>
               </li>
-            ))}
-          </EnPaginas>
+            ))} />
         )}
         {ver === 'arca' && (
           <div className="space-y-3">
@@ -289,20 +287,17 @@ export default async function FichaDdjj({
           </ul>
         )}
         {ver === 'otras' && (
-          <EnPaginas porPagina={8} className="-my-1 text-sm">
-            {f.otras.map((o) => (
+          <PorPaginas porPagina={8} className="-my-1 text-sm" renglones={f.otras.map((o) => (
               <li key={o.id} className="py-1">
                 <Link href={`/comercio/ddjj/${o.id}`} className="text-marca-700 underline">
                   {o.numero}
                 </Link>{' '}
                 {o.comercio} · {o.estado_etiqueta}
               </li>
-            ))}
-          </EnPaginas>
+            ))} />
         )}
         {ver === 'historial' && (
-          <EnPaginas porPagina={6} className="-my-1.5 divide-y divide-borde text-sm">
-            {[...f.historial].reverse().map((h) => (
+          <PorPaginas porPagina={6} className="-my-1.5 divide-y divide-borde text-sm" renglones={[...f.historial].reverse().map((h) => (
               <li key={`${h.en}${h.que}`} className="py-1.5">
                 {h.que}
                 {h.detalle && `: ${h.detalle}`}
@@ -310,8 +305,7 @@ export default async function FichaDdjj({
                   {fechaHora(h.en)} · {h.por}
                 </p>
               </li>
-            ))}
-          </EnPaginas>
+            ))} />
         )}
       </section>
     </div>

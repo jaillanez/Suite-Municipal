@@ -11,7 +11,7 @@ import {
   type RubroHabilitacionApi,
 } from '@/lib/habilitaciones';
 
-import { PorPaginas } from '../../comercio/PorPaginas';
+import { PorPaginas } from '@/components/PorPaginas';
 import { Accion } from '../../presupuesto/Accion';
 import { Pestanas, elegida } from '../../rentas/contribuyentes/Pestanas';
 import {

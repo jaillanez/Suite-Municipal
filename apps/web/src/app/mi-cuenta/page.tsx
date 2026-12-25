@@ -1,7 +1,7 @@
 import { FileText, Store } from 'lucide-react';
 import Link from 'next/link';
 
-import { EnPaginas } from '@/components/EnPaginas';
+import { PorPaginas } from '@/components/PorPaginas';
 import { elegida, Pestanas } from '@/components/Pestanas';
 import { mensajeAviso } from '@/lib/avisos';
 import { claseEstadoDdjj, type CuentaApi } from '@/lib/declaraciones';
@@ -77,16 +77,14 @@ function Tramites({ cuenta, ver }: { cuenta: CuentaApi; ver?: string | string[] 
           <h2 id="t-pend" className="font-semibold">
             Para hacer
           </h2>
-          <EnPaginas porPagina={3}>
-            {porHacer.map((p) => (
+          <PorPaginas porPagina={3} renglones={porHacer.map((p) => (
               <li key={p.a} className="py-1">
                 <Link href={`/mi-cuenta/${p.a}`} className="font-medium text-marca-700 underline">
                   {p.que}
                 </Link>{' '}
                 · {p.de}
               </li>
-            ))}
-          </EnPaginas>
+            ))} />
         </section>
       )}
       <div className="mt-4">
@@ -112,8 +110,7 @@ function Habilitacion({ cuenta }: { cuenta: CuentaApi }) {
           No hay solicitudes hechas con {cuenta.correo}.
         </p>
       ) : (
-        <EnPaginas porPagina={5} className="-my-3 divide-y divide-borde">
-          {cuenta.solicitudes.map((s) => (
+        <PorPaginas porPagina={5} className="-my-3 divide-y divide-borde" renglones={cuenta.solicitudes.map((s) => (
             <li key={s.id}>
               <Link href={`/mi-cuenta/habilitaciones/${s.id}`} className={RENGLON}>
                 <span className="min-w-0">
@@ -125,8 +122,7 @@ function Habilitacion({ cuenta }: { cuenta: CuentaApi }) {
                 <Etiqueta clase={claseEstado(s.estado)}>{s.estado_etiqueta}</Etiqueta>
               </Link>
             </li>
-          ))}
-        </EnPaginas>
+          ))} />
       )}
       <a href="/habilitacion" className={`mt-5 ${BOTON_SECUNDARIO}`}>
         Pedir una habilitación
@@ -161,8 +157,7 @@ function Declaracion({ cuenta }: { cuenta: CuentaApi }) {
         );
       })}
       {cuenta.declaraciones.length > 0 && (
-        <EnPaginas porPagina={5} className="divide-y divide-borde border-t border-borde">
-          {cuenta.declaraciones.map((d) => (
+        <PorPaginas porPagina={5} className="divide-y divide-borde border-t border-borde" renglones={cuenta.declaraciones.map((d) => (
             <li key={d.id}>
               <Link href={`/mi-cuenta/declaraciones/${d.id}`} className={RENGLON}>
                 <span className="min-w-0">
@@ -176,8 +171,7 @@ function Declaracion({ cuenta }: { cuenta: CuentaApi }) {
                 <Etiqueta clase={claseEstadoDdjj(d.estado)}>{d.estado_etiqueta}</Etiqueta>
               </Link>
             </li>
-          ))}
-        </EnPaginas>
+          ))} />
       )}
     </section>
   );

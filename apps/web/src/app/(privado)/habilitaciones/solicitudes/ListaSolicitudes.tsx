@@ -7,7 +7,7 @@ import { CLASE_BOTON_PRINCIPAL, CLASE_CAMPO } from '@/lib/clases';
 import { fechaHora } from '@/lib/fechas';
 import { ETIQUETA_SOLICITUD, claseEstado, type SolicitudFilaApi } from '@/lib/habilitaciones';
 
-import { PorPaginas } from '../../comercio/PorPaginas';
+import { PorPaginas } from '@/components/PorPaginas';
 import { buscarSolicitudes } from '../acciones';
 
 const CERRADAS = new Set(['APROBADA', 'RECHAZADA']);

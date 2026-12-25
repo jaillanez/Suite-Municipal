@@ -4,8 +4,8 @@ Esquema propio: ``ejercicio`` (vencimiento y si se puede presentar por internet)
 ``archivo`` e ``historial``. El 2027 queda cargado con el vencimiento de la ordenanza y CERRADO al
 público: lo abre Comercio desde su configuración.
 
-Revision ID: 0071_declaraciones
-Revises: 0070_codigo_seguimiento
+Revision ID: 0072_declaraciones
+Revises: 0071_solicitudes_unificadas
 Create Date: 2026-12-25
 """
 
@@ -18,8 +18,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision: str = "0071_declaraciones"
-down_revision: str | None = "0070_codigo_seguimiento"
+revision: str = "0072_declaraciones"
+down_revision: str | None = "0071_solicitudes_unificadas"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

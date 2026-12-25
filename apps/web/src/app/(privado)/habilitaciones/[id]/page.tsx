@@ -7,7 +7,7 @@ import { CLASE_CAMPO } from '@/components/Modal';
 import { fechaCalendario, fechaHora } from '@/lib/fechas';
 import { ETIQUETA_HABILITACION, claseAlerta, claseEstado, type FichaHabilitacionApi } from '@/lib/habilitaciones';
 
-import { PorPaginas } from '../../comercio/PorPaginas';
+import { PorPaginas } from '@/components/PorPaginas';
 import { Accion } from '../../presupuesto/Accion';
 import { Pestanas, elegida } from '../../rentas/contribuyentes/Pestanas';
 import { pedirInspeccion } from '../../comercio/acciones';

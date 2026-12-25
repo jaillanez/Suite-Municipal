@@ -8,7 +8,7 @@ import { accesoHabilitaciones, leer } from '../../habilitaciones/datos';
 import { CAJA, Vacio } from '../../rentas/contribuyentes/Listas';
 import { Pestanas, elegida } from '../../rentas/contribuyentes/Pestanas';
 import { Problema } from '../../rentas/contribuyentes/Problema';
-import { PorPaginas } from '../PorPaginas';
+import { PorPaginas } from '@/components/PorPaginas';
 
 export const metadata: Metadata = { title: 'Inspecciones · Comercio' };
 
