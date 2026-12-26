@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Iterator
+from datetime import timedelta
 from pathlib import Path
 
 import psycopg
@@ -204,24 +205,6 @@ def test_pase_completo_y_deshacer(origen: Path) -> None:
             == cuantas
         ), tabla
 
-    # Un papel que entró después en un trámite ya copiado no se pierde en silencio: corta.
-    with psycopg.connect(_origen_url()) as con:
-        con.execute(
-            "INSERT INTO solicitud_documento SELECT (jsonb_populate_record(d, "
-            "jsonb_build_object('id', %s::text))).* FROM solicitud_documento d "
-            "WHERE nombre_archivo = 'dni.pdf' LIMIT 1",
-            (str(copia_ficticia.U(991)),),
-        )
-        doc = con.execute(
-            "SELECT id_solicitud FROM solicitud_documento WHERE id = %s", (copia_ficticia.U(991),)
-        ).fetchone()
-    assert doc is not None
-    (origen / "solicitud" / str(doc[0]) / str(copia_ficticia.U(991))).write_bytes(
-        copia_ficticia.PDF
-    )
-    assert _pase(origen, "--aplicar") == 1
-    assert _conteos() == despues
-
     # Deshacer deja todo como estaba (también la configuración).
     lote = _uno(
         "SELECT id FROM pase.lote WHERE estado = 'COPIADO' AND (resumen->'copiado'->>'solicitud')"
@@ -301,6 +284,77 @@ def test_segunda_corrida_trae_solo_lo_que_entro_despues(origen: Path) -> None:
             ).fetchall()
         for (lote,) in lotes:
             main(["deshacer", "--lote", str(lote), "--destino", _url(), "--aplicar"])
+
+
+def test_segunda_corrida_trae_los_papeles_sumados_despues(origen: Path) -> None:
+    """Un vecino suma papeles en Riva+ a una solicitud que ya pasó: entran en esa, aunque en 1908
+    esté unificada en otra, sin tocar su estado ni un papel más nuevo cargado en 1908."""
+    u, t0 = copia_ficticia.U, copia_ficticia.T0
+    assert _pase(origen, "--aplicar") == 0
+    huella = hashlib.sha256(b"SOL-AAAA-2222").hexdigest()
+    otra = hashlib.sha256(b"SOL-BBBB-3333").hexdigest()
+    papeles = (
+        "SELECT string_agg(nombre_archivo || ':' || vigente, ' ' ORDER BY subido_en, a.id) FROM "
+        f"{H}.solicitud_archivo a JOIN {H}.solicitud s ON s.id = a.solicitud_id "
+        "WHERE s.codigo_hash = %s"
+    )
+    assert _uno(papeles, huella) == "dni-viejo.pdf:false dni.pdf:true plano.png:true"
+    with psycopg.connect(_url()) as con:
+        con.execute(
+            f"UPDATE {H}.solicitud SET estado = 'EN_REVISION', unificada_en_id = "
+            f"(SELECT id FROM {H}.solicitud WHERE codigo_hash = %s) WHERE codigo_hash = %s",
+            (otra, huella),
+        )
+        # En 1908 cambiaron el plano después de lo que va a llegar de Riva+.
+        con.execute(
+            f"UPDATE {H}.solicitud_archivo SET subido_en = %s WHERE nombre_archivo = 'plano.png'",
+            (t0 + timedelta(days=9),),
+        )
+    antes = _conteos()
+    with psycopg.connect(_origen_url()) as con:
+        for n, tipo, nombre in (
+            (991, "Fotocopia de DNI del titular", "dni-nuevo.pdf"),
+            (992, "Boleta de Contribución sobre Inmuebles", "boleta.pdf"),
+            (993, "Plano o croquis del local", "plano-tarde.pdf"),
+        ):
+            con.execute(
+                "INSERT INTO solicitud_documento (id, id_solicitud, tipo, nombre_archivo, url, "
+                "subido_en) VALUES (%s, %s, %s, %s, '', %s)",
+                (u(n), u(101), tipo, nombre, t0 + timedelta(days=1, minutes=n)),
+            )
+            ruta = origen / "solicitud" / str(u(101)) / str(u(n))
+            ruta.write_bytes(copia_ficticia.PDF + nombre.encode())
+    esperado = (
+        "dni-viejo.pdf:false dni.pdf:false dni-nuevo.pdf:true boleta.pdf:true "
+        "plano-tarde.pdf:false plano.png:true"
+    )
+    lote = None
+    try:
+        assert _pase(origen) == 0
+        assert _conteos() == antes, "el ensayo no guarda"
+        assert _pase(origen, "--aplicar") == 0
+        lote = _uno("SELECT id FROM pase.lote WHERE estado = 'COPIADO' ORDER BY id DESC LIMIT 1")
+        con_nuevos = antes | {"solicitud_archivo": antes["solicitud_archivo"] + 3}
+        assert _conteos() == con_nuevos
+        assert _uno(papeles, huella) == esperado
+        fila = f"SELECT estado || (unificada_en_id IS NOT NULL) FROM {H}.solicitud "
+        assert _uno(fila + "WHERE codigo_hash = %s", huella) == "EN_REVISIONtrue"
+        notas = f"SELECT count(*) FROM {H}.solicitud_historial WHERE detalle LIKE %s"
+        assert _uno(notas, "El titular sumó papeles%") == 1
+        # Una corrida más no repite nada, y deshacer deja los papeles como estaban.
+        assert _pase(origen, "--aplicar") == 0
+        assert _conteos() == con_nuevos and _uno(notas, "El titular sumó papeles%") == 1
+    finally:
+        with psycopg.connect(_url()) as con:
+            con.execute(
+                f"UPDATE {H}.solicitud SET unificada_en_id = NULL WHERE codigo_hash = %s", (huella,)
+            )
+        if lote:
+            ultimo = _uno("SELECT id FROM pase.lote WHERE estado = 'COPIADO' ORDER BY id DESC")
+            for cual in dict.fromkeys((str(ultimo), str(lote))):
+                main(["deshacer", "--lote", cual, "--destino", _url(), "--aplicar"])
+    assert _conteos() == antes
+    assert _uno(papeles, huella) == "dni-viejo.pdf:false dni.pdf:true plano.png:true"
 
 
 def test_se_pueden_dejar_afuera_las_que_tienen_decreto(origen: Path) -> None:

@@ -420,3 +420,10 @@ export function codigoSolicitudAnterior(texto: string): string | null {
   if (!/^[A-HJ-NP-TV-Z2-9]{8}$/.test(limpio)) return null;
   return `SOL-${limpio.slice(0, 4)}-${limpio.slice(4)}`;
 }
+
+/** Los archivos juntados por papel, en el orden en que llegaron: una solicitud unificada trae varios del mismo. */
+export function porPapel(archivos: ArchivoSolicitudApi[]): [string, ArchivoSolicitudApi[]][] {
+  const grupos = new Map<string, ArchivoSolicitudApi[]>();
+  for (const a of archivos) grupos.set(a.documento, [...(grupos.get(a.documento) ?? []), a]);
+  return [...grupos];
+}

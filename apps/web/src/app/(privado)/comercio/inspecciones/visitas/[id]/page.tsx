@@ -3,6 +3,7 @@ import Link from 'next/link';
 
 import { API_COMERCIO, CARDINALES, type VisitaApi } from '@/lib/comercio';
 import { fechaHora } from '@/lib/fechas';
+import { VistaPrevia } from '@/components/VistaPrevia';
 
 import { accesoHabilitaciones, leer } from '../../../../habilitaciones/datos';
 import { CAJA, Vacio } from '../../../../rentas/contribuyentes/Listas';
@@ -111,14 +112,14 @@ export default async function VerVisita({ params }: { params: Promise<{ id: stri
           <ul className="grid gap-4 sm:grid-cols-3">
             {v.fotos.map((t) => (
               <li key={t}>
-                <a href={`/comercio/visitas/${v.id}/${t}`} target="_blank" rel="noreferrer">
+                <VistaPrevia href={`/comercio/visitas/${v.id}/${t}`} titulo={FOTO[t] ?? t} className="block w-full">
                   {/* eslint-disable-next-line @next/next/no-img-element -- sale de la API con permiso, sin copia intermedia */}
                   <img
                     src={`/comercio/visitas/${v.id}/${t}`}
                     alt={FOTO[t] ?? t}
                     className="h-56 w-full rounded-md border border-borde object-contain"
                   />
-                </a>
+                </VistaPrevia>
                 <p className="mt-1 text-suave">{FOTO[t] ?? t}</p>
               </li>
             ))}

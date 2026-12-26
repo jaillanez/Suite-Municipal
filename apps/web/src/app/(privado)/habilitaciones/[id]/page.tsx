@@ -8,6 +8,7 @@ import { fechaCalendario, fechaHora } from '@/lib/fechas';
 import { ETIQUETA_HABILITACION, claseAlerta, claseEstado, type FichaHabilitacionApi } from '@/lib/habilitaciones';
 
 import { PorPaginas } from '@/components/PorPaginas';
+import { VistaPrevia } from '@/components/VistaPrevia';
 import { Accion } from '../../presupuesto/Accion';
 import { Pestanas, elegida } from '../../rentas/contribuyentes/Pestanas';
 import { pedirInspeccion } from '../../comercio/acciones';
@@ -342,9 +343,9 @@ export default async function FichaHabilitacion({
                     </p>
                     {i.observaciones && <p className="whitespace-pre-line text-suave">{i.observaciones}</p>}
                     {i.acta_nombre && (
-                      <a href={`/habilitaciones/actas/${i.id}`} target="_blank" rel="noreferrer" className="text-marca-700 underline">
+                      <VistaPrevia href={`/habilitaciones/actas/${i.id}`} titulo="Acta de inspección" detalle={i.acta_nombre}>
                         Acta: {i.acta_nombre}
-                      </a>
+                      </VistaPrevia>
                     )}
                     <p className="text-xs text-suave">
                       Cargó {i.registrada_por} el {fechaHora(i.registrada_en)}

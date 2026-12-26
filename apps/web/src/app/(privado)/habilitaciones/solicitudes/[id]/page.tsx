@@ -2,9 +2,10 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { fechaHora } from '@/lib/fechas';
-import { ETIQUETA_SOLICITUD, claseEstado, tamano, type SolicitudDetalleApi } from '@/lib/habilitaciones';
+import { ETIQUETA_SOLICITUD, claseEstado, porPapel, tamano, type SolicitudDetalleApi } from '@/lib/habilitaciones';
 
 import { PorPaginas } from '@/components/PorPaginas';
+import { VistaPrevia } from '@/components/VistaPrevia';
 import { Accion } from '../../../presupuesto/Accion';
 import { Pestanas, elegida } from '../../../rentas/contribuyentes/Pestanas';
 import { cambiarEstadoSolicitud, emitirProvisoria, separarSolicitud, tomarSolicitud, unificarSolicitudes } from '../../acciones';
@@ -250,25 +251,33 @@ export default async function FichaSolicitud({
             {s.archivos.length === 0 ? (
               <p className="mt-2 text-sm text-suave">No hay papeles adjuntos.</p>
             ) : (
-              <ul className="mt-2 divide-y divide-borde text-sm">
-                {s.archivos.map((a) => (
-                  <li key={a.id} className="py-2">
-                    <p className="font-medium">{a.documento}</p>
-                    <a
-                      href={`/habilitaciones/archivos/${a.id}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-marca-700 underline"
-                    >
-                      {a.nombre_archivo}
-                    </a>{' '}
-                    <span className="text-xs text-suave">
-                      ({tamano(a.tamano)} · {fechaHora(a.subido_en)} · {a.subido_por}
-                      {a.solicitud && ` · de la solicitud ${a.solicitud}`})
-                    </span>
-                  </li>
+              <dl className="mt-2 divide-y divide-borde text-sm">
+                {porPapel(s.archivos).map(([papel, archivos]) => (
+                  <div key={papel} className="gap-x-4 py-2 sm:grid sm:grid-cols-[16rem_1fr]">
+                    <dt className="font-medium">{papel}</dt>
+                    <dd>
+                      <ul>
+                        {archivos.map((a) => (
+                          <li key={a.id} className="flex flex-wrap items-baseline gap-x-2 py-0.5">
+                            <VistaPrevia
+                              href={`/habilitaciones/archivos/${a.id}`}
+                              titulo={papel}
+                              detalle={`${a.nombre_archivo} · ${tamano(a.tamano)} · ${fechaHora(a.subido_en)} · ${a.subido_por}`}
+                              className="max-w-full truncate text-left text-marca-700 underline sm:max-w-72"
+                            >
+                              {a.nombre_archivo}
+                            </VistaPrevia>
+                            <span className="text-xs text-suave">
+                              {fechaHora(a.subido_en)}
+                              {a.solicitud && ` · de la ${a.solicitud}`}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </dd>
+                  </div>
                 ))}
-              </ul>
+              </dl>
             )}
           </section>
         )}

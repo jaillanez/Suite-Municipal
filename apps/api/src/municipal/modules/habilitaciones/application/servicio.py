@@ -66,6 +66,7 @@ from municipal.modules.habilitaciones.domain.reglas import (
     vencimiento_provisoria,
     vigente,
 )
+from municipal.modules.habilitaciones.domain.texto import normalizar
 from municipal.modules.habilitaciones.infrastructure.models import (
     ArchivoSolicitudModel,
     CalleModel,
@@ -364,6 +365,23 @@ async def rubros(session: AsyncSession, solo_activos: bool = False) -> list[Rubr
     for r in (await session.execute(reqs)).scalars():
         por_rubro.setdefault(r.rubro_id, []).append(r)
     return [Rubro(f, por_rubro.get(f.id, [])) for f in filas]
+
+
+async def rubros_para_elegir(session: AsyncSession) -> list[Rubro]:
+    """Los activos, una sola vez cada uno: «Ferretería» y «ferreteria» son el mismo. Los guardados
+    no se tocan. Queda el que tiene requisitos y, si no, el mejor escrito."""
+    unicos: dict[str, Rubro] = {}
+    for r in await rubros(session, solo_activos=True):
+        clave = normalizar(r.rubro.nombre)
+        otro = unicos.get(clave)
+        if otro is None or _cuan_bien_escrito(r) > _cuan_bien_escrito(otro):
+            unicos[clave] = r
+    return sorted(unicos.values(), key=lambda r: normalizar(r.rubro.nombre))
+
+
+def _cuan_bien_escrito(r: Rubro) -> tuple[bool, bool, bool, bool]:
+    nombre = r.rubro.nombre
+    return (bool(r.requisitos), not nombre.isupper(), nombre[:1].isupper(), not nombre.isascii())
 
 
 async def guardar_rubro(

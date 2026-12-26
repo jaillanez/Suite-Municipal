@@ -30,6 +30,7 @@ Se alinean con suite-tarjeta (rama `produccion`, 29/11/2026). El lock exacto est
 | lucide-react | 1.40.0 | íconos |
 | @xyflow/react (React Flow) | 13.1.0 | lienzo del editor de recorridos (arrastrar cajas, unir con flechas, zoom); licencia MIT, publicado el 10/12/2026; trae zustand y classcat; sin avisos de seguridad en `pnpm audit` al 13/12/2026 |
 | TipTap (@tiptap/react, pm, core, starter-kit, extension-text-align) | 3.35.2 | editor de las notas con formato (negrita, cursiva, subrayado, alineación, sangría, listas); licencia MIT, mantenido activamente; sin avisos de seguridad en `pnpm audit` al 14/12/2026. El servidor no confía en el HTML: lo vuelve a leer con una lista cerrada de formatos |
+| pdfjs-dist (PDF.js) | 6.5.438 | muestra los PDF en una ventana, también en celulares, donde el navegador no los dibuja dentro de la página; de Mozilla, Apache-2.0, mantenimiento activo, sin avisos de seguridad en `pnpm audit` al 25/12/2026; se baja recién al abrir un PDF |
 | ESLint / Vitest | 9.39.5 / 3.2.4 | desarrollo |
 
 El lock exacto del frontend está en `pnpm-lock.yaml`.

@@ -53,11 +53,26 @@ const NUMERO_DECRETO = 900000 + Math.floor(Math.random() * 89999);
 const CAPTURAS = path.join(__dirname, 'resultados');
 fs.mkdirSync(CAPTURAS, { recursive: true });
 const PDF = path.join(os.tmpdir(), 'prueba-e2e-papel.pdf');
-fs.writeFileSync(PDF, '%PDF-1.4\n% PRUEBA-E2E\n%%EOF\n');
+fs.writeFileSync(
+  PDF,
+  '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n' +
+    '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 400]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n',
+);
 let pasos = 0;
 function ok(descripcion) {
   pasos += 1;
   console.log(`  ✓ ${descripcion}`);
+}
+
+/** El papel se dibuja en la ventana, sin otra pestaña. Devuelve la dirección para bajarlo. */
+async function verEnVentana(p) {
+  const ventana = p.locator('dialog[open]');
+  await ventana.locator('canvas[data-lista=true]').waitFor();
+  assert.equal(p.context().pages().length, 1, 'no se abre otra pestaña');
+  const direccion = await ventana.getByRole('link', { name: 'Descargar' }).getAttribute('href');
+  await ventana.getByRole('button', { name: 'Cerrar', exact: true }).click();
+  await ventana.waitFor({ state: 'detached' });
+  return direccion;
 }
 
 function sql(sentencia) {
@@ -271,7 +286,8 @@ async function main() {
     await com.getByRole('heading', { name: new RegExp(`Solicitud .* · ${FANTASIA}`) }).waitFor();
     await com.getByText(REQUISITO).waitFor();
     await com.getByRole('link', { name: /^Papeles/ }).click();
-    const archivo = await com.getByRole('link', { name: 'prueba-e2e-papel.pdf' }).first().getAttribute('href');
+    await com.getByRole('button', { name: 'prueba-e2e-papel.pdf' }).first().click();
+    const archivo = await verEnVentana(com);
     const bajada = await com.request.get(`${WEB}${archivo}`);
     assert.equal(bajada.status(), 200);
     assert.ok((await bajada.body()).toString().startsWith('%PDF'), 'el papel se abre');
@@ -324,7 +340,8 @@ async function main() {
     await confirmar(com, d, 'Registrar', 'Inspección conforme registrada.');
     await com.getByText('Lista para la definitiva').first().waitFor();
     await com.getByRole('link', { name: /^Inspecciones \d/ }).click();
-    const acta = await com.getByRole('link', { name: /^Acta:/ }).getAttribute('href');
+    await com.getByRole('button', { name: /^Acta:/ }).click();
+    const acta = await verEnVentana(com);
     assert.equal((await com.request.get(`${WEB}${acta}`)).status(), 200);
     ok('inspección no conforme (abre plazo para subsanar) y después conforme con el acta');
 
@@ -385,7 +402,7 @@ async function main() {
     await com.waitForURL(/\/habilitaciones\/solicitudes\/[0-9a-f-]{36}$/);
     await com.getByText('264 400 0001').waitFor();
     await com.getByRole('link', { name: 'Papeles 1' }).click();
-    await com.getByRole('link', { name: 'prueba-e2e-papel.pdf' }).waitFor();
+    await com.getByRole('button', { name: 'prueba-e2e-papel.pdf' }).waitFor();
     ok('Comercio carga por pasos una solicitud en papel, sin perder datos al volver');
 
     // --- La oficina de consulta ve sin operar ---
