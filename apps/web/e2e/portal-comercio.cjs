@@ -60,7 +60,7 @@ function limpiar() {
       `DELETE FROM declaraciones.declaracion WHERE cuit = '${CUIT}'; COMMIT`,
   );
   sql(
-    `UPDATE declaraciones.ejercicio SET abierta = ${previa.abierta}, ultimo_numero = ${previa.numero} WHERE anio = 2027`,
+    `UPDATE declaraciones.ejercicio SET abierta = ${previa.abierta}, abre_el = '${previa.abre}', ultimo_numero = ${previa.numero} WHERE anio = 2027`,
   );
   sql(`DELETE FROM rentas.cambio WHERE comercio_id = '${FICHA}' OR contribuyente_id = '${FICHA}'`);
   sql(`DELETE FROM rentas.comercio WHERE id = '${FICHA}'`);
@@ -82,10 +82,11 @@ function preparar() {
       `(SELECT count(*) FROM rentas.contribuyente WHERE documento = '${CUIT}')`,
   );
   if (ya !== '0') throw new Error('La base ya tiene datos PRUEBA-E2E: esta prueba no corre.');
-  const [abierta, numero] = sql('SELECT abierta, ultimo_numero FROM declaraciones.ejercicio WHERE anio = 2027').split('|');
+  const [abierta, numero, abre] = sql('SELECT abierta, ultimo_numero, abre_el FROM declaraciones.ejercicio WHERE anio = 2027').split('|');
   previa = {
     abierta: abierta === 't',
     numero,
+    abre,
     oficina: sql('SELECT oficina_comercio FROM habilitaciones.configuracion'),
   };
   sql(
@@ -230,6 +231,7 @@ async function main() {
     ok('ve su solicitud de habilitación y adjunta los papeles que le pidieron');
 
     // --- Declaración: cerrada, después abierta por la oficina ---
+    sql('UPDATE declaraciones.ejercicio SET abierta = false WHERE anio = 2027');
     await p.goto(`${WEB}/mi-cuenta?ver=declaracion`);
     await p.getByText('todavía no está abierta').waitFor();
     const o = await nueva();
@@ -238,10 +240,22 @@ async function main() {
     await o.waitForLoadState('networkidle');
     await o.getByRole('button', { name: 'Cambiar 2027' }).click();
     await o.getByLabel('Los comercios pueden presentarla por internet').check();
+    await o.getByLabel('Desde el').fill('31/01/2027');
+    await o.getByRole('button', { name: 'Guardar' }).click();
+    await o.getByText('Abre el 31/01/2027').waitFor();
+    await p.reload();
+    await p.getByText('se presenta desde el 31/01/2027').waitFor();
+    assert.equal(await p.getByRole('link', { name: 'Presentar la declaración 2027' }).count(), 0);
+    await foto(p, '4b-por-abrir');
+    await o.reload();
+    await o.waitForLoadState('networkidle');
+    await o.getByRole('button', { name: 'Cambiar 2027' }).click();
+    await o.getByLabel('Desde el').fill('01/12/2026');
+    await foto(o, '8b-configuracion');
     await o.getByRole('button', { name: 'Guardar' }).click();
     await o.getByRole('status').filter({ hasText: 'Cambios guardados' }).waitFor();
     await foto(o, '8-configuracion');
-    ok('la oficina abre la presentación por internet');
+    ok('la oficina abre la presentación por internet, desde el día que elige');
 
     await p.reload();
     await foto(p, '4-tramites');
@@ -429,8 +443,10 @@ async function main() {
     await v.getByRole('button', { name: 'Cargar la declaración' }).click();
     await o.getByText(', en papel').waitFor();
     await o.getByRole('link', { name: 'Papeles 2' }).click();
-    const archivo = await o.getByRole('link', { name: 'Constancia de inscripción en ARCA' }).getAttribute('href');
+    await o.getByRole('button', { name: 'Constancia de inscripción en ARCA' }).click();
+    const archivo = await o.getByRole('dialog').getByRole('link', { name: 'Descargar' }).getAttribute('href');
     assert.equal((await o.request.get(`${WEB}${archivo}`)).headers()['content-type'], 'image/png');
+    await o.getByRole('dialog').getByRole('button', { name: 'Cerrar' }).click();
     ok('la oficina carga una que llegó en papel, por pasos, y abre sus archivos');
 
     // --- Bandeja con muchas: filtros y páginas ---

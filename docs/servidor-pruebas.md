@@ -64,31 +64,29 @@ diaria, agregar `MUNICIPAL_CORREO_LECTURA_PROGRAMADA=true`. En los dos casos, re
 
 ## Portal del comercio
 
-Queda instalado pero apagado: `/mi-cuenta` responde 404 y el realm `comercios` se importa desactivado, así nadie
-puede crear una cuenta. Para prenderlo:
+Se instala apagado: `/mi-cuenta` responde 404 y el realm `comercios` está desactivado, así nadie puede crear una
+cuenta. Lo maneja `portal-comercio.sh`, siempre desde `/opt/municipal-pruebas`:
 
-1. Copiar `compose.yml`, `instalar.sh`, `keycloak/` y `themes/` de `infra/pruebas` e instalar como siempre
-   (`instalar.sh` genera `PORTAL_COMERCIO_CLIENT_SECRET` en el `.env`).
-2. Correo real en Keycloak (realm `comercios`) y en la API: con la bandeja simulada, nadie puede confirmar su cuenta.
-3. En el Caddy del sitio comercio.rivadavia.gob.ar (suite-tarjeta), antes del `handle` final:
+1. `bash portal-comercio.sh correo`: los avisos de 1908 y los correos de las cuentas pasan a salir por la casilla que
+   ya usa Keycloak para recuperar la contraseña. Vale para **todos** los avisos de 1908 (también Habilitaciones,
+   Proveedores y Compras). No manda nada. `bash portal-comercio.sh probar <correo>` manda uno de prueba.
+2. `bash portal-comercio.sh prender`: guarda las direcciones en el `.env` y corre `instalar.sh` con la misma versión.
+3. En el Caddy de suite-tarjeta, sitio comercio.rivadavia.gob.ar, antes del `handle` final, va el contenido de
+   `infra/pruebas/caddy-mi-cuenta.txt`. Lo aplica el equipo de suite-tarjeta.
 
-   ```
-   @mi_cuenta path /mi-cuenta /mi-cuenta/* /m1908/*
-   handle @mi_cuenta {
-       reverse_proxy m1908-portal:3000
-   }
-   @cuentas path /kc/realms/comercios/* /kc/resources/*
-   handle @cuentas {
-       reverse_proxy m1908-identidad:8080
-   }
-   ```
+`bash portal-comercio.sh estado` dice cómo está. La declaración se puede presentar desde el día que figura en
+**Comercio → DDJJ → Configuración**, aunque el portal esté prendido antes.
 
-4. En el `.env`: `PORTAL_COMERCIO_ISSUER=https://comercio.rivadavia.gob.ar/kc/realms/comercios` y
-   `MUNICIPAL_SITIO_COMERCIO_URL=https://comercio.rivadavia.gob.ar`; correr de nuevo `bash instalar.sh <commit>` con
-   el mismo commit, que activa el realm y recrea la API y el portal.
+Para volver atrás: `bash portal-comercio.sh apagar` cierra el portal (las cuentas y las declaraciones quedan
+guardadas) y `bash portal-comercio.sh correo-simulado` vuelve a la bandeja de prueba. Cada cambio deja una copia del
+`.env` en `respaldos/`.
 
-Para apagarlo, vaciar `PORTAL_COMERCIO_ISSUER` y correr otra vez `instalar.sh`. Las cuentas y las
-declaraciones quedan guardadas.
+## Copia de seguridad diaria
+
+`bash respaldo-diario.sh programar` hace todos los días a las 3:00 una copia de la base y de las cuentas en
+`respaldos/diarios/`, y guarda 14 días. Quedan en el mismo servidor: conviene llevar una afuera. Para recuperar una:
+`docker compose --env-file .env -f compose.yml exec -T m1908-db pg_restore -U postgres --clean --if-exists -d municipal < respaldos/diarios/<archivo>`,
+con la API y el portal detenidos.
 
 ## Volver atrás
 
@@ -102,7 +100,7 @@ declaraciones quedan guardadas.
 
 `infra/pruebas/ensayo.sh` (lo corre GitHub Actions) simula la red y el Caddy de tarjeta, usa
 los mismos `instalar.sh` y `caddy-sitio.sh`, y comprueba: portal por https, emisor de Keycloak,
-consola de Keycloak y realm master cerrados, bandeja con clave, login completo de
+consola de Keycloak y realm master cerrados, bandeja con clave, portal del comercio apagado, prendido y vuelto a apagar, login completo de
 `admin.prueba`, una página privada, datos DEMO cargados y que `quitar` deja el Caddyfile limpio.
 No prueba la salida a Internet real ni el certificado de Let's Encrypt: eso se verifica en el
 servidor al instalar.

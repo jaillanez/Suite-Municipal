@@ -9,6 +9,7 @@ import { buscarDeclaraciones } from './acciones';
 import { Bandeja } from './Bandeja';
 import { CargaEnPapel } from './CargaEnPapel';
 import { inicioDdjj } from './datos';
+import { porInternet } from './porInternet';
 
 export const metadata: Metadata = { title: 'DDJJ · Comercio' };
 
@@ -33,7 +34,7 @@ export default async function PaginaDdjj({ searchParams }: { searchParams: Promi
         <div>
           <h2 className="font-semibold">Declaraciones juradas {ejercicio.anio}</h2>
           <p className="text-sm text-suave">
-            Vence el {fechaCalendario(ejercicio.vence_el)}. Por internet: {ejercicio.abierta ? 'abierta' : 'cerrada'}.
+            Vence el {fechaCalendario(ejercicio.vence_el)}. Por internet: {porInternet(ejercicio).toLowerCase()}.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

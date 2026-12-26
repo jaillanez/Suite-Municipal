@@ -27,6 +27,7 @@ class EjercicioModel(Base):
     anio: Mapped[int] = mapped_column(Integer, primary_key=True)
     vence_el: Mapped[date] = mapped_column(Date)
     abierta: Mapped[bool] = mapped_column(Boolean)  # si se puede presentar por internet
+    abre_el: Mapped[date] = mapped_column(Date)  # desde qué día, si está abierta
     iva_obligatoria: Mapped[bool] = mapped_column(Boolean)
     sin_iva: Mapped[bool] = mapped_column(Boolean)
     ultimo_numero: Mapped[int] = mapped_column(Integer)

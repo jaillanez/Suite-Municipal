@@ -105,6 +105,7 @@ def cliente(correo: CorreoDePrueba) -> Iterator[TestClient]:
         [
             (
                 "UPDATE declaraciones.ejercicio SET vence_el = :vence_el, abierta = :abierta, "
+                "abre_el = :abre_el, "
                 "iva_obligatoria = :iva_obligatoria, sin_iva = :sin_iva, "
                 "ultimo_numero = :ultimo_numero, actualizado_por = :actualizado_por "
                 "WHERE anio = 2027",
@@ -145,6 +146,7 @@ def _abrir(c: TestClient, **cambios: Any) -> None:
     cuerpo = {
         "vence_el": "2027-01-31",
         "abierta": True,
+        "abre_el": "2026-12-01",
         "iva_obligatoria": False,
         "sin_iva": True,
         **cambios,
@@ -211,6 +213,15 @@ def test_de_la_presentacion_a_la_ficha(con_oficina: TestClient, correo: CorreoDe
     _abrir(c, abierta=False)
     r = c.post(f"{PORTAL}/declaraciones", json=_datos(), headers=ana)
     assert r.status_code == 422
+    # Abierta, pero todavía no llegó el día: abre sola, y mientras tanto avisa desde cuándo.
+    manana = (HOY + timedelta(days=1)).isoformat()
+    _abrir(c, abre_el=manana, vence_el="2027-12-31")
+    assert c.post(f"{PORTAL}/declaraciones", json=_datos(), headers=ana).status_code == 422
+    mi = c.get(f"{PORTAL}/cuenta", headers=ana).json()
+    assert (mi["ejercicios"], [e["abre_el"] for e in mi["por_abrir"]]) == ([], [manana])
+    _abrir(c, abre_el=HOY.isoformat(), vence_el="2027-12-31")
+    mi = c.get(f"{PORTAL}/cuenta", headers=ana).json()
+    assert ([e["anio"] for e in mi["ejercicios"]], mi["por_abrir"]) == ([2027], [])
     _abrir(c)
     r = c.post(f"{PORTAL}/declaraciones", json=_datos(cuit="30500000004"), headers=ana)
     assert r.status_code == 422

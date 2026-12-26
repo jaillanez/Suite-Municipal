@@ -78,12 +78,14 @@ export async function guardarEjercicio(_a: EstadoAccion | null, datos: FormData)
   const anio = texto(datos, 'anio');
   if (!/^\d{4}$/.test(anio)) return { ok: false, mensaje: 'Escribí el año, por ejemplo 2028.' };
   if (!texto(datos, 'vence_el')) return { ok: false, mensaje: 'Escribí la fecha de vencimiento.' };
+  if (!texto(datos, 'abre_el')) return { ok: false, mensaje: 'Escribí desde qué día se puede presentar.' };
   return guardar(
     `/ejercicios/${anio}`,
     'PUT',
     {
       vence_el: texto(datos, 'vence_el'),
       abierta: datos.get('abierta') === 'on',
+      abre_el: texto(datos, 'abre_el'),
       iva_obligatoria: datos.get('iva_obligatoria') === 'on',
       sin_iva: texto(datos, 'sin_iva') === 'si',
     },

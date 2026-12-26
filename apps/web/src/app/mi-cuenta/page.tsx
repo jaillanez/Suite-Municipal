@@ -77,14 +77,17 @@ function Tramites({ cuenta, ver }: { cuenta: CuentaApi; ver?: string | string[] 
           <h2 id="t-pend" className="font-semibold">
             Para hacer
           </h2>
-          <PorPaginas porPagina={3} renglones={porHacer.map((p) => (
+          <PorPaginas
+            porPagina={3}
+            renglones={porHacer.map((p) => (
               <li key={p.a} className="py-1">
                 <Link href={`/mi-cuenta/${p.a}`} className="font-medium text-marca-700 underline">
                   {p.que}
                 </Link>{' '}
                 · {p.de}
               </li>
-            ))} />
+            ))}
+          />
         </section>
       )}
       <div className="mt-4">
@@ -110,7 +113,10 @@ function Habilitacion({ cuenta }: { cuenta: CuentaApi }) {
           No hay solicitudes hechas con {cuenta.correo}.
         </p>
       ) : (
-        <PorPaginas porPagina={5} className="-my-3 divide-y divide-borde" renglones={cuenta.solicitudes.map((s) => (
+        <PorPaginas
+          porPagina={5}
+          className="-my-3 divide-y divide-borde"
+          renglones={cuenta.solicitudes.map((s) => (
             <li key={s.id}>
               <Link href={`/mi-cuenta/habilitaciones/${s.id}`} className={RENGLON}>
                 <span className="min-w-0">
@@ -122,7 +128,8 @@ function Habilitacion({ cuenta }: { cuenta: CuentaApi }) {
                 <Etiqueta clase={claseEstado(s.estado)}>{s.estado_etiqueta}</Etiqueta>
               </Link>
             </li>
-          ))} />
+          ))}
+        />
       )}
       <a href="/habilitacion" className={`mt-5 ${BOTON_SECUNDARIO}`}>
         Pedir una habilitación
@@ -134,7 +141,16 @@ function Habilitacion({ cuenta }: { cuenta: CuentaApi }) {
 function Declaracion({ cuenta }: { cuenta: CuentaApi }) {
   return (
     <section aria-label="Declaración jurada anual">
-      {cuenta.ejercicios.length === 0 && (
+      {cuenta.por_abrir.map((e) => (
+        <p key={e.anio} className="mb-3 flex items-center gap-2 text-sm">
+          <FileText aria-hidden className="size-5 shrink-0" />
+          <span>
+            La de {e.anio} se presenta desde el <strong>{fechaCalendario(e.abre_el)}</strong> y vence el{' '}
+            {fechaCalendario(e.vence_el)}.
+          </span>
+        </p>
+      ))}
+      {cuenta.ejercicios.length + cuenta.por_abrir.length === 0 && (
         <p className="flex items-center gap-2 text-sm text-suave">
           <FileText aria-hidden className="size-5 shrink-0" />
           La presentación por internet todavía no está abierta.
@@ -157,7 +173,10 @@ function Declaracion({ cuenta }: { cuenta: CuentaApi }) {
         );
       })}
       {cuenta.declaraciones.length > 0 && (
-        <PorPaginas porPagina={5} className="divide-y divide-borde border-t border-borde" renglones={cuenta.declaraciones.map((d) => (
+        <PorPaginas
+          porPagina={5}
+          className="divide-y divide-borde border-t border-borde"
+          renglones={cuenta.declaraciones.map((d) => (
             <li key={d.id}>
               <Link href={`/mi-cuenta/declaraciones/${d.id}`} className={RENGLON}>
                 <span className="min-w-0">
@@ -171,7 +190,8 @@ function Declaracion({ cuenta }: { cuenta: CuentaApi }) {
                 <Etiqueta clase={claseEstadoDdjj(d.estado)}>{d.estado_etiqueta}</Etiqueta>
               </Link>
             </li>
-          ))} />
+          ))}
+        />
       )}
     </section>
   );
