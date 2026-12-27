@@ -100,6 +100,7 @@ class EjercicioOut(BaseModel):
     anio: int
     vence_el: date
     abierta: bool
+    abre_el: date
     iva_obligatoria: bool
     sin_iva: bool
 

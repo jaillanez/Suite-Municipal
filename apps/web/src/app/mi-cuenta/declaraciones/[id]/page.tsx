@@ -135,7 +135,7 @@ function Pasos({
       {paso === 'firmar' && (
         <>
           <p className="mt-2 text-sm">Imprimila, firmala a mano y sacale una foto. O firmá el PDF con firma digital.</p>
-          <a href={`${aca}/hoja`} target="_blank" rel="noreferrer" className={`mt-4 ${BOTON_SECUNDARIO}`}>
+          <a href={`${aca}/hoja`} download className={`mt-4 ${BOTON_SECUNDARIO}`}>
             <Download aria-hidden className="size-4" />
             Descargar para firmar
           </a>
@@ -184,7 +184,7 @@ function Presentada({ r, id, aca, ver }: { r: MiDeclaracionApi; id: string; aca:
     <>
       <div className="mt-4 flex flex-wrap gap-3">
         {d.resumen.numero && (
-          <a href={`${aca}/comprobante`} target="_blank" rel="noreferrer" className={BOTON}>
+          <a href={`${aca}/comprobante`} download className={BOTON}>
             <Download aria-hidden className="size-4" />
             Descargar comprobante
           </a>

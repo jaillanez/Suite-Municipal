@@ -111,9 +111,14 @@ services:
       MUNICIPAL_OIDC_CLIENTE_ROLES: suite-municipal-web
       MUNICIPAL_WEB_URL: https://${PRUEBAS_HOST}
       MUNICIPAL_CORREO_MODO: smtp
-      MUNICIPAL_CORREO_REMITENTE: "1908 PRUEBAS <no-responder@rivadavia.test>"
-      MUNICIPAL_SMTP_HOST: m1908-correo
-      MUNICIPAL_SMTP_PORT: "1025"
+      # Sin CORREO_* en el .env, los avisos quedan en la bandeja simulada. Los carga
+      # «portal-comercio.sh correo», con la casilla que ya usa la recuperación de contraseña.
+      MUNICIPAL_CORREO_REMITENTE: "${CORREO_REMITENTE:-1908 PRUEBAS <no-responder@rivadavia.test>}"
+      MUNICIPAL_SMTP_HOST: ${CORREO_SMTP_HOST:-m1908-correo}
+      MUNICIPAL_SMTP_PORT: ${CORREO_SMTP_PORT:-1025}
+      MUNICIPAL_SMTP_STARTTLS: ${CORREO_SMTP_STARTTLS:-false}
+      MUNICIPAL_SMTP_USUARIO: ${CORREO_SMTP_USUARIO:-}
+      MUNICIPAL_SMTP_PASSWORD: ${CORREO_SMTP_CLAVE:-}
       UVICORN_WORKERS: "1"
       # Asistente de IA de expedientes. La clave va solo en el .env de este servidor; sin clave,
       # el asistente no responde (y de todos modos arranca apagado en Configuración).
