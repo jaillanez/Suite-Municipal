@@ -15,6 +15,11 @@ const ABIERTAS = [INICIO_PORTAL, '/mi-cuenta/ingresar', '/mi-cuenta/volver', '/m
 export async function proxyPortal(request: NextRequest): Promise<NextResponse> {
   if (!config.portalPrendido) return new NextResponse('No encontramos esa página.', { status: 404 });
   const ruta = request.nextUrl.pathname;
+  // En la dirección del municipio no funciona: el ingreso y su cookie son del sitio de Comercio.
+  const host = request.headers.get('host');
+  if (host === new URL(config.appUrl).host && host !== new URL(config.portalUrl).host) {
+    return NextResponse.redirect(`${config.portalUrl}${ruta}${request.nextUrl.search}`);
+  }
   const abierta = ABIERTAS.includes(ruta);
 
   const sinSesion = () => {

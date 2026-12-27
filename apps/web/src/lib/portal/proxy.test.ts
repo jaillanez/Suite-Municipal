@@ -26,6 +26,7 @@ async function pedido(ruta: string, venceEn: number | null, cookie = COOKIE_SESI
 }
 
 beforeEach(() => {
+  vi.stubEnv('APP_URL', 'http://localhost:3000');
   vi.stubEnv('PORTAL_URL', 'http://localhost:3000');
   vi.stubEnv('PORTAL_OIDC_ISSUER', 'http://localhost:8080/realms/comercios');
   vi.stubEnv('SESSION_SECRET', SECRETO);
@@ -44,6 +45,17 @@ describe('proxyPortal', () => {
     expect(r.headers.get('location')).toBe(
       'http://localhost:3000/mi-cuenta/ingresar?volver=%2Fmi-cuenta%2Fdeclaraciones%2F1',
     );
+  });
+
+  it('desde la dirección del municipio manda al sitio de Comercio, y ahí no redirige', async () => {
+    vi.stubEnv('PORTAL_URL', 'http://comercio.test');
+    const en = async (host: string) => {
+      const p = await pedido('/mi-cuenta?aviso=x', null);
+      p.headers.set('host', host);
+      return proxyPortal(p);
+    };
+    expect((await en('localhost:3000')).headers.get('location')).toBe('http://comercio.test/mi-cuenta?aviso=x');
+    expect((await en('comercio.test')).headers.get('x-middleware-next')).toBe('1');
   });
 
   it('la sesión del municipio no sirve acá', async () => {
