@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from municipal.modules.rentas.domain.vigencia import fecha_de_trabajo
 from tests.integration.test_bancos_caja_db import CAJA, _integrantes
 from tests.integration.test_gasto_db import HOY, _admin, _de, _mesa, _sql
 from tests.integration.test_gasto_db import cliente as _cliente_base  # noqa: F401
@@ -22,6 +23,7 @@ from tests.unit.test_caja_boleta import armar
 pytestmark = pytest.mark.integration
 API = "/api/v1/rentas"
 CONFIG = "/api/v1/expedientes-config"
+TRABAJO = fecha_de_trabajo(HOY)
 OFICINAS = (("PRBRE", "rentas"), ("PRBCR", "consultarentas"), ("PRBOB", "obras"))
 
 
@@ -251,23 +253,6 @@ SELLADO = {"codigo": "admin:sellado", "cantidades": []}
 AVISO = {"codigo": "publicidad:avisos", "cantidades": ["2,3", "2", "1"]}
 
 
-def _rige_hoy(c: TestClient) -> None:
-    """Una norma ficticia que copia la OTA 2027 y ya rige (la verdadera empieza el 01/01/2027)."""
-    ota = next(
-        n for n in c.get(f"{API}/normas", headers=_admin()).json() if n["nombre"] == "OTA 2027"
-    )
-    r = c.post(
-        f"{API}/normas",
-        json={
-            "nombre": "PRUEBA-vigente",
-            "vigente_desde": (HOY - timedelta(days=1)).isoformat(),
-            "copiar_de": ota["id"],
-        },
-        headers=_admin(),
-    )
-    assert r.status_code == 201, r.text
-
-
 def _emitir(c: TestClient, quien: str, *renglones: dict[str, Any], **otros: str) -> Any:
     return c.post(
         f"{API}/liquidaciones",
@@ -294,18 +279,17 @@ def test_liquidar_aranceles(cliente: TestClient) -> None:
     assert _config(c, _admin(), rubros={"administrativos": ["NOEXISTE"]}) == 422
     assert _config(c, _admin(), dias_vencimiento=366, rubros=propios) == 422
 
-    _rige_hoy(c)
     r = _emitir(c, "rentas", SELLADO, AVISO, referencia="  Expediente   ficticio ")
     assert r.status_code == 201, r.text
     ambos = r.json()
     d = _estado(c, ambos["id"])
     assert (d["importe"], d["estado"], d["recibo"]) == ("58900.00", "pendiente", None)
     assert d["documento"] == "20-00000000-1" and d["referencia"] == "Expediente ficticio"
-    assert d["vence_el"] == (HOY + timedelta(days=10)).isoformat()
+    assert d["vence_el"] == (TRABAJO + timedelta(days=10)).isoformat()
     assert [x["importe"] for x in d["lineas"]] == ["1900.00", "57000.00"]
     assert (d["objeto"], d["objeto_numero"]) == ("inmueble", "012345678900")
     assert d["lineas"][1]["pasos"] and d["puede_anular"] is True
-    assert d["numero"] == ambos["numero"] and d["numero"].endswith(f"/{HOY.year}")
+    assert d["numero"] == ambos["numero"] and d["numero"].endswith(f"/{TRABAJO.year}")
 
     # Otra oficina: solo sus rubros, y ve las que tienen alguno.
     assert _emitir(c, "obras", AVISO).status_code == 403
@@ -345,7 +329,7 @@ def test_liquidar_aranceles(cliente: TestClient) -> None:
         assert r.status_code == 200, r.text
         return {x["id"] for x in r.json()["filas"]}
 
-    assert buscar(texto=f"{n1}/{HOY.year}") == {ambos["id"]}
+    assert buscar(texto=f"{n1}/{TRABAJO.year}") == {ambos["id"]}
     assert buscar(texto="ficticio", estado="pendiente") >= {ambos["id"], propia["id"]}
     assert ambos["id"] in buscar(texto="20-00000000-1")
     assert buscar(texto="PRUEBA-nadie") == set()
@@ -379,7 +363,6 @@ def test_cobrar_liquidacion_en_la_caja(cliente: TestClient) -> None:
     c = cliente
     _preparar(c)
     _integrantes()
-    _rige_hoy(c)
     teso = _de("tesoreria")
     ids: dict[str, str] = {}
     for nombre, rubros in (("Sellados", ["administrativos"]), ("Publicidad", [])):

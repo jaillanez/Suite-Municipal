@@ -105,7 +105,8 @@ Volver atrás a una versión sin Antenas: `instalar.sh` corre `alembic upgrade h
 revisión `0074_antenas` y falla. Antes, con la versión nueva todavía instalada, hacer una copia de la base y correr
 `docker compose --env-file .env -f compose.yml run --rm --no-deps m1908-api alembic downgrade 0073_ddjj_abre_el`.
 **Borra las antenas, sus deudas, planes e inspecciones.** Después, `bash instalar.sh <commit-anterior>`.
-Para volver solo a la versión anterior a `0075_ota_confirmada`, lo mismo con `alembic downgrade 0074_antenas`: no borra
+Para sacar el adelanto de 2027, lo mismo con `alembic downgrade 0075_ota_confirmada`: solo devuelve la apertura de la
+declaración al 01/01/2027. Para volver a la versión anterior a `0075_ota_confirmada`, lo mismo con `alembic downgrade 0074_antenas`: no borra
 nada, la OTA 2027 sin número vuelve a quedar sin confirmar.
 
 ## Volver atrás

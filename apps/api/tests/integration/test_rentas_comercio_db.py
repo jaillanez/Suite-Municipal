@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from tests.integration.test_bancos_caja_db import _integrantes
 from tests.integration.test_gasto_db import CONFIG, HOY, _admin, _de, _mesa, _sql
 from tests.integration.test_gasto_db import cliente as _cliente_base  # noqa: F401
-from tests.integration.test_rentas_db import API, SELLADO, _config, _emitir, _preparar, _rige_hoy
+from tests.integration.test_rentas_db import API, SELLADO, _config, _emitir, _preparar
 from tests.integration.test_rentas_db import cliente as _cliente_rentas  # noqa: F401
 from tests.integration.test_rentas_fichas_db import DOS, INMUEBLES, PERSONAS, UNO, _solicitud
 from tests.integration.test_rentas_fichas_db import cliente as _cliente_fichas  # noqa: F401
@@ -55,7 +55,6 @@ def test_registro_compartido(cliente: TestClient) -> None:
     c = cliente
     _preparar(c)
     _integrantes()
-    _rige_hoy(c)
     rentas, ajeno = _de("rentas"), _de("ajeno")
     comercio = _comercio(c)
     for filas in (padron(), cuenta(), planes()):

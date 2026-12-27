@@ -41,7 +41,6 @@ const OFICINAS = [
   ['PRBT', 'PRUEBA-E2E Tesorería', 'mesa.prueba'],
 ];
 const CODIGOS = OFICINAS.map(([c]) => `'${c}'`).join(', ');
-const AYER = new Date(Date.now() - 27 * 3600 * 1000).toISOString().slice(0, 10); // en San Juan (UTC−3)
 let previa = null;
 
 function limpiar() {
@@ -203,26 +202,8 @@ async function main() {
     }
     ok('el administrador asigna un rubro a una oficina y el concepto con el que se cobra cada uno');
 
-    // --- Antes de que rija la ordenanza no se liquida ---
     const rentas = await nueva();
     await ingresar(rentas, 'contador.prueba', 'Prueba-Contador-2026');
-    if (sql("SELECT count(*) FROM rentas.norma WHERE vigente_desde <= (now() AT TIME ZONE 'America/Argentina/San_Juan')::date") === '0') {
-      await rentas.goto(`${WEB}/rentas/liquidaciones/nueva`);
-      await rentas.getByText(/Hasta ese día no se puede liquidar/).waitFor();
-      await rentas.getByLabel('DNI o CUIT').fill('20-00000000-1');
-      await rentas.getByLabel('DNI o CUIT').press('Enter');
-      await rentas.getByText('No hay pagos registrados en la caja de 1908 con ese DNI o CUIT.').waitFor();
-      ok('antes de la vigencia avisa desde cuándo se puede liquidar');
-    }
-    const norma = sql(
-      'INSERT INTO rentas.norma (id, nombre, numero, vigente_desde, confirmada, actualizado_en, actualizado_por) ' +
-        `VALUES (gen_random_uuid(), 'PRUEBA-E2E Ordenanza', '', '${AYER}', false, now(), 'PRUEBA-E2E') RETURNING id`,
-    ).split('\n')[0];
-    sql(
-      'INSERT INTO rentas.valor (norma_id, concepto_codigo, valor, articulo) ' +
-        `SELECT '${norma}', concepto_codigo, valor, articulo FROM rentas.valor v ` +
-        "JOIN rentas.norma n ON n.id = v.norma_id WHERE n.nombre = 'OTA 2027'",
-    );
 
     // --- Rentas liquida dos aranceles juntos ---
     await rentas.goto(`${WEB}/rentas/liquidaciones`);

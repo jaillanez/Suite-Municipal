@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 
 import { PorPaginas } from '@/components/PorPaginas';
 import type { AnualApi } from '@/lib/antenas';
@@ -58,7 +59,9 @@ export default async function Anual() {
             renglones={d.renglones.map((x) => (
               <tr key={x.antena} className="border-t border-borde align-top">
                 <td className="px-3 py-2">
-                  N.º {x.antena}
+                  <Link href={`/antenas/${x.id}`} className="text-marca-700 underline">
+                    N.º {x.antena}
+                  </Link>
                   <p className="text-xs text-suave">{x.domicilio}</p>
                 </td>
                 <td className="px-3 py-2 max-sm:hidden">{x.titular}</td>

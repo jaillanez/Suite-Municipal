@@ -58,9 +58,10 @@ from municipal.modules.antenas.infrastructure.models import (
 )
 from municipal.modules.caja.domain.reglas import numero_recibo
 from municipal.modules.caja.infrastructure.models import CobroModel, LiquidacionCobradaModel
-from municipal.modules.gasto.application.servicio import _firma, _hoy
+from municipal.modules.gasto.application.servicio import _firma
 from municipal.modules.identidad.domain.actor import Actor
 from municipal.modules.rentas.application.liquidaciones import LineaNueva, pasos_de, registrar
+from municipal.modules.rentas.application.servicio import hoy as _hoy
 from municipal.modules.rentas.application.servicio import resolver_arancel, tarifa_vigente
 from municipal.modules.rentas.domain.calculo import Tarifa, numero
 from municipal.modules.rentas.domain.liquidacion import (
@@ -923,7 +924,9 @@ async def _preparar_plan(
         inicio = primera or hoy + timedelta(days=a.config.dias_primera_cuota)
         limite = hoy + timedelta(days=max(31, a.config.dias_primera_cuota))
         if not hoy <= inicio <= limite:
-            raise AntenaInvalida(f"La primera cuota vence entre hoy y el {limite:%d/%m/%Y}.")
+            raise AntenaInvalida(
+                f"La primera cuota vence entre el {hoy:%d/%m/%Y} y el {limite:%d/%m/%Y}."
+            )
     cuotas = reglas.armar_cuotas(capital + mora - quita, cantidad, tasa, inicio, sistema)
     return Propuesta(
         t,

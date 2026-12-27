@@ -46,9 +46,11 @@ from municipal.modules.antenas.infrastructure.models import (
 )
 from municipal.modules.bancos.domain.planilla import leer_planilla
 from municipal.modules.bancos.domain.reglas import BancoInvalido
-from municipal.modules.gasto.application.servicio import _firma, _hoy
+from municipal.modules.gasto.application.servicio import _firma
+from municipal.modules.gasto.application.servicio import _hoy as _hoy_real
 from municipal.modules.habilitaciones.domain.reglas import nombre_archivo, tipo_por_contenido
 from municipal.modules.identidad.domain.actor import Actor
+from municipal.modules.rentas.application.servicio import hoy as _hoy
 from municipal.modules.rentas.application.servicio import tarifa_vigente
 from municipal.modules.rentas.domain.liquidacion import Estado as EstadoBoleta
 from municipal.shared.domain.dinero import importe
@@ -225,7 +227,7 @@ async def _filas(session: AsyncSession) -> list[FilaAntena]:
         .join(TitularModel, TitularModel.id == AntenaModel.titular_id)
         .order_by(AntenaModel.numero)
     )
-    anio = _hoy().year
+    anio = _hoy_real().year  # las inspecciones llevan la fecha real
     r = []
     for x, t in (await session.execute(q)).tuples():
         u = ultimas.get(x.id)
@@ -312,7 +314,7 @@ async def panel(session: AsyncSession, actor: Actor) -> Panel:
     a = await exigir_ver(session, actor)
     filas = await _filas(session)
     leida = await leer_cuenta(session, None)
-    anio = _hoy().year
+    anio = _hoy_real().year  # los recibos llevan la fecha real
     cobrado = sum(
         (
             b.liquidacion.importe
@@ -570,7 +572,7 @@ async def habilitar(session: AsyncSession, actor: Actor, id_: uuid.UUID, fecha: 
     if x.estado != Estado.EN_TRAMITE:
         raise AntenaInvalida("Esa antena no está en trámite.")
     hoy = _hoy()
-    if fecha > hoy or fecha.year < hoy.year:
+    if not min(_hoy_real(), date(hoy.year, 1, 1)) <= fecha <= hoy:
         raise AntenaInvalida("La fecha de habilitación va desde el 1 de enero hasta hoy.")
     faltan, *_ = await _faltan(session, a, x)
     if faltan:
