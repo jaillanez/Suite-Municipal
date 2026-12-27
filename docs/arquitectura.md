@@ -526,6 +526,11 @@ Bancos y Conciliaciones). Migraciones `0012_bancos` y `0013_caja`.
   renglones (fecha, comprobante, concepto, detalle, importe y saldo); el signo sale del saldo, que
   puede ser deudor («-$ 50,00»). Si trae varias cuentas, se toma la de la conciliación. Período y
   saldos se controlan igual que en el del San Juan.
+- **PDF del Banco Nación** (`domain/resumen_nacion.py`): texto plano, dos formatos. El estado de cuenta
+  («RESUMEN DE EMISION … PERIODO: … AL …», una o más quincenas) se controla como el del San Juan; su
+  período empieza el día del cierre anterior, así que se corre al día 1 si antes no hubo movimientos.
+  «Últimos movimientos» no dice la cuenta ni el período: se toman los renglones de la conciliación, y
+  sus saldos (el de cada renglón es el de antes del movimiento) tienen que ser los de ella.
 - **Excel viejo (.xls)** (`planilla.leer_xls`, con `xlrd`): mismas filas de texto que el .xlsx. El
   Excel del Banco Nación trae el Saldo de antes de cada movimiento: `_controlar_saldos` acepta esa
   forma además de la habitual. Si la planilla dice el número de cuenta antes de los títulos (el

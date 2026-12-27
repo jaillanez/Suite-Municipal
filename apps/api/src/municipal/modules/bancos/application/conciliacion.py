@@ -89,6 +89,12 @@ from municipal.modules.bancos.domain.reglas import (
 )
 from municipal.modules.bancos.domain.resumen_banco import elegir, leer_resumenes, solo_digitos
 from municipal.modules.bancos.domain.resumen_bbva import es_resumen_bbva, leer_resumen_bbva
+from municipal.modules.bancos.domain.resumen_nacion import (
+    es_resumen_nacion,
+    es_ultimos_movimientos_nacion,
+    leer_resumenes_nacion,
+    leer_ultimos_movimientos_nacion,
+)
 from municipal.modules.bancos.domain.resumen_santander import (
     es_resumen_santander,
     leer_resumenes_santander,
@@ -504,7 +510,7 @@ async def importar_renglones(
     pdf: str = "",
 ) -> int:
     """Renglones pegados de una planilla, o el archivo del banco (CSV, Excel .xlsx o .xls, o el
-    resumen en PDF del Banco San Juan, del BBVA o del Santander). Todo o nada."""
+    resumen en PDF del Banco San Juan, del BBVA, del Santander o del Banco Nación). Todo o nada."""
     ext, _ = await _abierto(session, alcance, id_extracto)
     que = "Fila"
     if pdf:
@@ -525,6 +531,15 @@ async def importar_renglones(
                     desde=ext.desde,
                     hasta=ext.hasta,
                 )
+            elif es_resumen_nacion(plano):
+                resumen = elegir(
+                    leer_resumenes_nacion(plano),
+                    numero_cuenta=numero,
+                    desde=ext.desde,
+                    hasta=ext.hasta,
+                )
+            elif es_ultimos_movimientos_nacion(plano):
+                resumen = leer_ultimos_movimientos_nacion(plano, desde=ext.desde, hasta=ext.hasta)
         if resumen is None:
             resumen = elegir(
                 leer_resumenes(texto_columnas),

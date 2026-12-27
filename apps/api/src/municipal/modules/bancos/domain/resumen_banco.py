@@ -164,8 +164,8 @@ def leer_resumenes(texto: str) -> list[Resumen]:
     if not resumenes:
         raise BancoInvalido(
             "No se reconoce el resumen del banco en el PDF. Por ahora se leen los resúmenes de "
-            "cuenta del Banco San Juan y del BBVA; de otro banco, bajá el Excel o copiá sus filas "
-            "y pegalas."
+            "cuenta del Banco San Juan, del BBVA, del Santander y del Banco Nación; de otro banco, "
+            "bajá el Excel o copiá sus filas y pegalas."
         )
     resumenes.sort(key=lambda r: r.desde)
     return resumenes
