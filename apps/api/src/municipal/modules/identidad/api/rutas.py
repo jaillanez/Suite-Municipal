@@ -3,7 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 from pydantic import BaseModel
 
-from municipal.modules.identidad.api.deps import ActorDep
+from municipal.modules.identidad.api.deps import IdentificadoDep
 
 router = APIRouter(prefix="/api/v1/sesion", tags=["sesión"])
 
@@ -17,7 +17,7 @@ class SesionOut(BaseModel):
 
 
 @router.get("", response_model=SesionOut)
-async def sesion_actual(actor: ActorDep) -> SesionOut:
+async def sesion_actual(actor: IdentificadoDep) -> SesionOut:
     return SesionOut(
         id=actor.id,
         nombre=actor.nombre,

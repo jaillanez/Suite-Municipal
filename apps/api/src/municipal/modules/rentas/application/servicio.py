@@ -548,6 +548,16 @@ async def _tarifa(
     )
 
 
+async def tarifa_vigente(session: AsyncSession, fecha: date) -> tuple[Tarifa, str]:
+    """Los valores de esa fecha y el nombre de las normas, para otro módulo que liquida con ellos.
+    Los permisos los controla ese módulo."""
+    cfg = await session.get(ConfiguracionModel, 1)
+    if cfg is None:
+        raise NoExiste("Falta la configuración de Rentas.")
+    tarifa, _, normas, _ = await _tarifa(session, cfg, fecha)
+    return tarifa, " y ".join(normas)
+
+
 async def calcular_inmueble(
     session: AsyncSession, alcance: Alcance, fecha: date, **datos: Any
 ) -> Calculo:

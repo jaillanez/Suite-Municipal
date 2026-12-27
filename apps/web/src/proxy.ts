@@ -55,6 +55,7 @@ export const config = {
   // 5 minutos: proxy.test.ts controla que estén todas.
   matcher: [
     '/inicio/:path*',
+    '/antenas/:path*',
     '/comercio/:path*',
     '/compras/:path*',
     '/configuracion/:path*',

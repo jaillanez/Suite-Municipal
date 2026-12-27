@@ -58,7 +58,8 @@ que la operación auditada.
   ingresar, configurar y consultar todos los expedientes; `registro_proveedores` → ingresar y revisar el registro de proveedores; `contabilidad` → ingresar y
   mantener el plan de cuentas y los clasificadores (consultarlos solo requiere ingresar); `presupuesto` →
   ingresar y actuar como Hacienda en la preparación del presupuesto; `expedientes` → ingresar y actuar como
-  Mesa de Entradas (carátulas, oficinas e integrantes, desarchivo). La interfaz oculta lo que no corresponde, pero el control real es de la API.
+  Mesa de Entradas (carátulas, oficinas e integrantes, desarchivo); `antenas` → solo operar Antenas, sin
+  `ingresar`: es para la empresa de afuera, y ninguna otra ruta le responde. La interfaz oculta lo que no corresponde, pero el control real es de la API.
 
 
 ### Cuentas de los comercios
@@ -678,3 +679,20 @@ siembra la OTA 2027 desde `migrations/data/rentas_ota_2027.csv`.
 - Mapa (`components/Mapa.tsx`): Leaflet 1.9.4, el mismo de suite-tarjeta, y apagado sin `MAPA_IMAGENES_URL`. El
   servicio de imágenes ve la dirección de internet de quien abre el mapa, el sitio y la zona; no recibe
   nombres, documentos ni nomenclaturas. Por eso se pide recién al tocar «Marcar en el mapa».
+
+## Antenas
+
+Código en `modules/antenas`; pantallas en `app/(privado)/antenas`. Migración `0074_antenas`.
+
+- Esquema `antenas`: `configuracion` (fila única: oficinas, qué puede hacer la empresa, vencimiento anual, planes),
+  `documento` y `control` (papeles y puntos de inspección), `titular`, `antena`, `inspeccion`, `archivo`, `cargo`
+  (lo que se debe), `boleta` y `boleta_cargo`, `plan` y `cuota`.
+- Los importes y porcentajes salen de los valores de la OTA que carga Rentas; acá se configura solo cómo se aplican.
+- La boleta es una `rentas.liquidacion`: tiene su número y código de barras, y la cobra la caja sin cambios. Mientras
+  una boleta está a pagar, ese cargo no entra en otra. Armar un plan anula las boletas sin pagar de esa deuda; al dar de
+  baja un plan, lo que faltaba pagar queda como un cargo nuevo.
+- Tipo, lugar y altura pueden faltar (`que_falta`): la antena queda registrada y no se liquida.
+- La planilla (`domain/planilla.py`) reconoce las columnas por su título y las torres por su código (eNB): volver a
+  subirla agrega las nuevas y no pisa lo corregido.
+- Permisos (`application/comun.py`): el rol `antenas` hace lo que marque la configuración; la oficina elegida, todo;
+  Rentas y las oficinas de consulta, solo ver. De fábrica, habilitar, anular y dar de baja planes es del municipio.

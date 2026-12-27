@@ -8,6 +8,7 @@ import {
   House,
   Landmark,
   Menu,
+  RadioTower,
   ReceiptText,
   Settings,
   ShoppingCart,
@@ -34,6 +35,7 @@ const ICONOS = {
   flota: Truck,
   rentas: ReceiptText,
   comercio: BadgeCheck,
+  antenas: RadioTower,
   configuracion: Settings,
 } as const;
 
