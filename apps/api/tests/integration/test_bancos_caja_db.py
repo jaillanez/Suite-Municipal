@@ -23,6 +23,8 @@ from tests.integration.test_gasto_db import (
 )
 from tests.unit.test_bancos_caja_reglas import _xlsx
 from tests.unit.test_bancos_formatos_bancos import (
+    NACION_PDF,
+    NACION_ULTIMOS,
     NACION_XLS,
     SANTANDER,
     SANTANDER_PDF,
@@ -939,9 +941,9 @@ def test_resumen_pdf_y_libro_anterior(cliente: TestClient) -> None:  # noqa: F81
 
 
 def test_extractos_de_otros_bancos(cliente: TestClient) -> None:  # noqa: F811
-    """Excel del Santander (.xlsx) y del Banco Nación (.xls) y resúmenes en PDF del BBVA y del
-    Santander, con datos
-    ficticios en el formato de los reales de octubre de 2026."""
+    """Excel del Santander (.xlsx) y del Banco Nación (.xls) y resúmenes en PDF del BBVA, del
+    Santander y del Banco Nación, con datos ficticios en el
+    formato de los reales de 2026."""
     c = cliente
     _integrantes()
 
@@ -1013,3 +1015,24 @@ def test_extractos_de_otros_bancos(cliente: TestClient) -> None:  # noqa: F811
     assert c.put(f"{url}/saldos", json=saldos, headers=_de("tesoreria")).status_code == 200
     r = subir(url, "pdf", pdf)
     assert r.status_code == 200 and r.json()["cantidad"] == 4, r.text
+
+    # Banco Nación en PDF: el estado de cuenta (dos quincenas) y «Últimos movimientos».
+    cta = _cuenta(c, "PRUEBA-NACION-PDF", "99999/01")
+    libro = {"fecha_inicio": "2026-01-01", "saldo_inicial": "1.000"}
+    assert c.put(f"{BAN}/cuentas/{cta}/libro", json=libro, headers=_de("tesoreria")).is_success
+    for desde, hasta, inicial, final, lineas, cantidad in (
+        ("2026-01-01", "2026-01-31", "1.000", "929,50", NACION_PDF, 3),
+        ("2026-11-01", "2026-11-30", "900", "1.079", NACION_ULTIMOS, 2),
+    ):
+        ext = {
+            "cuenta_id": cta,
+            "desde": desde,
+            "hasta": hasta,
+            "saldo_inicial": inicial,
+            "saldo_final": final,
+        }
+        r = c.post(f"{BAN}/conciliaciones", json=ext, headers=_de("tesoreria"))
+        assert r.status_code == 201, r.text
+        url = f"{BAN}/conciliaciones/{r.json()['id']}"
+        r = subir(url, "pdf", _pdf(lineas))
+        assert r.status_code == 200 and r.json()["cantidad"] == cantidad, r.text

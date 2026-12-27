@@ -1,5 +1,5 @@
 """Extractos de otros bancos: Excel del Banco Nación (.xls) y del Santander (.xlsx), y resumen en
-PDF del BBVA.
+PDF del BBVA, del Santander y del Banco Nación.
 
 Los datos son **ficticios**: copian el formato de los archivos reales de octubre de 2026 (que no
 están en el repositorio), con cuentas, conceptos e importes de prueba.
@@ -22,7 +22,14 @@ from municipal.modules.bancos.domain.reglas import (
     cuenta_del_encabezado,
     leer_filas,
 )
+from municipal.modules.bancos.domain.resumen_banco import elegir
 from municipal.modules.bancos.domain.resumen_bbva import es_resumen_bbva, leer_resumen_bbva
+from municipal.modules.bancos.domain.resumen_nacion import (
+    es_resumen_nacion,
+    es_ultimos_movimientos_nacion,
+    leer_resumenes_nacion,
+    leer_ultimos_movimientos_nacion,
+)
 from municipal.modules.bancos.domain.resumen_santander import (
     es_resumen_santander,
     leer_resumenes_santander,
@@ -298,3 +305,113 @@ def test_resumen_del_santander_cortado() -> None:
         leer_resumenes_santander("\n".join(SANTANDER_PDF[:-3]))
     with pytest.raises(BancoInvalido, match="falta el período"):
         leer_resumenes_santander("\n".join(SANTANDER_PDF[2:]))
+
+
+# --- Banco Nación: PDF -------------------------------------------------------------------------
+
+
+def _nacion(periodo: str, inicial: str, movimientos: list[str], final: str) -> list[str]:
+    return [
+        "BANCO DE LA",
+        "NACION ARGENTINA",
+        "5400 RIVADAVIA",
+        f"RESUMEN DE EMISION QUINCENAL PERIODO: {periodo}",
+        "NRO. CUENTA SUCURSAL CLAVE BANCARIA UNIFORME (CBU)",
+        "4749999901 SAN JUAN 0000000000000000000001",
+        "FECHA MOVIMIENTOS COMPROB. DEBITOS CREDITOS SALDO",
+        f"SALDO ANTERIOR {inicial}",
+        *movimientos,
+        f"SALDO FINAL {final}",
+        "TOTAL GRAV. LEY 25413 DEL MES DE ENERO $ 0,00",
+        "PAGINA: 1",
+    ]
+
+
+NACION_PDF = [
+    *_nacion("30/12/2025 AL 16/01/2026", "1.000,00", [], "1.000,00"),
+    *_nacion(
+        "16/01/2026 AL 30/01/2026",
+        "1.000,00",
+        [
+            "19/01/26 COMIS. PRUEBA 3257 100,00 900,00",
+            "20/01/26 DEPOSITO PRUEBA 50,50 950,50",
+            "30/01/26 I.V.A. BASE 3263 21,00 929,50",
+        ],
+        "929,50",
+    ),
+]
+NACION_ULTIMOS = [
+    "Lunes 14 de Diciembre de 2026 07:34:21s",
+    "Últimos movimientos",
+    "Fecha Comprobante Concepto Monto Saldo",
+    "27/11/2026 13 I.V.A. BASE $ -21,00 $ 1.100,00",
+    "16/11/2026 12 DEPOSITO PRUEBA $ 200,00 $ 900,00",
+    "30/10/2026 11 COMIS. PRUEBA $ -100,00 $ 1.000,00",
+]
+NOVIEMBRE: dict[str, date] = {"desde": date(2026, 11, 1), "hasta": date(2026, 11, 30)}
+
+
+def test_estado_de_cuenta_del_nacion() -> None:
+    texto = texto_pdf(_pdf(NACION_PDF), columnas=False)
+    assert es_resumen_nacion(texto) and not es_ultimos_movimientos_nacion(texto)
+    e = elegir(
+        leer_resumenes_nacion(texto),
+        numero_cuenta="99999/01",
+        desde=date(2026, 1, 1),
+        hasta=date(2026, 1, 31),
+    )
+    assert (e.saldo_inicial, e.saldo_final) == (D("1000.00"), D("929.50"))
+    assert [(r.fecha, r.concepto, r.comprobante, r.importe, r.fila) for r in e.renglones] == [
+        (date(2026, 1, 19), "COMIS. PRUEBA", "3257", D("-100.00"), 1),
+        (date(2026, 1, 20), "DEPOSITO PRUEBA", "", D("50.50"), 2),
+        (date(2026, 1, 30), "I.V.A. BASE", "3263", D("-21.00"), 3),
+    ]
+    with pytest.raises(BancoInvalido, match="es de la cuenta 4749999901"):
+        elegir(
+            leer_resumenes_nacion(texto),
+            numero_cuenta="123-4",
+            desde=date(2026, 1, 1),
+            hasta=date(2026, 1, 31),
+        )
+
+
+def test_estado_de_cuenta_del_nacion_con_movimientos_del_mes_anterior() -> None:
+    # Si hubo un movimiento el 31/12, el resumen no se hace pasar por uno que empieza en enero.
+    lineas = _nacion(
+        "30/12/2025 AL 16/01/2026", "10,00", ["31/12/25 COMIS. PRUEBA 1 4,00 6,00"], "6,00"
+    )
+    (r,) = leer_resumenes_nacion("\n".join(lineas))
+    assert (r.desde, r.hasta) == (date(2025, 12, 31), date(2026, 1, 16))
+
+
+@pytest.mark.parametrize(
+    ("viejo", "nuevo", "mensaje"),
+    [
+        ("100,00 900,00", "100,00 901,00", "Renglón 1 del resumen .* no cierra"),
+        ("SALDO FINAL 929,50", "SALDO FINAL 929,51", "cierra con"),
+        ("SALDO FINAL 929,50", "", "falta el saldo final"),
+        ("50,50 950,50", "950,50", "no se puede leer en el renglón 2"),
+        ("SALDO ANTERIOR 1.000,00", "", "falta el saldo anterior"),
+    ],
+)
+def test_estado_de_cuenta_del_nacion_que_no_cierra(viejo: str, nuevo: str, mensaje: str) -> None:
+    with pytest.raises(BancoInvalido, match=mensaje):
+        leer_resumenes_nacion("\n".join(NACION_PDF).replace(viejo, nuevo))
+
+
+def test_ultimos_movimientos_del_nacion_en_pdf() -> None:
+    texto = texto_pdf(_pdf(NACION_ULTIMOS), columnas=False)
+    assert es_ultimos_movimientos_nacion(texto) and not es_resumen_nacion(texto)
+    e = leer_ultimos_movimientos_nacion(texto, **NOVIEMBRE)
+    # Octubre queda afuera; el saldo de cada renglón es el de antes del movimiento.
+    assert (e.saldo_inicial, e.saldo_final) == (D("900.00"), D("1079.00"))
+    assert [(r.fecha, r.concepto, r.comprobante, r.importe) for r in e.renglones] == [
+        (date(2026, 11, 16), "DEPOSITO PRUEBA", "12", D("200.00")),
+        (date(2026, 11, 27), "I.V.A. BASE", "13", D("-21.00")),
+    ]
+    with pytest.raises(BancoInvalido, match="no trae movimientos del 01/01/2026"):
+        leer_ultimos_movimientos_nacion(texto, desde=date(2026, 1, 1), hasta=date(2026, 1, 31))
+    with pytest.raises(BancoInvalido, match="no cierra"):
+        leer_ultimos_movimientos_nacion(texto.replace("$ 900,00", "$ 901,00"), **NOVIEMBRE)
+    with pytest.raises(BancoInvalido, match="no se puede leer en el renglón 1"):
+        leer_ultimos_movimientos_nacion(texto.replace("$ -21,00", ""), **NOVIEMBRE)
