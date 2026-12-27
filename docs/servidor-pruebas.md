@@ -101,8 +101,10 @@ El Keycloak del servidor importó el realm una sola vez: el rol nuevo no llega c
 5. Antenas → Cargar planilla, con el Excel de la empresa.
 6. Para el mapa, `MAPA_IMAGENES_URL` en el `.env`. Sin eso no aparece el botón y el resto funciona igual.
 
-Volver atrás: `bash instalar.sh <commit-anterior>`. Las tablas quedan y no molestan. Bajar la migración borra las antenas
-cargadas: hacer antes una copia de la base.
+Volver atrás a una versión sin Antenas: `instalar.sh` corre `alembic upgrade head`, y la versión anterior no conoce la
+revisión `0074_antenas` y falla. Antes, con la versión nueva todavía instalada, hacer una copia de la base y correr
+`docker compose --env-file .env -f compose.yml run --rm --no-deps m1908-api alembic downgrade 0073_ddjj_abre_el`.
+**Borra las antenas, sus deudas, planes e inspecciones.** Después, `bash instalar.sh <commit-anterior>`.
 
 ## Volver atrás
 
