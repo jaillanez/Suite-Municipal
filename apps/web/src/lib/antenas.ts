@@ -187,7 +187,7 @@ export interface AnualApi {
   vence_el: string;
   total: string;
   ya_liquidadas: number;
-  renglones: { antena: number; titular: string; domicilio: string; importe: string | null; problema: string }[];
+  renglones: { id: string; antena: number; titular: string; domicilio: string; importe: string | null; problema: string }[];
 }
 
 export interface CuotaCalculadaApi {

@@ -103,13 +103,6 @@ function preparar() {
       "VALUES (gen_random_uuid(), 'PRBT', 'mesa.prueba@rivadavia.test', 'PRUEBA-E2E mesa.prueba', true, now(), 'PRUEBA-E2E')",
   );
   sql("UPDATE tesoreria.configuracion SET oficina_tesoreria = 'PRBT' WHERE id = 1");
-  // La OTA 2027 rige desde el 01/01/2027: se copia en una norma ficticia que ya rige.
-  sql(
-    "WITH n AS (INSERT INTO rentas.norma (id, nombre, numero, vigente_desde, confirmada, actualizado_en, actualizado_por) " +
-      `VALUES (gen_random_uuid(), 'PRUEBA-E2E Ordenanza', '', '${HACE_UN_ANIO}', false, now(), 'PRUEBA-E2E') RETURNING id) ` +
-      'INSERT INTO rentas.valor (norma_id, concepto_codigo, valor, articulo) ' +
-      "SELECT n.id, v.concepto_codigo, v.valor, v.articulo FROM n, rentas.valor v JOIN rentas.norma o ON o.id = v.norma_id WHERE o.nombre = 'OTA 2027'",
-  );
   sql(
     'INSERT INTO caja.caja (id, nombre, activa, actualizado_en, actualizado_por) ' +
       "VALUES (gen_random_uuid(), 'PRUEBA-E2E Caja', true, now(), 'PRUEBA-E2E')",
@@ -256,7 +249,7 @@ async function main() {
     await e.getByRole('link', { name: /^Pagos/ }).click();
     d = await abrir(e, 'Cargar la inspección de este año', 'Inspección anual');
     await confirmar(e, d, 'Cargar', 'Quedó cargada la inspección anual');
-    const anio = new Date().getFullYear();
+    const anio = Math.max(new Date().getFullYear(), 2027); // hasta fin de 2026, Rentas trabaja con 2027
     for (const [i, importe] of ['2.000.000,00', '1.800.000,00'].entries()) {
       d = await abrir(e, 'Cargar deuda anterior', 'Cargar deuda anterior');
       await d.getByLabel('Año').fill(String(anio - 1 - i));
@@ -343,6 +336,17 @@ async function main() {
     await admin.goto(`${WEB}/antenas/anual`);
     await admin.getByText(/1 ya cargadas/).waitFor();
     await foto(admin, 'anual');
+    // Desde la lista se entra a completar lo que falta, y el importe aparece.
+    const pendiente = admin.getByRole('row').filter({ hasText: 'Falta saber si está sobre terreno' }).first();
+    const numeroFalta = (await pendiente.getByRole('link').innerText()).trim();
+    await pendiente.getByRole('link').click();
+    await admin.waitForURL(/\/antenas\/[0-9a-f-]{36}/);
+    d = await abrir(admin, 'Corregir datos', /Corregir datos de la antena/);
+    await d.getByLabel('Dónde está apoyada').selectOption('terreno');
+    await confirmar(admin, d, 'Guardar', /./);
+    await admin.goto(`${WEB}/antenas/anual`);
+    await admin.getByRole('row').filter({ hasText: numeroFalta }).getByText('$ 2.850.000,00').waitFor();
+    await foto(admin, 'anual-con-importe');
     // La empresa ya no arma planes.
     await e.getByRole('link', { name: 'Volver al contribuyente' }).click();
     await e.getByRole('link', { name: /^Cuenta/ }).click();

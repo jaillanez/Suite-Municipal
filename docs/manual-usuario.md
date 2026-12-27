@@ -1304,7 +1304,9 @@ cementerio y demás).
   persona. No muestra los pagos anteriores ni los de Rapipago, el banco o la web, que están en el
   sistema actual de Rentas, y no dice si tiene deuda. Una oficina que no es Rentas ve solo los
   aranceles que liquida.
-- Usa los valores que rigen ese día: con la OTA 2027, se puede liquidar desde el 01/01/2027.
+- Usa los valores que rigen ese día. Hasta el 31/12/2026, Rentas y Antenas trabajan como si fuera el
+  01/01/2027: las liquidaciones salen con esa fecha y con los valores de la OTA 2027. Los recibos de la
+  caja llevan la fecha real.
 - Vence a los días que diga Configuración (30, si nadie lo cambió). Vencida no se cobra: hay que
   hacer otra con los valores del día.
 - Una liquidación emitida no se corrige: se **Anula** con motivo y se hace otra. Si ya se cobró,

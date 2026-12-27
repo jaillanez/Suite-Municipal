@@ -75,6 +75,7 @@ from municipal.modules.gasto.application.servicio import _evento, _firma, _hoy
 from municipal.modules.gasto.domain.reglas import NUMERO_MAXIMO, GastoInvalido, validar_motivo
 from municipal.modules.rentas.application import liquidaciones
 from municipal.modules.rentas.domain.catalogo import GRUPOS, GRUPOS_ARANCEL, RentasInvalida
+from municipal.modules.rentas.domain.vigencia import fecha_de_trabajo
 from municipal.modules.tesoreria.application import servicio as tesoreria
 from municipal.modules.tesoreria.infrastructure.models import CuentaModel
 from municipal.shared.domain.dinero import formatear_pesos
@@ -415,7 +416,7 @@ async def _concepto_de_boleta(session: AsyncSession, b: Boleta) -> ConceptoModel
         # Un sellado con el valor de la ordenanza vigente (cambia solo cuando cambia la OTA).
         administrativos = (await _conceptos_de_rubros(session)).get("administrativos")
         if administrativos is not None and b.importe_1 in await liquidaciones.importes_fijos(
-            session, "administrativos", _hoy()
+            session, "administrativos", fecha_de_trabajo(_hoy())
         ):
             return administrativos
     return (

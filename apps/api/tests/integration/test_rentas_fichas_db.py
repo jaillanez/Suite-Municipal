@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from tests.integration.test_bancos_caja_db import CAJA, _integrantes
 from tests.integration.test_gasto_db import HOY, _admin, _de, _sql
 from tests.integration.test_gasto_db import cliente as _cliente_base  # noqa: F401
-from tests.integration.test_rentas_db import API, SELLADO, _emitir, _preparar, _rige_hoy
+from tests.integration.test_rentas_db import API, SELLADO, _emitir, _preparar
 from tests.integration.test_rentas_db import cliente as _cliente_rentas  # noqa: F401
 from tests.unit.test_bancos_caja_reglas import _xlsx
 from tests.unit.test_rentas_informes import cuenta, padron, planes
@@ -84,7 +84,6 @@ def test_ficha_completa(cliente: TestClient) -> None:
     c = cliente
     _preparar(c)
     _integrantes()
-    _rige_hoy(c)
     rentas, consulta, teso = _de("rentas"), _de("consultarentas"), _de("tesoreria")
     for filas in (padron(), cuenta(), planes()):
         archivo = base64.b64encode(_xlsx([list(f) for f in filas])).decode()

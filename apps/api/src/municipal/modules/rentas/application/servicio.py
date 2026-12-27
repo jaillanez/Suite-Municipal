@@ -50,6 +50,7 @@ from municipal.modules.rentas.domain.catalogo import (
     validar_valor,
     vigentes,
 )
+from municipal.modules.rentas.domain.vigencia import fecha_de_trabajo
 from municipal.modules.rentas.infrastructure.models import (
     ConceptoModel,
     ConfiguracionModel,
@@ -80,7 +81,8 @@ SIN_OPERAR = "Esto lo hace un integrante de la oficina de Rentas o un administra
 
 
 def hoy() -> date:
-    return _hoy()
+    """La fecha de trabajo de Rentas: ver `domain/vigencia.py`."""
+    return fecha_de_trabajo(_hoy())
 
 
 # --- Configuración y acceso --------------------------------------------------------------------

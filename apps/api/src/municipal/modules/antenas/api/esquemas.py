@@ -537,6 +537,7 @@ class FichaAntenaOut(BaseModel):
 
 
 class RenglonAnualOut(BaseModel):
+    id: uuid.UUID
     antena: int
     titular: str
     domicilio: str
@@ -560,6 +561,7 @@ def anual_out(r: cuenta.Anual) -> AnualOut:
         ya_liquidadas=r.ya_liquidadas,
         renglones=[
             RenglonAnualOut(
+                id=x.antena.id,
                 antena=x.antena.numero,
                 titular=x.titular,
                 domicilio=x.antena.domicilio,

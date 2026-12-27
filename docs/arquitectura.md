@@ -620,6 +620,9 @@ siembra la OTA 2027 desde `migrations/data/rentas_ota_2027.csv`.
   lee) y `valor` (norma × concepto, con su artículo).
 - Vigencia: a una fecha rige, para cada concepto, el valor de la última norma que lo trae. Un decreto
   que sube la UTM es una norma con un solo valor.
+- Fecha de trabajo (`domain/vigencia.py`): hasta el 31/12/2026 Rentas y Antenas usan el 01/01/2027, por
+  pedido del usuario; después, la de hoy. Los recibos, los informes subidos y el resto del sistema usan
+  siempre la fecha real.
 - `concepto.multiplicadores`: nombres separados por `|`; el sufijo dice cómo se lee la cantidad (`#`
   entera, `^` por fracción, `$` importe en pesos, sin sufijo con decimales).
 - Una norma confirmada no admite cambios de valores: es lo único que hace la marca. El número es

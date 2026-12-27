@@ -61,6 +61,7 @@ from municipal.modules.rentas.domain.liquidacion import (
     validar_objeto,
     validar_referencia,
 )
+from municipal.modules.rentas.domain.vigencia import fecha_de_trabajo
 from municipal.modules.rentas.infrastructure.models import (
     ContribuyenteModel,
     LiquidacionLineaModel,
@@ -141,7 +142,7 @@ async def registrar(
 ) -> LiquidacionModel:
     """Guarda la liquidación con su número, ya calculada. Los datos y los permisos los controla
     quien la llama, que también confirma la transacción."""
-    hoy = _hoy()
+    hoy = fecha_de_trabajo(_hoy())
     liq = LiquidacionModel(
         id=uuid.uuid4(),
         anio=hoy.year,
@@ -211,7 +212,7 @@ async def emitir(
         raise RentasInvalida("Agregá al menos un arancel.")
     if len(renglones) > MAXIMO_RENGLONES:
         raise RentasInvalida(f"Una liquidación lleva hasta {MAXIMO_RENGLONES} aranceles.")
-    hoy = _hoy()
+    hoy = fecha_de_trabajo(_hoy())
     tarifa, _, normas = await _tarifa(session, a.config, hoy)
     calculados = []
     for i, x in enumerate(renglones, start=1):

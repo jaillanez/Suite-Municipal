@@ -1,9 +1,8 @@
 """Antenas contra PostgreSQL real: qué ve la empresa de afuera, qué se cobra, los intereses, los
 planes de pago y el cobro en la caja.
 
-Datos de prueba identificables: contribuyentes, antenas y papeles «PRUEBA…» y la norma ficticia
-«PRUEBA-vigente», que copia la OTA 2027. Todo se borra al terminar y la configuración vuelve a como
-estaba.
+Datos de prueba identificables: contribuyentes, antenas y papeles «PRUEBA…». Todo se borra
+al terminar y la configuración vuelve a como estaba.
 """
 
 from __future__ import annotations
@@ -21,7 +20,7 @@ from municipal.shared.domain.excel import Hoja, armar_xlsx
 from tests.integration.test_bancos_caja_db import CAJA, _integrantes
 from tests.integration.test_gasto_db import HOY, _admin, _de, _sql, _token
 from tests.integration.test_gasto_db import cliente as _cliente_base  # noqa: F401
-from tests.integration.test_rentas_db import _limpiar_rentas, _preparar, _rige_hoy
+from tests.integration.test_rentas_db import TRABAJO, _limpiar_rentas, _preparar
 
 pytestmark = pytest.mark.integration
 API = "/api/v1/antenas"
@@ -64,7 +63,6 @@ def c(_cliente_base: TestClient) -> Iterator[TestClient]:  # noqa: F811
     _limpiar()
     _limpiar_rentas()
     _preparar(_cliente_base)
-    _rige_hoy(_cliente_base)
     yield _cliente_base
     _limpiar()
     _limpiar_rentas()
@@ -244,7 +242,7 @@ def test_carga_y_correccion(c: TestClient) -> None:
     assert _ver(c, a)["falta"] == []
     _ok(c.post(f"{API}/{a}/anual", headers=_empresa()))
     (cargo,) = _ver(c, a)["cargos"]
-    assert (cargo["importe"], cargo["vence_el"]) == ("1377500.00", f"{HOY.year}-03-31")
+    assert (cargo["importe"], cargo["vence_el"]) == ("1377500.00", f"{TRABAJO.year}-03-31")
     assert c.post(f"{API}/{a}/anual", headers=_empresa()).status_code == 422  # una por año
     # La baja conserva la historia y se puede deshacer.
     _ok(c.post(f"{API}/{a}/baja", json={"motivo": "Retirada"}, headers=_empresa()))
@@ -340,7 +338,7 @@ def test_habilitar_una_antena_nueva(c: TestClient) -> None:
     _ok(c.post(f"{API}/{a}/habilitar", json=habilitar, headers=_admin()))
     # Paga también la inspección del mismo año.
     anual = next(x for x in _ver(c, a)["cargos"] if x["tipo"] == "anual")
-    vence = max(date(HOY.year, 3, 31), HOY + timedelta(days=30))
+    vence = max(date(TRABAJO.year, 3, 31), TRABAJO + timedelta(days=30))
     assert (anual["importe"], anual["vence_el"]) == ("2850000.00", vence.isoformat())
     r = c.post(f"{API}/boletas/{boleta}/anular", json={"motivo": "Error"}, headers=_admin())
     assert r.status_code == 422 and "recibo" in r.json()["mensaje"]
@@ -349,12 +347,12 @@ def test_habilitar_una_antena_nueva(c: TestClient) -> None:
 def test_deuda_vencida_y_boleta_con_interes(c: TestClient) -> None:
     t = _titular(c)
     a = _existente(c, t)
-    al = HOY - timedelta(days=355)
-    anio = al.year if al.year < HOY.year else HOY.year - 1
-    al = min(al, HOY - timedelta(days=355))
+    al = TRABAJO - timedelta(days=355)
+    anio = al.year if al.year < TRABAJO.year else TRABAJO.year - 1
+    al = min(al, TRABAJO - timedelta(days=355))
     _ok(_deuda(c, a, anio, "1000000", al))
     assert _deuda(c, a, anio, "1", al).status_code == 422  # ese año ya está
-    assert _deuda(c, a, HOY.year, "1", HOY).status_code == 422
+    assert _deuda(c, a, TRABAJO.year, "1", TRABAJO).status_code == 422
     (x,) = _cuenta(c, t)["cargos"]
     assert (x["estado"], x["interes"]) == (
         "vencido",
@@ -364,7 +362,7 @@ def test_deuda_vencida_y_boleta_con_interes(c: TestClient) -> None:
     boleta = _ok(_boleta(c, x["id"]), 201)["id"]
     b = _ok(c.get(f"{API}/boletas/{boleta}", headers=_empresa()), 200)
     assert b["importe"] == "1250000.00"
-    assert b["vence_el"] == (HOY + timedelta(days=10)).isoformat()
+    assert b["vence_el"] == (TRABAJO + timedelta(days=10)).isoformat()
     # Vencida no se cobra y se puede hacer otra.
     _sql(
         [
@@ -400,7 +398,7 @@ def _plan(c: TestClient, cargos: list[str], **otros: Any) -> tuple[dict[str, Any
 def test_plan_de_pago(c: TestClient) -> None:
     t = _titular(c)
     a = _existente(c, t)
-    al = HOY - timedelta(days=365)
+    al = TRABAJO - timedelta(days=365)
     _ok(_deuda(c, a, al.year, "1000000", al))
     cargo = _cuenta(c, t)["cargos"][0]["id"]
     boleta = _ok(_boleta(c, cargo), 201)["id"]
@@ -433,7 +431,7 @@ def test_plan_de_pago(c: TestClient) -> None:
         [
             (
                 "UPDATE antenas.cuota SET vence_el = :v WHERE id = :id",
-                {"v": HOY - timedelta(days=20), "id": v["cuotas"][1]["id"]},
+                {"v": TRABAJO - timedelta(days=20), "id": v["cuotas"][1]["id"]},
             )
         ]
     )
@@ -457,7 +455,7 @@ def test_plan_de_pago(c: TestClient) -> None:
 def test_pago_contado_y_baja_sin_pagos(c: TestClient) -> None:
     t = _titular(c)
     a = _existente(c, t)
-    al = HOY - timedelta(days=365)
+    al = TRABAJO - timedelta(days=365)
     _ok(_deuda(c, a, al.year, "1000000", al))
     cargo = _cuenta(c, t)["cargos"][0]["id"]
     p, plan = _plan(c, [cargo], modalidad="contado")
