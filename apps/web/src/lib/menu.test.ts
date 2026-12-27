@@ -16,7 +16,6 @@ describe('menuPara', () => {
       '/flota',
       '/rentas',
       '/comercio',
-      '/antenas',
       '/configuracion',
     ]);
   });
@@ -34,7 +33,6 @@ describe('menuPara', () => {
       '/flota',
       '/rentas',
       '/comercio',
-      '/antenas',
       '/configuracion',
     ]);
   });

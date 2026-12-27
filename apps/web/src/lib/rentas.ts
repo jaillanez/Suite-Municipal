@@ -94,7 +94,6 @@ export interface CalculoApi {
   pasos: { detalle: string; importe: string | null; articulo: string }[];
   avisos: string[];
   normas: string[];
-  sin_confirmar: string[];
 }
 
 export type EstadoLiquidacion = 'pendiente' | 'cobrada' | 'vencida' | 'anulada';

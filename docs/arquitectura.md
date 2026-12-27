@@ -622,7 +622,8 @@ siembra la OTA 2027 desde `migrations/data/rentas_ota_2027.csv`.
   que sube la UTM es una norma con un solo valor.
 - `concepto.multiplicadores`: nombres separados por `|`; el sufijo dice cómo se lee la cantidad (`#`
   entera, `^` por fracción, `$` importe en pesos, sin sufijo con decimales).
-- Una norma confirmada exige número y no admite cambios de valores.
+- Una norma confirmada no admite cambios de valores: es lo único que hace la marca. El número es
+  opcional. La OTA 2027 queda confirmada desde la migración `0075_ota_confirmada`.
 - Interpretaciones pendientes de confirmar con Rentas: momento del redondeo y orden tope/mitad en
   baldíos (configurables); lo calculado con porcentaje no se redondea a $ 100, porque el artículo 3
   habla solo de UTM.
@@ -683,6 +684,7 @@ siembra la OTA 2027 desde `migrations/data/rentas_ota_2027.csv`.
 ## Antenas
 
 Código en `modules/antenas`; pantallas en `app/(privado)/antenas`. Migración `0074_antenas`.
+Para el municipio es una sección de Rentas (menú y pestañas); la empresa, que no entra a Rentas, la ve sola.
 
 - Esquema `antenas`: `configuracion` (fila única: oficinas, qué puede hacer la empresa, vencimiento anual, planes),
   `documento` y `control` (papeles y puntos de inspección), `titular`, `antena`, `inspeccion`, `archivo`, `cargo`
@@ -694,5 +696,5 @@ Código en `modules/antenas`; pantallas en `app/(privado)/antenas`. Migración `
 - Tipo, lugar y altura pueden faltar (`que_falta`): la antena queda registrada y no se liquida.
 - La planilla (`domain/planilla.py`) reconoce las columnas por su título y las torres por su código (eNB): volver a
   subirla agrega las nuevas y no pisa lo corregido.
-- Permisos (`application/comun.py`): el rol `antenas` hace lo que marque la configuración; la oficina elegida, todo;
+- Permisos (`application/comun.py`): el rol `antenas` hace lo que marque la configuración; la oficina a cargo (Rentas, o la que se elija), todo;
   Rentas y las oficinas de consulta, solo ver. De fábrica, habilitar, anular y dar de baja planes es del municipio.

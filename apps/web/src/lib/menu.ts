@@ -5,8 +5,6 @@ export interface ItemMenu {
   tambien?: string[];
   icono: 'inicio' | 'expedientes' | 'compras' | 'gasto' | 'tesoreria' | 'proveedores' | 'contabilidad' | 'presupuesto' | 'flota' | 'comercio' | 'rentas' | 'antenas' | 'configuracion';
   permiso: string;
-  /** También la ve quien tiene este, aunque no tenga el otro. */
-  otroPermiso?: string;
 }
 
 /** Secciones del área privada. Solo se listan las que funcionan. */
@@ -27,14 +25,15 @@ export const MENU: ItemMenu[] = [
   // Lo ven todos: adentro se explica si la persona no integra la oficina de Flota (o una de consulta).
   { ruta: '/flota', etiqueta: 'Flota', icono: 'flota', permiso: 'ingresar' },
   // Lo ven todos: adentro se explica si la persona no integra la oficina de Rentas (o una de consulta).
-  { ruta: '/rentas', etiqueta: 'Rentas', icono: 'rentas', permiso: 'ingresar' },
+  // Antenas es una de sus secciones.
+  { ruta: '/rentas', tambien: ['/antenas'], etiqueta: 'Rentas', icono: 'rentas', permiso: 'ingresar' },
   // Otra oficina, con el mismo registro de contribuyentes que Rentas. Habilitaciones es una de sus secciones.
   { ruta: '/comercio', tambien: ['/habilitaciones'], etiqueta: 'Comercio', icono: 'comercio', permiso: 'ingresar' },
-  // También entra la empresa de afuera que las inspecciona: es lo único que ve.
-  { ruta: '/antenas', etiqueta: 'Antenas', icono: 'antenas', permiso: 'ingresar', otroPermiso: 'operar_antenas' },
+  // Solo para la empresa de afuera que las inspecciona: es lo único que ve.
+  { ruta: '/antenas', etiqueta: 'Antenas', icono: 'antenas', permiso: 'operar_antenas' },
   { ruta: '/configuracion', etiqueta: 'Configuración', icono: 'configuracion', permiso: 'ingresar' },
 ];
 
 export function menuPara(permisos: string[]): ItemMenu[] {
-  return MENU.filter((item) => permisos.includes(item.permiso) || (!!item.otroPermiso && permisos.includes(item.otroPermiso)));
+  return MENU.filter((item) => permisos.includes(item.permiso));
 }

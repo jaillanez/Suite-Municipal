@@ -314,8 +314,6 @@ def _completar(n: NormaModel, d: DatosNorma, firma: str) -> None:
         raise RentasInvalida("Escribí el nombre de la norma, por ejemplo «OTA 2028».")
     if len(numero) > 40:
         raise RentasInvalida("El número de la norma es demasiado largo.")
-    if d.confirmada and not numero:
-        raise RentasInvalida("Para confirmar la norma, cargá su número.")
     n.nombre = nombre
     n.numero = numero
     n.fecha_sancion = d.fecha_sancion
@@ -515,19 +513,18 @@ async def valores_vigentes(
 class Calculo:
     resultado: Resultado
     normas: list[str]
-    sin_confirmar: list[str]
 
 
 async def _preparar(
     session: AsyncSession, alcance: Alcance, fecha: date
-) -> tuple[Tarifa, Criterios, list[str], list[str]]:
+) -> tuple[Tarifa, Criterios, list[str]]:
     a = await _exigir_ve(session, alcance)
     return await _tarifa(session, a.config, fecha)
 
 
 async def _tarifa(
     session: AsyncSession, config: ConfiguracionModel, fecha: date
-) -> tuple[Tarifa, Criterios, list[str], list[str]]:
+) -> tuple[Tarifa, Criterios, list[str]]:
     valores = await _vigentes(session, fecha)
     if "utm" not in valores:
         primera = await session.scalar(select(func.min(NormaModel.vigente_desde)))
@@ -544,7 +541,6 @@ async def _tarifa(
         Tarifa(valores),
         criterios,
         [f"{n.nombre} ({n.numero})" if n.numero else n.nombre for n in normas],
-        [n.nombre for n in normas if not n.confirmada],
     )
 
 
@@ -554,30 +550,30 @@ async def tarifa_vigente(session: AsyncSession, fecha: date) -> tuple[Tarifa, st
     cfg = await session.get(ConfiguracionModel, 1)
     if cfg is None:
         raise NoExiste("Falta la configuración de Rentas.")
-    tarifa, _, normas, _ = await _tarifa(session, cfg, fecha)
+    tarifa, _, normas = await _tarifa(session, cfg, fecha)
     return tarifa, " y ".join(normas)
 
 
 async def calcular_inmueble(
     session: AsyncSession, alcance: Alcance, fecha: date, **datos: Any
 ) -> Calculo:
-    t, criterios, normas, sin_confirmar = await _preparar(session, alcance, fecha)
-    return Calculo(calculo.inmueble(t, criterios, **datos), normas, sin_confirmar)
+    t, criterios, normas = await _preparar(session, alcance, fecha)
+    return Calculo(calculo.inmueble(t, criterios, **datos), normas)
 
 
 async def calcular_comercio(
     session: AsyncSession, alcance: Alcance, fecha: date, **datos: Any
 ) -> Calculo:
-    t, criterios, normas, sin_confirmar = await _preparar(session, alcance, fecha)
-    return Calculo(calculo.comercio(t, criterios, **datos), normas, sin_confirmar)
+    t, criterios, normas = await _preparar(session, alcance, fecha)
+    return Calculo(calculo.comercio(t, criterios, **datos), normas)
 
 
 async def calcular_arancel(
     session: AsyncSession, alcance: Alcance, fecha: date, codigo: str, cantidades: Sequence[str]
 ) -> Calculo:
-    t, _, normas, sin_confirmar = await _preparar(session, alcance, fecha)
+    t, _, normas = await _preparar(session, alcance, fecha)
     _, r = await resolver_arancel(session, t, codigo, cantidades)
-    return Calculo(r, normas, sin_confirmar)
+    return Calculo(r, normas)
 
 
 async def resolver_arancel(

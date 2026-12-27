@@ -95,16 +95,18 @@ El Keycloak del servidor importó el realm una sola vez: el rol nuevo no llega c
 1. Instalar como siempre. La migración crea el esquema `antenas` vacío.
 2. En Keycloak, realm `rivadavia`, cliente `suite-municipal-web`: crear el rol `antenas`. Crear el usuario de la empresa con
    su correo verificado, **solo** con ese rol y sin contraseña: la crea con «¿Olvidaste tu contraseña?».
-3. Antenas → Configuración: elegir la oficina del municipio y escribir el nombre de la empresa.
+3. Rentas → Antenas → Configuración: escribir el nombre de la empresa. Se ocupa la oficina de Rentas, salvo que se elija otra.
 4. Tesorería → Configuración: marcar los rubros «Antenas» y «Construcción» en el concepto con el que se cobran. Sin
    eso la caja no puede cobrar la boleta.
-5. Antenas → Cargar planilla, con el Excel de la empresa.
+5. Rentas → Antenas → Cargar planilla, con el Excel de la empresa.
 6. Para el mapa, `MAPA_IMAGENES_URL` en el `.env`. Sin eso no aparece el botón y el resto funciona igual.
 
 Volver atrás a una versión sin Antenas: `instalar.sh` corre `alembic upgrade head`, y la versión anterior no conoce la
 revisión `0074_antenas` y falla. Antes, con la versión nueva todavía instalada, hacer una copia de la base y correr
 `docker compose --env-file .env -f compose.yml run --rm --no-deps m1908-api alembic downgrade 0073_ddjj_abre_el`.
 **Borra las antenas, sus deudas, planes e inspecciones.** Después, `bash instalar.sh <commit-anterior>`.
+Para volver solo a la versión anterior a `0075_ota_confirmada`, lo mismo con `alembic downgrade 0074_antenas`: no borra
+nada, la OTA 2027 sin número vuelve a quedar sin confirmar.
 
 ## Volver atrás
 

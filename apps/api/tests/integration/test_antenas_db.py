@@ -176,7 +176,11 @@ def test_la_empresa_solo_ve_antenas(c: TestClient) -> None:
     assert c.get(f"{API}/panel", headers=_de("ajeno")).status_code == 403
     acceso = _ok(c.get(f"{API}/acceso", headers=empresa), 200)
     assert (acceso["es_empresa"], acceso["configura"], acceso["planes"]) == (True, False, True)
-    # Rentas consulta sin operar.
+    # Rentas se ocupa, si no se elige otra oficina.
+    acceso = _ok(c.get(f"{API}/acceso", headers=_de("rentas")), 200)
+    assert (acceso["carga"], acceso["configura"], acceso["falta_oficina"]) == (True, True, False)
+    # Con otra oficina a cargo, Rentas consulta sin operar.
+    _ok(_config(c, oficina="PRBOB"))
     acceso = _ok(c.get(f"{API}/acceso", headers=_de("rentas")), 200)
     assert (acceso["ve"], acceso["carga"], acceso["emite"]) == (True, False, False)
     r = c.post(f"{API}/titulares", json={"cuit": CUIT, "nombre": "PRUEBA x"}, headers=_de("rentas"))
@@ -478,7 +482,7 @@ def test_inspeccion_anual_de_todas(c: TestClient) -> None:
     mias = [x for x in r["renglones"] if x["titular"].startswith("PRUEBA")]
     assert [x["importe"] for x in mias] == ["2850000.00", None]
     assert "Falta el tipo" in mias[1]["problema"]
-    assert c.post(f"{API}/anual", headers=_de("rentas")).status_code == 403
+    assert c.post(f"{API}/anual", headers=_de("ajeno")).status_code == 403
     _ok(c.post(f"{API}/anual", headers=_empresa()), 200)
     assert len(_cuenta(c, t)["cargos"]) == 1
     r = _ok(c.get(f"{API}/anual", headers=_empresa()), 200)

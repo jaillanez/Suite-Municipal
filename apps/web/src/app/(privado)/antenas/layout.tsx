@@ -2,17 +2,30 @@ import { ProveedorMapa } from '@/components/Mapa';
 import { config } from '@/lib/config';
 
 import { AvisosDePantalla } from './AvisosDePantalla';
+import { accesoRentas } from '../rentas/datos';
+import { Pestanas } from '../rentas/Pestanas';
 import { accesoAntenas } from './datos';
 import { Secciones } from './Secciones';
 
+/** Es una sección de Rentas. La empresa que inspecciona no entra a Rentas: ve solo Antenas. */
 export default async function LayoutAntenas({ children }: { children: React.ReactNode }) {
-  const a = await accesoAntenas();
+  const [a, rentas] = await Promise.all([accesoAntenas(), accesoRentas()]);
   const ve = a.ok && a.datos.ve;
+  const enRentas = rentas.ok && rentas.datos.ve;
   return (
     <div className="mx-auto max-w-6xl">
       <div className="print:hidden">
-        <h1 className="text-2xl font-semibold">Antenas</h1>
-        {ve && <Secciones emite={a.datos.emite} configura={a.datos.configura} />}
+        {enRentas ? (
+          <>
+            <h1 className="text-2xl font-semibold max-sm:hidden">Rentas</h1>
+            <div className="max-sm:hidden">
+              <Pestanas contribuyentes={rentas.datos.ve_contribuyentes} antenas={ve} />
+            </div>
+          </>
+        ) : (
+          <h1 className="text-2xl font-semibold">Antenas</h1>
+        )}
+        {ve && <Secciones emite={a.datos.emite} configura={a.datos.configura} titulo={enRentas} />}
       </div>
       {!a.ok && (
         <p role="alert" className="mt-5 rounded-md border border-borde bg-white p-4 text-error">

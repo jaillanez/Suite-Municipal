@@ -212,7 +212,7 @@ async def emitir(
     if len(renglones) > MAXIMO_RENGLONES:
         raise RentasInvalida(f"Una liquidación lleva hasta {MAXIMO_RENGLONES} aranceles.")
     hoy = _hoy()
-    tarifa, _, normas, _ = await _tarifa(session, a.config, hoy)
+    tarifa, _, normas = await _tarifa(session, a.config, hoy)
     calculados = []
     for i, x in enumerate(renglones, start=1):
         try:

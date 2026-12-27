@@ -56,6 +56,7 @@ class Acceso:
     municipio: bool  # la oficina que opera
     consulta: bool
     empresa: bool
+    oficina: str = ""  # la que se ocupa: Rentas, salvo que se elija otra
 
     @property
     def ve(self) -> bool:
@@ -108,9 +109,11 @@ async def acceso(session: AsyncSession, actor: Actor) -> Acceso:
         return Acceso(actor, cfg, False, False, False, empresa)
     admin = actor.puede(Permiso.CONFIGURAR)
     oficinas = (await alcance_de(session, actor)).oficinas
-    municipio = admin or bool(cfg.oficina and cfg.oficina in oficinas)
+    # Antenas es de Rentas, salvo que se elija otra oficina.
+    a_cargo = cfg.oficina or rentas.oficina_rentas
+    municipio = admin or bool(a_cargo and a_cargo in oficinas)
     consultan = {rentas.oficina_rentas, *cfg.oficinas_consulta} - {""}
-    return Acceso(actor, cfg, admin, municipio, bool(consultan & oficinas), empresa)
+    return Acceso(actor, cfg, admin, municipio, bool(consultan & oficinas), empresa, a_cargo)
 
 
 async def exigir_ver(session: AsyncSession, actor: Actor) -> Acceso:

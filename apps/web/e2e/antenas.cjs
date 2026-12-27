@@ -310,6 +310,15 @@ async function main() {
     await d.getByLabel('Nombre').fill('PRUEBA-E2E Antenas');
     await d.getByLabel('Antenas', { exact: true }).check();
     await confirmar(admin, d, 'Guardar', 'Se agregó el concepto');
+    const menuAdmin = admin.getByRole('navigation', { name: 'Menú principal' });
+    assert.equal(await menuAdmin.getByRole('link', { name: 'Antenas' }).count(), 0);
+    await menuAdmin.getByRole('link', { name: 'Rentas' }).click();
+    const secciones = admin.getByRole('navigation', { name: 'Secciones de Rentas' });
+    await secciones.getByRole('link', { name: 'Antenas' }).click();
+    await admin.getByRole('heading', { name: 'Antenas', exact: true }).waitFor();
+    assert.equal(await secciones.locator('[aria-current=page]').innerText(), 'Antenas');
+    assert.equal(await menuAdmin.locator('[aria-current=page]').innerText(), 'Rentas');
+    await foto(admin, 'en-rentas');
     await admin.goto(`${WEB}/antenas/configuracion`);
     await admin.getByLabel(/^Armar planes de pago/).uncheck();
     await admin.getByRole('button', { name: 'Guardar' }).click();
@@ -377,11 +386,17 @@ async function main() {
     await foto(cel, 'celular-ficha');
     await cel.goto(`${cel.url().split('?')[0]}?ver=cuenta`);
     await foto(cel, 'celular-pagos');
+    assert.equal(await cel.getByRole('link', { name: 'Volver a Rentas' }).count(), 0);
     d = await (async () => {
       await cel.goto(`${cel.url().split('?')[0]}?ver=inspecciones`);
       return abrir(cel, 'Registrar inspección', 'Registrar inspección');
     })();
     await foto(cel, 'celular-inspeccionar');
+    const celAdmin = await nueva({ ...devices['Pixel 7'] });
+    await ingresar(celAdmin, 'admin.prueba', 'Prueba-Admin-2026', '/inicio');
+    await celAdmin.goto(`${WEB}/antenas`);
+    await celAdmin.getByRole('link', { name: 'Volver a Rentas' }).waitFor();
+    await foto(celAdmin, 'celular-en-rentas');
     ok('desde el celular se ve completo y se puede inspeccionar');
 
     assert.deepEqual(largas, [], 'ninguna pantalla obliga a desplazarse de más');

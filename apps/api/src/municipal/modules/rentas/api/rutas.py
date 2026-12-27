@@ -394,7 +394,6 @@ class CalculoOut(BaseModel):
     pasos: list[PasoOut]
     avisos: list[str]
     normas: list[str]
-    sin_confirmar: list[str]
 
 
 def _calculo_out(c: Calculo) -> CalculoOut:
@@ -405,7 +404,6 @@ def _calculo_out(c: Calculo) -> CalculoOut:
         pasos=[PasoOut(detalle=p.detalle, importe=p.importe, articulo=p.articulo) for p in r.pasos],
         avisos=r.avisos,
         normas=c.normas,
-        sin_confirmar=c.sin_confirmar,
     )
 
 
