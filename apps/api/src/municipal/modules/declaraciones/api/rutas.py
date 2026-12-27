@@ -69,6 +69,7 @@ async def inicio(alcance: AlcanceDep, session: SessionDep, cfg: SettingsDep) -> 
 class EjercicioIn(BaseModel):
     vence_el: date
     abierta: bool
+    abre_el: date
     iva_obligatoria: bool
     sin_iva: bool
 

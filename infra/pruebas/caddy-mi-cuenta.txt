@@ -1,0 +1,9 @@
+	# Cuenta del comercio (1908): sus páginas y su ingreso.
+	@mi_cuenta path /mi-cuenta /mi-cuenta/* /m1908/*
+	handle @mi_cuenta {
+		reverse_proxy m1908-portal:3000
+	}
+	@cuentas path /kc/realms/comercios/* /kc/resources/*
+	handle @cuentas {
+		reverse_proxy m1908-identidad:8080
+	}

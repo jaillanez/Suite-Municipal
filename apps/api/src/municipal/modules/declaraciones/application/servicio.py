@@ -163,11 +163,13 @@ def _auditar(
 # --- Ejercicios --------------------------------------------------------------------------------
 
 
-async def ejercicios(session: AsyncSession, *, solo_abiertos: bool = False) -> list[EjercicioModel]:
-    consulta = select(EjercicioModel).order_by(EjercicioModel.anio.desc())
-    if solo_abiertos:
-        consulta = consulta.where(EjercicioModel.abierta)
-    return list(await session.scalars(consulta))
+async def ejercicios(session: AsyncSession) -> list[EjercicioModel]:
+    return list(await session.scalars(select(EjercicioModel).order_by(EjercicioModel.anio.desc())))
+
+
+def se_presenta(e: EjercicioModel) -> bool:
+    """Por internet, hoy. Abre sola el día cargado: el 1 de enero no trabaja nadie."""
+    return e.abierta and e.abre_el <= _hoy()
 
 
 async def _ejercicio(session: AsyncSession, anio: int, *, bloquear: bool = False) -> EjercicioModel:
@@ -184,6 +186,7 @@ async def guardar_ejercicio(
     *,
     vence_el: date,
     abierta: bool,
+    abre_el: date,
     iva_obligatoria: bool,
     sin_iva: bool,
 ) -> EjercicioModel:
@@ -193,6 +196,8 @@ async def guardar_ejercicio(
         raise DeclaracionInvalida("Ese año no se puede cargar.")
     if vence_el.year != anio:
         raise DeclaracionInvalida(f"El vencimiento tiene que ser una fecha de {anio}.")
+    if abre_el > vence_el:
+        raise DeclaracionInvalida("Tiene que abrir antes del vencimiento.")
     e = await session.get(EjercicioModel, anio, with_for_update=True)
     anterior = None
     if e is None:
@@ -202,6 +207,7 @@ async def guardar_ejercicio(
         anterior = _ejercicio_dict(e)
     e.vence_el = vence_el
     e.abierta = abierta
+    e.abre_el = abre_el
     e.iva_obligatoria = iva_obligatoria
     e.sin_iva = sin_iva
     e.actualizado_en = ahora_utc()
@@ -222,6 +228,7 @@ def _ejercicio_dict(e: EjercicioModel) -> dict[str, Any]:
     return {
         "vence_el": e.vence_el.isoformat(),
         "abierta": e.abierta,
+        "abre_el": e.abre_el.isoformat(),
         "iva_obligatoria": e.iva_obligatoria,
         "sin_iva": e.sin_iva,
     }
@@ -275,7 +282,7 @@ async def empezar(
     """Guarda el primer paso, los datos del comercio. Los avisos van al correo de la cuenta, que
     está confirmado."""
     e = await session.get(EjercicioModel, anio)
-    if e is None or not e.abierta:
+    if e is None or not se_presenta(e):
         raise DeclaracionInvalida(NO_ABIERTA)
     inicial = replace(
         SIN_DATOS, correo=cuenta.correo, **{c: getattr(datos, c) for c in CAMPOS[Parte.COMERCIO]}
@@ -489,7 +496,7 @@ async def presentar(
     session: AsyncSession, cfg: Settings, cuenta: Cuenta, id_: uuid.UUID
 ) -> Resultado[DeclaracionModel]:
     d = await _para_corregir(session, cuenta, id_)
-    if d.numero is None and not (await _ejercicio(session, d.ejercicio)).abierta:
+    if d.numero is None and not se_presenta(await _ejercicio(session, d.ejercicio)):
         raise DeclaracionInvalida(NO_ABIERTA)
     validar(datos_de(d))
     await _asentar_presentacion(session, d, _hoy(), POR_COMERCIO)

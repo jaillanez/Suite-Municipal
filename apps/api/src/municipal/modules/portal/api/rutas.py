@@ -67,18 +67,19 @@ class CuentaOut(BaseModel):
     nombre: str
     correo: str
     ejercicios: list[EjercicioOut]  # los que se pueden presentar por internet
+    por_abrir: list[EjercicioOut]  # los que abren más adelante
     declaraciones: list[ResumenOut]
     solicitudes: list[SolicitudOut]
 
 
 @router.get("/cuenta", response_model=CuentaOut)
 async def mi_cuenta(cuenta: CuentaDep, session: SessionDep) -> CuentaOut:
+    abiertos = [e for e in await declaraciones.ejercicios(session) if e.abierta]
     return CuentaOut(
         nombre=cuenta.nombre,
         correo=cuenta.correo,
-        ejercicios=[
-            ejercicio_out(e) for e in await declaraciones.ejercicios(session, solo_abiertos=True)
-        ],
+        ejercicios=[ejercicio_out(e) for e in abiertos if declaraciones.se_presenta(e)],
+        por_abrir=[ejercicio_out(e) for e in abiertos if not declaraciones.se_presenta(e)],
         declaraciones=[resumen(d) for d in await declaraciones.las_de(session, cuenta)],
         solicitudes=[
             SolicitudOut(

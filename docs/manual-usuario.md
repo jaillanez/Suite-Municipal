@@ -1200,7 +1200,8 @@ La presentan los comercios Responsables Inscriptos, una vez por año. Vence el 3
 
 **La oficina**, en **Comercio → DDJJ**:
 
-1. En **Configuración**, marcá **Los comercios pueden presentarla por internet**. Viene cerrada. Ahí también se
+1. En **Configuración**, marcá **Los comercios pueden presentarla por internet** y desde qué día: abre
+   sola. La de 2027 viene marcada desde el 01/01/2027. Ahí también se
    cambian el vencimiento, si los importes van con IVA y si se pide la DDJJ de IVA de diciembre.
 2. La lista muestra ocho por página y se filtra por estado, año o búsqueda. Abrí una declaración: arriba queda lo
    principal con los botones, y en las pestañas lo que declaró, los papeles, ARCA, la tasa y el historial.

@@ -5,6 +5,8 @@ export interface EjercicioDdjjApi {
   anio: number;
   vence_el: string;
   abierta: boolean;
+  /** Desde qué día se presenta por internet, si está abierta. */
+  abre_el: string;
   iva_obligatoria: boolean;
   sin_iva: boolean;
 }
@@ -94,6 +96,7 @@ export interface CuentaApi {
   nombre: string;
   correo: string;
   ejercicios: EjercicioDdjjApi[];
+  por_abrir: EjercicioDdjjApi[];
   declaraciones: ResumenDdjjApi[];
   solicitudes: {
     id: string;

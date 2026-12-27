@@ -38,7 +38,7 @@ grep -q "Textos del ingreso actualizados" /tmp/instalar.log || { echo "FALLA tex
 
 # 3) Recorrido por HTTPS a través de Caddy, como un navegador.
 # Va directo a la dirección de Caddy: el puerto 443 de la máquina a veces ya está ocupado.
-CURL=(curl -sS --cacert ensayo-ca/ca.crt --resolve "$HOST:443:172.30.0.10" -b /tmp/c -c /tmp/c)
+CURL=(curl -sS --cacert ensayo-ca/ca.crt --resolve "$HOST:443:172.30.0.10" --resolve "comercio.rivadavia.gob.ar:443:172.30.0.10" -b /tmp/c -c /tmp/c)
 B="https://$HOST"
 codigo() { "${CURL[@]}" -o /dev/null -w '%{http_code}' "$1"; }
 [[ "$(codigo "$B/")" == 200 ]] || { echo "FALLA portal"; exit 1; }
@@ -69,7 +69,47 @@ grep -qi "admin" /tmp/inicio.html || { echo "FALLA: no muestra al usuario"; exit
 # Datos DEMO cargados.
 docker compose --env-file .env -f compose.yml exec -T m1908-db psql -U postgres -d municipal -tAc \
   "select count(*) from proveedores.proveedor where cuit like '30999999%'" | grep -qx 3
+
+# 4) Prender el portal del comercio, con el bloque de Caddy tal cual va en el sitio de Comercio.
+export SIN_PULL=1 COMPOSE_EXTRA="$DEST/compose.ensayo.yml"
+sql_kc() { docker compose --env-file .env -f compose.yml exec -T m1908-db psql -v ON_ERROR_STOP=1 -U postgres -d keycloak -tAc "$1"; }
+S=https://comercio.rivadavia.gob.ar
+printf '\n%s {\n\t@comercio path / /habilitacion*\n\thandle @comercio {\n\t\trespond "sitio" 200\n\t}\n%s\n\thandle {\n\t\trespond "Not Found" 404\n\t}\n}\n' \
+  "${S#https://}" "$(cat caddy-mi-cuenta.txt)" >> /opt/Suite-Tarjeta/infra/Caddyfile
+docker kill --signal=USR1 tarjeta-caddy-1 >/dev/null; sleep 5
+[[ "$(codigo "$S/mi-cuenta")" == 404 ]] || { echo "FALLA: el portal se ve estando apagado"; exit 1; }
+! bash portal-comercio.sh prender || { echo "FALLA: se prendió sin correo real"; exit 1; }
+# Un correo de mentira, con signos que podrían romper el .env. No se manda nada.
+sql_kc "delete from realm_smtp_config where realm_id = (select id from realm where name = 'rivadavia')" >/dev/null
+sql_kc "insert into realm_smtp_config (realm_id, name, value) select r.id, v.n, v.v from realm r, (values ('host','smtp.ensayo.invalid'),('port','587'),('from','no-responder@ensayo.invalid'),('auth','true'),('starttls','true'),('user','ensayo'),('password','a\$b''c#d e')) v(n, v) where r.name = 'rivadavia'" >/dev/null
+bash portal-comercio.sh correo
+docker compose --env-file .env -f compose.yml -f compose.ensayo.yml exec -T m1908-api python -c '
+from municipal.config import get_settings
+c = get_settings()
+assert (c.smtp_host, c.smtp_port, c.smtp_starttls, c.smtp_usuario) == ("smtp.ensayo.invalid", 587, True, "ensayo")
+assert c.smtp_password.get_secret_value() == "a$b\x27c#d e"
+assert c.correo_remitente == "Municipalidad de Rivadavia <no-responder@ensayo.invalid>"' \
+  || { echo "FALLA correo real en la API"; exit 1; }
+sql_kc "select count(*) from realm_smtp_config c join realm r on r.id = c.realm_id where r.name = 'comercios' and c.name = 'password' and c.value = 'a\$b''c#d e'" \
+  | grep -qx 1 || { echo "FALLA correo real en las cuentas"; exit 1; }
+bash portal-comercio.sh prender
+bash portal-comercio.sh estado
+[[ "$(codigo "$S/mi-cuenta")" == 200 && "$(codigo "$S/")" == 200 ]] || { echo "FALLA portal prendido"; exit 1; }
+alta="$("${CURL[@]}" -L "$S/mi-cuenta/ingresar?crear")"
+grep -q "Crear la cuenta de tu comercio" <<<"$alta" || { echo "FALLA registro de cuentas"; exit 1; }
+for ruta in /kc/admin/ /kc/realms/master/ /kc/realms/rivadavia/ /expedientes; do
+  [[ "$(codigo "$S$ruta")" == 404 ]] || { echo "FALLA: $ruta se ve en el sitio de Comercio"; exit 1; }
+done
+bash portal-comercio.sh apagar
+[[ "$(codigo "$S/mi-cuenta")" == 404 ]] || { echo "FALLA: no se apagó"; exit 1; }
+bash portal-comercio.sh correo-simulado
+grep -q "Avisos de 1908: bandeja simulada" <<<"$(bash portal-comercio.sh estado)" || { echo "FALLA correo simulado"; exit 1; }
+
+# 5) La copia diaria se hace y se puede leer.
+bash respaldo-diario.sh
+[[ "$(ls respaldos/diarios/*.dump | wc -l)" == 2 ]] || { echo "FALLA copia diaria"; exit 1; }
+
 # Quitar el sitio deja el Caddyfile como estaba.
 bash caddy-sitio.sh quitar
-! grep -q "1908" /opt/Suite-Tarjeta/infra/Caddyfile
+! grep -q "1908 · PRUEBAS" /opt/Suite-Tarjeta/infra/Caddyfile || { echo "FALLA: quedó el sitio en el Caddyfile"; exit 1; }
 echo "ENSAYO OK"

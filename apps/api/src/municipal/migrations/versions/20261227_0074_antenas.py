@@ -4,7 +4,7 @@ Esquema propio. Las boletas son liquidaciones de Rentas. La configuración queda
 respondió el usuario el 2026-12-27; las oficinas las elige un administrador.
 
 Revision ID: 0074_antenas
-Revises: 0072_declaraciones
+Revises: 0073_ddjj_abre_el
 Create Date: 2026-12-27
 """
 
@@ -19,7 +19,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "0074_antenas"
-down_revision: str | None = "0072_declaraciones"
+down_revision: str | None = "0073_ddjj_abre_el"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

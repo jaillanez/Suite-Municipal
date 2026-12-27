@@ -9,6 +9,7 @@ import { fechaCalendario } from '@/lib/fechas';
 import { Accion } from '../../../presupuesto/Accion';
 import { guardarEjercicio } from '../acciones';
 import { inicioDdjj } from '../datos';
+import { porInternet } from '../porInternet';
 
 export const metadata: Metadata = { title: 'Configuración de DDJJ · Comercio' };
 
@@ -62,10 +63,10 @@ export default async function ConfiguracionDdjj() {
               <tr key={e.anio} className="border-t border-borde">
                 <td className="px-3 py-2 font-medium">{e.anio}</td>
                 <td className="px-3 py-2">{fechaCalendario(e.vence_el)}</td>
-                <td className="px-3 py-2">{e.abierta ? 'Abierta' : 'Cerrada'}</td>
+                <td className="px-3 py-2">{porInternet(e)}</td>
                 <td className="px-3 py-2">{e.sin_iva ? 'Sin IVA' : 'Con IVA'}</td>
                 <td className="px-3 py-2">{e.iva_obligatoria ? 'Obligatoria' : 'Opcional'}</td>
-                <td className="px-3 py-2 text-right">
+                <td className="w-px px-3 py-2">
                   <Accion
                     accion={guardarEjercicio}
                     ocultos={{ anio: String(e.anio) }}
@@ -111,6 +112,12 @@ function Campos({ e }: { e?: EjercicioDdjjApi }) {
         <input type="checkbox" name="abierta" defaultChecked={e?.abierta} />
         Los comercios pueden presentarla por internet
       </label>
+      <div className="mt-3">
+        <label htmlFor={`abre-${id}`} className="text-sm font-medium">
+          Desde el
+        </label>
+        <CampoFecha id={`abre-${id}`} name="abre_el" defaultValue={e?.abre_el} required />
+      </div>
     </>
   );
 }
