@@ -16,6 +16,7 @@ describe('menuPara', () => {
       '/flota',
       '/rentas',
       '/comercio',
+      '/antenas',
       '/configuracion',
     ]);
   });
@@ -33,8 +34,13 @@ describe('menuPara', () => {
       '/flota',
       '/rentas',
       '/comercio',
+      '/antenas',
       '/configuracion',
     ]);
+  });
+
+  it('a la empresa de afuera le muestra solo Antenas', () => {
+    expect(menuPara(['operar_antenas']).map((i) => i.ruta)).toEqual(['/antenas']);
   });
 
   it('no muestra nada sin permisos', () => {

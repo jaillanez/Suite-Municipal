@@ -1396,6 +1396,45 @@ liquidación y dos criterios que la ordenanza no deja claros y que Rentas tiene 
 confirmar: si se redondea a los $ 100 antes o después de las bonificaciones, y si en un baldío se
 aplica primero el tope del 40 % o primero la reducción a la mitad.
 
+## Antenas
+
+Registro, inspección y cobro de las antenas. La empresa que inspecciona entra con su propio usuario y ve
+solamente esta sección.
+
+### Cargar y completar datos
+
+- **Cargar planilla**: sube el Excel de torres de la empresa. Primero muestra cuáles son nuevas, cuáles ya estaban y
+  cuáles tienen errores; recién se guarda con **Cargar las nuevas**. Las que ya estaban no se cambian.
+- **Agregar antena**: una por una. Lo que no se sabe se deja vacío y se completa después.
+- En la lista, **Ver → Con datos por completar** muestra las que tienen algo pendiente. Se entra a la antena y se
+  completa con **Corregir datos**. Sin el tipo y sin saber si está en terreno o azotea, no se puede cobrar.
+- **Dar de baja** pide el motivo. La antena sale de la lista de activas y conserva toda su historia.
+
+### Inspeccionar
+
+En la antena, **Inspecciones → Registrar inspección**: se marca cada punto, se escribe qué hay que corregir y
+hasta cuándo, y se adjuntan el acta y las fotos. Se puede hacer desde el celular.
+
+### Cobrar
+
+- **Inspección anual** carga de una vez lo que corresponde este año a todas las antenas con los datos completos.
+- **Cargar deuda anterior**, en Pagos de la antena, es para lo que quedó de otros años.
+- En **Contribuyentes**, la pestaña Cuenta junta la deuda de todas sus antenas, con el interés al día. Se marca lo que se
+  paga y se toca **Emitir boleta**, que se paga en la caja de Tesorería con el código de barras o el número.
+- **Armar plan de pago**: de contado con quita, o en cuotas. **Calcular** muestra el resultado antes de confirmar. La
+  boleta de cada cuota se emite desde el plan.
+
+### Habilitar una antena nueva
+
+Hacen falta los papeles, la inspección conforme y el pago. La ficha dice qué falta, y el botón de habilitar
+aparece cuando está todo.
+
+### Configuración
+
+La cambia un administrador: la oficina del municipio que se ocupa, qué puede hacer la empresa, el vencimiento de la anual,
+los plazos, las cuotas, los papeles y los puntos de inspección. Los importes y los porcentajes se cambian en
+Rentas → Valores de la OTA.
+
 ## Salir
 
 Botón **Salir**, arriba a la derecha. Cierra la sesión en este sistema y en el ingreso único.

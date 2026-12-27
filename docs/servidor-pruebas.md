@@ -88,6 +88,22 @@ guardadas) y `bash portal-comercio.sh correo-simulado` vuelve a la bandeja de pr
 `docker compose --env-file .env -f compose.yml exec -T m1908-db pg_restore -U postgres --clean --if-exists -d municipal < respaldos/diarios/<archivo>`,
 con la API y el portal detenidos.
 
+## Antenas (la primera vez)
+
+El Keycloak del servidor importó el realm una sola vez: el rol nuevo no llega con la instalación.
+
+1. Instalar como siempre. La migración crea el esquema `antenas` vacío.
+2. En Keycloak, realm `rivadavia`, cliente `suite-municipal-web`: crear el rol `antenas`. Crear el usuario de la empresa con
+   su correo verificado, **solo** con ese rol y sin contraseña: la crea con «¿Olvidaste tu contraseña?».
+3. Antenas → Configuración: elegir la oficina del municipio y escribir el nombre de la empresa.
+4. Tesorería → Configuración: marcar los rubros «Antenas» y «Construcción» en el concepto con el que se cobran. Sin
+   eso la caja no puede cobrar la boleta.
+5. Antenas → Cargar planilla, con el Excel de la empresa.
+6. Para el mapa, `MAPA_IMAGENES_URL` en el `.env`. Sin eso no aparece el botón y el resto funciona igual.
+
+Volver atrás: `bash instalar.sh <commit-anterior>`. Las tablas quedan y no molestan. Bajar la migración borra las antenas
+cargadas: hacer antes una copia de la base.
+
 ## Volver atrás
 
 - Sacar el link: `bash caddy-sitio.sh quitar` (deja el Caddyfile como antes; hay copias en `respaldos/`).

@@ -3,8 +3,10 @@ export interface ItemMenu {
   etiqueta: string;
   /** Otras rutas que son parte de la misma sección. */
   tambien?: string[];
-  icono: 'inicio' | 'expedientes' | 'compras' | 'gasto' | 'tesoreria' | 'proveedores' | 'contabilidad' | 'presupuesto' | 'flota' | 'comercio' | 'rentas' | 'configuracion';
+  icono: 'inicio' | 'expedientes' | 'compras' | 'gasto' | 'tesoreria' | 'proveedores' | 'contabilidad' | 'presupuesto' | 'flota' | 'comercio' | 'rentas' | 'antenas' | 'configuracion';
   permiso: string;
+  /** También la ve quien tiene este, aunque no tenga el otro. */
+  otroPermiso?: string;
 }
 
 /** Secciones del área privada. Solo se listan las que funcionan. */
@@ -28,9 +30,11 @@ export const MENU: ItemMenu[] = [
   { ruta: '/rentas', etiqueta: 'Rentas', icono: 'rentas', permiso: 'ingresar' },
   // Otra oficina, con el mismo registro de contribuyentes que Rentas. Habilitaciones es una de sus secciones.
   { ruta: '/comercio', tambien: ['/habilitaciones'], etiqueta: 'Comercio', icono: 'comercio', permiso: 'ingresar' },
+  // También entra la empresa de afuera que las inspecciona: es lo único que ve.
+  { ruta: '/antenas', etiqueta: 'Antenas', icono: 'antenas', permiso: 'ingresar', otroPermiso: 'operar_antenas' },
   { ruta: '/configuracion', etiqueta: 'Configuración', icono: 'configuracion', permiso: 'ingresar' },
 ];
 
 export function menuPara(permisos: string[]): ItemMenu[] {
-  return MENU.filter((item) => permisos.includes(item.permiso));
+  return MENU.filter((item) => permisos.includes(item.permiso) || (!!item.otroPermiso && permisos.includes(item.otroPermiso)));
 }

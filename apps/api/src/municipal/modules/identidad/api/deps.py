@@ -58,15 +58,24 @@ async def cuenta_actual(
         raise HTTPException(401, SESION_INVALIDA, headers={"WWW-Authenticate": "Bearer"}) from exc
 
 
-async def actor_actual(
+async def actor_identificado(
     request: Request, verificador: Annotated[VerificadorToken, Depends(get_verificador)]
 ) -> Actor:
+    """Cualquiera con algún permiso, también una empresa de afuera. Solo para la sesión y para los
+    módulos que controlan por su cuenta qué ve cada uno; el resto usa `actor_actual`."""
     token = _token(request)
     try:
         # La primera vez descarga las claves públicas: fuera del loop de eventos.
         actor = await run_in_threadpool(verificador.verificar, token)
     except TokenInvalido as exc:
         raise HTTPException(401, SESION_INVALIDA, headers={"WWW-Authenticate": "Bearer"}) from exc
+    if not actor.permisos:
+        raise HTTPException(403, SIN_ACCESO)
+    return actor
+
+
+async def actor_actual(actor: Annotated[Actor, Depends(actor_identificado)]) -> Actor:
+    """Una persona del municipio."""
     if not actor.puede(Permiso.INGRESAR):
         raise HTTPException(403, SIN_ACCESO)
     return actor
@@ -82,4 +91,5 @@ def requiere(permiso: Permiso) -> Callable[[Actor], Awaitable[Actor]]:
 
 
 ActorDep = Annotated[Actor, Depends(actor_actual)]
+IdentificadoDep = Annotated[Actor, Depends(actor_identificado)]
 CuentaDep = Annotated[Cuenta, Depends(cuenta_actual)]

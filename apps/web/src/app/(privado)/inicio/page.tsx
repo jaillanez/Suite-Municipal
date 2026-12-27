@@ -1,6 +1,7 @@
 import { BookOpen, CheckCircle2, CircleAlert, FolderOpen, Settings, Store } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 
 import { llamarApi, type ListadoProveedoresApi } from '@/lib/api';
 import type { ResumenBandejaApi } from '@/lib/expedientes';
@@ -59,6 +60,8 @@ export default async function Inicio() {
   ]);
   if (resultado.tipo !== 'ok') return null;
   const { sesion } = resultado;
+  // La empresa de afuera que inspecciona las antenas entra solo ahí.
+  if (!sesion.permisos.includes('ingresar')) redirect('/antenas');
   const puedeConfigurar = sesion.permisos.includes('configurar');
   const revisaProveedores = sesion.permisos.includes('revisar_proveedores');
   const totales = revisaProveedores ? await totalesProveedores() : null;

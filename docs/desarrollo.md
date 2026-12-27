@@ -38,6 +38,7 @@ Solo existen en el realm de desarrollo. Datos ficticios, dominio `rivadavia.test
 | `hacienda.prueba` | `Prueba-Hacienda-2026` | usuario, presupuesto (Hacienda) |
 | `sector.prueba` | `Prueba-Sector-2026` | usuario (se lo habilita como responsable de un sector desde Presupuesto → Configuración) |
 | `mesa.prueba` | `Prueba-Mesa-2026` | usuario, expedientes (Mesa de Entradas) |
+| `antenas.prueba` | `Prueba-Antenas-2026` | antenas (empresa inspectora: solo ve Antenas) |
 | `compras.prueba` | `Prueba-Compras-2026` | usuario (Mesa de Entradas lo suma a una oficina desde Expedientes → Oficinas e integrantes) |
 | `sin.acceso` | `Prueba-SinAcceso-2026` | ninguno (ve "Sin acceso") |
 
@@ -459,6 +460,17 @@ recuperación y lo borra al terminar. Solo acepta direcciones `localhost`. Usa P
 dependencia del proyecto: instalarlo aparte (`npx playwright@1 install chromium` y
 `NODE_PATH` apuntando a esa instalación) o correrlo donde ya esté disponible. Las capturas quedan en
 `apps/web/e2e/resultados/` (no se suben al repositorio).
+
+Antenas (la empresa sube su planilla, completa datos, inspecciona, emite boletas y arma un plan; la caja
+cobra; el administrador configura; computadora y celular):
+
+```bash
+E2E_DB_URL=postgresql://postgres@localhost:5433/municipal node apps/web/e2e/antenas.cjs
+```
+
+Usa `datos/torres-prueba.xlsx` (ficticia), copia la OTA 2027 en una norma que ya rige y al terminar borra todo. No
+corre si la base ya tiene antenas. El mapa necesita `MAPA_IMAGENES_URL`; las imágenes las simula. Si el realm se importó
+antes, faltan el rol `antenas` y el usuario `antenas.prueba`.
 
 Correo de liquidaciones (necesita `E2E_DB_URL` o la base en Docker, y la API con
 `MUNICIPAL_CIFRADO_CLAVE`):

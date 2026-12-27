@@ -183,6 +183,10 @@
         {
           "name": "expedientes",
           "description": "Mesa de Entradas: registra carátulas de expedientes y administra oficinas e integrantes"
+        },
+        {
+          "name": "antenas",
+          "description": "Empresa que inspecciona las antenas: entra solo a Antenas"
         }
       ]
     }
@@ -354,6 +358,26 @@
       "clientRoles": {
         "suite-municipal-web": [
           "usuario"
+        ]
+      }
+    },
+    {
+      "username": "antenas.prueba",
+      "email": "antenas.prueba@empresa.test",
+      "emailVerified": true,
+      "firstName": "Inspector",
+      "lastName": "De Prueba",
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${PRUEBAS_CLAVE_USUARIOS}",
+          "temporary": false
+        }
+      ],
+      "clientRoles": {
+        "suite-municipal-web": [
+          "antenas"
         ]
       }
     },

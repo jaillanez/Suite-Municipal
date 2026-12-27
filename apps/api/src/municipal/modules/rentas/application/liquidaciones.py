@@ -33,6 +33,7 @@ from municipal.modules.caja.infrastructure.models import (
 from municipal.modules.expedientes.application.servicio import Alcance
 from municipal.modules.gasto.application.servicio import _evento, _firma, _hoy
 from municipal.modules.gasto.domain.reglas import GastoInvalido, validar_motivo
+from municipal.modules.identidad.domain.actor import Actor
 from municipal.modules.rentas.application.servicio import (
     Acceso,
     NoExiste,
@@ -43,7 +44,7 @@ from municipal.modules.rentas.application.servicio import (
     conceptos,
     resolver_arancel,
 )
-from municipal.modules.rentas.domain.calculo import Paso, Tarifa
+from municipal.modules.rentas.domain.calculo import Paso, Resultado, Tarifa
 from municipal.modules.rentas.domain.catalogo import GRUPOS, RentasInvalida, TipoValor
 from municipal.modules.rentas.domain.liquidacion import (
     ETIQUETA_OBJETO,
@@ -104,6 +105,90 @@ async def _siguiente(session: AsyncSession, anio: int) -> int:
     return int((await session.execute(consulta)).scalar_one())
 
 
+@dataclass(frozen=True, slots=True)
+class LineaNueva:
+    concepto_codigo: str
+    grupo: str
+    nombre: str
+    importe: Decimal
+    pasos: list[dict[str, str | None]]
+
+
+def pasos_de(r: Resultado) -> list[dict[str, str | None]]:
+    """El cálculo como se guarda: los avisos van al final, como un paso más."""
+    return [
+        {
+            "detalle": p.detalle,
+            "importe": None if p.importe is None else str(p.importe),
+            "articulo": p.articulo,
+        }
+        for p in [*r.pasos, *(Paso(aviso) for aviso in r.avisos)]
+    ]
+
+
+async def registrar(
+    session: AsyncSession,
+    actor: Actor,
+    *,
+    contribuyente: str,
+    documento: str,
+    objeto: Objeto,
+    objeto_numero: str,
+    referencia: str,
+    vence_el: date,
+    normas: str,
+    lineas: Sequence[LineaNueva],
+) -> LiquidacionModel:
+    """Guarda la liquidación con su número, ya calculada. Los datos y los permisos los controla
+    quien la llama, que también confirma la transacción."""
+    hoy = _hoy()
+    liq = LiquidacionModel(
+        id=uuid.uuid4(),
+        anio=hoy.year,
+        numero=await _siguiente(session, hoy.year),
+        fecha=hoy,
+        vence_el=vence_el,
+        contribuyente=contribuyente,
+        documento=documento,
+        objeto=objeto.value,
+        objeto_numero=objeto_numero,
+        referencia=referencia,
+        importe=sum((x.importe for x in lineas), Decimal("0.00")),
+        normas=normas[:300],
+        anulada=False,
+        motivo_anulacion="",
+        creada_por=_firma(actor),
+        creada_en=ahora_utc(),
+    )
+    session.add(liq)
+    await session.flush()
+    for i, x in enumerate(lineas, start=1):
+        session.add(
+            LiquidacionLineaModel(
+                liquidacion_id=liq.id,
+                orden=i,
+                concepto_codigo=x.concepto_codigo,
+                grupo=x.grupo,
+                nombre=x.nombre[:250],
+                importe=x.importe,
+                pasos=x.pasos,
+            )
+        )
+    _evento(
+        session,
+        actor,
+        "rentas.liquidacion_emitida",
+        "liquidacion",
+        str(liq.id),
+        {
+            "numero": numero_visible(liq.anio, liq.numero),
+            "importe": str(liq.importe),
+            "aranceles": [x.concepto_codigo for x in lineas],
+        },
+    )
+    return liq
+
+
 async def emitir(
     session: AsyncSession,
     alcance: Alcance,
@@ -139,56 +224,19 @@ async def emitir(
         if r.total <= 0:
             raise RentasInvalida(f"Renglón {i}: el importe da cero, no hay nada para cobrar.")
         calculados.append((c, r))
-    liq = LiquidacionModel(
-        id=uuid.uuid4(),
-        anio=hoy.year,
-        numero=await _siguiente(session, hoy.year),
-        fecha=hoy,
-        vence_el=hoy + timedelta(days=a.config.dias_vencimiento),
-        contribuyente=nombre,
-        documento=doc,
-        objeto=objeto.value,
-        objeto_numero=numero_objeto,
-        referencia=ref,
-        importe=sum((r.total for _, r in calculados), Decimal("0.00")),
-        normas=" y ".join(normas)[:300],
-        anulada=False,
-        motivo_anulacion="",
-        creada_por=_firma(alcance.actor),
-        creada_en=ahora_utc(),
-    )
-    session.add(liq)
-    await session.flush()
-    for i, (c, r) in enumerate(calculados, start=1):
-        session.add(
-            LiquidacionLineaModel(
-                liquidacion_id=liq.id,
-                orden=i,
-                concepto_codigo=c.codigo,
-                grupo=c.grupo,
-                nombre=c.nombre,
-                importe=r.total,
-                pasos=[
-                    {
-                        "detalle": p.detalle,
-                        "importe": None if p.importe is None else str(p.importe),
-                        "articulo": p.articulo,
-                    }
-                    for p in [*r.pasos, *(Paso(aviso) for aviso in r.avisos)]
-                ],
-            )
-        )
-    _evento(
+    liq = await registrar(
         session,
         alcance.actor,
-        "rentas.liquidacion_emitida",
-        "liquidacion",
-        str(liq.id),
-        {
-            "numero": numero_visible(liq.anio, liq.numero),
-            "importe": str(liq.importe),
-            "aranceles": [c.codigo for c, _ in calculados],
-        },
+        contribuyente=nombre,
+        documento=doc,
+        objeto=objeto,
+        objeto_numero=numero_objeto,
+        referencia=ref,
+        vence_el=hoy + timedelta(days=a.config.dias_vencimiento),
+        normas=" y ".join(normas),
+        lineas=[
+            LineaNueva(c.codigo, c.grupo, c.nombre, r.total, pasos_de(r)) for c, r in calculados
+        ],
     )
     await session.commit()
     return liq

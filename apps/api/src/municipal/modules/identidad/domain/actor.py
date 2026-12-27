@@ -17,6 +17,7 @@ class Rol(StrEnum):
     CONTABILIDAD = "contabilidad"
     PRESUPUESTO = "presupuesto"
     EXPEDIENTES = "expedientes"
+    ANTENAS = "antenas"
 
 
 class Permiso(StrEnum):
@@ -27,6 +28,7 @@ class Permiso(StrEnum):
     ADMINISTRAR_PRESUPUESTO = "administrar_presupuesto"
     ADMINISTRAR_EXPEDIENTES = "administrar_expedientes"
     CONSULTAR_EXPEDIENTES = "consultar_expedientes"
+    OPERAR_ANTENAS = "operar_antenas"
 
 
 # Matriz de permisos por rol. Es la única fuente: la usan la API y el menú del frontend.
@@ -52,6 +54,9 @@ PERMISOS_POR_ROL: dict[Rol, frozenset[Permiso]] = {
     Rol.EXPEDIENTES: frozenset(
         {Permiso.INGRESAR, Permiso.ADMINISTRAR_EXPEDIENTES, Permiso.CONSULTAR_EXPEDIENTES}
     ),
+    # La empresa de afuera que inspecciona las antenas. A propósito NO lleva INGRESAR: entra solo a
+    # Antenas y ninguna otra parte del sistema le responde.
+    Rol.ANTENAS: frozenset({Permiso.OPERAR_ANTENAS}),
 }
 
 

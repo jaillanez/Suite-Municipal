@@ -109,8 +109,14 @@ export function Mapa({ punto, alMarcar }: { punto: Punto | null; alMarcar?: (p: 
 
 const escapar = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-/** Las paradas de un recorrido, numeradas. Como `Mapa`, se abre recién cuando alguien lo pide. */
-export function MapaRecorrido({ puntos }: { puntos: (Punto & { numero: number; nombre: string })[] }) {
+/** Puntos numerados, por ejemplo las paradas de un recorrido. Como `Mapa`, se abre recién cuando alguien lo pide. */
+export function MapaRecorrido({
+  puntos,
+  titulo = 'Mapa con las paradas',
+}: {
+  puntos: (Punto & { numero: number; nombre: string })[];
+  titulo?: string;
+}) {
   const imagenes = useContext(Imagenes);
   const caja = useRef<HTMLDivElement>(null);
   const [falla, setFalla] = useState(false);
@@ -150,7 +156,7 @@ export function MapaRecorrido({ puntos }: { puntos: (Punto & { numero: number; n
       <div
         ref={caja}
         role="region"
-        aria-label="Mapa con las paradas"
+        aria-label={titulo}
         className="isolate h-96 w-full rounded-md border border-borde"
       />
       {falla && (
