@@ -7,15 +7,18 @@ const PESTANAS = [
   { ruta: '/rentas', etiqueta: 'Calculadora' },
   { ruta: '/rentas/liquidaciones', etiqueta: 'Liquidaciones' },
   { ruta: '/rentas/contribuyentes', etiqueta: 'Contribuyentes' },
+  { ruta: '/antenas', etiqueta: 'Antenas' },
   { ruta: '/rentas/valores', etiqueta: 'Valores de la OTA' },
   { ruta: '/rentas/configuracion', etiqueta: 'Configuración' },
 ];
 
-export function Pestanas({ contribuyentes }: { contribuyentes: boolean }) {
+export function Pestanas({ contribuyentes, antenas }: { contribuyentes: boolean; antenas: boolean }) {
   const ruta = usePathname();
   return (
     <nav aria-label="Secciones de Rentas" className="mt-4 flex print:hidden flex-wrap gap-2 border-b border-borde pb-3">
-      {PESTANAS.filter((p) => contribuyentes || p.ruta !== '/rentas/contribuyentes').map((p) => {
+      {PESTANAS.filter(
+        (p) => (contribuyentes || p.ruta !== '/rentas/contribuyentes') && (antenas || p.ruta !== '/antenas'),
+      ).map((p) => {
         const activa = p.ruta === '/rentas' ? ruta === p.ruta : ruta.startsWith(p.ruta);
         return (
           <Link

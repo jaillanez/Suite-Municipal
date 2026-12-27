@@ -150,7 +150,7 @@ async function main() {
     await rentas.waitForURL(`${WEB}/rentas`);
     await rentas.getByLabel('Categoría del inmueble').selectOption('B');
     await total(rentas, '$ 10.400,00');
-    await rentas.getByText('Es orientativo: OTA 2027').waitFor();
+    assert.equal(await rentas.getByText(/orientativo/i).count(), 0, 'sin avisos sobre la norma');
     await rentas.getByLabel('Es propiedad horizontal (PH)').check();
     assert.equal(await rentas.getByTestId('total').count(), 0, 'al cambiar un dato se oculta el resultado anterior');
     await total(rentas, '$ 7.800,00');
@@ -216,14 +216,11 @@ async function main() {
     await rentas.goto(`${WEB}/rentas/valores`);
     d = await abrir(rentas, 'Modificar PRUEBA-E2E Decreto', 'Modificar PRUEBA-E2E Decreto');
     await d.getByLabel(/^Confirmada/).check();
-    await d.getByRole('button', { name: 'Guardar', exact: true }).click();
-    await d.getByRole('alert').filter({ hasText: 'cargá su número' }).waitFor();
-    await d.getByLabel(/^Número/).fill('PRUEBA 1');
     await confirmar(rentas, d, 'Guardar', 'Se guardó la norma');
     await rentas.getByRole('link', { name: 'Ver valores de PRUEBA-E2E Decreto' }).click();
     await rentas.getByText(/Confirmada: para cambiar un valor/).waitFor();
     assert.equal(await rentas.getByRole('button', { name: /^Modificar/ }).count(), 0);
-    ok('confirmar pide el número y después no deja cambiar los valores');
+    ok('al confirmar una norma, sin pedir el número, no deja cambiar los valores');
 
     await rentas.goto(`${WEB}/rentas/valores`);
     await rentas.getByRole('link', { name: 'Ver valores de OTA 2027' }).click();

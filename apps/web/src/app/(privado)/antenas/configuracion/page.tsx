@@ -72,7 +72,7 @@ function Accesos({ c }: { c: ConfiguracionAntenasApi }) {
           <label className="block font-medium">
             Oficina del municipio que se ocupa
             <select name="oficina" defaultValue={a.oficina} disabled={!c.elige_oficinas} className={CAMPO}>
-              <option value="">Sin elegir</option>
+              <option value="">La oficina de Rentas</option>
               {c.oficinas.map((o) => (
                 <option key={o.codigo} value={o.codigo}>
                   {o.nombre}

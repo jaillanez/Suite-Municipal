@@ -1,9 +1,15 @@
+import { redirect } from 'next/navigation';
+
+import { accesoAntenas } from '../antenas/datos';
 import { Avisos } from '../presupuesto/Avisos';
 import { accesoRentas } from './datos';
 import { Pestanas } from './Pestanas';
 
 export default async function LayoutRentas({ children }: { children: React.ReactNode }) {
-  const acceso = await accesoRentas();
+  const [acceso, antenas] = await Promise.all([accesoRentas(), accesoAntenas()]);
+  const veAntenas = antenas.ok && antenas.datos.ve;
+  // Una oficina que solo se ocupa de Antenas entra por Rentas y va directo a lo suyo.
+  if (acceso.ok && !acceso.datos.ve && veAntenas) redirect('/antenas');
   return (
     <div className="mx-auto max-w-6xl">
       <h1 className="text-2xl font-semibold print:hidden">Rentas</h1>
@@ -25,7 +31,7 @@ export default async function LayoutRentas({ children }: { children: React.React
         </div>
       ) : (
         <Avisos>
-          <Pestanas contribuyentes={acceso.datos.ve_contribuyentes} />
+          <Pestanas contribuyentes={acceso.datos.ve_contribuyentes} antenas={veAntenas} />
           <div className="mt-5">{children}</div>
         </Avisos>
       )}

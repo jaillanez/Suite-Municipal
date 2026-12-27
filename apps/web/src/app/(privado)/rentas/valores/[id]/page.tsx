@@ -53,8 +53,9 @@ export default async function PaginaNorma({ params }: { params: Promise<{ id: st
         </Link>
         <h2 className="mt-2 text-lg font-semibold">{norma.nombre}</h2>
         <p className="mt-1 text-sm text-suave">
-          Rige desde el {fechaCalendario(norma.vigente_desde)} · {norma.numero || 'Número sin cargar'} ·{' '}
-          {norma.confirmada ? 'Confirmada: para cambiar un valor, primero hay que sacarle la confirmación.' : 'Sin confirmar'}
+          Rige desde el {fechaCalendario(norma.vigente_desde)}
+          {norma.numero && ` · ${norma.numero}`}
+          {norma.confirmada && ' · Confirmada: para cambiar un valor, primero hay que sacarle la confirmación.'}
         </p>
       </div>
       {cargados.length === 0 && (
@@ -75,7 +76,10 @@ export default async function PaginaNorma({ params }: { params: Promise<{ id: st
                   <p>
                     {v.nombre}
                     {v.multiplicadores.length > 0 && (
-                      <span className="text-suave"> · por {v.multiplicadores.map((m) => m.nombre.toLowerCase()).join(' × ')}</span>
+                      <span className="text-suave">
+                        {' '}
+                        · por {v.multiplicadores.map((m) => m.nombre.toLowerCase()).join(' × ')}
+                      </span>
                     )}
                   </p>
                   {v.nota && <p className="text-xs text-suave">{v.nota}</p>}

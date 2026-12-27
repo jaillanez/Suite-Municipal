@@ -228,7 +228,7 @@ async function main() {
     await rentas.goto(`${WEB}/rentas/liquidaciones`);
     await rentas.getByText('Todavía no hay liquidaciones.').waitFor();
     await rentas.getByRole('link', { name: 'Nueva liquidación' }).click();
-    await rentas.getByText(/PRUEBA-E2E Ordenanza todavía no está confirmada/).waitFor();
+    assert.equal(await rentas.getByText(/confirmada|orientativo/i).count(), 0, 'sin avisos sobre la norma');
     const [quien, que] = await partes(rentas);
     assert.ok(quien.x + quien.width < que.x && Math.abs(quien.y - que.y) < 5, 'quién paga va a la izquierda');
     await agregar(rentas, {

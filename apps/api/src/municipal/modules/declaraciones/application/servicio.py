@@ -674,21 +674,20 @@ async def _tasa(session: AsyncSession, d: DeclaracionModel, zona: str) -> Tasa:
     if cfg is None:  # la migración siembra la fila
         raise NoExiste("Falta la configuración de Rentas.")
     try:
-        t, criterios, _, sin_confirmar = await rentas._tarifa(session, cfg, date(d.ejercicio, 1, 1))
+        t, criterios, _ = await rentas._tarifa(session, cfg, date(d.ejercicio, 1, 1))
         cat = categoria(t, regimen, declarado)
     except RentasInvalida as exc:
         return Tasa(zona, "", None, [], [str(exc)])
-    avisos = [f"«{n}» todavía no está confirmada en Rentas." for n in sin_confirmar]
     if not declarado and regimen not in (Regimen.SEGUROS, Regimen.BANCOS, Regimen.EDUCATIVO):
         aviso = "Declaró $ 0: la escala de la ordenanza empieza en $ 1."
-        return Tasa(zona, cat, None, [], [aviso, *avisos])
+        return Tasa(zona, cat, None, [], [aviso])
     try:
         r = calculo.comercio(
             t, criterios, regimen=regimen, zona=zona, facturacion=declarado, alumnos=d.alumnos
         )
     except RentasInvalida as exc:
-        return Tasa(zona, cat, None, [], [str(exc), *avisos])
-    return Tasa(zona, cat, r.total, [p.detalle for p in r.pasos], [*r.avisos, *avisos])
+        return Tasa(zona, cat, None, [], [str(exc)])
+    return Tasa(zona, cat, r.total, [p.detalle for p in r.pasos], r.avisos)
 
 
 async def ver(session: AsyncSession, alcance: Alcance, id_: uuid.UUID) -> Ficha:

@@ -147,11 +147,6 @@ function Resultado({ calculo: c }: { calculo: CalculoApi }) {
         </ul>
       )}
       <p className="mt-3 text-xs text-suave">Con los valores de {c.normas.join(' y ')}.</p>
-      {c.sin_confirmar.length > 0 && (
-        <p className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-          Es orientativo: {c.sin_confirmar.join(' y ')} todavía no está confirmada en «Valores de la OTA».
-        </p>
-      )}
     </section>
   );
 }

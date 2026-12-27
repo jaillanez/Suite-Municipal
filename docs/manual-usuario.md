@@ -1282,7 +1282,7 @@ el sistema actual.
 3. **Calcular** muestra el total, cada paso y el artículo de la ordenanza.
 
 No guarda nada ni emite boletas. Las bonificaciones las marca quien atiende: el sistema todavía no
-sabe si la cuenta tiene deuda. Si aparece «Es orientativo», la norma todavía no está confirmada.
+sabe si la cuenta tiene deuda.
 
 ### Liquidaciones
 
@@ -1383,8 +1383,8 @@ deuda**.
   «Vacía», y adentro cargá solo la UTM. Los cálculos de fechas anteriores no cambian.
 - Para la OTA del año siguiente: **Agregar norma** copiando los valores de la actual, y corregí los
   que cambian.
-- Cuando los valores estén controlados contra la norma sancionada, **Modificar** → cargá el número y
-  marcá **Confirmada**. Desde ahí no se pueden cambiar, salvo que se saque la confirmación.
+- La marca **Confirmada** evita que un valor se cambie por error. La OTA 2027 ya la tiene: para
+  corregir algo, **Modificar** → sacale la marca, cambiá el valor y volvé a ponerla.
 
 Los conceptos (por ejemplo, un arancel que no existía) no se agregan desde la pantalla: hay que pedirlo.
 
@@ -1398,8 +1398,8 @@ aplica primero el tope del 40 % o primero la reducción a la mitad.
 
 ## Antenas
 
-Registro, inspección y cobro de las antenas. La empresa que inspecciona entra con su propio usuario y ve
-solamente esta sección.
+Registro, inspección y cobro de las antenas. Está en **Rentas → Antenas**. La empresa que inspecciona entra con su
+propio usuario y ve solamente esta sección.
 
 ### Cargar y completar datos
 
@@ -1431,7 +1431,7 @@ aparece cuando está todo.
 
 ### Configuración
 
-La cambia un administrador: la oficina del municipio que se ocupa, qué puede hacer la empresa, el vencimiento de la anual,
+La cambia un administrador: la oficina que se ocupa (Rentas, salvo que se elija otra), qué puede hacer la empresa, el vencimiento de la anual,
 los plazos, las cuotas, los papeles y los puntos de inspección. Los importes y los porcentajes se cambian en
 Rentas → Valores de la OTA.
 

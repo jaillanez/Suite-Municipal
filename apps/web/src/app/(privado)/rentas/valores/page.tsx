@@ -57,17 +57,16 @@ export default async function PaginaValores() {
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <p className="font-medium">
-                  {n.nombre}{' '}
-                  <span
-                    className={`ml-1 rounded-full border px-2 py-0.5 text-xs font-normal ${
-                      n.confirmada ? 'border-exito/30 bg-green-50 text-exito' : 'border-amber-300 bg-amber-50 text-amber-900'
-                    }`}
-                  >
-                    {n.confirmada ? 'Confirmada' : 'Sin confirmar'}
-                  </span>
+                  {n.nombre}
+                  {n.confirmada && (
+                    <span className="ml-2 rounded-full border border-exito/30 bg-green-50 px-2 py-0.5 text-xs font-normal text-exito">
+                      Confirmada
+                    </span>
+                  )}
                 </p>
                 <p className="mt-1 text-sm text-suave">
-                  Rige desde el {fechaCalendario(n.vigente_desde)} · {n.numero || 'Número sin cargar'}
+                  Rige desde el {fechaCalendario(n.vigente_desde)}
+                  {n.numero && ` · ${n.numero}`}
                   {n.fecha_sancion && ` · Sancionada el ${fechaCalendario(n.fecha_sancion)}`} ·{' '}
                   {n.cantidad === 1 ? '1 valor' : `${n.cantidad} valores`}
                 </p>
@@ -139,7 +138,7 @@ function CamposNorma({ norma, normas }: { norma?: NormaApi; normas: NormaApi[] }
         className={CLASE_CAMPO}
       />
       <label htmlFor={`${p}-numero`} className={ETIQUETA}>
-        Número <span className="font-normal text-suave">(se puede completar después)</span>
+        Número <span className="font-normal text-suave">(opcional)</span>
       </label>
       <input
         id={`${p}-numero`}
@@ -161,7 +160,7 @@ function CamposNorma({ norma, normas }: { norma?: NormaApi; normas: NormaApi[] }
       {norma ? (
         <label className="mt-4 flex items-start gap-2 text-sm">
           <input type="checkbox" name="confirmada" defaultChecked={norma.confirmada} className="mt-1" />
-          Confirmada: los valores se controlaron contra la norma sancionada. Mientras esté marcada, no se pueden cambiar.
+          Confirmada: mientras esté marcada, los valores no se pueden cambiar.
         </label>
       ) : (
         <>

@@ -216,7 +216,7 @@ def acceso_out(a: comun.Acceso) -> AccesoOut:
         deuda=a.deuda,
         habilita=a.habilita,
         anula=a.anula,
-        falta_oficina=a.municipio and not a.config.oficina,
+        falta_oficina=a.municipio and not a.oficina,
     )
 
 

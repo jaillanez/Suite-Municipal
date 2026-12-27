@@ -18,8 +18,14 @@ export default async function Antenas({ searchParams }: { searchParams: Promise<
   const filtros = { q: '', ver: verElegido(p.ver), pagina };
   const [panel, lista, titulares] = await Promise.all([
     leer<PanelAntenasApi>(`${ANTENAS}/panel`, 'No pudimos cargar Antenas.'),
-    llamarApi<ListaAntenasApi>(`${ANTENAS}/buscar`, { method: 'POST', body: JSON.stringify(filtros) }).catch(() => null),
-    llamarApi<FilaTitularApi[]>(`${ANTENAS}/titulares/buscar`, { method: 'POST', body: '{}' }).catch(() => []),
+    llamarApi<ListaAntenasApi>(`${ANTENAS}/buscar`, {
+      method: 'POST',
+      body: JSON.stringify(filtros),
+    }).catch(() => null),
+    llamarApi<FilaTitularApi[]>(`${ANTENAS}/titulares/buscar`, {
+      method: 'POST',
+      body: '{}',
+    }).catch(() => []),
   ]);
   if (!panel.ok) return <ErrorDeCarga mensaje={panel.mensaje} />;
   if (!lista) return <ErrorDeCarga mensaje="No pudimos cargar las antenas. Recargá la página." />;
@@ -28,7 +34,7 @@ export default async function Antenas({ searchParams }: { searchParams: Promise<
     <div className="space-y-4">
       {acceso.falta_oficina && (
         <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-          Falta elegir qué oficina del municipio se ocupa de las antenas. Se elige en Configuración.
+          Elegí la oficina en Rentas, Configuración.
         </p>
       )}
       <dl className="grid grid-cols-2 gap-3 text-sm lg:grid-cols-4">
@@ -38,7 +44,10 @@ export default async function Antenas({ searchParams }: { searchParams: Promise<
           ['Cobrado este año', pesos(cobrado)],
           ['Planes con cuotas atrasadas', String(planes_atrasados)],
         ].map(([titulo, valor], i) => (
-          <div key={titulo} className={`${i > 1 ? 'max-sm:hidden ' : ''}rounded-md border border-borde bg-white px-3 py-2`}>
+          <div
+            key={titulo}
+            className={`${i > 1 ? 'max-sm:hidden ' : ''}rounded-md border border-borde bg-white px-3 py-2`}
+          >
             <dt className="text-xs text-suave">{titulo}</dt>
             <dd className="text-base font-semibold tabular-nums sm:text-lg">{valor}</dd>
           </div>

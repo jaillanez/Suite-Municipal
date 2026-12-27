@@ -147,7 +147,6 @@ def test_calculadora(cliente: TestClient) -> None:
     _preparar(c)
     r = _inmueble(c, "2027-01-04")
     assert r["total"] == "10400.00"
-    assert r["sin_confirmar"] == ["OTA 2027"]
     antes = _inmueble(c, "2026-12-31")
     assert antes["status"] == 422
     assert "01/01/2027" in str(antes["mensaje"])
@@ -202,9 +201,8 @@ def test_normas_con_vigencia(cliente: TestClient) -> None:
     assert _inmueble(c, "2090-06-30")["total"] == "10400.00"
     assert _inmueble(c, "2090-07-01")["total"] == "12100.00"
 
-    # Se confirma con el número y queda cerrada.
-    assert c.put(norma, json=decreto | {"confirmada": True}, headers=h).status_code == 422
-    firme = decreto | {"numero": "PRUEBA 1", "confirmada": True}
+    # Se confirma, aunque no tenga número, y queda cerrada.
+    firme = decreto | {"confirmada": True}
     assert c.put(norma, json=firme, headers=h).status_code == 204
     assert c.put(f"{norma}/valores/utm", json=datos, headers=h).status_code == 422
     assert c.delete(f"{norma}/valores/utm", headers=h).status_code == 422
