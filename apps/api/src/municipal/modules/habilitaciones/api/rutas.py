@@ -20,7 +20,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from municipal.config import Settings, get_settings
 from municipal.modules.expedientes.application import servicio as expedientes
 from municipal.modules.expedientes.application.servicio import Alcance
-from municipal.modules.habilitaciones.application import inspector, padron, servicio, unificar
+from municipal.modules.habilitaciones.application import (
+    cuenta,
+    inspector,
+    padron,
+    servicio,
+    unificar,
+)
 from municipal.modules.habilitaciones.application.servicio import (
     ArchivoRecibido,
     EnlaceInvalido,
@@ -634,9 +640,12 @@ class SolicitudFilaOut(BaseModel):
     presentada_en: datetime
     unificada: bool  # repetida que ya se unió a otra
     posible_repetida: bool
+    correo_por_revisar: bool  # con otro DNI: Mi cuenta no la muestra
 
 
-def _fila(s: SolicitudModel, posible_repetida: bool = False) -> SolicitudFilaOut:
+def _fila(
+    s: SolicitudModel, posible_repetida: bool = False, correo_por_revisar: bool = False
+) -> SolicitudFilaOut:
     return SolicitudFilaOut(
         id=s.id,
         numero=servicio.numero_solicitud(s),
@@ -651,6 +660,7 @@ def _fila(s: SolicitudModel, posible_repetida: bool = False) -> SolicitudFilaOut
         presentada_en=s.presentada_en,
         unificada=s.unificada_en_id is not None,
         posible_repetida=posible_repetida,
+        correo_por_revisar=correo_por_revisar,
     )
 
 
@@ -671,7 +681,8 @@ async def lista_solicitudes(
         )
     )
     repetidas = await servicio.posibles_repetidas(session, filas)
-    return [_fila(s, s.id in repetidas) for s in filas]
+    correos = await cuenta.por_revisar(session, filas)
+    return [_fila(s, s.id in repetidas, s.id in correos) for s in filas]
 
 
 @router.post("/solicitudes", response_model=SolicitudFilaOut, status_code=201)
@@ -750,6 +761,8 @@ class SolicitudDetalleOut(BaseModel):
     unificada_en: SolicitudFilaOut | None
     unificadas: list[SolicitudFilaOut]
     repetidas: list[SolicitudFilaOut]  # se le pueden unificar
+    correo_compartido: bool  # el mismo correo figura con otro DNI
+    correo_revisado: bool  # y Comercio dejó que se vea en Mi cuenta
 
 
 @router.get("/solicitudes/{id_solicitud}", response_model=SolicitudDetalleOut)
@@ -810,6 +823,8 @@ async def ver_solicitud(
         unificada_en=_fila(queda) if queda else None,
         unificadas=[_fila(u) for u in unificadas],
         repetidas=[_fila(r) for r in await unificar.repetidas_de(session, s)],
+        correo_compartido=await cuenta.correo_compartido(session, s.id),
+        correo_revisado=s.correo_revisado,
     )
 
 
@@ -854,6 +869,19 @@ async def separar(
     id_solicitud: uuid.UUID, alcance: AlcanceDep, session: SessionDep
 ) -> SolicitudFilaOut:
     s = await _hacer(unificar.separar(session, alcance, id_solicitud))
+    await session.commit()
+    return _fila(s)
+
+
+class RevisarCorreoIn(BaseModel):
+    mostrar: bool
+
+
+@router.post("/solicitudes/{id_solicitud}/correo", response_model=SolicitudFilaOut)
+async def revisar_correo(
+    id_solicitud: uuid.UUID, cuerpo: RevisarCorreoIn, alcance: AlcanceDep, session: SessionDep
+) -> SolicitudFilaOut:
+    s = await _hacer(cuenta.revisar_correo(session, alcance, id_solicitud, cuerpo.mostrar))
     await session.commit()
     return _fila(s)
 

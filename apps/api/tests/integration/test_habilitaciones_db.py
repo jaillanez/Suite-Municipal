@@ -75,7 +75,7 @@ def _limpiar() -> None:
                 "DELETE FROM habilitaciones.solicitud WHERE razon_social LIKE 'PRUEBA-%'",
                 "DELETE FROM habilitaciones.calle WHERE nombre LIKE 'PRUEBA-%'",
                 "DELETE FROM habilitaciones.requisito WHERE texto LIKE 'PRUEBA-%'",
-                "DELETE FROM habilitaciones.rubro WHERE nombre LIKE 'PRUEBA-%'",
+                "DELETE FROM habilitaciones.rubro WHERE nombre ILIKE 'PRUEBA-%'",
                 "DELETE FROM habilitaciones.documento_requerido WHERE nombre LIKE 'PRUEBA-%'",
                 "DELETE FROM expedientes.integrante WHERE email LIKE '%@prueba.test' "
                 "AND oficina_codigo LIKE 'PRBH%'",

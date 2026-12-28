@@ -41,6 +41,7 @@ from municipal.modules.declaraciones.domain.reglas import (
     partes_que_faltan,
 )
 from municipal.modules.habilitaciones.api import rutas as habilitaciones_api
+from municipal.modules.habilitaciones.application import cuenta as de_la_cuenta
 from municipal.modules.habilitaciones.application import servicio as habilitaciones
 from municipal.modules.habilitaciones.domain.reglas import ETIQUETA_SOLICITUD, EstadoSolicitud
 from municipal.modules.identidad.api.deps import CuentaDep
@@ -70,6 +71,7 @@ class CuentaOut(BaseModel):
     por_abrir: list[EjercicioOut]  # los que abren más adelante
     declaraciones: list[ResumenOut]
     solicitudes: list[SolicitudOut]
+    solicitudes_por_revisar: bool  # hay con su correo, y Comercio tiene que revisar de quién son
 
 
 @router.get("/cuenta", response_model=CuentaOut)
@@ -90,8 +92,9 @@ async def mi_cuenta(cuenta: CuentaDep, session: SessionDep) -> CuentaOut:
                 estado_etiqueta=ETIQUETA_SOLICITUD[EstadoSolicitud(s.estado)],
                 presentada_en=s.presentada_en,
             )
-            for s in await habilitaciones.de_la_cuenta(session, cuenta.correo)
+            for s in await de_la_cuenta.solicitudes(session, cuenta.correo)
         ],
+        solicitudes_por_revisar=await de_la_cuenta.hay_por_revisar(session, cuenta.correo),
     )
 
 
@@ -102,9 +105,7 @@ async def mi_cuenta(cuenta: CuentaDep, session: SessionDep) -> CuentaOut:
 async def ver_solicitud(
     id_: uuid.UUID, cuenta: CuentaDep, session: SessionDep, cfg: SettingsDep
 ) -> habilitaciones_api.SeguimientoOut:
-    s = await habilitaciones_api._hacer(
-        habilitaciones.una_de_la_cuenta(session, cuenta.correo, id_)
-    )
+    s = await habilitaciones_api._hacer(de_la_cuenta.solicitud(session, cuenta.correo, id_))
     return await habilitaciones_api.armar_seguimiento(session, cfg, s)
 
 
@@ -118,7 +119,7 @@ async def completar_solicitud(
 ) -> habilitaciones_api.MensajeOut:
     recibidos = habilitaciones_api._archivos(cuerpo.archivos)
     await habilitaciones_api._hacer(
-        habilitaciones.completar_desde_cuenta(session, cfg, cuenta.correo, id_, recibidos)
+        de_la_cuenta.completar(session, cfg, cuenta.correo, id_, recibidos)
     )
     return habilitaciones_api.MensajeOut(
         mensaje="Recibimos los papeles. La solicitud volvió a revisión."
