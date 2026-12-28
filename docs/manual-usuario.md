@@ -864,6 +864,17 @@ abierto, aunque todavía no tenga conciliaciones.
    conciliación** en el libro por la diferencia. Si se deshace la pareja, su ajuste se anula. La
    diferencia máxima (por defecto $ 1) se cambia en **Tesorería → Configuración → Conciliación
    bancaria**. Se puede volver a apretar después de elegir a mano: cada pareja nueva aclara otras.
+   **Dame sugerencias**: dice qué falta para cerrar y qué conviene hacer, en orden, con el botón al lado de lo
+   que se puede resolver ahí. Son cuentas sobre lo que está sin conciliar: nada se guarda hasta confirmarlo.
+   - Cobros armados, y lo que resuelve «Conciliar automáticamente».
+   - Grupos que suman justo, que el automático deja para revisar. Ejemplo: el banco pagó un cheque de
+     $ 63.853.000,00 y el libro tiene $ 61.820.000,00 y dos de $ 1.016.500,00.
+   - Los que difieren en centavos, para conciliar con ajuste.
+   - Cobros que están dos veces en el libro: cuáles marcar y cuáles no, porque el banco acreditó los dos.
+   - Importes grandes a los que les falta algo en pesos justos. Ejemplo: el banco debitó $ 336.489.600,85 y el
+     libro suma $ 336.459.600,85: hay que buscar un pago de $ 30.000,00.
+   - Lo que queda del banco, por tipo, con **Ver** para abrir esos renglones.
+   - Si el libro y el banco no empezaron con el mismo saldo, lo avisa.
    **Pistas**: cada renglón que queda muestra lo más parecido del otro lado («Parecido en el libro:
    … diferencia $ 0,90») con el botón **Conciliar con ajuste**, y, si es un cobro por canal, lo que
    el banco y el libro tienen de ese canal ese día, con **Ver el día**: una ventana con los lotes del
@@ -898,6 +909,19 @@ abierto, aunque todavía no tenga conciliaciones.
    - **Subir el extracto anterior**: para los primeros cobros del libro hacen falta los depósitos del
      mes anterior. Se toman solo esos depósitos: no se crea una conciliación ni cambia ningún saldo.
    - **Registrar en el libro** avisa si el depósito ya está dentro de un cobro, para no duplicarlo.
+   - En el **Extracto bancario**, cada depósito que es parte de uno de esos cobros lo dice, con el
+     botón **Conciliar con ese cobro**.
+   **Conciliar con planilla**: si ya armaste en Excel qué depósitos forman cada cobro, subilo. Se leen
+   todas las hojas (.xlsx o .xls, hasta 900 KB); las columnas van desde la primera y no importan los
+   títulos ni lo que haya más a la derecha:
+   - Cobros en varios depósitos (Plus Pago), una fila por depósito: fecha del libro, fecha del banco e
+     importe. Ejemplo: 13/01/2026 · 12/01/2026 · 851.351,39.
+   - Cobros con la comisión descontada (Rapipago), una fila por cobro: fecha del libro, importe del
+     libro, importe del banco y fecha del banco. Ejemplo: 27/01/2026 · 7.200,00 · 6.943,00 · 02/02/2026.
+
+   **Revisar** no guarda nada: muestra los cobros que coinciden con lo cargado, aunque el depósito sea de
+   otro mes, y avisa lo que no coincide. Si un importe difiere en centavos del banco (hasta $ 1), vale el
+   del banco. Desmarcá lo que no quieras y tocá **Conciliar**. No agrega ni cambia movimientos del libro.
    **Cargado dos veces**: en **Libro banco**, si un cobro tiene otro igual a pocos días, aparece este
    botón. El repetido pasa a **Tesorería → Diferencias**, y desde ahí **Pasar al libro** hace la
    contrapartida. Si el libro viene del sistema anterior, hacela también en ese sistema. Que haya

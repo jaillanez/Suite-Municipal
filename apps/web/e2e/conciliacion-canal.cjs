@@ -326,6 +326,9 @@ async function main() {
     await d.getByRole('checkbox', { name: /PRUEBA LIBRO CANAL dia 2/ }).uncheck();
     await d.getByText(/Diferencia \(libro − banco\): \$\s?50,00/).waitFor();
     await confirmar(tes, d, 'Conciliar los marcados', `Se concilió ${CANAL}: 1 lote(s) del banco con 1 cobro(s) del libro.`);
+    // El aviso sale un instante antes que la lista nueva: «Ver el día» pasa del lote A, ya
+    // conciliado, al B. Abrirlo desde el renglón viejo lo cierra cuando ese renglón se va.
+    await tes.getByRole('row', { name: /PRUEBA CR CANAL LOTE A/ }).waitFor({ state: 'detached' });
     d = await abrir(tes, tes.getByRole('button', { name: `Ver el día ${CANAL} del ${HOY_AR}` }), `${CANAL}: ${HOY_AR}`);
     await d.getByRole('button', { name: 'Marcar todo lo del día' }).click();
     await confirmar(tes, d, 'Conciliar los marcados', `Se concilió ${CANAL}: 1 lote(s) del banco con 1 cobro(s) del libro.`);

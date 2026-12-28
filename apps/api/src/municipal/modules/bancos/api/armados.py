@@ -19,6 +19,7 @@ from municipal.modules.bancos.api.rutas import (
 )
 from municipal.modules.bancos.application import armados as a
 from municipal.modules.bancos.application import conciliacion
+from municipal.modules.bancos.application import planilla_conciliacion as planilla
 
 router = APIRouter(prefix="/api/v1/bancos/conciliaciones/{id_extracto}", tags=["bancos"])
 
@@ -189,3 +190,73 @@ async def deshacer(
         await conciliacion.deshacer_especie(session, alcance, id_extracto, id_grupo)
     except ERRORES as exc:
         raise _error(exc) from exc
+
+
+# --- Planilla de Excel armada por Tesorería ------------------------------------------------------
+
+
+class PlanillaIn(BaseModel):
+    xlsx: str = Field(max_length=1_400_000)  # hasta 1 MB
+
+
+class CorregidoOut(BaseModel):
+    fecha: date
+    planilla: Decimal
+    banco: Decimal
+
+
+class PropuestoOut(PropuestaOut):
+    es_comision: bool  # la diferencia es la comisión que descontó la empresa
+    corregidos: list[CorregidoOut]  # importes que en el banco difieren en centavos
+
+
+class PlanillaOut(BaseModel):
+    propuestos: list[PropuestoOut]
+    ya_conciliados: int
+    avisos: list[str]
+
+
+@router.post("/planilla", response_model=PlanillaOut)
+async def revisar_planilla(
+    id_extracto: uuid.UUID, cuerpo: PlanillaIn, alcance: AlcanceDep, session: SessionDep
+) -> PlanillaOut:
+    """Lee la planilla y dice qué se puede conciliar. No guarda nada."""
+    try:
+        x = await planilla.revisar(session, alcance, id_extracto, xlsx=cuerpo.xlsx)
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return PlanillaOut(
+        propuestos=[
+            PropuestoOut(
+                cobro=_movimiento(p.propuesta.cobro),
+                canal=p.propuesta.canal,
+                partes=_partes(p.propuesta.partes),
+                diferencia=p.propuesta.diferencia,
+                es_comision=p.es_comision,
+                corregidos=[
+                    CorregidoOut(fecha=c.fecha, planilla=c.planilla, banco=c.banco)
+                    for c in p.corregidos
+                ],
+            )
+            for p in x.propuestos
+        ],
+        ya_conciliados=x.ya_conciliados,
+        avisos=x.avisos,
+    )
+
+
+class PlanillaConciliarIn(PlanillaIn):
+    cobros: list[uuid.UUID] = Field(max_length=500)
+
+
+@router.post("/planilla/conciliar", response_model=ConciliadosOut)
+async def conciliar_planilla(
+    id_extracto: uuid.UUID, cuerpo: PlanillaConciliarIn, alcance: AlcanceDep, session: SessionDep
+) -> ConciliadosOut:
+    try:
+        n = await planilla.conciliar(
+            session, alcance, id_extracto, xlsx=cuerpo.xlsx, cobros=cuerpo.cobros
+        )
+    except ERRORES as exc:
+        raise _error(exc) from exc
+    return ConciliadosOut(cantidad=n)

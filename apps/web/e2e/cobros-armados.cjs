@@ -16,6 +16,7 @@ const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const zlib = require('node:zlib');
 const { chromium, devices } = require('playwright');
 
 const WEB = process.env.E2E_WEB_URL ?? 'http://localhost:3000';
@@ -188,6 +189,52 @@ function resumenAnterior() {
   return Buffer.from(`${salida}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`, 'latin1');
 }
 
+/** Un .xlsx mínimo (ZIP sin comprimir), con textos y números. */
+function planillaPrueba(filas) {
+  const m = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  const r = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const celda = (v, i, j) => {
+    const ref = `${'ABCDEFGH'[j]}${i + 1}`;
+    return typeof v === 'number' ? `<c r="${ref}"><v>${v}</v></c>` : `<c r="${ref}" t="inlineStr"><is><t>${v}</t></is></c>`;
+  };
+  const archivos = {
+    'xl/workbook.xml': `<workbook xmlns="${m}" xmlns:r="${r}"><sheets><sheet name="Hoja1" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels':
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      '<Relationship Id="rId1" Type="x" Target="worksheets/sheet1.xml"/></Relationships>',
+    'xl/worksheets/sheet1.xml': `<worksheet xmlns="${m}"><sheetData>${filas
+      .map((f, i) => `<row r="${i + 1}">${f.map((v, j) => celda(v, i, j)).join('')}</row>`)
+      .join('')}</sheetData></worksheet>`,
+  };
+  const partes = [];
+  const indice = [];
+  let posicion = 0;
+  for (const [nombre, texto] of Object.entries(archivos)) {
+    const n = Buffer.from(nombre);
+    const datos = Buffer.from(texto);
+    const comun = Buffer.alloc(26);
+    comun.writeUInt16LE(20, 0);
+    comun.writeUInt32LE(zlib.crc32(datos), 10);
+    comun.writeUInt32LE(datos.length, 14);
+    comun.writeUInt32LE(datos.length, 18);
+    comun.writeUInt16LE(n.length, 22);
+    const local = Buffer.concat([Buffer.from('PK\x03\x04', 'latin1'), comun, n, datos]);
+    const fin = Buffer.alloc(14);
+    fin.writeUInt32LE(posicion, 10);
+    indice.push(Buffer.concat([Buffer.from('PK\x01\x02\x14\x00', 'latin1'), comun, fin, n]));
+    partes.push(local);
+    posicion += local.length;
+  }
+  const central = Buffer.concat(indice);
+  const cierre = Buffer.alloc(22);
+  cierre.write('PK\x05\x06', 0, 'latin1');
+  cierre.writeUInt16LE(indice.length, 8);
+  cierre.writeUInt16LE(indice.length, 10);
+  cierre.writeUInt32LE(central.length, 12);
+  cierre.writeUInt32LE(posicion, 16);
+  return Buffer.concat([...partes, central, cierre]);
+}
+
 async function ingresar(pagina, usuario, clave) {
   await pagina.goto(`${WEB}/auth/login`);
   await pagina.waitForURL(`${KEYCLOAK}/**`);
@@ -266,14 +313,54 @@ async function main() {
     await tes.screenshot({ path: path.join(CAPTURAS, 'cobros-armados.png'), fullPage: true });
     ok('con el extracto anterior arma el cobro con sus tres depósitos');
 
-    // --- Registrar en el libro avisa ---
+    // --- El renglón del depósito dice de qué cobro es parte ---
     const fila = tes.getByRole('row', { name: /Comprobante 11/ });
+    await fila.getByText('Sin conciliar: es parte de un cobro del libro').waitFor();
+    await fila.getByText(/por \$\s?1\.944\.461,20, junto con otros 2 depósitos por \$\s?1\.393\.229,79/).waitFor();
+    await fila.getByRole('button', { name: /^Conciliar con ese cobro/ }).waitFor();
+    await fila.screenshot({ path: path.join(CAPTURAS, 'cobros-renglon.png') });
+    ok('el renglón del banco dice de qué cobro es parte y deja conciliarlo ahí');
+
+    // --- Registrar en el libro avisa ---
     d = await abrir(tes, fila.getByRole('button', { name: /^Registrar en el libro/ }), 'Registrar en el libro');
     await d.getByRole('alert').filter({ hasText: /ya está dentro del cobro del .* por \$\s?1\.944\.461,20/ }).waitFor();
     assert.equal(await d.getByLabel(/no es parte de ese cobro/).getAttribute('required') !== null, true);
     await tes.screenshot({ path: path.join(CAPTURAS, 'cobros-armados-aviso.png') });
     await d.getByRole('button', { name: 'Cancelar' }).click();
     ok('«Registrar en el libro» avisa que el depósito ya está dentro de un cobro');
+
+    // --- Con la planilla: el cobro en tres depósitos, uno con un error de tipeo ---
+    d = await abrir(tes, 'Conciliar con planilla', 'Conciliar con una planilla');
+    const previa = new Date(Date.parse(`${dia(-1, 9)}T00:00:00Z`) - 28 * 86400000).toISOString().slice(0, 10);
+    await d.locator('input[type="file"]').setInputFiles({
+      name: 'cobros-prueba.xlsx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      buffer: planillaPrueba([
+        ['contable', 'extracto'],
+        [ar(dia(-1, 12)), ar(dia(-1, 9)), 551231.77],
+        [ar(dia(-1, 12)), ar(previa), 1372347.99],
+        [ar(dia(-1, 12)), ar(previa), 20881.8],
+        [ar(dia(-1, 12)), ar(previa), 15.5],
+      ]),
+    });
+    await d.getByRole('button', { name: 'Revisar', exact: true }).click();
+    await d.getByRole('heading', { name: 'Cobros que coinciden (1)' }).waitFor();
+    await d.getByText(/la planilla dice \$\s?551\.231,77 y el banco, \$\s?551\.231,47/).waitFor();
+    await d.getByText(/por \$\s?15,50 no está entre los del banco/).waitFor();
+    await d.getByText('3 depósitos').click();
+    await tes.screenshot({ path: path.join(CAPTURAS, 'planilla-revisar.png') });
+    await confirmar(tes, d, 'Conciliar 1 cobro', 'Se concilió 1 cobro de la planilla con sus depósitos.');
+    await cobro.waitFor({ state: 'detached' });
+    ok('con la planilla se revisa y se concilia sin agregar nada al libro');
+    await tes.getByText('Cobros con varios depósitos (').first().click();
+    d = await abrir(
+      tes,
+      tes.getByRole('listitem').filter({ hasText: '551.231,47' }).getByRole('button', { name: /^Deshacer/ }),
+      'Deshacer',
+    );
+    await confirmar(tes, d, 'Deshacer', 'Se deshizo');
+    await cobro.waitFor();
+    ok('lo conciliado con la planilla se puede deshacer');
 
     // --- Conciliar el cobro ---
     d = await abrir(tes, cobro.getByRole('button', { name: /^Conciliar/ }), 'Conciliar el cobro con sus depósitos');

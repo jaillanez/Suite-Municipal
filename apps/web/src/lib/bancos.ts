@@ -268,6 +268,18 @@ export interface PropuestaCobroApi {
   diferencia: string;
 }
 
+/** Lo que se puede conciliar con la planilla de Excel que armó Tesorería. */
+export interface PlanillaConciliacionApi {
+  propuestos: (PropuestaCobroApi & {
+    /** La diferencia es la comisión que descontó la empresa. */
+    es_comision: boolean;
+    /** Importes de la planilla que en el banco difieren en centavos. */
+    corregidos: { fecha: string; planilla: string; banco: string }[];
+  })[];
+  ya_conciliados: number;
+  avisos: string[];
+}
+
 /** Lo conciliado que no se ve como un renglón contra un movimiento. */
 export interface ApartadoApi {
   grupo_id: string;
@@ -293,6 +305,43 @@ export interface ArmadosApi {
   /** Libro − banco que ya había al empezar el libro, sin los depósitos anteriores ya conciliados. */
   antes_del_libro: string | null;
   opera: boolean;
+}
+
+/** Renglones del banco que van con movimientos del libro. */
+export interface GrupoSugeridoApi {
+  renglones: { id: string; fecha: string; concepto: string; comprobante: string; importe: string }[];
+  movimientos: MovimientoApi[];
+  /** Banco − libro. */
+  diferencia: string;
+  mismo_nombre: boolean;
+}
+
+/** «Dame sugerencias»: qué falta para cerrar una conciliación. */
+export interface SugerenciasApi {
+  cuenta: string;
+  desde: string;
+  hasta: string;
+  cerrado: boolean;
+  opera: boolean;
+  /** Ya se puede cerrar. */
+  listo: boolean;
+  sueltos: number;
+  neto_sueltos: string;
+  diferencia: string;
+  extracto_cuadra: boolean;
+  abiertos_antes: { id: string; desde: string; hasta: string }[];
+  armados: PropuestaCobroApi[];
+  /** Renglones que «Conciliar automáticamente» resuelve, como mínimo. */
+  automatico: number;
+  grupos: GrupoSugeridoApi[];
+  casi_iguales: GrupoSugeridoApi[];
+  faltantes: GrupoSugeridoApi[];
+  /** `en_banco`: depósitos de ese importe en el banco. `marcar`: conviene marcarlo como repetido. */
+  iguales: { movimiento: MovimientoApi; otro: MovimientoApi; en_banco: number; marcar: boolean }[];
+  resto: { nombre: string; buscar: string; canal: boolean; entra: boolean; cantidad: number; importe: string }[];
+  /** Con qué saldo empezaron, si todavía queda algo sin explicar de antes. */
+  comienzo_libro: string | null;
+  comienzo_banco: string | null;
 }
 
 /** Dónde está un depósito respecto de la conciliación que se mira: «en diciembre de 2025». */
