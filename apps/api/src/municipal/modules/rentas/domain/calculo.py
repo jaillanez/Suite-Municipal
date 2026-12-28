@@ -145,7 +145,7 @@ class Descuento:
             pasos.append(
                 Paso(
                     f"Bonificación {nombre}: {numero(pct)} %{nota}, quedan "
-                    f"{formatear_pesos(importe(queda))}",
+                    + formatear_pesos(importe(queda)).replace(" ", "\u00a0"),
                     -baja,
                     t.art(codigo),
                 )
