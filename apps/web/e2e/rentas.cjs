@@ -158,9 +158,13 @@ async function main() {
     await rentas.getByLabel('Categoría del inmueble').selectOption('C');
     await rentas.getByLabel(/Vecino Responsable/).check();
     await rentas.getByLabel(/Tarjeta RIVA\+/).check();
-    await total(rentas, '$ 10.600,00');
+    await total(rentas, '$ 10.900,00');
+    await rentas.getByLabel('Categoría del inmueble').selectOption('B');
+    await rentas.getByLabel(/Paga por la página web/).check();
+    await total(rentas, '$ 6.700,00');
+    await rentas.getByText(/Pago por la página web: 10 %, quedan \$\s6\.771,60/).waitFor();
     await foto(rentas, 'calculadora-inmueble');
-    ok('calcula la tasa de inmuebles: categoría B, B en PH y C con 30 % de bonificación');
+    ok('calcula la tasa de inmuebles: categoría B, B en PH, y cada bonificación sobre el resultado de la anterior');
 
     await rentas.getByRole('button', { name: 'Comercio', exact: true }).click();
     await rentas.getByLabel('Régimen').selectOption('general');

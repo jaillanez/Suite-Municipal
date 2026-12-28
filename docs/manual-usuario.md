@@ -1308,6 +1308,10 @@ el sistema actual.
 2. Elegí **Inmuebles**, **Comercio** o **Aranceles y otros derechos** y completá los datos.
 3. **Calcular** muestra el total, cada paso y el artículo de la ordenanza.
 
+Si hay más de una bonificación, **cada una se descuenta de lo que quedó después de la anterior**. Por ejemplo,
+$ 10.450 menos 20 % son $ 8.360; menos 10 %, $ 7.524; menos 10 %, $ 6.771,60, que redondeado da $ 6.700. Entre
+todas no pueden descontar más del 40 % (artículo 7).
+
 No guarda nada ni emite boletas. Las bonificaciones las marca quien atiende: el sistema todavía no
 sabe si la cuenta tiene deuda.
 

@@ -14,12 +14,12 @@ export const metadata: Metadata = { title: 'Configuración · Rentas' };
 const ETIQUETA = 'mt-4 block text-sm font-medium';
 
 const REDONDEO: Record<ConfigRentasApi['redondeo'], string> = {
-  al_final: 'Al final, después de las bonificaciones. Ej.: $ 15.200 menos 30 % da $ 10.600',
-  antes: 'Antes de las bonificaciones. Ej.: $ 15.200 menos 30 % da $ 10.640',
+  al_final: 'Al final, después de las bonificaciones. Ej.: $ 15.200 menos 20 % y menos 10 % da $ 10.900',
+  antes: 'Antes de las bonificaciones. Ej.: $ 15.200 menos 20 % y menos 10 % da $ 10.944',
 };
 const BALDIO: Record<ConfigRentasApi['orden_baldio'], string> = {
-  tope_primero: 'Primero el tope y después la mitad. Ej.: suman 50 %, tope 40 %, queda 20 %',
-  mitad_primero: 'Primero la mitad y después el tope. Ej.: suman 50 %, queda 25 %',
+  tope_primero: 'Primero el tope y después la mitad del descuento. Ej.: 20 % y 10 % descuentan 28 %, queda 14 %',
+  mitad_primero: 'Primero la mitad de cada una y después el tope. Ej.: 20 % y 10 % pasan a 10 % y 5 %, descuentan 14,5 %',
 };
 
 const DE_COMERCIO: ['comercio_carga' | 'comercio_ve_deuda', string][] = [

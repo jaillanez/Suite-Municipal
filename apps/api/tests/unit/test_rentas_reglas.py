@@ -142,18 +142,39 @@ def test_inmueble_por_categoria(t: Tarifa, categoria: str, ph: bool, total: int)
 
 def test_inmueble_bonificado_segun_cuando_se_redondea(t: Tarifa) -> None:
     b = Bonificaciones(responsable=True, riva=True)
-    # 160 UTM = $ 15.200; 30 % menos = $ 10.640.
-    assert inmueble(t, CRITERIOS, categoria="C", bonificaciones=b).total == 10600
+    # 160 UTM = $ 15.200; 20 % menos = $ 12.160; 10 % menos = $ 10.944.
+    assert inmueble(t, CRITERIOS, categoria="C", bonificaciones=b).total == 10900
     antes = Criterios(redondeo=Redondeo.ANTES)
-    assert inmueble(t, antes, categoria="C", bonificaciones=b).total == 10640
+    assert inmueble(t, antes, categoria="C", bonificaciones=b).total == 10944
+
+
+def test_bonificaciones_una_sobre_el_resultado_de_la_otra(t: Tarifa) -> None:
+    # El ejemplo del municipio: 10.450 × 0,8 × 0,9 × 0,9 = 6.771,60, que redondeado da 6.700.
+    b = Bonificaciones(responsable=True, riva=True, electronico=True)
+    r = inmueble(t, CRITERIOS, categoria="B", bonificaciones=b)
+    assert r.total == 6700
+    assert [p.importe for p in r.pasos if p.detalle.startswith("Bonificación")] == [
+        Decimal("-2090"),
+        Decimal("-836"),
+        Decimal("-752.40"),
+    ]
+    assert any("quedan $ 6.771,60" in p.detalle.replace("\xa0", " ") for p in r.pasos)
+    assert not any("no puede pasar" in p.detalle for p in r.pasos)  # 35,2 %: no llega al tope
+
+
+def test_comercio_bonificado_en_cascada(t: Tarifa) -> None:
+    b = Bonificaciones(responsable=True, riva=True, electronico=True)
+    # Categoría A: 100 UTM = $ 9.500, × 0,8 × 0,9 × 0,9 = $ 6.156.
+    r = comercio(t, CRITERIOS, regimen=Regimen.MONOTRIBUTO, categoria="A", bonificaciones=b)
+    assert r.total == 6100
 
 
 def test_inmueble_tope_de_bonificaciones(t: Tarifa) -> None:
     todas = Bonificaciones(responsable=True, riva=True, electronico=True)
     r = inmueble(t, CRITERIOS, categoria="C", pago=FormaPago.ANUAL, bonificaciones=todas)
-    # 160 × 12 × 95 = 182.400; suman 50 % y se aplica el tope del 40 %.
+    # 160 × 12 × 95 = 182.400; uno sobre otro dan 41,68 % y se aplica el tope del 40 %.
     assert r.total == 109400
-    assert any("Se aplica 40 %" in p.detalle for p in r.pasos)
+    assert any("no puede pasar del 40 %" in p.detalle for p in r.pasos)
     assert any("fecha límite" in a for a in r.avisos)
 
 
@@ -171,7 +192,7 @@ def test_baldio_admite_las_dos_lecturas(t: Tarifa) -> None:
         ).total
 
     assert total(OrdenBaldio.TOPE_PRIMERO) == 145900  # 20 %: 145.920
-    assert total(OrdenBaldio.MITAD_PRIMERO) == 136800  # 25 %
+    assert total(OrdenBaldio.MITAD_PRIMERO) == 140700  # × 0,9 × 0,95 × 0,95 × 0,95: 140.746,68
 
 
 def test_unidades_excedentes(t: Tarifa) -> None:

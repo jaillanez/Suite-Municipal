@@ -181,9 +181,9 @@ def test_calculadora(cliente: TestClient) -> None:
     assert r4.status_code == 422
     # El criterio de redondeo elegido en Configuración se respeta.
     bonif = {"responsable": True, "riva": True}
-    assert _inmueble(c, "2027-01-04", categoria="C", bonificaciones=bonif)["total"] == "10600.00"
+    assert _inmueble(c, "2027-01-04", categoria="C", bonificaciones=bonif)["total"] == "10900.00"
     assert _config(c, _de("rentas"), redondeo="antes") == 200
-    assert _inmueble(c, "2027-01-04", categoria="C", bonificaciones=bonif)["total"] == "10640.00"
+    assert _inmueble(c, "2027-01-04", categoria="C", bonificaciones=bonif)["total"] == "10944.00"
 
 
 def test_normas_con_vigencia(cliente: TestClient) -> None:
