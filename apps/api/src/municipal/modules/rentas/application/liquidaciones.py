@@ -44,7 +44,7 @@ from municipal.modules.rentas.application.servicio import (
     conceptos,
     resolver_arancel,
 )
-from municipal.modules.rentas.domain.calculo import Paso, Resultado, Tarifa
+from municipal.modules.rentas.domain.calculo import Paso, Resultado, Tarifa, Vivienda
 from municipal.modules.rentas.domain.catalogo import GRUPOS, RentasInvalida, TipoValor
 from municipal.modules.rentas.domain.liquidacion import (
     ETIQUETA_OBJETO,
@@ -78,6 +78,7 @@ MAXIMO_HISTORIAL = 20
 class RenglonIn:
     codigo: str
     cantidades: Sequence[str]
+    vivienda: Vivienda | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -217,7 +218,7 @@ async def emitir(
     calculados = []
     for i, x in enumerate(renglones, start=1):
         try:
-            c, r = await resolver_arancel(session, tarifa, x.codigo, x.cantidades)
+            c, r = await resolver_arancel(session, tarifa, x.codigo, x.cantidades, x.vivienda)
         except RentasInvalida as exc:
             raise RentasInvalida(f"Renglón {i}: {exc}") from exc
         if c.grupo not in a.rubros:

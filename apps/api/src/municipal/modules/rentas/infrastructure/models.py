@@ -36,6 +36,7 @@ class ConfiguracionModel(Base):
     oficinas_consulta: Mapped[list[str]] = mapped_column(ARRAY(String(12)))
     redondeo: Mapped[str] = mapped_column(String(10))
     orden_baldio: Mapped[str] = mapped_column(String(15))
+    aplica_tope: Mapped[bool]
     dias_vencimiento: Mapped[int] = mapped_column(Integer)  # días para pagar una liquidación
     # Qué puede hacer la oficina de Comercio con el registro que comparte con Rentas.
     comercio_carga: Mapped[bool] = mapped_column(Boolean)

@@ -638,12 +638,15 @@ siembra la OTA 2027 desde `migrations/data/rentas_ota_2027.csv`.
 - Una norma confirmada no admite cambios de valores: es lo único que hace la marca. El número es
   opcional. La OTA 2027 queda confirmada desde la migración `0075_ota_confirmada`.
 - Las bonificaciones del artículo 7 van en cascada, una sobre el resultado de la otra (decisión del usuario,
-  2026-12-28), y el tope del 40 % se compara con el descuento real. El texto de la OTA dice «sobre la base
-  imponible».
+  2026-12-28). El texto de la OTA dice «sobre la base imponible» y pone un tope del 40 %: por decisión del
+  usuario no se aplica; es `configuracion.aplica_tope` (migración `0079_rentas_tope_vivienda`), en «no».
   Se redondea al final y, en un baldío, cada una va a la mitad antes de encadenarlas (migración
   `0078_baldio_mitad`); las dos cosas se pueden cambiar en Configuración.
 - Interpretación pendiente de confirmar con Rentas: lo calculado con porcentaje no se redondea a $ 100, porque el artículo 3
   habla solo de UTM.
+- Obra privada (`obra:privada`): si es la primera y única vivienda familiar se descuentan los m² de
+  `obra:vivienda_exenta` (80, artículo 42), menos lo ya construido en una ampliación. Que se descuenten también
+  cuando la obra supera los 80 m² es la lectura del usuario (2026-12-28).
 - La calculadora no guarda datos ni consulta contribuyentes.
 - Liquidaciones (`application/liquidaciones.py`, migración `0064_rentas_liquidaciones`): `liquidacion`
   y `liquidacion_linea` guardan el importe y los pasos como quedaron al emitir. La app no puede

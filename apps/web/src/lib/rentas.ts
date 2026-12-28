@@ -26,6 +26,7 @@ export interface ConfigRentasApi {
   oficinas_consulta: string[];
   redondeo: 'al_final' | 'antes';
   orden_baldio: 'tope_primero' | 'mitad_primero';
+  aplica_tope: boolean;
   /** Días para pagar una liquidación de aranceles. */
   dias_vencimiento: number;
   /** Rubro → oficinas que lo liquidan, además de Rentas. */
@@ -64,10 +65,30 @@ export interface ValorApi {
   multiplicadores: MultiplicadorApi[];
   nota: string;
   es_arancel: boolean;
+  pregunta_vivienda: boolean;
   valor: string | null;
   articulo: string;
   norma: string;
   norma_id: string | null;
+}
+
+/** Un arancel con lo que se escribió en `CamposArancel`. */
+export interface RenglonArancel {
+  codigo: string;
+  cantidades: string[];
+  vivienda_unica: boolean | null;
+  metros_construidos: string;
+}
+
+export function renglonArancel(datos: FormData): RenglonArancel {
+  const texto = (campo: string) => String(datos.get(campo) ?? '').trim();
+  const vivienda = texto('vivienda_unica');
+  return {
+    codigo: texto('codigo'),
+    cantidades: datos.getAll('cantidad').map((c) => String(c).trim()),
+    vivienda_unica: vivienda ? vivienda === 'si' : null,
+    metros_construidos: texto('metros_construidos'),
+  };
 }
 
 export interface VigentesApi {

@@ -11,7 +11,7 @@ bonif:anual;bonificaciones;Pago anual anticipado;porcentaje;;7 b;10;Pagando todo
 bonif:riva;bonificaciones;Adhesión a Tarjeta RIVA+;porcentaje;;7 c;10;
 bonif:semestral;bonificaciones;Pago semestral anticipado;porcentaje;;7 d;10;Pagando el primer semestre hasta el 10/04/2027 inclusive.
 bonif:electronico;bonificaciones;Pago por la página web del municipio;porcentaje;;7 e;10;
-bonif:tope;bonificaciones;Tope de las bonificaciones sumadas;porcentaje;;7;40;
+bonif:tope;bonificaciones;Tope de las bonificaciones sumadas;porcentaje;;7;40;Se aplica solo si está activado en Rentas, Configuración.
 bonif:baldio;bonificaciones;Reducción de las bonificaciones en baldíos;porcentaje;;7;50;
 plan:contado;planes;Quita de intereses resarcitorios por pago de contado;porcentaje;;8 a;20;
 plan:debito_cuotas;planes;Cuotas máximas con débito automático, sin interés;cantidad;;8 b;6;
@@ -140,9 +140,10 @@ antena:anual_azotea_mas;antenas;Inspección anual, monoposte o mástil de más d
 antena:anual_azotea;antenas;Inspección anual, monoposte o mástil de hasta 5 m en azotea;utm;Estructuras#;41.5 c;14500;Vence el 31/03/2027.
 antena:anual_vinculo;antenas;Inspección anual, estructura tipo vínculo o celda de pedestal;utm;Estructuras#;41.5 d;9000;Vence el 31/03/2027.
 antena:anual_micro;antenas;Inspección anual, microtransceptor sobre poste;utm;Equipos#;41.5 e;1000;Vence el 31/03/2027.
-obra:privada;construccion;Obra privada;porcentaje;Valor del m² del Colegio de Ingenieros Civiles$|Metros cuadrados;43 a;1;Exenta la primera y única vivienda de hasta 80 m² (art. 42).
+obra:privada;construccion;Obra privada;porcentaje;Valor del m² del Colegio de Ingenieros Civiles$|Metros cuadrados;43 a;1;La primera y única vivienda familiar no paga los primeros 80 m² (art. 42), con la documentación acreditada ante Obras.
 obra:antena;construccion;Estructura soporte de antenas;porcentaje;Presupuesto de la obra en pesos$;43 b;1;
 obra:publica;construccion;Obra pública contratada;porcentaje;Contrato actualizado en pesos$;43 c;1;
+obra:vivienda_exenta;construccion;Metros cuadrados exentos de la primera y única vivienda familiar;cantidad;;42;80;En una ampliación, lo ya construido se descuenta de estos metros.
 arbol:poda;arbolado;Permiso de poda;utm;Árboles#;44.1;50;
 arbol:ramas;arbolado;Permiso de corte de ramas;utm;Árboles#;44.2;50;
 arbol:reinspeccion;arbolado;Reinspección;utm;;44.3;30;

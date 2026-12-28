@@ -10,6 +10,8 @@ import {
   ETIQUETA_OBJETO,
   type HistorialApi,
   type ObjetoLiquidacion,
+  renglonArancel,
+  type RenglonArancel,
   sumar,
   type ValorApi,
 } from '@/lib/rentas';
@@ -28,9 +30,8 @@ const OBJETOS: Record<ObjetoLiquidacion, string> = {
 
 interface Renglon {
   clave: number;
-  codigo: string;
   nombre: string;
-  cantidades: string[];
+  arancel: RenglonArancel;
   calculo: CalculoApi;
 }
 
@@ -99,14 +100,13 @@ export function Formulario({
         setErrorArancel(r.mensaje);
         return;
       }
-      const codigo = String(datos.get('codigo'));
+      const arancel = renglonArancel(datos);
       setRenglones((todos) => [
         ...todos,
         {
           clave: (todos[todos.length - 1]?.clave ?? 0) + 1,
-          codigo,
-          nombre: aranceles.find((a) => a.codigo === codigo)?.nombre ?? codigo,
-          cantidades: datos.getAll('cantidad').map(String),
+          arancel,
+          nombre: aranceles.find((a) => a.codigo === arancel.codigo)?.nombre ?? arancel.codigo,
           calculo: r.calculo,
         },
       ]);
@@ -128,7 +128,7 @@ export function Formulario({
         objeto: String(datos.get('objeto')),
         objeto_numero: String(datos.get('objeto_numero') ?? ''),
         referencia: String(datos.get('referencia')),
-        renglones: renglones.map(({ codigo, cantidades }) => ({ codigo, cantidades })),
+        renglones: renglones.map((r) => r.arancel),
       });
       if (r.ok) router.push(`/rentas/liquidaciones/${r.id}`);
       else setError(r.mensaje);

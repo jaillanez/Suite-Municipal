@@ -220,6 +220,11 @@ async function main() {
     });
     await agregar(rentas, { rubro: 'Servicios administrativos', codigo: 'admin:sellado', total: '$ 58.900,00' });
     await agregar(rentas, { rubro: 'Servicios administrativos', codigo: 'admin:sellado', total: '$ 60.800,00' });
+    await rentas.getByLabel('Rubro').selectOption('Construcción');
+    await rentas.getByLabel('Arancel', { exact: true }).selectOption('obra:privada');
+    await rentas.getByLabel('¿Es la primera y única vivienda familiar?').selectOption('si');
+    await agregar(rentas, { codigo: 'obra:privada', cantidades: ['100.000', '220'], total: '$ 200.800,00' });
+    await rentas.getByRole('button', { name: 'Quitar Obra privada' }).click();
     await rentas.getByRole('button', { name: 'Quitar Sellado general de actuación' }).last().click();
     await rentas.getByTestId('total').filter({ hasText: '$ 58.900,00' }).waitFor();
     await rentas.getByLabel(/^Referencia/).fill('Expediente ficticio 123');

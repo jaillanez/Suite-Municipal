@@ -4,15 +4,17 @@ import { revalidatePath } from 'next/cache';
 
 import { ErrorApi, llamarApi } from '@/lib/api';
 import type { EstadoAccion } from '@/lib/presupuesto';
-import type {
-  BusquedaApi,
-  CalculoApi,
-  ComerciosApi,
-  EstadoCalculo,
-  HistorialApi,
-  PersonasApi,
-  PropietariosApi,
-  RevisionInformeApi,
+import {
+  type BusquedaApi,
+  type CalculoApi,
+  type ComerciosApi,
+  type EstadoCalculo,
+  type HistorialApi,
+  type PersonasApi,
+  type PropietariosApi,
+  type RenglonArancel,
+  renglonArancel,
+  type RevisionInformeApi,
 } from '@/lib/rentas';
 
 const API = '/api/v1/rentas';
@@ -114,7 +116,7 @@ export async function calcularComercio(_a: EstadoCalculo | null, datos: FormData
 export async function calcularArancel(_a: EstadoCalculo | null, datos: FormData): Promise<EstadoCalculo> {
   const codigo = texto(datos, 'codigo');
   if (!codigo) return { ok: false, mensaje: 'Elegí el arancel.' };
-  return calcular('arancel', datos, { codigo, cantidades: datos.getAll('cantidad').map((c) => String(c).trim()) });
+  return calcular('arancel', datos, { ...renglonArancel(datos) });
 }
 
 // --- Normas y valores --------------------------------------------------------------------------
@@ -183,6 +185,7 @@ export async function guardarConfiguracion(_a: EstadoAccion | null, datos: FormD
       oficinas_consulta: datos.getAll('oficinas_consulta').map(String),
       redondeo: texto(datos, 'redondeo'),
       orden_baldio: texto(datos, 'orden_baldio'),
+      aplica_tope: texto(datos, 'aplica_tope') === 'si',
       dias_vencimiento: dias,
       rubros: Object.fromEntries(
         datos.getAll('rubro').map((r) => [String(r), datos.getAll(`oficinas:${String(r)}`).map(String)]),
@@ -217,7 +220,7 @@ export async function emitirLiquidacion(datos: {
   objeto: string;
   objeto_numero: string;
   referencia: string;
-  renglones: { codigo: string; cantidades: string[] }[];
+  renglones: RenglonArancel[];
 }): Promise<{ ok: true; id: string } | { ok: false; mensaje: string }> {
   try {
     const r = await llamarApi<{ id: string }>(`${API}/liquidaciones`, { method: 'POST', body: JSON.stringify(datos) });

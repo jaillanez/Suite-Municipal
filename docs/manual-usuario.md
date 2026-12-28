@@ -1309,8 +1309,14 @@ el sistema actual.
 3. **Calcular** muestra el total, cada paso y el artículo de la ordenanza.
 
 Si hay más de una bonificación, **cada una se descuenta de lo que quedó después de la anterior**. Por ejemplo,
-$ 10.450 menos 20 % son $ 8.360; menos 10 %, $ 7.524; menos 10 %, $ 6.771,60, que redondeado da $ 6.700. Entre
-todas no pueden descontar más del 40 % (artículo 7). En un baldío cada una va a la mitad: 10 %, 5 % y 5 %.
+$ 10.450 menos 20 % son $ 8.360; menos 10 %, $ 7.524; menos 10 %, $ 6.771,60, que redondeado da $ 6.700. Es igual en
+todas las categorías y por mes, semestre o año (el pago anticipado suma su 10 % a la misma cuenta). En un
+baldío cada una va a la mitad: 10 %, 5 % y 5 %. El tope del 40 % del artículo 7 no se aplica, salvo que se
+active en Configuración.
+
+En **Obra privada** hay que indicar si es la **primera y única vivienda familiar**: en ese caso no paga los
+primeros 80 m² (artículo 42). Por ejemplo, con 220 m² paga por 140. Si es una ampliación, escribí los metros ya
+construidos: con 50 construidos, quedan 30 exentos.
 
 No guarda nada ni emite boletas. Las bonificaciones las marca quien atiende: el sistema todavía no
 sabe si la cuenta tiene deuda.
@@ -1426,7 +1432,8 @@ Los conceptos (por ejemplo, un arancel que no existía) no se agregan desde la p
 Un administrador elige ahí la oficina de Rentas, las que consultan y **qué oficina liquida cada
 rubro** (por ejemplo, Construcción la oficina de Obras). También están los días para pagar una
 liquidación, que Rentas tiene que confirmar, y dos criterios que definió el municipio: se redondea a los
-$ 100 después de las bonificaciones, y en un baldío cada bonificación va a la mitad.
+$ 100 después de las bonificaciones, y en un baldío cada bonificación va a la mitad. Ahí también se puede
+activar el tope del 40 % de las bonificaciones, que está desactivado.
 
 ## Antenas
 
