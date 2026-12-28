@@ -170,6 +170,32 @@ async function main() {
     await foto(rentas, 'calculadora-baldio');
     ok('calcula la tasa de inmuebles: categoría B, B en PH, y cada bonificación sobre el resultado de la anterior');
 
+    // Todas las categorías y formas de pago, contra la cuenta hecha aparte: total × 0,8 × 0,9 × 0,9…
+    const enPesos = (n) => `$ ${n.toLocaleString('es-AR')},00`;
+    for (const tipo of ['', 'Es propiedad horizontal (PH)', 'Es un baldío']) {
+      if (await rentas.getByLabel('Es un baldío').isChecked()) await rentas.getByLabel('Es un baldío').uncheck();
+      if (tipo) {
+        await rentas.getByLabel('Es propiedad horizontal (PH)').uncheck();
+        await rentas.getByLabel(tipo).check();
+      }
+      for (const [categoria, utm] of Object.entries({ B: 110, C: 160, D: 240, E: 320, F: 320 })) {
+        await rentas.getByLabel('Categoría del inmueble').selectOption(categoria);
+        for (const [pago, meses] of [['mensual', 1], ['semestral', 6], ['anual', 12]]) {
+          await rentas.getByLabel('Forma de pago').selectOption(pago);
+          const quita = tipo === 'Es un baldío' ? [90, 95, 95, 95] : [80, 90, 90, 90];
+          let importe = BigInt(utm * 95 * meses) * (tipo.includes('PH') ? 75n : 100n);
+          let divisor = 100n;
+          for (const q of pago === 'mensual' ? quita.slice(0, 3) : quita) {
+            importe *= BigInt(q);
+            divisor *= 100n;
+          }
+          await total(rentas, enPesos(Number(importe / divisor / 100n) * 100));
+          if (categoria === 'C' && pago === 'anual' && !tipo) await foto(rentas, 'calculadora-anual');
+        }
+      }
+    }
+    ok('las categorías B a F, comunes, PH y baldíos, por mes, semestre y año, descuentan una bonificación sobre la otra');
+
     await rentas.getByRole('button', { name: 'Comercio', exact: true }).click();
     await rentas.getByLabel('Régimen').selectOption('general');
     await rentas.getByLabel('Facturación mensual').fill('45.000.000');
@@ -191,6 +217,22 @@ async function main() {
     await rentas.getByText(/2,3 se cuenta como 3/).waitFor();
     await foto(rentas, 'calculadora-arancel');
     ok('calcula un arancel por metro cuadrado o fracción');
+
+    await rentas.getByLabel('Rubro').selectOption('Construcción');
+    const arancel = rentas.getByLabel('Arancel', { exact: true });
+    assert.equal(await arancel.locator('option', { hasText: 'exentos' }).count(), 0, 'los m² exentos no son un arancel');
+    await arancel.selectOption('obra:privada');
+    await rentas.getByLabel(/Valor del m²/).fill('1.000.000');
+    await rentas.getByLabel(/^Metros cuadrados/).fill('220');
+    await rentas.getByLabel('¿Es la primera y única vivienda familiar?').selectOption('si');
+    await total(rentas, '$ 1.400.000,00');
+    await rentas.getByText(/220 m² menos 80 m² exentos, pagan 140 m²/).waitFor();
+    await foto(rentas, 'calculadora-obra');
+    await rentas.getByLabel(/^Metros ya construidos/).fill('50');
+    await total(rentas, '$ 1.900.000,00');
+    await rentas.getByLabel('¿Es la primera y única vivienda familiar?').selectOption('no');
+    await total(rentas, '$ 2.200.000,00');
+    ok('en una obra privada descuenta los 80 m² de la primera y única vivienda familiar');
 
     // --- Un decreto que sube la UTM ---
     await rentas.getByRole('link', { name: 'Valores de la OTA' }).click();

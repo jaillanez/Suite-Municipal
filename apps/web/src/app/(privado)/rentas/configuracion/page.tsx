@@ -18,8 +18,12 @@ const REDONDEO: Record<ConfigRentasApi['redondeo'], string> = {
   antes: 'Antes de las bonificaciones. Ej.: $ 15.200 menos 20 % y menos 10 % da $ 10.944',
 };
 const BALDIO: Record<ConfigRentasApi['orden_baldio'], string> = {
-  tope_primero: 'Primero el tope y después la mitad del descuento. Ej.: 20 % y 10 % descuentan 28 %, queda 14 %',
-  mitad_primero: 'Primero la mitad de cada una y después el tope. Ej.: 20 % y 10 % pasan a 10 % y 5 %, descuentan 14,5 %',
+  tope_primero: 'La mitad del descuento total. Ej.: 20 % y 10 % descuentan 28 %, queda 14 %',
+  mitad_primero: 'La mitad de cada una. Ej.: 20 % y 10 % pasan a 10 % y 5 %, descuentan 14,5 %',
+};
+const TOPE = {
+  no: 'No: se descuentan todas las que correspondan, una sobre el resultado de la otra',
+  si: 'Sí: entre todas no descuentan más que el tope cargado en «Valores de la OTA»',
 };
 
 const DE_COMERCIO: ['comercio_carga' | 'comercio_ve_deuda', string][] = [
@@ -177,6 +181,12 @@ export default async function ConfiguracionRentas() {
               opciones={BALDIO}
               elegida={c.orden_baldio}
             />
+            <Opciones
+              nombre="aplica_tope"
+              titulo="Tope de las bonificaciones (artículo 7)"
+              opciones={TOPE}
+              elegida={c.aplica_tope ? 'si' : 'no'}
+            />
           </Accion>
         )}
       </div>
@@ -202,6 +212,7 @@ export default async function ConfiguracionRentas() {
         <Dato titulo="Días para pagar una liquidación" valor={String(c.dias_vencimiento)} />
         <Dato titulo="Cuándo se redondea a los $ 100 (artículo 3)" valor={REDONDEO[c.redondeo]} />
         <Dato titulo="Bonificaciones de un baldío (artículo 7)" valor={BALDIO[c.orden_baldio]} />
+        <Dato titulo="Tope de las bonificaciones (artículo 7)" valor={TOPE[c.aplica_tope ? 'si' : 'no']} />
       </dl>
       <p className="mt-4 text-sm text-suave">
         La ordenanza no fija cuántos días hay para pagar una liquidación: los tiene que confirmar Rentas.

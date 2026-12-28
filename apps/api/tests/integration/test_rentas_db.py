@@ -55,13 +55,14 @@ def cliente(_cliente_base: TestClient) -> Iterator[TestClient]:  # noqa: F811
         [
             (
                 "UPDATE rentas.configuracion SET oficina_rentas = :of, oficinas_consulta = :oc, "
-                "redondeo = :r, orden_baldio = :b, dias_vencimiento = :d, "
+                "redondeo = :r, orden_baldio = :b, aplica_tope = :t, dias_vencimiento = :d, "
                 "comercio_carga = :cc, comercio_ve_deuda = :cd",
                 {
                     "of": cfg["oficina_rentas"],
                     "oc": cfg["oficinas_consulta"],
                     "r": cfg["redondeo"],
                     "b": cfg["orden_baldio"],
+                    "t": cfg["aplica_tope"],
                     "d": cfg["dias_vencimiento"],
                     "cc": cfg["comercio_carga"],
                     "cd": cfg["comercio_ve_deuda"],
@@ -98,6 +99,7 @@ def _config(c: TestClient, quien: dict[str, str], **cambios: object) -> int:
         "oficinas_consulta": ["PRBCR"],
         "redondeo": "al_final",
         "orden_baldio": "tope_primero",
+        "aplica_tope": False,
         "dias_vencimiento": 30,
         "comercio_carga": True,
         "comercio_ve_deuda": False,
@@ -179,6 +181,27 @@ def test_calculadora(cliente: TestClient) -> None:
         headers=_de("rentas"),
     )
     assert r4.status_code == 422
+    # Obra privada: 80 m² menos si es la primera y única vivienda familiar (artículo 42).
+    obra = {
+        "fecha": "2027-01-04",
+        "codigo": "obra:privada",
+        "cantidades": ["1.000.000", "220"],
+    }
+    for vivienda, esperado in (
+        ({"vivienda_unica": True}, "1400000.00"),
+        ({"vivienda_unica": True, "metros_construidos": "50"}, "1900000.00"),
+        ({"vivienda_unica": False}, "2200000.00"),
+    ):
+        r5 = c.post(f"{API}/calcular/arancel", json=obra | vivienda, headers=_de("rentas"))
+        assert r5.json()["total"] == esperado, r5.text
+    r5 = c.post(f"{API}/calcular/arancel", json=obra, headers=_de("rentas"))
+    assert r5.status_code == 422
+    # El tope del 40 % corta solo si está activado.
+    todas = {"responsable": True, "riva": True, "electronico": True}
+    anual: dict[str, object] = {"pago": "anual", "bonificaciones": todas}
+    assert _inmueble(c, "2027-01-04", **anual)["total"] == "73100.00"
+    assert _config(c, _de("rentas"), aplica_tope=True) == 200
+    assert _inmueble(c, "2027-01-04", **anual)["total"] == "75200.00"
     # El criterio de redondeo elegido en Configuración se respeta.
     bonif = {"responsable": True, "riva": True}
     assert _inmueble(c, "2027-01-04", categoria="C", bonificaciones=bonif)["total"] == "10900.00"
@@ -291,6 +314,20 @@ def test_liquidar_aranceles(cliente: TestClient) -> None:
     assert d["lineas"][1]["pasos"] and d["puede_anular"] is True
     assert d["numero"] == ambos["numero"] and d["numero"].endswith(f"/{TRABAJO.year}")
 
+    obra = {
+        "codigo": "obra:privada",
+        "cantidades": ["1.000.000", "220"],
+        "vivienda_unica": True,
+    }
+    r = _emitir(c, "rentas", obra)
+    assert r.status_code == 201, r.text
+    linea = _estado(c, r.json()["id"])["lineas"][0]
+    assert linea["importe"] == "1400000.00"
+    assert any("pagan 140 m²" in p["detalle"] for p in linea["pasos"])
+    # Con 80 m² o menos no hay nada para cobrar, y sin decir si es la vivienda no se emite.
+    assert _emitir(c, "rentas", obra | {"cantidades": ["1.000.000", "80"]}).status_code == 422
+    assert _emitir(c, "rentas", obra | {"vivienda_unica": None}).status_code == 422
+
     # Otra oficina: solo sus rubros, y ve las que tienen alguno.
     assert _emitir(c, "obras", AVISO).status_code == 403
     assert _emitir(c, "consultarentas", SELLADO).status_code == 403
@@ -299,7 +336,7 @@ def test_liquidar_aranceles(cliente: TestClient) -> None:
     assert r.status_code == 201, r.text
     propia = r.json()
     n1, n2 = (int(x["numero"][2:8]) for x in (ambos, propia))
-    assert n2 == n1 + 1  # los rechazados no saltean números
+    assert n2 == n1 + 2  # la de la obra va en el medio; los rechazados no saltean números
     r = _emitir(c, "rentas", AVISO)
     solo_publicidad = r.json()["id"]
     lista = c.get(f"{API}/liquidaciones", headers=_de("obras")).json()

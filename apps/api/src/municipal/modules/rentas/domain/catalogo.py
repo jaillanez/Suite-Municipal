@@ -73,6 +73,16 @@ GRUPOS_ARANCEL = frozenset(
 )
 
 
+# Aranceles por m² con metros exentos si es la primera y única vivienda familiar (OTA 2027,
+# artículo 42) y el valor que dice cuántos.
+METROS_EXENTOS = {"obra:privada": "obra:vivienda_exenta"}
+
+
+def es_arancel(grupo: str, tipo: str) -> bool:
+    """Si se liquida solo. Una cantidad (los m² exentos) es un dato de otro arancel."""
+    return grupo in GRUPOS_ARANCEL and tipo != TipoValor.CANTIDAD.value
+
+
 class ModoCantidad(StrEnum):
     ENTERA = "entera"  # meses, árboles, viajes
     FRACCION = "fraccion"  # «por m² o fracción»: se cuenta el entero siguiente

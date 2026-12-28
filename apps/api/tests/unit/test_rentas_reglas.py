@@ -6,12 +6,15 @@ import csv
 import uuid
 from datetime import date
 from decimal import Decimal
+from fractions import Fraction
+from itertools import product
 from pathlib import Path
 
 import pytest
 
 import municipal
 from municipal.modules.rentas.domain.calculo import (
+    MESES,
     Bonificaciones,
     Criterios,
     FormaPago,
@@ -20,16 +23,18 @@ from municipal.modules.rentas.domain.calculo import (
     Regimen,
     Resultado,
     Tarifa,
+    Vivienda,
     arancel,
     comercio,
     inmueble,
 )
 from municipal.modules.rentas.domain.catalogo import (
     GRUPOS,
-    GRUPOS_ARANCEL,
+    METROS_EXENTOS,
     RentasInvalida,
     TipoValor,
     ValorCargado,
+    es_arancel,
     leer_multiplicadores,
     leer_numero,
     validar_valor,
@@ -54,7 +59,9 @@ def t() -> Tarifa:
     return Tarifa({v.codigo: v for v in _ota()})
 
 
-def _arancel(t: Tarifa, codigo: str, *cantidades: str) -> Resultado:
+def _arancel(
+    t: Tarifa, codigo: str, *cantidades: str, vivienda: Vivienda | None = None
+) -> Resultado:
     f = FILAS[codigo]
     return arancel(
         t,
@@ -63,6 +70,7 @@ def _arancel(t: Tarifa, codigo: str, *cantidades: str) -> Resultado:
         TipoValor(f["tipo"]),
         leer_multiplicadores(f["multiplicadores"]),
         cantidades,
+        vivienda,
     )
 
 
@@ -71,7 +79,7 @@ def test_datos_de_la_ota_coherentes() -> None:
         assert f["grupo"] in GRUPOS, codigo
         assert f["articulo"], codigo
         validar_valor(codigo, TipoValor(f["tipo"]), f["valor"])
-        if f["grupo"] in GRUPOS_ARANCEL:
+        if es_arancel(f["grupo"], f["tipo"]):
             assert f["tipo"] in ("utm", "porcentaje"), codigo
         for m in leer_multiplicadores(f["multiplicadores"]):
             assert m.nombre, codigo
@@ -79,9 +87,10 @@ def test_datos_de_la_ota_coherentes() -> None:
 
 def test_todos_los_aranceles_se_pueden_calcular(t: Tarifa) -> None:
     for codigo, f in FILAS.items():
-        if f["grupo"] in GRUPOS_ARANCEL:
+        if es_arancel(f["grupo"], f["tipo"]):
             unos = ["1"] * len(leer_multiplicadores(f["multiplicadores"]))
-            assert _arancel(t, codigo, *unos).total >= 0, codigo
+            vivienda = Vivienda(unica=False) if codigo in METROS_EXENTOS else None
+            assert _arancel(t, codigo, *unos, vivienda=vivienda).total >= 0, codigo
 
 
 @pytest.mark.parametrize(
@@ -169,13 +178,107 @@ def test_comercio_bonificado_en_cascada(t: Tarifa) -> None:
     assert r.total == 6100
 
 
-def test_inmueble_tope_de_bonificaciones(t: Tarifa) -> None:
+TASAS = {"B": 110, "C": 160, "D": 240, "E": 320, "F": 320}
+
+
+@pytest.mark.parametrize("pago", list(FormaPago))
+@pytest.mark.parametrize("tipo", ["comun", "ph", "baldio"])
+@pytest.mark.parametrize("categoria", list(TASAS))
+def test_inmueble_en_cascada_en_todos_los_casos(
+    t: Tarifa, categoria: str, tipo: str, pago: FormaPago
+) -> None:
+    """Cada importe contra la cuenta del municipio, hecha aparte: total × 0,8 × 0,9 × 0,9…"""
+    for marcadas in product((False, True), repeat=3):
+        total = Fraction(TASAS[categoria] * 95 * MESES[pago])
+        if tipo == "ph":
+            total *= Fraction(3, 4)
+        bajas = [p for va, p in zip(marcadas, (20, 10, 10), strict=True) if va]
+        if pago is not FormaPago.MENSUAL:
+            bajas.append(10)
+        for p in bajas:
+            total *= 1 - Fraction(p, 200 if tipo == "baldio" else 100)
+        r = inmueble(
+            t,
+            CRITERIOS,
+            categoria=categoria,
+            propiedad_horizontal=tipo == "ph",
+            baldio=tipo == "baldio",
+            pago=pago,
+            bonificaciones=Bonificaciones(*marcadas),
+        )
+        assert r.total == total // 100 * 100, marcadas
+
+
+@pytest.mark.parametrize("pago", list(FormaPago))
+def test_comercio_en_cascada_en_todos_los_casos(t: Tarifa, pago: FormaPago) -> None:
+    casos = [(Regimen.MONOTRIBUTO, c, "", None, f"comercio:mono:{c}") for c in "ABCDEFGHIJK"]
+    for zona in "AB":
+        casos += [
+            (Regimen.GENERAL, "", zona, t[f"comercio:tramo:{c}"], f"comercio:general:{c}:{zona}")
+            for c in ("I", "II", "III")
+        ]
+        casos.append((Regimen.SEGUROS, "", zona, None, f"comercio:general:IV:{zona}"))
+        casos.append((Regimen.BANCOS, "", zona, None, f"comercio:general:V:{zona}"))
+    for regimen, categoria, zona, facturacion, codigo in casos:
+        for marcadas in product((False, True), repeat=3):
+            total = Fraction(FILAS[codigo]["valor"]) * 95 * MESES[pago]
+            bajas = [p for va, p in zip(marcadas, (20, 10, 10), strict=True) if va]
+            if pago is not FormaPago.MENSUAL:
+                bajas.append(10)
+            for p in bajas:
+                total *= 1 - Fraction(p, 100)
+            r = comercio(
+                t,
+                CRITERIOS,
+                regimen=regimen,
+                categoria=categoria,
+                zona=zona,
+                facturacion=facturacion,
+                pago=pago,
+                bonificaciones=Bonificaciones(*marcadas),
+            )
+            assert r.total == total // 100 * 100, (codigo, marcadas)
+
+
+def test_tope_solo_si_esta_activado(t: Tarifa) -> None:
     todas = Bonificaciones(responsable=True, riva=True, electronico=True)
-    r = inmueble(t, CRITERIOS, categoria="C", pago=FormaPago.ANUAL, bonificaciones=todas)
-    # 160 × 12 × 95 = 182.400; uno sobre otro dan 41,68 % y se aplica el tope del 40 %.
-    assert r.total == 109400
-    assert any("no puede pasar del 40 %" in p.detalle for p in r.pasos)
+
+    def anual(criterios: Criterios) -> Resultado:
+        return inmueble(t, criterios, categoria="B", pago=FormaPago.ANUAL, bonificaciones=todas)
+
+    # 110 × 12 × 95 = 125.400; × 0,8 × 0,9 × 0,9 × 0,9 = 73.133,28 (descuenta 41,68 %).
+    r = anual(CRITERIOS)
+    assert r.total == 73100
+    assert not any("no puede pasar" in p.detalle for p in r.pasos)
     assert any("fecha límite" in a for a in r.avisos)
+    con = anual(Criterios(aplica_tope=True))
+    assert con.total == 75200
+    assert any("no puede pasar del 40 %" in p.detalle for p in con.pasos)
+
+
+def test_obra_privada_descuenta_los_metros_de_la_vivienda(t: Tarifa) -> None:
+    def obra(metros: str, vivienda: Vivienda | None) -> Resultado:
+        return _arancel(t, "obra:privada", "1.000.000", metros, vivienda=vivienda)
+
+    r = obra("220", Vivienda(True))
+    assert r.total == 1400000  # 1 % de $ 1.000.000 × 140 m²
+    assert any("220 m² menos 80 m² exentos, pagan 140 m²" in p.detalle for p in r.pasos)
+    assert r.pasos[0].articulo == "42"
+    assert obra("220", Vivienda(False)).total == 2200000
+    assert obra("80", Vivienda(True)).total == 0
+    assert obra("80,5", Vivienda(True)).total == 5000
+    # Ampliación: lo construido consume los exentos.
+    assert obra("100", Vivienda(True, "50")).total == 700000
+    assert obra("100", Vivienda(True, "120")).total == 1000000
+    with pytest.raises(RentasInvalida, match="primera y única"):
+        obra("220", None)
+    with pytest.raises(RentasInvalida, match="Metros ya construidos"):
+        obra("220", Vivienda(True, "muchos"))
+
+
+def test_los_metros_exentos_no_son_un_arancel() -> None:
+    assert not es_arancel("construccion", FILAS["obra:vivienda_exenta"]["tipo"])
+    assert es_arancel("construccion", FILAS["obra:privada"]["tipo"])
 
 
 def test_baldio_admite_las_dos_lecturas(t: Tarifa) -> None:
@@ -191,7 +294,7 @@ def test_baldio_admite_las_dos_lecturas(t: Tarifa) -> None:
             bonificaciones=todas,
         ).total
 
-    assert total(OrdenBaldio.TOPE_PRIMERO) == 145900  # 20 %: 145.920
+    assert total(OrdenBaldio.TOPE_PRIMERO) == 144300  # la mitad de 41,68 %: 144.388
     assert total(OrdenBaldio.MITAD_PRIMERO) == 140700  # × 0,9 × 0,95 × 0,95 × 0,95: 140.746,68
 
 

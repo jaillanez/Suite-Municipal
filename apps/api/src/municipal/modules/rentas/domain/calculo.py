@@ -4,10 +4,11 @@ Los valores llegan de afuera, ya elegidos para la fecha: acá no hay ningún imp
 puntos de la OTA 2027 admiten más de una lectura: son un criterio que se elige en Configuración:
 
 - el redondeo del artículo 3 (a la UTM por su valor o al total ya bonificado);
-- en un baldío, si primero se aplica el tope de las bonificaciones o primero se reducen (art. 7).
+- en un baldío, si se reduce el descuento total o cada bonificación (art. 7).
 
 El municipio definió el 2026-12-28 que las bonificaciones van una sobre el resultado de la otra,
-que se redondea al final y que en un baldío cada una va a la mitad.
+que se redondea al final y que en un baldío cada una va a la mitad. También, que no se corta en el
+40 % que el artículo 7 pone de tope: queda como opción de Configuración, desactivada.
 
 Este módulo no importa SQLAlchemy ni FastAPI.
 """
@@ -20,6 +21,7 @@ from decimal import ROUND_CEILING, ROUND_DOWN, ROUND_HALF_UP, Decimal
 from enum import StrEnum
 
 from municipal.modules.rentas.domain.catalogo import (
+    METROS_EXENTOS,
     ModoCantidad,
     Multiplicador,
     RentasInvalida,
@@ -59,6 +61,7 @@ MESES = {FormaPago.MENSUAL: 1, FormaPago.SEMESTRAL: 6, FormaPago.ANUAL: 12}
 class Criterios:
     redondeo: Redondeo = Redondeo.AL_FINAL
     baldio: OrdenBaldio = OrdenBaldio.MITAD_PRIMERO
+    aplica_tope: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,11 +130,13 @@ class Descuento:
     elegidas: tuple[tuple[str, str], ...]  # código y nombre
     baldio: bool
     orden: OrdenBaldio
+    con_tope: bool
 
     def aplicar(self, t: Tarifa, pasos: list[Paso], monto: Decimal) -> Decimal:
-        """Una sobre el resultado de la otra (decisión del municipio, 2026-12-28), con el tope.
+        """Una sobre el resultado de la otra (decisión del municipio, 2026-12-28).
 
-        En un baldío van a la mitad: el total ya topeado, o cada una antes del tope.
+        El tope del artículo 7 va solo si está activado en Configuración. En un baldío van a la
+        mitad: el descuento total (ya con el tope) o cada una (antes del tope).
         """
         if not self.elegidas:
             return monto
@@ -153,7 +158,7 @@ class Descuento:
             )
         tope = t["bonif:tope"]
         minimo = monto - importe(monto * tope / CIEN)
-        if queda < minimo:
+        if self.con_tope and queda < minimo:
             queda = minimo
             pasos.append(
                 Paso(
@@ -187,7 +192,10 @@ def _descuento(
         (b.electronico, "bonif:electronico", "Pago por la página web"),
     )
     return Descuento(
-        tuple((codigo, nombre) for va, codigo, nombre in posibles if va), baldio, criterios.baldio
+        tuple((codigo, nombre) for va, codigo, nombre in posibles if va),
+        baldio,
+        criterios.baldio,
+        criterios.aplica_tope,
     )
 
 
@@ -500,6 +508,42 @@ def comercio(
     return r
 
 
+@dataclass(frozen=True, slots=True)
+class Vivienda:
+    """Lo que hace falta saber de una obra privada para descontar los metros exentos."""
+
+    unica: bool  # la primera y única vivienda familiar de un particular
+    construidos: str = ""  # m² que ya tiene, si es una ampliación
+
+
+def _descontar_exentos(
+    t: Tarifa, codigo: str, metros: Decimal, vivienda: Vivienda, pasos: list[Paso]
+) -> Decimal:
+    """Los m² que pagan. Lo ya construido consume los exentos (artículo 42)."""
+    exentos = t[codigo]
+    construidos = Decimal(0)
+    if vivienda.construidos.strip():
+        construidos = leer_numero(vivienda.construidos, "Metros ya construidos")
+    quedan = max(exentos - construidos, Decimal(0))
+    if construidos:
+        pasos.append(
+            Paso(
+                f"Ya tiene {numero(construidos)} m² construidos: de los {numero(exentos)} m² "
+                f"exentos quedan {numero(quedan)}",
+                articulo=t.art(codigo),
+            )
+        )
+    pagan = max(metros - quedan, Decimal(0))
+    pasos.append(
+        Paso(
+            f"Primera y única vivienda: {numero(metros)} m² menos {numero(quedan)} m² exentos, "
+            f"pagan {numero(pagan)} m²",
+            articulo=t.art(codigo),
+        )
+    )
+    return pagan
+
+
 def arancel(
     t: Tarifa,
     codigo: str,
@@ -507,7 +551,11 @@ def arancel(
     tipo: TipoValor,
     multiplicadores: Sequence[Multiplicador],
     cantidades: Sequence[str],
+    vivienda: Vivienda | None = None,
 ) -> Resultado:
+    exentos = METROS_EXENTOS.get(codigo)
+    if exentos and vivienda is None:
+        raise RentasInvalida("Indicá si es la primera y única vivienda familiar.")
     if len(cantidades) != len(multiplicadores):
         raise RentasInvalida("Completá todas las cantidades.")
     leidas: list[tuple[Multiplicador, Decimal]] = []
@@ -525,7 +573,11 @@ def arancel(
     partes: list[str] = []
     for m, n in leidas:
         usado = n
-        if m.modo is ModoCantidad.FRACCION:
+        if exentos and vivienda and vivienda.unica and m.modo is ModoCantidad.EXACTA:
+            usado = _descontar_exentos(t, exentos, n, vivienda, pasos)
+            if usado == 0:
+                return Resultado(nombre, importe(0), pasos)
+        elif m.modo is ModoCantidad.FRACCION:
             usado = n.to_integral_value(ROUND_CEILING)
             if usado != n:
                 avisos.append(

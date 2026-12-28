@@ -38,6 +38,7 @@ from municipal.modules.rentas.domain.calculo import (
     Redondeo,
     Resultado,
     Tarifa,
+    Vivienda,
 )
 from municipal.modules.rentas.domain.catalogo import (
     GRUPOS_ARANCEL,
@@ -46,6 +47,7 @@ from municipal.modules.rentas.domain.catalogo import (
     RentasInvalida,
     TipoValor,
     ValorCargado,
+    es_arancel,
     leer_multiplicadores,
     validar_valor,
     vigentes,
@@ -188,6 +190,7 @@ def _config_dict(cfg: ConfiguracionModel) -> dict[str, Any]:
         "oficinas_consulta": list(cfg.oficinas_consulta),
         "redondeo": cfg.redondeo,
         "orden_baldio": cfg.orden_baldio,
+        "aplica_tope": cfg.aplica_tope,
         "dias_vencimiento": cfg.dias_vencimiento,
         "comercio_carga": cfg.comercio_carga,
         "comercio_ve_deuda": cfg.comercio_ve_deuda,
@@ -202,6 +205,7 @@ async def actualizar_configuracion(
     oficinas_consulta: Sequence[str],
     redondeo: Redondeo,
     orden_baldio: OrdenBaldio,
+    aplica_tope: bool,
     dias_vencimiento: int,
     rubros: Mapping[str, Sequence[str]],
     comercio_carga: bool,
@@ -246,6 +250,7 @@ async def actualizar_configuracion(
     cfg.dias_vencimiento = dias_vencimiento
     cfg.redondeo = redondeo.value
     cfg.orden_baldio = orden_baldio.value
+    cfg.aplica_tope = aplica_tope
     cfg.actualizado_en = ahora_utc()
     cfg.actualizado_por = _firma(alcance.actor)
     _evento(
@@ -538,7 +543,9 @@ async def _tarifa(
         .order_by(NormaModel.vigente_desde.desc())
     )
     normas = list(filas.all())
-    criterios = Criterios(Redondeo(config.redondeo), OrdenBaldio(config.orden_baldio))
+    criterios = Criterios(
+        Redondeo(config.redondeo), OrdenBaldio(config.orden_baldio), config.aplica_tope
+    )
     return (
         Tarifa(valores),
         criterios,
@@ -571,18 +578,27 @@ async def calcular_comercio(
 
 
 async def calcular_arancel(
-    session: AsyncSession, alcance: Alcance, fecha: date, codigo: str, cantidades: Sequence[str]
+    session: AsyncSession,
+    alcance: Alcance,
+    fecha: date,
+    codigo: str,
+    cantidades: Sequence[str],
+    vivienda: Vivienda | None = None,
 ) -> Calculo:
     t, _, normas = await _preparar(session, alcance, fecha)
-    _, r = await resolver_arancel(session, t, codigo, cantidades)
+    _, r = await resolver_arancel(session, t, codigo, cantidades, vivienda)
     return Calculo(r, normas)
 
 
 async def resolver_arancel(
-    session: AsyncSession, t: Tarifa, codigo: str, cantidades: Sequence[str]
+    session: AsyncSession,
+    t: Tarifa,
+    codigo: str,
+    cantidades: Sequence[str],
+    vivienda: Vivienda | None = None,
 ) -> tuple[ConceptoModel, Resultado]:
     c = await _concepto(session, codigo)
-    if c.grupo not in GRUPOS_ARANCEL:
+    if not es_arancel(c.grupo, c.tipo):
         raise RentasInvalida("Ese valor no se liquida con la calculadora de aranceles.")
     r = calculo.arancel(
         t,
@@ -591,6 +607,7 @@ async def resolver_arancel(
         TipoValor(c.tipo),
         leer_multiplicadores(c.multiplicadores),
         cantidades,
+        vivienda,
     )
     if c.nota:
         r.avisos.append(c.nota)

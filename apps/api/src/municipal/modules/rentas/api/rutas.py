@@ -36,11 +36,14 @@ from municipal.modules.rentas.domain.calculo import (
     OrdenBaldio,
     Redondeo,
     Regimen,
+    Vivienda,
 )
 from municipal.modules.rentas.domain.catalogo import (
     GRUPOS,
     GRUPOS_ARANCEL,
+    METROS_EXENTOS,
     RentasInvalida,
+    es_arancel,
     leer_multiplicadores,
     leer_numero,
 )
@@ -120,6 +123,7 @@ class ConfigIn(BaseModel):
     oficinas_consulta: list[str] = Field(default_factory=list, max_length=50)
     redondeo: Redondeo
     orden_baldio: OrdenBaldio
+    aplica_tope: bool
     dias_vencimiento: int
     rubros: dict[str, list[str]] = Field(default_factory=dict)  # rubro → oficinas que lo liquidan
     comercio_carga: bool
@@ -140,6 +144,7 @@ async def _config_out(session: AsyncSession, alcance: Alcance) -> ConfigOut:
         oficinas_consulta=list(cfg.oficinas_consulta),
         redondeo=Redondeo(cfg.redondeo),
         orden_baldio=OrdenBaldio(cfg.orden_baldio),
+        aplica_tope=cfg.aplica_tope,
         dias_vencimiento=cfg.dias_vencimiento,
         rubros=rubros,
         comercio_carga=cfg.comercio_carga,
@@ -212,6 +217,7 @@ class ValorOut(BaseModel):
     multiplicadores: list[MultiplicadorOut]
     nota: str
     es_arancel: bool
+    pregunta_vivienda: bool
     valor: Decimal | None = None
     articulo: str = ""
     norma: str = ""
@@ -260,7 +266,8 @@ def _concepto_out(c: ConceptoModel) -> ValorOut:
             for m in leer_multiplicadores(c.multiplicadores)
         ],
         nota=c.nota,
-        es_arancel=c.grupo in GRUPOS_ARANCEL,
+        es_arancel=es_arancel(c.grupo, c.tipo),
+        pregunta_vivienda=c.codigo in METROS_EXENTOS,
     )
 
 
@@ -376,10 +383,20 @@ class ComercioIn(BaseModel):
     bonificaciones: BonificacionesIn = BonificacionesIn()
 
 
-class ArancelIn(BaseModel):
-    fecha: date
+class RenglonArancelIn(BaseModel):
     codigo: str = Field(max_length=60)
     cantidades: list[str] = Field(default_factory=list, max_length=5)
+    vivienda_unica: bool | None = None  # solo en una obra privada
+    metros_construidos: str = Field(default="", max_length=30)
+
+    def vivienda(self) -> Vivienda | None:
+        if self.vivienda_unica is None:
+            return None
+        return Vivienda(self.vivienda_unica, self.metros_construidos)
+
+
+class ArancelIn(RenglonArancelIn):
+    fecha: date
 
 
 class PasoOut(BaseModel):
@@ -477,17 +494,19 @@ async def calcular_arancel(
 ) -> CalculoOut:
     return _calculo_out(
         await _hacer(
-            servicio.calcular_arancel(session, alcance, datos.fecha, datos.codigo, datos.cantidades)
+            servicio.calcular_arancel(
+                session,
+                alcance,
+                datos.fecha,
+                datos.codigo,
+                datos.cantidades,
+                datos.vivienda(),
+            )
         )
     )
 
 
 # --- Liquidaciones de aranceles ----------------------------------------------------------------
-
-
-class RenglonLiquidacionIn(BaseModel):
-    codigo: str = Field(max_length=60)
-    cantidades: list[str] = Field(default_factory=list, max_length=5)
 
 
 class LiquidacionIn(BaseModel):
@@ -496,7 +515,7 @@ class LiquidacionIn(BaseModel):
     objeto: Objeto
     objeto_numero: str = Field(default="", max_length=40)
     referencia: str = Field(default="", max_length=400)
-    renglones: list[RenglonLiquidacionIn] = Field(max_length=100)
+    renglones: list[RenglonArancelIn] = Field(max_length=100)
 
 
 class LiquidacionOut(BaseModel):
@@ -646,7 +665,7 @@ async def emitir_liquidacion(
             objeto=datos.objeto,
             objeto_numero=datos.objeto_numero,
             referencia=datos.referencia,
-            renglones=[RenglonIn(r.codigo, r.cantidades) for r in datos.renglones],
+            renglones=[RenglonIn(r.codigo, r.cantidades, r.vivienda()) for r in datos.renglones],
         )
     )
     return EmitidaOut(id=x.id, numero=numero_visible(x.anio, x.numero))
