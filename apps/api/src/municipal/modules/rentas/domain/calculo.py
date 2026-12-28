@@ -6,6 +6,8 @@ puntos de la OTA 2027 admiten más de una lectura: son un criterio que se elige 
 - el redondeo del artículo 3 (a la UTM por su valor o al total ya bonificado);
 - en un baldío, si primero se aplica el tope de las bonificaciones o primero se reducen (art. 7).
 
+Las bonificaciones van una sobre el resultado de la otra: lo definió el municipio el 2026-12-28.
+
 Este módulo no importa SQLAlchemy ni FastAPI.
 """
 
@@ -117,45 +119,75 @@ class Tarifa:
         return importe(max(bajo, self["minimo_liquidacion"]))
 
 
-def _porcentaje_bonificado(
-    t: Tarifa, b: Bonificaciones, pago: FormaPago, baldio: bool, orden: OrdenBaldio
-) -> tuple[Decimal, list[Paso]]:
-    elegidas = []
-    if b.responsable:
-        elegidas.append(("bonif:responsable", "Vecino Responsable"))
-    if pago is FormaPago.ANUAL:
-        elegidas.append(("bonif:anual", "Pago anual anticipado"))
-    if pago is FormaPago.SEMESTRAL:
-        elegidas.append(("bonif:semestral", "Pago semestral anticipado"))
-    if b.riva:
-        elegidas.append(("bonif:riva", "Tarjeta RIVA+"))
-    if b.electronico:
-        elegidas.append(("bonif:electronico", "Pago por la página web"))
-    if not elegidas:
-        return Decimal(0), []
-    pasos = [
-        Paso(f"Bonificación {nombre}: {numero(t[cod])} %", articulo=t.art(cod))
-        for cod, nombre in elegidas
-    ]
-    suma = sum((t[cod] for cod, _ in elegidas), Decimal(0))
-    tope = t["bonif:tope"]
-    factor = (CIEN - t["bonif:baldio"]) / CIEN if baldio else Decimal(1)
-    aplicada = (
-        min(suma, tope) * factor if orden is OrdenBaldio.TOPE_PRIMERO else min(suma * factor, tope)
-    )
-    if aplicada != suma:
-        motivos = []
-        if min(suma, tope) != suma:
-            motivos.append(f"tope del {numero(tope)} %")
-        if baldio:
-            motivos.append(f"reducción del {numero(t['bonif:baldio'])} % por ser baldío")
-        pasos.append(
-            Paso(
-                f"Suman {numero(suma)} %. Se aplica {numero(aplicada)} % ({' y '.join(motivos)})",
-                articulo=t.art("bonif:tope"),
+@dataclass(frozen=True, slots=True)
+class Descuento:
+    """Las bonificaciones que corresponden, para aplicarlas sobre un importe."""
+
+    elegidas: tuple[tuple[str, str], ...]  # código y nombre
+    baldio: bool
+    orden: OrdenBaldio
+
+    def aplicar(self, t: Tarifa, pasos: list[Paso], monto: Decimal) -> Decimal:
+        """Una sobre el resultado de la otra (decisión del municipio, 2026-12-28), con el tope.
+
+        En un baldío van a la mitad: el total ya topeado, o cada una antes del tope.
+        """
+        if not self.elegidas:
+            return monto
+        mitad = (CIEN - t["bonif:baldio"]) / CIEN if self.baldio else Decimal(1)
+        cada_una = mitad if self.orden is OrdenBaldio.MITAD_PRIMERO else Decimal(1)
+        queda = monto
+        for codigo, nombre in self.elegidas:
+            pct = t[codigo] * cada_una
+            baja = importe(queda * pct / CIEN)
+            queda -= baja
+            nota = f" (la mitad de {numero(t[codigo])} %, por ser baldío)" if cada_una != 1 else ""
+            pasos.append(
+                Paso(
+                    f"Bonificación {nombre}: {numero(pct)} %{nota}, quedan "
+                    f"{formatear_pesos(importe(queda))}",
+                    -baja,
+                    t.art(codigo),
+                )
             )
-        )
-    return aplicada, pasos
+        tope = t["bonif:tope"]
+        minimo = monto - importe(monto * tope / CIEN)
+        if queda < minimo:
+            queda = minimo
+            pasos.append(
+                Paso(
+                    f"El descuento no puede pasar del {numero(tope)} %: queda en",
+                    importe(queda),
+                    t.art("bonif:tope"),
+                )
+            )
+        if mitad != cada_una:
+            queda = monto - importe((monto - queda) * mitad)
+            pasos.append(
+                Paso(
+                    f"Por ser baldío, el descuento se reduce un {numero(t['bonif:baldio'])} %: "
+                    "queda en",
+                    importe(queda),
+                    t.art("bonif:baldio"),
+                )
+            )
+        return queda
+
+
+def _descuento(
+    b: Bonificaciones | None, pago: FormaPago, criterios: Criterios, *, baldio: bool = False
+) -> Descuento:
+    b = b or Bonificaciones()
+    posibles = (
+        (b.responsable, "bonif:responsable", "Vecino Responsable"),
+        (pago is FormaPago.ANUAL, "bonif:anual", "Pago anual anticipado"),
+        (pago is FormaPago.SEMESTRAL, "bonif:semestral", "Pago semestral anticipado"),
+        (b.riva, "bonif:riva", "Tarjeta RIVA+"),
+        (b.electronico, "bonif:electronico", "Pago por la página web"),
+    )
+    return Descuento(
+        tuple((codigo, nombre) for va, codigo, nombre in posibles if va), baldio, criterios.baldio
+    )
 
 
 def _cerrar(
@@ -163,8 +195,7 @@ def _cerrar(
     titulo: str,
     pasos: list[Paso],
     monto: Decimal,
-    bonificacion: Decimal,
-    pasos_bonificacion: list[Paso],
+    descuento: Descuento,
     criterios: Criterios,
     *,
     en_utm: bool = True,
@@ -173,11 +204,7 @@ def _cerrar(
     antes = en_utm and criterios.redondeo is Redondeo.ANTES
     if antes:
         monto = _paso_redondeo(t, pasos, monto)
-    pasos += pasos_bonificacion
-    if bonificacion:
-        descuento = importe(monto * bonificacion / CIEN)
-        monto -= descuento
-        pasos.append(Paso("Descuento", -descuento))
+    monto = descuento.aplicar(t, pasos, monto)
     if en_utm and not antes:
         monto = _paso_redondeo(t, pasos, monto)
     resultado = Resultado(titulo, importe(monto), pasos)
@@ -276,10 +303,8 @@ def inmueble(
             )
         )
     monto = _utm_a_pesos(t, utm, pasos)
-    pct_bonif, pasos_bonif = _porcentaje_bonificado(
-        t, bonificaciones or Bonificaciones(), pago, baldio, criterios.baldio
-    )
-    r = _cerrar(t, titulo, pasos, monto, pct_bonif, pasos_bonif, criterios)
+    descuento = _descuento(bonificaciones, pago, criterios, baldio=baldio)
+    r = _cerrar(t, titulo, pasos, monto, descuento, criterios)
     _aviso_plazo(r, pago)
     return r
 
@@ -368,10 +393,8 @@ def comercio(
         return r
 
     def _bonificar(pasos: list[Paso], monto: Decimal, *, en_utm: bool) -> Resultado:
-        pct, pasos_bonif = _porcentaje_bonificado(
-            t, bonificaciones or Bonificaciones(), pago, False, criterios.baldio
-        )
-        r = _cerrar(t, titulo, pasos, monto, pct, pasos_bonif, criterios, en_utm=en_utm)
+        descuento = _descuento(bonificaciones, pago, criterios)
+        r = _cerrar(t, titulo, pasos, monto, descuento, criterios, en_utm=en_utm)
         _aviso_plazo(r, pago)
         return r
 
