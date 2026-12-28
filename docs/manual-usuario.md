@@ -864,6 +864,17 @@ abierto, aunque todavía no tenga conciliaciones.
    conciliación** en el libro por la diferencia. Si se deshace la pareja, su ajuste se anula. La
    diferencia máxima (por defecto $ 1) se cambia en **Tesorería → Configuración → Conciliación
    bancaria**. Se puede volver a apretar después de elegir a mano: cada pareja nueva aclara otras.
+   **Dame sugerencias**: dice qué falta para cerrar y qué conviene hacer, en orden, con el botón al lado de lo
+   que se puede resolver ahí. Son cuentas sobre lo que está sin conciliar: nada se guarda hasta confirmarlo.
+   - Cobros armados, y lo que resuelve «Conciliar automáticamente».
+   - Grupos que suman justo, que el automático deja para revisar. Ejemplo: el banco pagó un cheque de
+     $ 63.853.000,00 y el libro tiene $ 61.820.000,00 y dos de $ 1.016.500,00.
+   - Los que difieren en centavos, para conciliar con ajuste.
+   - Cobros que están dos veces en el libro: cuáles marcar y cuáles no, porque el banco acreditó los dos.
+   - Importes grandes a los que les falta algo en pesos justos. Ejemplo: el banco debitó $ 336.489.600,85 y el
+     libro suma $ 336.459.600,85: hay que buscar un pago de $ 30.000,00.
+   - Lo que queda del banco, por tipo, con **Ver** para abrir esos renglones.
+   - Si el libro y el banco no empezaron con el mismo saldo, lo avisa.
    **Pistas**: cada renglón que queda muestra lo más parecido del otro lado («Parecido en el libro:
    … diferencia $ 0,90») con el botón **Conciliar con ajuste**, y, si es un cobro por canal, lo que
    el banco y el libro tienen de ese canal ese día, con **Ver el día**: una ventana con los lotes del

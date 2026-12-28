@@ -308,6 +308,14 @@ export default async function Conciliacion({
               {(sueltos > 0 || d.pendientes.length > 0) && (
                 <Automatico extracto={d.id} dias={d.tolerancia_dias} />
               )}
+              {d.renglones.length > 0 && (
+                <Link
+                  href={`/tesoreria/conciliaciones/${d.id}/sugerencias`}
+                  className="rounded-md bg-marca-600 px-3 py-1.5 text-sm font-medium text-white"
+                >
+                  Dame sugerencias
+                </Link>
+              )}
               {d.renglones.length > 0 && <SubirPlanilla extracto={d.id} desde={d.desde} />}
               {conCanal > 0 && !d.libro_importado && (
                 <RegistrarRecaudacion extracto={d.id} cantidad={conCanal} />
