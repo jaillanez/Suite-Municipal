@@ -389,6 +389,67 @@ async def _apartados(session: AsyncSession, ext: ExtractoModel, opera: bool) -> 
     return salida
 
 
+async def _guardar_armado(session: AsyncSession, alcance: Alcance, x: _Armado) -> None:
+    firma = _firma(alcance.actor)
+    ahora = ahora_utc()
+    m = x.propuesta.cobro
+    id_cobro = uuid.uuid4()
+
+    def grupo(
+        id_grupo: uuid.UUID,
+        periodo: uuid.UUID,
+        diferencia: Decimal,
+        canal: uuid.UUID = x.propuesta.canal_id,
+        id_cobro: uuid.UUID = id_cobro,
+    ) -> GrupoModel:
+        return GrupoModel(
+            id=id_grupo,
+            extracto_id=periodo,
+            automatico=False,
+            conciliado_por=firma,
+            conciliado_en=ahora,
+            canal_id=canal,
+            diferencia=diferencia,
+            especie=Especie.COBRO.value,
+            cobro_id=id_cobro,
+        )
+
+    por_periodo: dict[uuid.UUID, list[RenglonModel]] = {x.periodo.id: []}
+    for r in x.renglones:
+        por_periodo.setdefault(r.extracto_id, []).append(r)
+    previos = sum((d.importe for d in x.anteriores), CERO)
+    for id_periodo, rs in por_periodo.items():
+        banco = sum((r.importe for r in rs), CERO)
+        es_del_cobro = id_periodo == x.periodo.id
+        g = grupo(
+            id_cobro if es_del_cobro else uuid.uuid4(),
+            id_periodo,
+            m.importe - previos - banco if es_del_cobro else -banco,
+        )
+        session.add(g)
+        # El del cobro va primero: los otros lo nombran.
+        await session.flush()
+        for r in rs:
+            r.grupo_id = g.id
+    m.grupo_id = id_cobro
+    for d in x.anteriores:
+        d.grupo_id = id_cobro
+    _evento(
+        session,
+        alcance.actor,
+        "bancos.conciliacion.cobro",
+        "grupo",
+        str(id_cobro),
+        {
+            "movimiento": str(m.id),
+            "importe": str(m.importe),
+            "renglones": [str(r.id) for r in x.renglones],
+            "depositos_anteriores": [str(d.id) for d in x.anteriores],
+            "diferencia": str(x.propuesta.diferencia),
+        },
+    )
+
+
 async def conciliar(
     session: AsyncSession, alcance: Alcance, id_extracto: uuid.UUID, cobros: list[uuid.UUID]
 ) -> int:
@@ -407,65 +468,8 @@ async def conciliar(
         raise BancoInvalido(
             "Algún cobro ya se concilió o cambió lo que estaba suelto: actualizá la página."
         )
-    firma = _firma(alcance.actor)
-    ahora = ahora_utc()
     for x in armados:
-        m = x.propuesta.cobro
-        id_cobro = uuid.uuid4()
-
-        def grupo(
-            id_grupo: uuid.UUID,
-            periodo: uuid.UUID,
-            diferencia: Decimal,
-            canal: uuid.UUID = x.propuesta.canal_id,
-            id_cobro: uuid.UUID = id_cobro,
-        ) -> GrupoModel:
-            return GrupoModel(
-                id=id_grupo,
-                extracto_id=periodo,
-                automatico=False,
-                conciliado_por=firma,
-                conciliado_en=ahora,
-                canal_id=canal,
-                diferencia=diferencia,
-                especie=Especie.COBRO.value,
-                cobro_id=id_cobro,
-            )
-
-        por_periodo: dict[uuid.UUID, list[RenglonModel]] = {x.periodo.id: []}
-        for r in x.renglones:
-            por_periodo.setdefault(r.extracto_id, []).append(r)
-        previos = sum((d.importe for d in x.anteriores), CERO)
-        for id_periodo, rs in por_periodo.items():
-            banco = sum((r.importe for r in rs), CERO)
-            es_del_cobro = id_periodo == x.periodo.id
-            g = grupo(
-                id_cobro if es_del_cobro else uuid.uuid4(),
-                id_periodo,
-                m.importe - previos - banco if es_del_cobro else -banco,
-            )
-            session.add(g)
-            # El del cobro va primero: los otros lo nombran.
-            await session.flush()
-            for r in rs:
-                r.grupo_id = g.id
-        m.grupo_id = id_cobro
-        for d in x.anteriores:
-            d.grupo_id = id_cobro
-        _evento(
-            session,
-            alcance.actor,
-            "bancos.conciliacion.cobro",
-            "grupo",
-            str(id_cobro),
-            {
-                "movimiento": str(m.id),
-                "importe": str(m.importe),
-                "renglones": [str(r.id) for r in x.renglones],
-                "depositos_anteriores": [str(d.id) for d in x.anteriores],
-                "diferencia": str(x.propuesta.diferencia),
-            },
-        )
+        await _guardar_armado(session, alcance, x)
     await session.commit()
     return len(armados)
 

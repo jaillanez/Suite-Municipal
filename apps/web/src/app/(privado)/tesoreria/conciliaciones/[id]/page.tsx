@@ -45,7 +45,13 @@ import {
 import { parametro, type Parametros } from "../../../expedientes/datos";
 import { Imprimir } from "../../Imprimir";
 import { accesoBancos, leer } from "../../datos";
-import { Apartados, CobrosArmados, MarcarRepetido } from "./CobrosArmados";
+import {
+  Apartados,
+  CobrosArmados,
+  ConciliarEnCobro,
+  MarcarRepetido,
+} from "./CobrosArmados";
+import { SubirPlanilla } from "./SubirPlanilla";
 import { DiaPlegable, ExpandirTodo } from "./Dias";
 
 /** Agrupa por fecha (en el orden en que vienen) con lo que entra y lo que sale cada día. */
@@ -259,7 +265,7 @@ export default async function Conciliacion({
   const cobroDe = new Map(
     armados.ok
       ? armados.datos.propuestas.flatMap((x) =>
-          x.partes.map((y) => [y.id, x.cobro] as const),
+          x.partes.map((y) => [y.id, x] as const),
         )
       : [],
   );
@@ -302,6 +308,7 @@ export default async function Conciliacion({
               {(sueltos > 0 || d.pendientes.length > 0) && (
                 <Automatico extracto={d.id} dias={d.tolerancia_dias} />
               )}
+              {d.renglones.length > 0 && <SubirPlanilla extracto={d.id} desde={d.desde} />}
               {conCanal > 0 && !d.libro_importado && (
                 <RegistrarRecaudacion extracto={d.id} cantidad={conCanal} />
               )}
@@ -758,8 +765,20 @@ export default async function Conciliacion({
                               <span className="block text-amber-900">
                                 {x.candidatos.length > 0
                                   ? `Sin conciliar: hay ${x.candidatos.length} movimiento(s) del libro con ese importe`
-                                  : "Sin conciliar: no está en el libro"}
+                                  : cobroDe.has(x.id)
+                                    ? "Sin conciliar: es parte de un cobro del libro"
+                                    : d.libro_importado &&
+                                        x.canal_id !== null &&
+                                        Number(x.importe) > 0
+                                      ? "Sin conciliar: no encontramos el cobro del libro que lo incluye"
+                                      : "Sin conciliar: no está en el libro"}
                               </span>
+                              <ConciliarEnCobro
+                                extracto={d.id}
+                                renglon={x.id}
+                                cobro={cobroDe.get(x.id)}
+                                opera={opera}
+                              />
                               {x.parecido && x.diferencia_parecido !== null && (
                                 <span className="block text-xs">
                                   Parecido en el libro:{" "}
@@ -769,10 +788,10 @@ export default async function Conciliacion({
                                   (diferencia {pesos(x.diferencia_parecido)})
                                 </span>
                               )}
-                              {x.dia && x.primero_del_dia && (
+                              {x.dia && x.primero_del_dia && !cobroDe.has(x.id) && (
                                 <PistaDia dia={x.dia} canales={activos} />
                               )}
-                              {x.dia && !x.primero_del_dia && (
+                              {x.dia && !x.primero_del_dia && !cobroDe.has(x.id) && (
                                 <span className="block text-xs text-suave">
                                   Lo de {x.dia.canal} ese día está en el primer
                                   renglón del día.
@@ -821,7 +840,7 @@ export default async function Conciliacion({
                                         : tipos.egreso
                                     }
                                     canales={activos}
-                                    cobro={cobroDe.get(x.id)}
+                                    cobro={cobroDe.get(x.id)?.cobro}
                                     libroImportado={d.libro_importado}
                                   />
                                   <QuitarRenglon extracto={d.id} renglon={x} />

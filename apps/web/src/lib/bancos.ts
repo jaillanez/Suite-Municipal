@@ -268,6 +268,18 @@ export interface PropuestaCobroApi {
   diferencia: string;
 }
 
+/** Lo que se puede conciliar con la planilla de Excel que armó Tesorería. */
+export interface PlanillaConciliacionApi {
+  propuestos: (PropuestaCobroApi & {
+    /** La diferencia es la comisión que descontó la empresa. */
+    es_comision: boolean;
+    /** Importes de la planilla que en el banco difieren en centavos. */
+    corregidos: { fecha: string; planilla: string; banco: string }[];
+  })[];
+  ya_conciliados: number;
+  avisos: string[];
+}
+
 /** Lo conciliado que no se ve como un renglón contra un movimiento. */
 export interface ApartadoApi {
   grupo_id: string;

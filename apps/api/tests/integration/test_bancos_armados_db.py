@@ -16,6 +16,7 @@ from tests.integration.test_bancos_caja_db import (  # noqa: F401
     _sql,
     cliente,
 )
+from tests.unit.test_bancos_caja_reglas import _xlsx
 from tests.unit.test_bancos_resumen_pdf import _hoja, _mov, _pdf
 
 
@@ -254,3 +255,145 @@ def test_cobros_armados(cliente: TestClient) -> None:  # noqa: F811
     r = c.post(f"{dos}/renglones/{id_ren}/desvincular", headers=t)
     assert r.status_code == 422 and "cerrada" in r.json()["mensaje"], r.text
     assert c.post(f"{dos}/cerrar", headers=t).status_code == 200
+
+
+def test_conciliar_con_planilla(cliente: TestClient) -> None:  # noqa: F811
+    """Una planilla con un cobro en dos meses y otro con comisión, los dos con parte en el mes
+    siguiente al del libro o al revés: se revisa sin guardar y se concilia lo elegido."""
+    c = cliente
+    _integrantes()
+    t = _de("tesoreria")
+    for nombre, extra in (
+        (
+            "PARTES",
+            {
+                "acredita": "bruto",
+                "tasas_comision": "1,15; 2,15",
+                "frases_comision": "PRUEBA COM PARTES",
+            },
+        ),
+        ("NETO", {"acredita": "neto", "porcentaje": "3,5695"}),
+    ):
+        r = c.post(
+            f"{BAN}/canales",
+            json={
+                "nombre": f"PRUEBA-{nombre}",
+                "frases_credito": f"PRUEBA CR {nombre}",
+                "frases_libro": f"PRUEBA LIBRO {nombre}",
+                **extra,
+            },
+            headers=t,
+        )
+        assert r.status_code == 201, r.text
+    cta = _cuenta(c, "PRUEBA-Banco Planilla", "999-1")
+    fin2 = HOY.replace(day=1) - timedelta(days=1)
+    ini2 = fin2.replace(day=1)
+    fin1 = ini2 - timedelta(days=1)
+    ini1 = fin1.replace(day=1)
+    libro = {"fecha_inicio": ini1.isoformat(), "saldo_inicial": "0"}
+    assert c.put(f"{BAN}/cuentas/{cta}/libro", json=libro, headers=t).status_code == 204
+    dia1, dia2 = ini1 + timedelta(days=4), ini2 + timedelta(days=2)
+    for fecha, importe, concepto in (
+        (dia2, "1500,75", "PRUEBA LIBRO PARTES"),
+        (fin1, "7200", "PRUEBA LIBRO NETO"),
+    ):
+        r = c.post(
+            f"{BAN}/cuentas/{cta}/movimientos",
+            json={
+                "tipo": "transferencia_recibida",
+                "fecha": fecha.isoformat(),
+                "importe": importe,
+                "concepto": concepto,
+            },
+            headers=t,
+        )
+        assert r.status_code == 201, r.text
+    urls = []
+    for desde, hasta, inicial, final, filas in (
+        (ini1, fin1, "0", "1000,50", [(dia1, "PRUEBA CR PARTES", "1000,50")]),
+        (
+            ini2,
+            fin2,
+            "1000,50",
+            "8443,75",
+            [(dia2, "PRUEBA CR PARTES", "500,25"), (dia2, "PRUEBA CR NETO", "6943,00")],
+        ),
+    ):
+        r = c.post(
+            f"{BAN}/conciliaciones",
+            json={
+                "cuenta_id": cta,
+                "desde": desde.isoformat(),
+                "hasta": hasta.isoformat(),
+                "saldo_inicial": inicial,
+                "saldo_final": final,
+            },
+            headers=t,
+        )
+        assert r.status_code == 201, r.text
+        url = f"{BAN}/conciliaciones/{r.json()['id']}"
+        texto = "\n".join(
+            ["Fecha;Concepto;Importe", *(f"{f:%d/%m/%Y};{x};{i}" for f, x, i in filas)]
+        )
+        r = c.post(f"{url}/importar", json={"texto": texto}, headers=t)
+        assert r.status_code == 200, r.text
+        urls.append(url)
+    uno, dos = urls
+
+    def planilla(*filas: list[object]) -> dict[str, str]:
+        return {"xlsx": base64.b64encode(_xlsx(list(filas))).decode()}
+
+    def serie(d: date) -> int:
+        return (d - date(1899, 12, 30)).days
+
+    partes = planilla(
+        ["contable", "extracto"],
+        [serie(dia2), serie(dia1), 1000.5],
+        [serie(dia2), serie(dia2), 500.25],
+    )
+    neto = planilla(["parte", "contable", "extracto"], [serie(fin1), 7200, 6943, serie(dia2)])
+
+    # Solo Tesorería; y lo que no es una planilla de cobros se explica.
+    assert c.post(f"{uno}/planilla", json=partes, headers=_de("conta")).status_code == 403
+    r = c.post(f"{uno}/planilla", json=planilla(["cualquier", "cosa"]), headers=t)
+    assert r.status_code == 422 and "No se reconocen" in r.json()["mensaje"], r.text
+
+    r = c.post(f"{uno}/planilla", json=partes, headers=t)
+    assert r.status_code == 200, r.text
+    (p,) = r.json()["propuestos"]
+    assert [x["importe"] for x in p["partes"]] == ["1000.50", "500.25"]
+    assert (p["diferencia"], p["es_comision"], r.json()["avisos"]) == ("0.00", False, [])
+    r = c.post(f"{uno}/planilla", json=neto, headers=t)
+    (n,) = r.json()["propuestos"]
+    assert (n["diferencia"], n["es_comision"], n["cobro"]["fecha"]) == (
+        "257.00",
+        True,
+        fin1.isoformat(),
+    )
+    # Revisar no guarda nada.
+    for url in urls:
+        assert all(x["grupo_id"] is None for x in c.get(url, headers=t).json()["renglones"])
+
+    ruta = f"{uno}/planilla/conciliar"
+    si = {"cobros": [p["cobro"]["id"]]}
+    assert c.post(ruta, json={**partes, **si}, headers=_de("conta")).status_code == 403
+    assert c.post(ruta, json={**partes, "cobros": []}, headers=t).status_code == 422
+    # Un cobro que no está en esa planilla no se concilia.
+    assert c.post(ruta, json={**neto, **si}, headers=t).status_code == 422
+    r = c.post(ruta, json={**partes, **si}, headers=t)
+    assert r.status_code == 200 and r.json() == {"cantidad": 1}, r.text
+    # El de la comisión, desde el mes del libro aunque el depósito esté en el siguiente.
+    r = c.post(ruta, json={**neto, "cobros": [n["cobro"]["id"]]}, headers=t)
+    assert r.status_code == 200, r.text
+    r = c.post(ruta, json={**neto, "cobros": [n["cobro"]["id"]]}, headers=t)
+    assert r.status_code == 422 and "volvé a revisar" in r.json()["mensaje"], r.text
+    assert c.post(f"{dos}/planilla", json=neto, headers=t).json()["ya_conciliados"] == 1
+
+    d1, d2 = (c.get(url, headers=t).json() for url in urls)
+    assert all(x["grupo_id"] for d in (d1, d2) for x in d["renglones"])
+    assert d1["resumen"]["concilia"] and d2["resumen"]["concilia"], (d1["resumen"], d2["resumen"])
+    (con_comision,) = [x for x in d2["renglones"] if x["es_comision"]]
+    assert con_comision["diferencia_del_grupo"] == "257.00"
+    # No se agregó ningún movimiento al libro.
+    r = c.get(f"{BAN}/cuentas/{cta}/libro?desde={ini1}&hasta={fin2}", headers=t)
+    assert len(r.json()["movimientos"]) == 2, r.text

@@ -467,6 +467,9 @@ Bancos y Conciliaciones). Migraciones `0012_bancos` y `0013_caja`.
     cambian saldos. Solo para canales que acreditan el total y tienen dos o más `tasas_comision`.
   - `repetido`: un cobro cargado dos veces; su diferencia es todo el importe y va a Diferencias.
   - Volver atrás la 0061 pide deshacer antes estos grupos: se niega si queda alguno.
+- Planilla de Tesorería (`domain/planilla_conciliacion.py`, sin migración): `POST …/planilla` lee el Excel y
+  dice qué se puede conciliar, sin guardar; `POST …/planilla/conciliar` lo vuelve a leer y concilia los
+  cobros elegidos con los mismos grupos (`cobro`, o la comisión del canal en el período del depósito).
 - Parejas casi iguales (migración `0049_conciliacion_canal`, `proponer_casi_iguales`): mismo día y
   signo, diferencia hasta `configuracion.tolerancia_importe`, sin dudas en ningún lado; al
   conciliar se agrega un movimiento `ajuste_ingreso`/`ajuste_egreso` (origen extracto) al grupo, que

@@ -7,6 +7,7 @@ import type {
   ArmadosApi,
   MovimientoApi,
   ParteCobroApi,
+  PropuestaCobroApi,
 } from "@/lib/bancos";
 import { dondeEsta, sumar } from "@/lib/bancos";
 import { fechaCalendario } from "@/lib/fechas";
@@ -23,7 +24,7 @@ import {
 const nombre = (m: MovimientoApi) =>
   `${fechaCalendario(m.fecha)} · ${m.concepto}${m.comprobante ? ` · ${m.comprobante}` : ""}`;
 
-function Partes({ partes, desde }: { partes: ParteCobroApi[]; desde: string }) {
+export function Partes({ partes, desde }: { partes: ParteCobroApi[]; desde: string }) {
   return (
     <ul className="mt-1 divide-y divide-borde text-xs">
       {partes.map((p) => {
@@ -158,6 +159,49 @@ export function CobrosArmados({
         </div>
       )}
     </section>
+  );
+}
+
+/** En el renglón de un depósito: de qué cobro es parte, y el botón para conciliarlo ahí mismo. */
+export function ConciliarEnCobro({
+  extracto,
+  renglon,
+  cobro: x,
+  opera,
+}: {
+  extracto: string;
+  renglon: string;
+  cobro?: PropuestaCobroApi;
+  opera: boolean;
+}) {
+  if (!x) return null;
+  const otros = x.partes.filter((p) => p.id !== renglon);
+  const total = pesos(sumar(otros.map((p) => p.importe)));
+  return (
+    <>
+      <span className="block text-xs">
+        Libro: {nombre(x.cobro)} por {pesos(x.cobro.importe)}
+        {otros.length > 0 &&
+          `, junto con ${otros.length === 1 ? "otro depósito" : `otros ${otros.length} depósitos`} por ${total}`}
+        .
+      </span>
+      {opera && (
+        <span className="block print:hidden">
+          <Accion
+            accion={conciliarArmados}
+            ocultos={{ extracto, cobros: x.cobro.id }}
+            texto="Conciliar con ese cobro"
+            accesible={`del ${fechaCalendario(x.cobro.fecha)} por ${pesos(x.cobro.importe)}`}
+            titulo="Conciliar el cobro con sus depósitos"
+            descripcion={`${pesos(x.cobro.importe)} del libro con ${x.partes.length} depósitos del banco. Se puede deshacer.`}
+            textoConfirmar="Conciliar"
+            variante="exito"
+          >
+            <Partes partes={x.partes} desde="" />
+          </Accion>
+        </span>
+      )}
+    </>
   );
 }
 

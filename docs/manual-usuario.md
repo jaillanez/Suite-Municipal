@@ -898,6 +898,19 @@ abierto, aunque todavía no tenga conciliaciones.
    - **Subir el extracto anterior**: para los primeros cobros del libro hacen falta los depósitos del
      mes anterior. Se toman solo esos depósitos: no se crea una conciliación ni cambia ningún saldo.
    - **Registrar en el libro** avisa si el depósito ya está dentro de un cobro, para no duplicarlo.
+   - En el **Extracto bancario**, cada depósito que es parte de uno de esos cobros lo dice, con el
+     botón **Conciliar con ese cobro**.
+   **Conciliar con planilla**: si ya armaste en Excel qué depósitos forman cada cobro, subilo. Se leen
+   todas las hojas (.xlsx o .xls, hasta 900 KB); las columnas van desde la primera y no importan los
+   títulos ni lo que haya más a la derecha:
+   - Cobros en varios depósitos (Plus Pago), una fila por depósito: fecha del libro, fecha del banco e
+     importe. Ejemplo: 13/01/2026 · 12/01/2026 · 851.351,39.
+   - Cobros con la comisión descontada (Rapipago), una fila por cobro: fecha del libro, importe del
+     libro, importe del banco y fecha del banco. Ejemplo: 27/01/2026 · 7.200,00 · 6.943,00 · 02/02/2026.
+
+   **Revisar** no guarda nada: muestra los cobros que coinciden con lo cargado, aunque el depósito sea de
+   otro mes, y avisa lo que no coincide. Si un importe difiere en centavos del banco (hasta $ 1), vale el
+   del banco. Desmarcá lo que no quieras y tocá **Conciliar**. No agrega ni cambia movimientos del libro.
    **Cargado dos veces**: en **Libro banco**, si un cobro tiene otro igual a pocos días, aparece este
    botón. El repetido pasa a **Tesorería → Diferencias**, y desde ahí **Pasar al libro** hace la
    contrapartida. Si el libro viene del sistema anterior, hacela también en ese sistema. Que haya

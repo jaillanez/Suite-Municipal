@@ -1,4 +1,4 @@
-"""Lectura de la primera hoja de una planilla de Excel (.xlsx o .xls) como filas de texto.
+"""Lectura de una planilla de Excel (.xlsx o .xls) como filas de texto: la primera hoja o todas.
 
 Algunos bancos mandan el extracto en Excel. Un .xlsx es un ZIP con XML: se lee con la biblioteca
 estándar. El .xls viejo (formato binario de Excel 97-2003, el que baja el home banking del Banco
@@ -33,9 +33,11 @@ _NS = {
 MAXIMO_DESCOMPRIMIDO = 30 * 1024 * 1024
 MAXIMO_FILAS = 5000
 MAXIMO_COLUMNAS = 40
+MAXIMO_HOJAS = 15
 _CELDA = re.compile(r"^([A-Z]{1,3})(\d+)$")
 _CASI_CERO = Decimal("0.000001")
 _CENTAVO = Decimal("0.01")
+_VACIA = "La planilla está vacía."
 _ILEGIBLE = "No se pudo leer el archivo de Excel. Guardalo como .xlsx o como CSV y probá de nuevo."
 TAMANO_MAXIMO_XLS = 5 * 1024 * 1024
 _FIRMA_XLS = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"  # archivo compuesto de Office (Excel 97-2003)
@@ -58,36 +60,35 @@ def leer_planilla(datos: bytes) -> list[list[str]]:
     return leer_xlsx(datos)
 
 
+def leer_hojas(datos: bytes) -> list[list[list[str]]]:
+    """Filas de cada hoja que tenga algo, en el orden del libro."""
+    hojas = _hojas_xls(datos) if es_xls(datos) else _hojas_xlsx(datos)
+    con_datos = [h for h in hojas if any(h)]
+    if not con_datos:
+        raise BancoInvalido(_VACIA)
+    return con_datos
+
+
 def leer_xls(datos: bytes) -> list[list[str]]:
     """Filas de la primera hoja de un .xls, con el mismo criterio que `leer_xlsx`: textos tal
     cual, números con punto decimal y fechas como número de serie de Excel."""
+    filas = _hojas_xls(datos, maximo=1)[0]
+    if not any(filas):
+        raise BancoInvalido(_VACIA)
+    return filas
+
+
+def _hojas_xls(datos: bytes, maximo: int = MAXIMO_HOJAS) -> list[list[list[str]]]:
     if len(datos) > TAMANO_MAXIMO_XLS:
         raise BancoInvalido("La planilla es demasiado grande.")
     try:
         libro = xlrd.open_workbook(file_contents=datos, on_demand=True, logfile=io.StringIO())
         try:
             if libro.nsheets < 1:
-                raise BancoInvalido("La planilla está vacía.")
-            hoja = libro.sheet_by_index(0)
-            if hoja.nrows > MAXIMO_FILAS:
-                raise BancoInvalido(f"La planilla tiene más de {MAXIMO_FILAS} filas.")
-            salida: list[list[str]] = []
-            for r in range(hoja.nrows):
-                fila: list[str] = []
-                for c in range(min(hoja.ncols, MAXIMO_COLUMNAS)):
-                    celda = hoja.cell(r, c)
-                    if celda.ctype in (xlrd.XL_CELL_NUMBER, xlrd.XL_CELL_DATE):
-                        valor = _numero(repr(float(celda.value)))
-                    elif celda.ctype == xlrd.XL_CELL_TEXT:
-                        valor = str(celda.value)
-                    elif celda.ctype == xlrd.XL_CELL_BOOLEAN:
-                        valor = "VERDADERO" if celda.value else "FALSO"
-                    else:  # vacía, en blanco o error
-                        valor = ""
-                    fila.append(valor.strip())
-                while fila and not fila[-1]:
-                    fila.pop()
-                salida.append(fila)
+                raise BancoInvalido(_VACIA)
+            salida = [
+                _filas_xls(libro.sheet_by_index(i)) for i in range(min(libro.nsheets, maximo))
+            ]
         finally:
             libro.release_resources()
     except BancoInvalido:
@@ -95,8 +96,29 @@ def leer_xls(datos: bytes) -> list[list[str]]:
     except Exception as exc:  # xlrd no tiene una sola excepción para un archivo roto
         log.warning("No se pudo leer un .xls: %s", type(exc).__name__)
         raise BancoInvalido(_ILEGIBLE) from exc
-    if not any(salida):
-        raise BancoInvalido("La planilla está vacía.")
+    return salida
+
+
+def _filas_xls(hoja: xlrd.sheet.Sheet) -> list[list[str]]:
+    if hoja.nrows > MAXIMO_FILAS:
+        raise BancoInvalido(f"La planilla tiene más de {MAXIMO_FILAS} filas.")
+    salida: list[list[str]] = []
+    for r in range(hoja.nrows):
+        fila: list[str] = []
+        for c in range(min(hoja.ncols, MAXIMO_COLUMNAS)):
+            celda = hoja.cell(r, c)
+            if celda.ctype in (xlrd.XL_CELL_NUMBER, xlrd.XL_CELL_DATE):
+                valor = _numero(repr(float(celda.value)))
+            elif celda.ctype == xlrd.XL_CELL_TEXT:
+                valor = str(celda.value)
+            elif celda.ctype == xlrd.XL_CELL_BOOLEAN:
+                valor = "VERDADERO" if celda.value else "FALSO"
+            else:  # vacía, en blanco o error
+                valor = ""
+            fila.append(valor.strip())
+        while fila and not fila[-1]:
+            fila.pop()
+        salida.append(fila)
     return salida
 
 
@@ -134,6 +156,13 @@ def _texto(nodo: ElementTree.Element) -> str:
 
 def leer_xlsx(datos: bytes) -> list[list[str]]:
     """Filas de la primera hoja, como listas de texto (celdas vacías como "")."""
+    filas = _hojas_xlsx(datos, maximo=1)[0]
+    if not filas:
+        raise BancoInvalido(_VACIA)
+    return filas
+
+
+def _hojas_xlsx(datos: bytes, maximo: int = MAXIMO_HOJAS) -> list[list[list[str]]]:
     try:
         z = zipfile.ZipFile(io.BytesIO(datos))
     except zipfile.BadZipFile as exc:
@@ -141,34 +170,32 @@ def leer_xlsx(datos: bytes) -> list[list[str]]:
     with z:
         try:
             libro = ElementTree.fromstring(_leer(z, "xl/workbook.xml"))
-            hoja = libro.find("m:sheets/m:sheet", _NS)
-            if hoja is None:
+            hojas = libro.findall("m:sheets/m:sheet", _NS)[:maximo]
+            if not hojas:
                 raise BancoInvalido(_ILEGIBLE)
-            rid = hoja.get(f"{{{_NS['r']}}}id")
             rels = ElementTree.fromstring(_leer(z, "xl/_rels/workbook.xml.rels"))
-            destino = next(
-                (
-                    r.get("Target")
-                    for r in rels.findall("rel:Relationship", _NS)
-                    if r.get("Id") == rid
-                ),
-                None,
-            )
-            if not destino:
-                raise BancoInvalido(_ILEGIBLE)
-            ruta = (
-                destino.lstrip("/")
-                if destino.startswith("/")
-                else posixpath.normpath(posixpath.join("xl", destino))
-            )
+            destinos = {r.get("Id"): r.get("Target") for r in rels.findall("rel:Relationship", _NS)}
             compartidos: list[str] = []
             if "xl/sharedStrings.xml" in z.namelist():
                 sst = ElementTree.fromstring(_leer(z, "xl/sharedStrings.xml"))
                 compartidos = [_texto(si) for si in sst.findall("m:si", _NS)]
-            datos_hoja = ElementTree.fromstring(_leer(z, ruta))
+            datos_hojas = []
+            for hoja in hojas:
+                destino = destinos.get(hoja.get(f"{{{_NS['r']}}}id"))
+                if not destino:
+                    raise BancoInvalido(_ILEGIBLE)
+                ruta = (
+                    destino.lstrip("/")
+                    if destino.startswith("/")
+                    else posixpath.normpath(posixpath.join("xl", destino))
+                )
+                datos_hojas.append(ElementTree.fromstring(_leer(z, ruta)))
         except ElementTree.ParseError as exc:
             raise BancoInvalido(_ILEGIBLE) from exc
+    return [_filas_xlsx(d, compartidos) for d in datos_hojas]
 
+
+def _filas_xlsx(datos_hoja: ElementTree.Element, compartidos: list[str]) -> list[list[str]]:
     filas: dict[int, dict[int, str]] = {}
     for fila in datos_hoja.iterfind("m:sheetData/m:row", _NS):
         for c in fila.iterfind("m:c", _NS):
@@ -198,10 +225,8 @@ def leer_xlsx(datos: bytes) -> list[list[str]]:
             else:  # str (resultado de fórmula), e (error)
                 valor = v.text
             filas.setdefault(num, {})[col] = valor.strip()
-    if not filas:
-        raise BancoInvalido("La planilla está vacía.")
     salida: list[list[str]] = []
-    for num in range(1, max(filas) + 1):
+    for num in range(1, max(filas, default=0) + 1):
         celdas = filas.get(num, {})
         ancho = max(celdas) + 1 if celdas else 0
         salida.append([celdas.get(i, "") for i in range(ancho)])

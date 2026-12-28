@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 
 import { ErrorApi, llamarApi } from '@/lib/api';
-import type { AsientoMovimientoApi, BoletaLeidaApi, LiquidacionLeidaApi, OpcionesDiferenciaApi } from '@/lib/bancos';
+import type { AsientoMovimientoApi, BoletaLeidaApi, LiquidacionLeidaApi, OpcionesDiferenciaApi, PlanillaConciliacionApi } from '@/lib/bancos';
 import { pesos, type EstadoAccion } from '@/lib/presupuesto';
 
 const BANCOS = '/api/v1/bancos';
@@ -395,6 +395,47 @@ export async function conciliarArmados(_a: EstadoAccion | null, datos: FormData)
     'POST',
     { cobros: texto(datos, 'cobros').split(',').filter(Boolean) },
     (r) => (r.cantidad === 1 ? 'Se concilió el cobro con sus depósitos.' : `Se conciliaron ${r.cantidad} cobros con sus depósitos.`),
+    'No pudimos conciliar los cobros.',
+  );
+}
+
+async function planillaBase64(datos: FormData): Promise<{ xlsx: string } | { error: string }> {
+  const archivo = datos.get('archivo');
+  if (!(archivo instanceof File) || archivo.size === 0) return { error: 'Elegí el Excel con los cobros.' };
+  if (archivo.size > 900_000) return { error: 'El archivo es demasiado grande (hasta 900 KB).' };
+  const bytes = new Uint8Array(await archivo.arrayBuffer());
+  if (!esXlsx(bytes) && !esXls(bytes)) return { error: 'Tiene que ser una planilla de Excel (.xlsx o .xls).' };
+  return { xlsx: Buffer.from(bytes).toString('base64') };
+}
+
+/** Lee la planilla de cobros emparejados y dice qué se puede conciliar. No guarda nada. */
+export async function revisarPlanilla(
+  datos: FormData,
+): Promise<{ ok: true; planilla: PlanillaConciliacionApi } | { ok: false; mensaje: string }> {
+  const x = await planillaBase64(datos);
+  if ('error' in x) return { ok: false, mensaje: x.error };
+  try {
+    const planilla = await llamarApi<PlanillaConciliacionApi>(`${ext(datos)}/planilla`, {
+      method: 'POST',
+      body: JSON.stringify(x),
+    });
+    return { ok: true, planilla };
+  } catch (e) {
+    return { ok: false, mensaje: e instanceof ErrorApi ? e.message : 'No pudimos leer la planilla.' };
+  }
+}
+
+export async function conciliarPlanilla(datos: FormData): Promise<EstadoAccion> {
+  const x = await planillaBase64(datos);
+  if ('error' in x) return { ok: false, mensaje: x.error };
+  return ejecutar<{ cantidad: number }>(
+    `${ext(datos)}/planilla/conciliar`,
+    'POST',
+    { ...x, cobros: texto(datos, 'cobros').split(',').filter(Boolean) },
+    (r) =>
+      r.cantidad === 1
+        ? 'Se concilió 1 cobro de la planilla con sus depósitos.'
+        : `Se conciliaron ${r.cantidad} cobros de la planilla con sus depósitos.`,
     'No pudimos conciliar los cobros.',
   );
 }
