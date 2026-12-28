@@ -195,6 +195,14 @@ def test_baldio_admite_las_dos_lecturas(t: Tarifa) -> None:
     assert total(OrdenBaldio.MITAD_PRIMERO) == 140700  # × 0,9 × 0,95 × 0,95 × 0,95: 140.746,68
 
 
+def test_baldio_cada_bonificacion_a_la_mitad(t: Tarifa) -> None:
+    # Definido por el municipio: 10.450 menos 10 %, 5 % y 5 % = 8.488,01, que redondeado da 8.400.
+    b = Bonificaciones(responsable=True, riva=True, electronico=True)
+    r = inmueble(t, CRITERIOS, categoria="B", baldio=True, bonificaciones=b)
+    assert r.total == 8400
+    assert any("10 % (la mitad de 20 %, por ser baldío)" in p.detalle for p in r.pasos)
+
+
 def test_unidades_excedentes(t: Tarifa) -> None:
     # 110 UTM + 2 × 50 % = 220 UTM.
     assert inmueble(t, CRITERIOS, categoria="B", unidades_excedentes=2).total == 20900

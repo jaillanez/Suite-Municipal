@@ -1310,7 +1310,7 @@ el sistema actual.
 
 Si hay más de una bonificación, **cada una se descuenta de lo que quedó después de la anterior**. Por ejemplo,
 $ 10.450 menos 20 % son $ 8.360; menos 10 %, $ 7.524; menos 10 %, $ 6.771,60, que redondeado da $ 6.700. Entre
-todas no pueden descontar más del 40 % (artículo 7).
+todas no pueden descontar más del 40 % (artículo 7). En un baldío cada una va a la mitad: 10 %, 5 % y 5 %.
 
 No guarda nada ni emite boletas. Las bonificaciones las marca quien atiende: el sistema todavía no
 sabe si la cuenta tiene deuda.
@@ -1425,9 +1425,8 @@ Los conceptos (por ejemplo, un arancel que no existía) no se agregan desde la p
 
 Un administrador elige ahí la oficina de Rentas, las que consultan y **qué oficina liquida cada
 rubro** (por ejemplo, Construcción la oficina de Obras). También están los días para pagar una
-liquidación y dos criterios que la ordenanza no deja claros y que Rentas tiene que
-confirmar: si se redondea a los $ 100 antes o después de las bonificaciones, y si en un baldío se
-aplica primero el tope del 40 % o primero la reducción a la mitad.
+liquidación, que Rentas tiene que confirmar, y dos criterios que definió el municipio: se redondea a los
+$ 100 después de las bonificaciones, y en un baldío cada bonificación va a la mitad.
 
 ## Antenas
 

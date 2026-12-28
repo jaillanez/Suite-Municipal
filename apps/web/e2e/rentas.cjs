@@ -164,6 +164,10 @@ async function main() {
     await total(rentas, '$ 6.700,00');
     await rentas.getByText(/Pago por la página web: 10 %, quedan \$\s6\.771,60/).waitFor();
     await foto(rentas, 'calculadora-inmueble');
+    await rentas.getByLabel('Paga por la página web del municipio/Antes del 10 de Abril').waitFor();
+    await rentas.getByLabel('Es un baldío').check();
+    await total(rentas, '$ 8.400,00');
+    await foto(rentas, 'calculadora-baldio');
     ok('calcula la tasa de inmuebles: categoría B, B en PH, y cada bonificación sobre el resultado de la anterior');
 
     await rentas.getByRole('button', { name: 'Comercio', exact: true }).click();

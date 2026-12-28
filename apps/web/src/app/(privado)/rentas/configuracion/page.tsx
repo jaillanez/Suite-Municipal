@@ -204,8 +204,7 @@ export default async function ConfiguracionRentas() {
         <Dato titulo="Bonificaciones de un baldío (artículo 7)" valor={BALDIO[c.orden_baldio]} />
       </dl>
       <p className="mt-4 text-sm text-suave">
-        La ordenanza admite las dos lecturas en el redondeo y en los baldíos, y no fija cuántos días hay para pagar una
-        liquidación. Los tiene que confirmar Rentas.
+        La ordenanza no fija cuántos días hay para pagar una liquidación: los tiene que confirmar Rentas.
       </p>
     </section>
   );
