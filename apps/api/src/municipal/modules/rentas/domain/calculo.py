@@ -6,7 +6,8 @@ puntos de la OTA 2027 admiten más de una lectura: son un criterio que se elige 
 - el redondeo del artículo 3 (a la UTM por su valor o al total ya bonificado);
 - en un baldío, si primero se aplica el tope de las bonificaciones o primero se reducen (art. 7).
 
-Las bonificaciones van una sobre el resultado de la otra: lo definió el municipio el 2026-12-28.
+El municipio definió el 2026-12-28 que las bonificaciones van una sobre el resultado de la otra,
+que se redondea al final y que en un baldío cada una va a la mitad.
 
 Este módulo no importa SQLAlchemy ni FastAPI.
 """
@@ -57,7 +58,7 @@ MESES = {FormaPago.MENSUAL: 1, FormaPago.SEMESTRAL: 6, FormaPago.ANUAL: 12}
 @dataclass(frozen=True, slots=True)
 class Criterios:
     redondeo: Redondeo = Redondeo.AL_FINAL
-    baldio: OrdenBaldio = OrdenBaldio.TOPE_PRIMERO
+    baldio: OrdenBaldio = OrdenBaldio.MITAD_PRIMERO
 
 
 @dataclass(frozen=True, slots=True)

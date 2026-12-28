@@ -640,8 +640,9 @@ siembra la OTA 2027 desde `migrations/data/rentas_ota_2027.csv`.
 - Las bonificaciones del artículo 7 van en cascada, una sobre el resultado de la otra (decisión del usuario,
   2026-12-28), y el tope del 40 % se compara con el descuento real. El texto de la OTA dice «sobre la base
   imponible».
-- Interpretaciones pendientes de confirmar con Rentas: momento del redondeo y orden tope/mitad en
-  baldíos (configurables); lo calculado con porcentaje no se redondea a $ 100, porque el artículo 3
+  Se redondea al final y, en un baldío, cada una va a la mitad antes de encadenarlas (migración
+  `0078_baldio_mitad`); las dos cosas se pueden cambiar en Configuración.
+- Interpretación pendiente de confirmar con Rentas: lo calculado con porcentaje no se redondea a $ 100, porque el artículo 3
   habla solo de UTM.
 - La calculadora no guarda datos ni consulta contribuyentes.
 - Liquidaciones (`application/liquidaciones.py`, migración `0064_rentas_liquidaciones`): `liquidacion`

@@ -178,7 +178,7 @@ function PagoYBonificaciones({ soloMensual = false }: { soloMensual?: boolean })
         </label>
         <label className={CASILLA}>
           <input type="checkbox" name="electronico" className="mt-1" />
-          Paga por la página web del municipio
+          Paga por la página web del municipio/Antes del 10 de Abril
         </label>
       </fieldset>
     </>
