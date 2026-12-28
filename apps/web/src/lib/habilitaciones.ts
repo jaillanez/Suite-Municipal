@@ -121,6 +121,8 @@ export interface SolicitudFilaApi {
   /** Repetida que ya se unió a otra. */
   unificada: boolean;
   posible_repetida: boolean;
+  /** Su correo figura con otro DNI: Mi cuenta no la muestra hasta que Comercio la revise. */
+  correo_por_revisar: boolean;
 }
 
 export interface HistorialApi {
@@ -167,6 +169,9 @@ export interface SolicitudDetalleApi {
   unificadas: SolicitudFilaApi[];
   /** Otras abiertas de la misma persona, que se le pueden unificar. */
   repetidas: SolicitudFilaApi[];
+  /** El mismo correo figura con otro DNI: en Mi cuenta no se ve hasta que Comercio la revise. */
+  correo_compartido: boolean;
+  correo_revisado: boolean;
 }
 
 /** El comercio del padrón al que corresponde el trámite. */

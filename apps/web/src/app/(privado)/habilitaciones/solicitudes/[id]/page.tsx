@@ -8,7 +8,7 @@ import { PorPaginas } from '@/components/PorPaginas';
 import { VistaPrevia } from '@/components/VistaPrevia';
 import { Accion } from '../../../presupuesto/Accion';
 import { Pestanas, elegida } from '../../../rentas/contribuyentes/Pestanas';
-import { cambiarEstadoSolicitud, emitirProvisoria, separarSolicitud, tomarSolicitud, unificarSolicitudes } from '../../acciones';
+import { cambiarEstadoSolicitud, emitirProvisoria, revisarCorreo, separarSolicitud, tomarSolicitud, unificarSolicitudes } from '../../acciones';
 import { accesoHabilitaciones, leer } from '../../datos';
 import { UnirComercio } from './UnirComercio';
 
@@ -217,6 +217,27 @@ export default async function FichaSolicitud({
               <Dato etiqueta="Teléfono" valor={s.telefono} />
               <Dato etiqueta="Correo" valor={s.email} />
             </dl>
+            {(s.correo_compartido || s.correo_revisado) && (
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm">
+                <p>
+                  <span className="text-suave">Mi cuenta: </span>
+                  {s.correo_revisado ? 'se ve, revisado por Comercio' : 'no se ve, porque este correo figura con más de un DNI'}
+                </p>
+                {opera && (
+                  <Accion
+                    accion={revisarCorreo}
+                    ocultos={{ solicitud: s.fila.id, mostrar: s.correo_revisado ? 'no' : 'si' }}
+                    texto={s.correo_revisado ? 'Dejar de mostrar' : 'Mostrar en Mi cuenta'}
+                    titulo={s.correo_revisado ? 'Dejar de mostrar en Mi cuenta' : 'Mostrar en Mi cuenta'}
+                    descripcion={
+                      s.correo_revisado
+                        ? 'Quien tenga este correo ya no la va a ver. El código de seguimiento sigue sirviendo.'
+                        : `Quien tenga el correo ${s.email} va a ver esta solicitud y podrá sumarle papeles. Confirmá antes con el titular que ese correo es suyo o de quien lo representa.`
+                    }
+                  />
+                )}
+              </div>
+            )}
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-borde pt-3 text-sm">
               <p>
                 <span className="text-suave">Comercio del padrón: </span>

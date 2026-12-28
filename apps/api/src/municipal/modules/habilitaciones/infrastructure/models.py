@@ -186,6 +186,8 @@ class SolicitudModel(Base):
     unificada_en_id: Mapped[uuid.UUID | None] = mapped_column(
         ID, _fk("solicitud"), nullable=True, index=True
     )
+    # El correo figura con más de un DNI y la oficina revisó que esta es de quien lo tiene.
+    correo_revisado: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class ArchivoSolicitudModel(Base):

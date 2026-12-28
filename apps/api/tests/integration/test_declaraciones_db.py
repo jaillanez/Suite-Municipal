@@ -538,3 +538,52 @@ def test_la_habilitacion_en_la_cuenta(con_oficina: TestClient) -> None:
     )
     ve = c.get(f"{PORTAL}/cuenta", headers=ana).json()["solicitudes"]
     assert [x["id"] for x in ve] == [repetida]
+
+
+def test_correo_con_mas_de_un_dni(con_oficina: TestClient) -> None:
+    """Un mismo correo en solicitudes de dos personas: la cuenta no ve ninguna sin revisión."""
+    c, com, ana = con_oficina, _de("comercio"), _cuenta("ana")
+    c.post("/api/v1/habilitaciones/callejero", json={"nombre": "PRUEBA-Calle Uno"}, headers=com)
+    c.post("/api/v1/habilitaciones/rubros", json={"nombre": "PRUEBA-Almacén"}, headers=com)
+    from tests.integration.test_habilitaciones_db import _formulario
+
+    pedidos = c.get("/api/v1/publico/habilitaciones/requisitos").json()["documentos"]
+    papeles = [d for d in pedidos if d["obligatorio"]]
+    for dni in ("30111222", "30333444"):
+        cuerpo = _formulario(papeles, email="ana@prueba.test", dni=dni)
+        r = c.post("/api/v1/publico/habilitaciones/solicitud", json=cuerpo)
+        assert r.status_code == 202, r.text
+    mia = c.get(f"{PORTAL}/cuenta", headers=ana).json()
+    assert mia["solicitudes"] == [] and mia["solicitudes_por_revisar"] is True
+    assert (
+        c.get(f"{PORTAL}/cuenta", headers=_cuenta("beto")).json()["solicitudes_por_revisar"]
+        is False
+    )
+    filas = c.post("/api/v1/habilitaciones/solicitudes/buscar", json={}, headers=com).json()
+    por_revisar = [f for f in filas if f["correo_por_revisar"]]
+    assert len(por_revisar) == 2
+    detalles = [
+        c.get(f"/api/v1/habilitaciones/solicitudes/{f['id']}", headers=com).json() for f in filas
+    ]
+    suyas = {d["dni"]: d for d in detalles if d["email"] == "ana@prueba.test"}
+    assert set(suyas) == {"30111222", "30333444"}
+    assert all(d["correo_compartido"] and not d["correo_revisado"] for d in suyas.values())
+    una, otra = (suyas[d]["fila"]["id"] for d in ("30111222", "30333444"))
+    archivos = {"archivos": cuerpo["archivos"][:1]}
+    for i in (una, otra):
+        assert c.get(f"{PORTAL}/solicitudes/{i}", headers=ana).status_code == 404
+        r = c.post(f"{PORTAL}/solicitudes/{i}/archivos", json=archivos, headers=ana)
+        assert r.status_code == 404
+
+    # Solo la oficina la habilita, una por una, y se puede volver atrás.
+    revisar = f"/api/v1/habilitaciones/solicitudes/{una}/correo"
+    assert c.post(revisar, json={"mostrar": True}, headers=ana).status_code == 401
+    assert c.post(revisar, json={"mostrar": True}, headers=_de("ajena")).status_code == 403
+    r = c.post(revisar, json={"mostrar": True}, headers=com)
+    assert r.status_code == 200, r.text
+    mia = c.get(f"{PORTAL}/cuenta", headers=ana).json()
+    assert [s["id"] for s in mia["solicitudes"]] == [una]
+    assert mia["solicitudes_por_revisar"] is True  # falta la otra
+    assert c.get(f"{PORTAL}/solicitudes/{otra}", headers=ana).status_code == 404
+    assert c.post(revisar, json={"mostrar": False}, headers=com).status_code == 200
+    assert c.get(f"{PORTAL}/solicitudes/{una}", headers=ana).status_code == 404

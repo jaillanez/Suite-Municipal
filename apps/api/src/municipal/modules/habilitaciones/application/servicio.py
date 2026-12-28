@@ -111,6 +111,10 @@ class EnlaceInvalido(LookupError):
     """El enlace de seguimiento no existe o venció."""
 
 
+class CodigoVencido(EnlaceInvalido):
+    """El código existe, pero pasó su vigencia. El sitio público lo distingue de uno desconocido."""
+
+
 SIN_VER = (
     "Habilitaciones la consultan la oficina de Comercio, las oficinas habilitadas para "
     "consultarla y los administradores."
@@ -841,6 +845,9 @@ async def por_enlace(
         consulta = consulta.with_for_update()
     fila = (await session.execute(consulta)).scalar_one_or_none()
     if fila is None:
+        vencido = or_(SolicitudModel.enlace_hash == buscada, SolicitudModel.codigo_hash == buscada)
+        if await session.scalar(select(SolicitudModel.id).where(vencido)):
+            raise CodigoVencido()
         raise EnlaceInvalido()
     if fila.unificada_en_id is not None:
         queda = await session.get(
@@ -860,54 +867,6 @@ async def completar(
     return await _completar(
         session, cfg, await por_enlace(session, token, para_modificar=True), recibidos
     )
-
-
-def _es_su_correo(correo: str) -> ColumnElement[bool]:
-    """El correo de la cuenta llega en minúsculas; el de una solicitud traída, como se escribió."""
-    return func.lower(func.btrim(SolicitudModel.email)) == correo
-
-
-async def de_la_cuenta(session: AsyncSession, correo: str) -> list[SolicitudModel]:
-    """Las solicitudes hechas con el correo que esa cuenta del portal tiene confirmado.
-
-    De las unificadas muestra solo la que quedó, si también es de esa cuenta."""
-    suyas = select(SolicitudModel.id).where(_es_su_correo(correo))
-    filas = await session.scalars(
-        select(SolicitudModel)
-        .where(
-            _es_su_correo(correo),
-            or_(
-                SolicitudModel.unificada_en_id.is_(None),
-                SolicitudModel.unificada_en_id.not_in(suyas),
-            ),
-        )
-        .order_by(SolicitudModel.presentada_en.desc())
-        .limit(100)
-    )
-    return list(filas)
-
-
-async def una_de_la_cuenta(
-    session: AsyncSession, correo: str, id_: uuid.UUID, para_modificar: bool = False
-) -> SolicitudModel:
-    consulta = select(SolicitudModel).where(SolicitudModel.id == id_, _es_su_correo(correo))
-    if para_modificar:
-        consulta = consulta.with_for_update()
-    s = (await session.execute(consulta)).scalar_one_or_none()
-    if s is None:
-        raise NoExiste("No encontramos esa solicitud en tu cuenta.")
-    return s
-
-
-async def completar_desde_cuenta(
-    session: AsyncSession,
-    cfg: Settings,
-    correo: str,
-    id_: uuid.UUID,
-    recibidos: Sequence[ArchivoRecibido],
-) -> SolicitudModel:
-    s = await una_de_la_cuenta(session, correo, id_, para_modificar=True)
-    return await _completar(session, cfg, s, recibidos)
 
 
 async def _completar(

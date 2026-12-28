@@ -118,6 +118,20 @@ def test_tramite_desde_el_sitio(cliente: TestClient, correo: CorreoDePrueba) -> 
     seg = c.get(f"{SITIO}/solicitudes/seguimiento/{codigo}").json()
     assert seg["estado"] == "En revisión" and seg["falta"] == ""
 
+    # Vencido no es lo mismo que desconocido: el proxy solo busca en Riva+ los desconocidos.
+    _sql(
+        [
+            (
+                "UPDATE habilitaciones.solicitud SET codigo_vence_en = now() - interval '1 day' "
+                "WHERE id = :i",
+                {"i": sid},
+            )
+        ]
+    )
+    assert c.get(f"{SITIO}/solicitudes/seguimiento/{codigo}").status_code == 410
+    assert papel(obligatorios[0]).status_code == 410
+    assert c.get(f"{SITIO}/solicitudes/seguimiento/SOL-ZZZZ-ZZZZ").status_code == 404
+
 
 def test_datos_que_faltan_robots_y_topes(cliente: TestClient) -> None:
     c = cliente

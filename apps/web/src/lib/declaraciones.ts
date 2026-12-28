@@ -106,6 +106,8 @@ export interface CuentaApi {
     estado_etiqueta: string;
     presentada_en: string;
   }[];
+  /** Hay con su correo y más de un DNI: las revisa Comercio antes de mostrarlas. */
+  solicitudes_por_revisar: boolean;
 }
 
 export interface InicioDdjjApi {

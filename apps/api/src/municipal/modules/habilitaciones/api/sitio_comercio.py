@@ -21,7 +21,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from municipal.config import Settings, get_settings
 from municipal.modules.habilitaciones.api.rutas import MAX_BASE64, CorreoDep, _bytes
 from municipal.modules.habilitaciones.application import servicio, sitio
-from municipal.modules.habilitaciones.application.servicio import ArchivoRecibido, EnlaceInvalido
+from municipal.modules.habilitaciones.application.servicio import (
+    ArchivoRecibido,
+    CodigoVencido,
+    EnlaceInvalido,
+)
 from municipal.modules.habilitaciones.domain.reglas import (
     ETIQUETA_SOLICITUD,
     DatosSolicitud,
@@ -34,7 +38,9 @@ router = APIRouter(prefix="/api/v1/sitio-comercio", tags=["sitio de Comercio"])
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 
+# El proxy usa esta diferencia: con 404, el código puede ser todavía de Riva+; con 410, no.
 SIN_TRAMITE = "No encontramos una solicitud con ese código."
+CODIGO_VENCIDO = "Ese código de seguimiento venció. Consultá en la oficina de Comercio."
 HORA = 3600.0
 # Los mismos topes por hora y por dirección que tenía el sitio.
 TOPES = {"crear": 5, "documento": 40, "consulta": 60, "buscar": 120, "verificar": 120}
@@ -198,6 +204,8 @@ async def adjuntar(
         nombre = await sitio.adjuntar(
             session, cfg, codigo, ArchivoRecibido(doc.id, papel.nombre_archivo, contenido)
         )
+    except CodigoVencido as exc:
+        raise HTTPException(410, CODIGO_VENCIDO) from exc
     except EnlaceInvalido as exc:
         raise HTTPException(404, SIN_TRAMITE) from exc
     except HabilitacionInvalida as exc:
@@ -221,6 +229,8 @@ async def seguimiento(codigo: str, session: SessionDep, request: Request) -> Seg
     limpio = sitio.normalizar_codigo(codigo)
     try:
         s = await servicio.por_enlace(session, limpio)
+    except CodigoVencido as exc:
+        raise HTTPException(410, CODIGO_VENCIDO) from exc
     except EnlaceInvalido as exc:
         raise HTTPException(404, SIN_TRAMITE) from exc
     estado = EstadoSolicitud(s.estado)

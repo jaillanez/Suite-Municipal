@@ -38,6 +38,7 @@ const CLAVE_NUEVA = 'Prueba-Comercio-2027';
 const CUIT = '30500000003'; // ficticio
 const SOLICITUD = '00000000-0000-4000-8000-000000000171';
 const FICHA = '00000000-0000-4000-8000-000000000172';
+const DE_OTRO = '00000000-0000-4000-8000-000000000173';
 let previa = null;
 
 const PAPEL = {
@@ -67,9 +68,9 @@ function limpiar() {
   sql(`DELETE FROM rentas.contribuyente WHERE id = '${FICHA}'`);
   sql(
     'BEGIN; SET LOCAL session_replication_role = replica; ' +
-      `DELETE FROM habilitaciones.solicitud_historial WHERE solicitud_id = '${SOLICITUD}'; ` +
-      `DELETE FROM habilitaciones.solicitud_archivo WHERE solicitud_id = '${SOLICITUD}'; ` +
-      `DELETE FROM habilitaciones.solicitud WHERE id = '${SOLICITUD}'; COMMIT`,
+      `DELETE FROM habilitaciones.solicitud_historial WHERE solicitud_id IN ('${SOLICITUD}', '${DE_OTRO}'); ` +
+      `DELETE FROM habilitaciones.solicitud_archivo WHERE solicitud_id IN ('${SOLICITUD}', '${DE_OTRO}'); ` +
+      `DELETE FROM habilitaciones.solicitud WHERE id IN ('${SOLICITUD}', '${DE_OTRO}'); COMMIT`,
   );
   sql(`UPDATE habilitaciones.configuracion SET oficina_comercio = '${previa.oficina}'`);
   sql("DELETE FROM expedientes.integrante WHERE oficina_codigo = 'PRPC'");
@@ -417,6 +418,35 @@ async function main() {
     await o.reload();
     await o.getByText('Reemplazada', { exact: true }).first().waitFor();
     ok('la rectificativa conserva la anterior como reemplazada');
+
+    // --- El mismo correo con otro DNI ---
+    sql(
+      'INSERT INTO habilitaciones.solicitud (id, anio, numero, estado, origen, titular_nombre, titular_apellido, dni, ' +
+        'razon_social, nombre_fantasia, calle, numero_puerta, nomenclatura_catastral, rubro, telefono, email, motivo, ' +
+        `tomada_por, enlace_hash, enlace_vence_en, presentada_en, actualizado_en) VALUES ('${DE_OTRO}', 1999, 73, ` +
+        "'RECIBIDA', 'WEB', 'JUAN', 'PRUEBA-E2E', '20000073', 'PRUEBA-E2E Kiosco', 'PRUEBA-E2E Kiosco', " +
+        `'Calle PRUEBA', '73', '', 'Kiosco', '2640000000', ' ${MAIL.toUpperCase()}', '', '', ` +
+        "'PRUEBA-E2E-K', now(), now(), now())",
+    );
+    await p.goto(`${WEB}/mi-cuenta?ver=habilitacion`);
+    await p.getByText('Hay solicitudes con tu correo y más de un DNI.').waitFor();
+    assert.equal(await p.getByText(/PRUEBA-E2E (Panadería|Kiosco)|No hay solicitudes/).count(), 0);
+    await foto(p, '12-correo-compartido');
+    await p.goto(`${WEB}/mi-cuenta/habilitaciones/${DE_OTRO}`);
+    assert.equal(await p.getByText('Kiosco').count(), 0);
+    await o.goto(`${WEB}/habilitaciones/solicitudes`);
+    await o.getByText('Correo por revisar').nth(1).waitFor();
+    await o.goto(`${WEB}/habilitaciones/solicitudes/${SOLICITUD}`);
+    await o.waitForLoadState('networkidle');
+    await foto(o, '13-oficina-correo');
+    await o.getByRole('button', { name: 'Mostrar en Mi cuenta' }).click();
+    await foto(o, '13b-oficina-mostrar');
+    await o.getByRole('dialog').getByRole('button', { name: /Mostrar|Confirmar|Aceptar/ }).click();
+    await o.getByText('se ve, revisado por Comercio').waitFor();
+    await p.goto(`${WEB}/mi-cuenta?ver=habilitacion`);
+    await p.getByRole('link', { name: /PRUEBA-E2E Panadería/ }).waitFor();
+    assert.equal(await p.getByText('Kiosco').count(), 0);
+    ok('con un correo de dos DNI no se ve ninguna hasta que la oficina la revisa, una por una');
 
     // --- Carga en papel ---
     await o.goto(`${WEB}/comercio/ddjj`);

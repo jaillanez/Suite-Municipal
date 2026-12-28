@@ -70,6 +70,17 @@ export async function unificarSolicitudes(_a: EstadoAccion | null, datos: FormDa
   );
 }
 
+export async function revisarCorreo(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
+  const mostrar = datos.get('mostrar') === 'si';
+  return ejecutar(
+    `${API}/solicitudes/${id(datos, 'solicitud')}/correo`,
+    'POST',
+    { mostrar },
+    mostrar ? 'Ahora se ve en Mi cuenta.' : 'Ya no se ve en Mi cuenta.',
+    'No pudimos guardar la revisión.',
+  );
+}
+
 export async function separarSolicitud(_a: EstadoAccion | null, datos: FormData): Promise<EstadoAccion> {
   return ejecutar(
     `${API}/solicitudes/${id(datos, 'solicitud')}/separar`,

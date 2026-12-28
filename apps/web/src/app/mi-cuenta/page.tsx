@@ -107,7 +107,7 @@ const RENGLON = 'flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-
 function Habilitacion({ cuenta }: { cuenta: CuentaApi }) {
   return (
     <section aria-label="Habilitación comercial">
-      {cuenta.solicitudes.length === 0 ? (
+      {cuenta.solicitudes.length === 0 && cuenta.solicitudes_por_revisar ? null : cuenta.solicitudes.length === 0 ? (
         <p className="flex items-center gap-2 text-sm text-suave">
           <Store aria-hidden className="size-5 shrink-0" />
           No hay solicitudes hechas con {cuenta.correo}.
@@ -130,6 +130,16 @@ function Habilitacion({ cuenta }: { cuenta: CuentaApi }) {
             </li>
           ))}
         />
+      )}
+      {cuenta.solicitudes_por_revisar && (
+        <p className={`text-sm ${cuenta.solicitudes.length > 0 ? 'mt-6' : ''}`}>
+          Hay solicitudes con tu correo y más de un DNI. Comercio tiene que revisarlas para mostrarlas acá. Mientras tanto,
+          podés{' '}
+          <a href="/seguimiento" className="text-marca-700 underline">
+            seguirlas con su código
+          </a>
+          .
+        </p>
       )}
       <a href="/habilitacion" className={`mt-5 ${BOTON_SECUNDARIO}`}>
         Pedir una habilitación
