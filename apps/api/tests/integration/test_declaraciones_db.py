@@ -500,3 +500,41 @@ def test_la_habilitacion_en_la_cuenta(con_oficina: TestClient) -> None:
     assert c.post(f"{una}/archivos", json=archivos, headers=_cuenta("beto")).status_code == 404
     assert c.post(f"{una}/archivos", json=archivos, headers=ana).status_code == 200
     assert c.get(una, headers=ana).json()["estado"] == "EN_REVISION"
+
+    # Traída de suite-tarjeta, conserva el correo como se escribió: igual es de esa cuenta.
+    _sql(
+        [
+            (
+                "UPDATE habilitaciones.solicitud SET email = ' Ana@Prueba.test ' WHERE id = :i",
+                {"i": s["id"]},
+            )
+        ]
+    )
+    assert c.get(una, headers=ana).status_code == 200
+    assert c.get(una, headers=_cuenta("beto")).status_code == 404
+
+    # De las unificadas ve una sola; si la que quedó es de otra cuenta, conserva la suya.
+    otra = _formulario([d for d in pedidos if d["obligatorio"]], email="ana@prueba.test")
+    assert c.post("/api/v1/publico/habilitaciones/solicitud", json=otra).status_code == 202
+    dos = c.get(f"{PORTAL}/cuenta", headers=ana).json()["solicitudes"]
+    repetida = next(x["id"] for x in dos if x["id"] != s["id"])
+    _sql(
+        [
+            (
+                "UPDATE habilitaciones.solicitud SET unificada_en_id = :q WHERE id = :i",
+                {"q": s["id"], "i": repetida},
+            )
+        ]
+    )
+    ve = c.get(f"{PORTAL}/cuenta", headers=ana).json()["solicitudes"]
+    assert [x["id"] for x in ve] == [s["id"]]
+    _sql(
+        [
+            (
+                "UPDATE habilitaciones.solicitud SET email = 'beto@prueba.test' WHERE id = :i",
+                {"i": s["id"]},
+            )
+        ]
+    )
+    ve = c.get(f"{PORTAL}/cuenta", headers=ana).json()["solicitudes"]
+    assert [x["id"] for x in ve] == [repetida]

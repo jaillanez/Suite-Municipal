@@ -862,11 +862,25 @@ async def completar(
     )
 
 
+def _es_su_correo(correo: str) -> ColumnElement[bool]:
+    """El correo de la cuenta llega en minúsculas; el de una solicitud traída, como se escribió."""
+    return func.lower(func.btrim(SolicitudModel.email)) == correo
+
+
 async def de_la_cuenta(session: AsyncSession, correo: str) -> list[SolicitudModel]:
-    """Las solicitudes hechas con el correo que esa cuenta del portal tiene confirmado."""
+    """Las solicitudes hechas con el correo que esa cuenta del portal tiene confirmado.
+
+    De las unificadas muestra solo la que quedó, si también es de esa cuenta."""
+    suyas = select(SolicitudModel.id).where(_es_su_correo(correo))
     filas = await session.scalars(
         select(SolicitudModel)
-        .where(SolicitudModel.email == correo)
+        .where(
+            _es_su_correo(correo),
+            or_(
+                SolicitudModel.unificada_en_id.is_(None),
+                SolicitudModel.unificada_en_id.not_in(suyas),
+            ),
+        )
         .order_by(SolicitudModel.presentada_en.desc())
         .limit(100)
     )
@@ -876,9 +890,7 @@ async def de_la_cuenta(session: AsyncSession, correo: str) -> list[SolicitudMode
 async def una_de_la_cuenta(
     session: AsyncSession, correo: str, id_: uuid.UUID, para_modificar: bool = False
 ) -> SolicitudModel:
-    consulta = select(SolicitudModel).where(
-        SolicitudModel.id == id_, SolicitudModel.email == correo
-    )
+    consulta = select(SolicitudModel).where(SolicitudModel.id == id_, _es_su_correo(correo))
     if para_modificar:
         consulta = consulta.with_for_update()
     s = (await session.execute(consulta)).scalar_one_or_none()
